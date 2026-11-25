@@ -1,0 +1,554 @@
+# Binding do evtMovOpFin — QUEM PREENCHE É O CLIENTE.
+#
+# Exemplo preenchido contra o Midaz v4.6.0: o CRM (`plugin_crm`: as coleções
+# holders_<org> e aliases_<org>, isto é, titulares e instrumentos) e as contas
+# (`midaz_onboarding`, tabela account). As operações (`midaz_transaction`) entram com
+# a metade da movimentação (tarefa 4.2.5 do plano).
+#
+# QUEM É DECLARADO. Toda pessoa com cadastro de titular no CRM da organização
+# (`titulares`), uma linha por CPF ou CNPJ: dois cadastros com o mesmo documento são
+# um declarado (o contrato os consolida pela chave tpNI + NI). Quem não tem conta a
+# declarar no mês sai pela regra declarado-com-conta do contrato.
+#
+# AS CONTAS. Só contas de cliente: com titular (account.holder_id), em BRL, não
+# apagadas, criadas até o fim do mês e abertas no fim dele ou encerradas dentro dele
+# (`contas`, menos as de `encerradaAntes`). A conta interna e a @external não têm
+# titular e não entram. A conta de cliente sem titular fica fora de toda entrega e a
+# geração avisa (`contaSemTitular`). O número, o tipo e a data de abertura vêm do
+# instrumento da conta no CRM (aliases: banking_details e regulatory_fields); conta
+# sem instrumento, ou instrumento sem banking_details.account ou opening_date,
+# recusa a entrega do titular pelo campo obrigatório, nomeando-o: o Midaz não tem o
+# dado, e inventá-lo seria declarar.
+#
+# LER EM PARTES. A geração lê os titulares em partes, cortadas pelo `_id` do cadastro
+# (`partition`), e toda leitura das contas e dos instrumentos é estreitada aos
+# titulares da parte (`narrowBy` em holder_id). Nunca por `document`: o documento é
+# cifrado no CRM, e um campo cifrado não corta nem estreita leitura. As leituras de
+# instrumento pedem `deleted_at` nulo: os índices de aliases_<org> são parciais
+# (deleted_at: null). Lidas inteiras, uma vez por entrega da parte: `cadastros` (o
+# documento de todo titular, para o aviso das pessoas ligadas sem cadastro) e
+# `contasSemTitular`.
+#
+# O MOTOR NÃO EXECUTA anyOf NUM FILTRO. Por isso "aberta no fim do mês OU encerrada
+# dentro dele" é escrito como a leitura das contas menos as encerradas antes do mês
+# (uma junção que marca e um filtro `isNull` na marca), e "vínculo vigente" como os
+# vínculos menos os encerrados antes do mês.
+#
+# PESSOAS LIGADAS (D5) — LACUNA DO MOTOR. A conta deveria ir também à entrega de cada
+# pessoa ligada a ela (cotitular, procurador, representante legal), com o endereço do
+# cadastro de titular de mesmo CPF ou CNPJ, uma relação por conta e declarado na
+# ordem 1 > 2 > 3 (MS1102). As linhas de `conta` de um declarado viriam de duas
+# fontes — as contas que ele titula e as contas em que é parte —, e o motor lê um
+# conjunto pendurado (`childOf`) de UMA consulta só: `also` vale só num conjunto com
+# `consolidation`, que o contrato só declara num conjunto de topo, e uma composição
+# não une linhas de duas consultas. Até o motor ler `conta` de duas fontes, este
+# mapeamento declara só a relação de titular (tpRelacaoDeclarado 1); a pessoa ligada
+# não ganha linha de `conta` e, sem conta, não tem entrega. O que já está aqui: o
+# número de titulares da conta conta os cotitulares (PRIMARY_HOLDER) vigentes, e a
+# pessoa ligada sem cadastro de titular é avisada (vinculado-sem-cadastro).
+#
+# O PAPEL DE CADA PARTE (D5, ajustável): PRIMARY_HOLDER é cotitular (relação 1),
+# RESPONSIBLE_PARTY é procurador (2) e LEGAL_REPRESENTATIVE é representante legal (3).
+# O Midaz guarda o titular em account.holder_id; um instrumento que também o lista
+# como PRIMARY_HOLDER não conta duas vezes (`titularDoInstrumento`).
+#
+# PROVISÓRIO ATÉ A TAREFA 4.2.5: os totais do mês (totCreditos, totDebitos e os de
+# mesma titularidade) saem em zero por constante, o saldo (vlrUltDia) não é mapeado,
+# e os conjuntos `limiteMensal` e `estornoMesAnterior` são declarados vazios
+# (`emptyReason`). Com eles assim, só dezembro e o mês do encerramento mantêm contas
+# (regra conta-reportavel). Não use este mapeamento para entregar antes dela.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.rfb.efinanceira-mov-op-fin
+contractVersion: 1.0.0
+
+queries:
+  # ---------------------------------------------------------------------------
+  # Os declarados: os titulares do CRM, lidos em partes pelo _id.
+  # ---------------------------------------------------------------------------
+  - name: titulares
+    description: Os cadastros de titular do CRM — cada CPF ou CNPJ é um declarado.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: deleted_at, operator: isNull}
+    compute:
+      # O tipo do NI pelo tipo do cadastro: pessoa natural tem CPF, jurídica CNPJ.
+      - as: tpNI
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: "1"}
+            LEGAL_PERSON: {constant: "2"}
+          otherwise: refuse
+    select: [_id, document, tpNI, name, natural_person.birth_date, addresses.primary.line_1]
+
+  # ---------------------------------------------------------------------------
+  # As contas dos titulares da parte.
+  # ---------------------------------------------------------------------------
+  - name: contas
+    description: As contas de cliente em BRL dos titulares da parte, criadas até o fim do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, holder_id, alias, asset_code, closed_at]
+
+  # As encerradas antes do mês: saem (uma conta encerrada não volta à entrega).
+  - name: contasEncerradasAntes
+    description: As contas dos titulares da parte encerradas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  # A marca de cada uma, com o nome da conta trocado para a junção não repetir `id`.
+  - name: encerradaAntes
+    from: contasEncerradasAntes
+    compute:
+      - as: contaEncerradaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaAntes]
+      measures:
+        - {as: encerradaAntesDoMes, fn: sum, of: marca}
+
+  # As encerradas dentro do mês: levam a data de encerramento (MS1107). Uma conta
+  # encerrada depois do fim do mês estava aberta nele e vai sem a data.
+  - name: contasEncerradasNoMes
+    description: As contas dos titulares da parte encerradas dentro do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+      - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, asset_code]
+
+  - name: encerradaNoMes
+    from: contasEncerradasNoMes
+    compute:
+      - as: contaEncerradaNoMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaNoMes]
+      measures:
+        - {as: encerradaNoMes, fn: sum, of: marca}
+
+  # O instrumento de cada conta (um por conta no Midaz): número, abertura e tipo.
+  - name: instrumentos
+    description: O instrumento de cada conta dos titulares da parte — número, abertura e tipo da conta.
+    dataSource: plugin_crm
+    table: aliases
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: deleted_at, operator: isNull}
+    select: [account_id, banking_details.account, banking_details.opening_date, regulatory_fields.account_type]
+
+  # ---------------------------------------------------------------------------
+  # As partes relacionadas das contas da parte (cotitulares, procuradores,
+  # representantes) vigentes no mês: começaram até o fim dele e não terminaram antes
+  # do início. Servem ao número de titulares e ao aviso das pessoas sem cadastro.
+  # ---------------------------------------------------------------------------
+  - name: partesDasContas
+    description: As partes relacionadas dos instrumentos das contas da parte, iniciadas até o fim do mês.
+    dataSource: plugin_crm
+    table: aliases
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.start_date, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [account_id, document, related_parties._id, related_parties.document, related_parties.role]
+
+  - name: partesEncerradas
+    description: As partes relacionadas das contas da parte cujo vínculo terminou antes do mês.
+    dataSource: plugin_crm
+    table: aliases
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.end_date, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [related_parties._id, related_parties.role]
+
+  - name: vinculoEncerrado
+    from: partesEncerradas
+    compute:
+      - as: parteEncerrada
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties._id}}, otherwise: {column: related_parties._id}}
+      - as: marca
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [parteEncerrada]
+      measures:
+        - {as: vinculoEncerradoAntes, fn: sum, of: marca}
+
+  # O par (conta, documento do titular): a parte com o documento do próprio titular
+  # da conta não é outra pessoa. `document` do instrumento é o do titular da conta.
+  - name: titularDoInstrumento
+    from: partesDasContas
+    compute:
+      - as: contaDoTitular
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: {column: account_id}}
+      - as: documentoDoTitular
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: document}}, otherwise: {column: document}}
+      - as: marca
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoTitular, documentoDoTitular]
+      measures:
+        - {as: parteEhOTitular, fn: sum, of: marca}
+
+  # Cada parte vigente que não é o próprio titular da conta.
+  - name: parteAtiva
+    from: partesDasContas
+    compute:
+      - as: contaDaParte
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: {column: account_id}}
+      - as: uma
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {constant: "1"}}, otherwise: {constant: "1"}}
+    join:
+      - query: vinculoEncerrado
+        match: {related_parties._id: parteEncerrada}
+      - query: titularDoInstrumento
+        match: {account_id: contaDoTitular, related_parties.document: documentoDoTitular}
+    filters:
+      - {field: vinculoEncerradoAntes, operator: isNull}
+      - {field: parteEhOTitular, operator: isNull}
+
+  # ---------------------------------------------------------------------------
+  # O número de titulares da conta (NoTitulares, 1 a 99): o titular mais os
+  # cotitulares (PRIMARY_HOLDER) vigentes, cada documento uma vez.
+  # ---------------------------------------------------------------------------
+  - name: cotitularAtivo
+    from: parteAtiva
+    filters:
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+    aggregate:
+      groupBy: [contaDaParte, related_parties.document]
+      measures:
+        - {as: vezes, fn: sum, of: uma}
+
+  - name: cotitularMarcado
+    from: cotitularAtivo
+    compute:
+      - as: cotitular
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+
+  # Toda conta da parte, com uma linha por cotitular (ou uma, sem cotitular).
+  - name: contaComCotitulares
+    from: contas
+    join:
+      - query: cotitularMarcado
+        match: {id: contaDaParte}
+
+  - name: contagemTitulares
+    from: contaComCotitulares
+    compute:
+      - as: contaContada
+        case: {column: cotitular, when: {"1": {column: id}}, otherwise: {column: id}}
+      - as: peso
+        case: {column: cotitular, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+    aggregate:
+      groupBy: [contaContada]
+      measures:
+        - {as: cotitulares, fn: sum, of: peso}
+
+  # ---------------------------------------------------------------------------
+  # A conta na entrega do titular.
+  # ---------------------------------------------------------------------------
+  # As contas que o mês lê: as da parte menos as encerradas antes do mês.
+  - name: contaAberta
+    from: contas
+    join:
+      - query: encerradaAntes
+        match: {id: contaEncerradaAntes}
+    filters:
+      - {field: encerradaAntesDoMes, operator: isNull}
+
+  - name: contaTitularBase
+    from: contaAberta
+    join:
+      - query: titulares
+        match: {holder_id: _id}
+        type: inner
+      - query: instrumentos
+        match: {id: account_id}
+      - query: encerradaNoMes
+        match: {id: contaEncerradaNoMes}
+      - query: contagemTitulares
+        match: {id: contaContada}
+
+  - name: contaTitular
+    from: contaTitularBase
+    compute:
+      # O subtipo da conta (tabela de Subtipos de Conta da Receita), pelo tipo do
+      # instrumento no Midaz. Padrão da Lerian (D6): toda conta de cliente é 105,
+      # conta de pagamento pré-paga. Troque o código do tipo que, na sua instituição,
+      # for outro: 107 para moeda eletrônica (e então o tpNumConta abaixo é OECD606),
+      # 106 para pós-paga. 101 (corrente) e 102 (poupança) a v1 não aceita.
+      - as: subTpConta
+        case:
+          column: regulatory_fields.account_type
+          when:
+            PAYMENT: {constant: "105"}
+            DEPOSIT: {constant: "105"}
+            SAVINGS: {constant: "105"}
+            INVESTMENT: {constant: "105"}
+            OTHER_FINANCIAL_INVESTMENTS: {constant: "105"}
+            NON_RESIDENT: {constant: "105"}
+          otherwise: {constant: "105"}
+      # O tipo do número da conta pelo mesmo tipo do instrumento: OECD602 em todo
+      # subtipo, OECD606 só no tipo que você mapear para 107 (o contrato confere o
+      # par, regra tipo-do-numero-pelo-subtipo).
+      - as: tpNumConta
+        case:
+          column: regulatory_fields.account_type
+          when:
+            PAYMENT: {constant: OECD602}
+            DEPOSIT: {constant: OECD602}
+            SAVINGS: {constant: OECD602}
+            INVESTMENT: {constant: OECD602}
+            OTHER_FINANCIAL_INVESTMENTS: {constant: OECD602}
+            NON_RESIDENT: {constant: OECD602}
+          otherwise: {constant: OECD602}
+      # A data de encerramento só na conta encerrada dentro do mês.
+      - as: dtEncerramento
+        case: {column: encerradaNoMes, when: {"1": {column: closed_at}}, otherwise: {column: encerradaNoMes}}
+      # O titular mais os cotitulares vigentes. Acima de 98 cotitulares a geração é
+      # recusada: o XSD aceita até 99 titulares.
+      - as: noTitulares
+        case:
+          column: cotitulares
+          when: {
+            "0": {constant: "1"}, "1": {constant: "2"}, "2": {constant: "3"}, "3": {constant: "4"}, "4": {constant: "5"}, "5": {constant: "6"},
+            "6": {constant: "7"}, "7": {constant: "8"}, "8": {constant: "9"}, "9": {constant: "10"}, "10": {constant: "11"}, "11": {constant: "12"},
+            "12": {constant: "13"}, "13": {constant: "14"}, "14": {constant: "15"}, "15": {constant: "16"}, "16": {constant: "17"}, "17": {constant: "18"},
+            "18": {constant: "19"}, "19": {constant: "20"}, "20": {constant: "21"}, "21": {constant: "22"}, "22": {constant: "23"}, "23": {constant: "24"},
+            "24": {constant: "25"}, "25": {constant: "26"}, "26": {constant: "27"}, "27": {constant: "28"}, "28": {constant: "29"}, "29": {constant: "30"},
+            "30": {constant: "31"}, "31": {constant: "32"}, "32": {constant: "33"}, "33": {constant: "34"}, "34": {constant: "35"}, "35": {constant: "36"},
+            "36": {constant: "37"}, "37": {constant: "38"}, "38": {constant: "39"}, "39": {constant: "40"}, "40": {constant: "41"}, "41": {constant: "42"},
+            "42": {constant: "43"}, "43": {constant: "44"}, "44": {constant: "45"}, "45": {constant: "46"}, "46": {constant: "47"}, "47": {constant: "48"},
+            "48": {constant: "49"}, "49": {constant: "50"}, "50": {constant: "51"}, "51": {constant: "52"}, "52": {constant: "53"}, "53": {constant: "54"},
+            "54": {constant: "55"}, "55": {constant: "56"}, "56": {constant: "57"}, "57": {constant: "58"}, "58": {constant: "59"}, "59": {constant: "60"},
+            "60": {constant: "61"}, "61": {constant: "62"}, "62": {constant: "63"}, "63": {constant: "64"}, "64": {constant: "65"}, "65": {constant: "66"},
+            "66": {constant: "67"}, "67": {constant: "68"}, "68": {constant: "69"}, "69": {constant: "70"}, "70": {constant: "71"}, "71": {constant: "72"},
+            "72": {constant: "73"}, "73": {constant: "74"}, "74": {constant: "75"}, "75": {constant: "76"}, "76": {constant: "77"}, "77": {constant: "78"},
+            "78": {constant: "79"}, "79": {constant: "80"}, "80": {constant: "81"}, "81": {constant: "82"}, "82": {constant: "83"}, "83": {constant: "84"},
+            "84": {constant: "85"}, "85": {constant: "86"}, "86": {constant: "87"}, "87": {constant: "88"}, "88": {constant: "89"}, "89": {constant: "90"},
+            "90": {constant: "91"}, "91": {constant: "92"}, "92": {constant: "93"}, "93": {constant: "94"}, "94": {constant: "95"}, "95": {constant: "96"},
+            "96": {constant: "97"}, "97": {constant: "98"}, "98": {constant: "99"}
+          }
+          otherwise: refuse
+
+  # ---------------------------------------------------------------------------
+  # Os avisos desta metade.
+  # ---------------------------------------------------------------------------
+  # Contas de cliente sem titular. "De cliente" é o tipo de conta que a SUA
+  # instituição usa para conta de cliente no Midaz — o tipo é seu, não do Midaz.
+  # O exemplo lista os tipos da homologação; troque pelos seus. Lida inteira (são
+  # poucas: só as sem titular).
+  - name: contasSemTitular
+    description: As contas de cliente em BRL, abertas, sem titular.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+      - {field: closed_at, operator: isNull}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+      - {field: type, operator: in, values: [deposit, conta_pre_paga, passivo]}
+    select: [id, alias]
+
+  # O documento de todo titular do CRM, para achar a pessoa ligada sem cadastro. Lida
+  # inteira: a pessoa ligada pode ser titular em outra parte da geração, e o
+  # documento, cifrado, não estreita leitura.
+  - name: cadastros
+    description: O documento de cada cadastro de titular do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: deleted_at, operator: isNull}
+    select: [document, type]
+
+  - name: cadastroPorDocumento
+    from: cadastros
+    compute:
+      - as: documentoCadastrado
+        case: {column: type, when: {NATURAL_PERSON: {column: document}}, otherwise: {column: document}}
+      - as: marca
+        case: {column: type, when: {NATURAL_PERSON: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoCadastrado]
+      measures:
+        - {as: temCadastro, fn: sum, of: marca}
+
+  # As contas que o mês lê, com o apelido, para o aviso nomear. Lidas de
+  # `contaAberta`, não de `contaTitularBase`: um conjunto de aviso não lê a consulta
+  # cortada em partes (`titulares`), que só a entrega de cada parte leva.
+  - name: contaNoEscopo
+    from: contaAberta
+    compute:
+      - as: contaEscopo
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: apelidoEscopo
+        case: {column: asset_code, when: {BRL: {column: alias}}, otherwise: {column: alias}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEscopo, apelidoEscopo]
+      measures:
+        - {as: noEscopo, fn: sum, of: marca}
+
+  - name: vinculadoSemCadastro
+    from: parteAtiva
+    join:
+      - query: contaNoEscopo
+        match: {account_id: contaEscopo}
+        type: inner
+      - query: cadastroPorDocumento
+        match: {related_parties.document: documentoCadastrado}
+    filters:
+      - {field: temCadastro, operator: isNull}
+
+datasets:
+  declarado:
+    from:
+      query: titulares
+    # As partes da geração são cortadas pelo _id do cadastro (texto puro, nunca o
+    # documento cifrado). Os dois cadastros de um mesmo documento caem na mesma parte.
+    partition: {column: _id}
+    fields:
+      # Para onde o cliente envia: 2 enquanto testa na produção restrita, 1 em produção.
+      tpAmb:
+        from: manual
+        pendingReason: "o ambiente de destino: 1 produção, 2 produção restrita (testes)"
+      # O Reporter é o gerador que a instituição opera no dia a dia, então a referência
+      # diz 1 (aplicativo da empresa), como na Abertura e no Fechamento.
+      aplicEmi:
+        from: constant
+        value: "1"
+      verAplic:
+        from: constant
+        value: Lerian Reporter
+      # O CNPJ da instituição declarante. O cadastro de titulares não o tem, e a
+      # organização do Midaz não se junta a ele numa leitura em partes: o cliente o
+      # digita uma vez, e o Reporter confere que é o da instituição da entrega.
+      cnpjDeclarante:
+        from: manual
+        pendingReason: "o CNPJ da instituição declarante, 14 posições, sem máscara (o mesmo da organização no Midaz)"
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: document}
+      # A declaração própria do CRS (CRS901 tem, CRS902 não tem). O Midaz não guarda a
+      # resposta e escolher é declarar (D6): sem valor até você preencher.
+      inDeclaracaoPropriaCRS:
+        from: manual
+        pendingReason: "se as pessoas declaradas têm declaração própria do CRS: CRS901 tem, CRS902 não tem"
+      nome: {from: query, column: name}
+      dataNasc: {from: query, column: natural_person.birth_date}
+      # O endereço principal do cadastro. O contrato tem um campo só, livre; o
+      # logradouro vai como está (ponha número e complemento nele). Cadastro sem
+      # endereço recusa a entrega daquele declarado (MS1109).
+      enderecoLivre: {from: query, column: addresses.primary.line_1}
+      # A v1 declara residentes no Brasil (D7).
+      paisEndereco:
+        from: constant
+        value: BR
+
+  conta:
+    from:
+      query: contaTitular
+    parentMatch: {tpNI: tpNI, NI: document}
+    fields:
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: document}
+      titularNI: {from: query, column: document}
+      titularTpNI: {from: query, column: tpNI}
+      tpConta:
+        from: constant
+        value: "1"
+      subTpConta: {from: query, column: subTpConta}
+      tpNumConta: {from: query, column: tpNumConta}
+      numConta: {from: query, column: banking_details.account}
+      dtAberturaConta: {from: query, column: banking_details.opening_date}
+      # Presencial (1) ou virtual (2): o Midaz não guarda. A sugestão da Lerian para
+      # IP, SCD e SCFI é 2 (D6). Um valor vale para todas as contas.
+      formaAberturaConta:
+        from: manual
+        pendingReason: "como as contas foram abertas: 1 presencial, 2 virtual (a sugestão é 2)"
+      # O celular e o MAC address da abertura (MS1222, a partir de 01/01/2027) o Midaz
+      # não guarda; aponte aqui o campo em que a sua instituição os guarda.
+      # Esta metade do mapeamento declara só a relação de titular (ver o cabeçalho).
+      tpRelacaoDeclarado:
+        from: constant
+        value: "1"
+      noTitulares: {from: query, column: noTitulares}
+      dtEncerramentoConta: {from: query, column: dtEncerramento}
+      # PROVISÓRIO ATÉ A TAREFA 4.2.5: os totais do mês.
+      totCreditos:
+        from: constant
+        value: "0"
+      totDebitos:
+        from: constant
+        value: "0"
+      totCreditosMesmaTitularidade:
+        from: constant
+        value: "0"
+      totDebitosMesmaTitularidade:
+        from: constant
+        value: "0"
+
+  # Uma linha por conta, 999 com 0,00 (D6).
+  pgtosAcum:
+    from:
+      query: contaTitular
+    parentMatch: {tpNI: tpNI, NI: document, numConta: banking_details.account}
+    fields:
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: document}
+      numConta: {from: query, column: banking_details.account}
+      tpPgto:
+        from: constant
+        value: "999"
+      totPgtosAcum:
+        from: constant
+        value: "0"
+
+  # PROVISÓRIO ATÉ A TAREFA 4.2.5.
+  limiteMensal:
+    emptyReason: "provisório: a soma do limite por titular e mês do semestre chega com a metade da movimentação do mapeamento (tarefa 4.2.5)"
+
+  contaSemTitular:
+    from:
+      query: contasSemTitular
+    fields:
+      conta: {from: query, column: id}
+      alias: {from: query, column: alias}
+
+  vinculadoSemCadastro:
+    from:
+      query: vinculadoSemCadastro
+    fields:
+      parte: {from: query, column: related_parties._id}
+      conta: {from: query, column: apelidoEscopo}
+
+  # PROVISÓRIO ATÉ A TAREFA 4.2.5.
+  estornoMesAnterior:
+    emptyReason: "provisório: os estornos de lançamentos de meses anteriores chegam com a metade da movimentação do mapeamento (tarefa 4.2.5)"
