@@ -495,6 +495,13 @@ template num trecho que um mutante cita: o mutante muda junto, aqui.
 | `a-saldo-e-contraparte` | **Sintético.** EXTRATO: saldo devedor no cheque especial (`1250 D`), saldo devedor abaixo de meio centavo (`000 C`), exatamente meio centavo (`001 D`), bloqueado somado ao disponível, saldo que o ponto flutuante não representa (0,29 ⇒ `029`), códigos 223, 125, 259, 133 e 105, a sessão de uma transação com a tarifa. ORIGEM-DESTINO: contraparte de um Pix do Banco do Brasil (ISPB `00000000` ⇒ `001`), TED sem ISPB (`999`), perna interna com o titular, tarifa com a própria instituição e a linha sem contraparte; o campo 2 é o campo 1 do EXTRATO |
 | `b-cheque-especial` | **Sintético.** O Midaz grava a parte coberta pelo disponível numa operação e a parte tirada (ou paga) do cheque especial em outra, na chave `overdraft`: Pix recebido que paga 70 de dívida (70 + 30), Pix enviado de 100 com 30 disponíveis (30 + 70) e a tarifa da mesma transação toda no cheque especial (0,00 + 1,00). EXTRATO com as duas linhas de cada operação, na mesma sessão, o saldo da linha `overdraft` = menos a dívida (`7000 D`, `7100 D`); ORIGEM-DESTINO com a contraparte do Pix nas duas linhas (Bradesco `237`, Banco do Brasil `001`, CNPJ alfanumérico) e a tarifa com a instituição; CONTAS com saldo devedor no início e no fim (`7000`, `7100`) |
 
+A família `efinanceira/` usa a mesma forma para um evento da e-Financeira: o gabarito é o
+XML de uma entrega (UTF-8, LF), comparado byte a byte do mesmo jeito.
+
+| Cenário | O que cobre |
+|---|---|
+| `efinanceira/movopfin-amostra` | **Sintético.** Uma entrega filha do evtMovOpFin de dezembro de 2026, as linhas como a geração do mês as entrega depois das regras (`keepWhen`, `setUnless`): um declarado (CPF) com uma conta em `contaTitular` (totais, mesma titularidade, saldo negativo `-150,75`) e uma em `contaVinculado` (representante legal da conta de um CNPJ: subtipo `107` com `OECD606`, abertura presencial com celular, encerrada no mês, totais `0,00` abaixo do limite e saldo positivo); o endereço montado das partes. 15 mutantes: o mês com hífen, opcionais omitidos, partes do endereço trocadas, totais trocados entre si, o saldo sem sinal, a relação da pessoa ligada, o número de titulares e o pagamento lidos do conjunto errado. O gabarito passa no XSD sem a assinatura (comando em `br/rfb/efinanceira-mov-op-fin/schema/README.md`) |
+
 O teste que roda os cenários fica no Reporter (o motor) e lê
 `tools/homologation/*/*/scenario.json` a partir da raiz do catálogo em
 `REGULATORY_CATALOG_HOMOLOGATION_DIR`. Um gabarito novo é escrito à mão a partir das
