@@ -17,6 +17,10 @@
 # e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo são da
 # borda que envia o arquivo à Receita, não do Reporter (ver knownGaps e o manual).
 #
+# PRECISA DO REPORTER COM RESULTADOS: `filing.eventId` (o resultado da Receita
+# importado pelo id do evento) e o recibo guardado, que a retificação deixada em
+# branco toma. Um Reporter anterior recusa o contrato (chave desconhecida).
+#
 # O motor confia neste contrato; não há validação XSD em runtime. A homologação do
 # catálogo (tools/homologation) é onde o arquivo gerado é validado contra o XSD.
 
@@ -31,8 +35,8 @@ metadata:
   family: e-financeira   # o agrupamento: os eventos da e-Financeira
   title: e-Financeira — Cadastro do Declarante
   summary: >-
-    Cadastro da instituição declarante na e-Financeira: identificação, endereço, situação no CRS e no FATCA, tipos de entidade e residências fiscais. Primeiro evento da e-Financeira; reenviado como retificação quando o cadastro muda.
-  version: 1.0.0
+    Cadastro da instituição declarante na e-Financeira: identificação, endereço, situação no CRS e no FATCA, tipos de entidade e residências fiscais. Primeiro evento da e-Financeira; reenviado como retificação quando o cadastro muda, com o recibo do último aceito.
+  version: 1.1.0
   status: draft
   output: xml
   appliesTo:
@@ -58,13 +62,16 @@ parameters:
     description: 1 para o arquivo original, 2 para retificação espontânea, 3 para retificação a pedido.
 
   # O recibo do evento que a retificação substitui (A II p.5). Quem transmite é a
-  # borda que envia o arquivo, então o Reporter nunca vê a resposta da Receita: a
-  # pessoa digita o recibo ao gerar a retificação. O formato é o do XSD.
+  # borda que envia o arquivo; o Reporter conhece o recibo quando o resultado da
+  # Receita é importado (pelo id do evento, filing.eventId). Na retificação, a
+  # pessoa digita o recibo, ou o deixa em branco e o Reporter toma o da última
+  # entrega aceita (recusa com RPT-0270 quando não há: nada aceito, o resultado
+  # ainda não importado, ou a última excluída). O formato é o do XSD.
   - name: nrRecibo
     type: string
     required: false
     pattern: '[0-9]{1,18}-[0-9]{2}-[0-9]{3}-[0-9]{4}-[0-9]{1,18}'
-    description: Recibo de entrega do evento que esta retificação substitui.
+    description: Recibo de entrega do evento que esta retificação substitui; em branco, o da última entrega aceita.
 
 # ---------------------------------------------------------------------------
 # A entrega e a remessa.
@@ -77,7 +84,11 @@ parameters:
 # A retificação nomeia o que retifica (`reference: nrRecibo`): exigida na
 # retificação, recusada na original. Com a referência, a retificação não precisa
 # de uma original aprovada no Reporter — a original pode ter sido enviada por outra
-# ferramenta; é a Receita, que tem o recibo, quem o confere.
+# ferramenta; é a Receita, que tem o recibo, quem o confere. Deixada em branco, a
+# retificação toma o recibo da última entrega aceita (o resultado importado).
+#
+# `eventId` — o id do evento é ID + o número gerado no declarante; o resultado da
+# Receita (recibo ou recusa) é importado por ele.
 # ---------------------------------------------------------------------------
 filing:
   period: []
@@ -86,6 +97,9 @@ filing:
     original: "1"
     replacement: ["2", "3"]
     reference: nrRecibo
+  eventId:
+    field: declarante.eventId
+    prefix: "ID"
 
 datasets:
   - name: declarante
@@ -441,7 +455,7 @@ rules:
 knownGaps:
   - id: assinatura-e-transmissao
     description: >-
-      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. Pela mesma razão o Reporter não vê o recibo que a Receita devolve — a pessoa o digita ao gerar uma retificação.
+      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. O recibo que a Receita devolve, o Reporter conhece quando o resultado é importado (pelo id do evento); sem a importação, a pessoa o digita ao gerar uma retificação.
   - id: giin-obrigatorio-pelo-historico
     description: >-
       O GIIN passa a ser obrigatório quando a declarante já enviou movimentação reportável aos EUA (REGRA_OBRIGATORIO_GIIN). Isso depende do histórico na Receita, que o Reporter não vê; o contrato confere só o formato quando o GIIN vem.
@@ -456,4 +470,4 @@ knownGaps:
       A razão social deve ser idêntica à do Cadastro CNPJ (A II p.10). O Reporter não consulta o Cadastro CNPJ: o nome vem da base do cliente, e conferir que ele bate é da fonte.
   - id: retificacao-do-ultimo-recibo
     description: >-
-      A retificação deve citar o recibo do ÚLTIMO evento aceito (REGRA_OBRIGATORIO_NR_ULTIMO_RECIBO). O contrato confere só o formato do recibo digitado; qual é o último é a Receita quem sabe.
+      A retificação deve citar o recibo do ÚLTIMO evento aceito (REGRA_OBRIGATORIO_NR_ULTIMO_RECIBO). Deixado em branco, o Reporter toma o recibo da última entrega aceita entre as dele, cujo resultado foi importado; um cadastro aceito depois, enviado por outra ferramenta, ele não vê. Um recibo digitado tem só o formato conferido; qual é o último é a Receita quem sabe.

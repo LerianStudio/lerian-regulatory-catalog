@@ -68,7 +68,7 @@ documents:
     document: evtCadDeclarante
     family: e-financeira
     title: e-Financeira — Cadastro do Declarante
-    version: 1.0.0
+    version: 1.1.0
     status: draft
     periodicity: eventual
     appliesTo:
@@ -76,7 +76,8 @@ documents:
     summary: >-
       Cadastro da instituição declarante na e-Financeira: identificação, endereço,
       situação no CRS e no FATCA, tipos de entidade e residências fiscais. Primeiro
-      evento da e-Financeira; reenviado como retificação quando o cadastro muda.
+      evento da e-Financeira; reenviado como retificação quando o cadastro muda, com o
+      recibo do último aceito.
 
   - id: br.rfb.efinanceira-abertura
     path: br/rfb/efinanceira-abertura
@@ -85,7 +86,7 @@ documents:
     document: evtAberturaeFinanceira
     family: e-financeira
     title: e-Financeira — Abertura
-    version: 1.0.1
+    version: 1.1.0
     status: draft
     periodicity: semiannual
     appliesTo:
@@ -94,7 +95,7 @@ documents:
       Abertura da e-Financeira de um semestre: as datas do período, o responsável
       pelas requisições de movimentação financeira (RMF), os responsáveis pela
       e-Financeira e o representante legal. Uma abertura original por semestre;
-      reenviada como retificação quando muda.
+      reenviada como retificação quando muda, com o recibo da última aceita.
 
   - id: br.rfb.efinanceira-mov-op-fin
     path: br/rfb/efinanceira-mov-op-fin

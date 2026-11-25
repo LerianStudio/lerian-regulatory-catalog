@@ -34,8 +34,10 @@
 # e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo são da
 # borda que envia o arquivo à Receita, não do Reporter (ver knownGaps e o manual).
 #
-# PRECISA DO REPORTER COM PERÍODOS E LINHAS À MÃO: `span`, `within`, `notBefore` e
-# `system.periods` nos parâmetros e `rows` no binding. Um Reporter anterior recusa o
+# PRECISA DO REPORTER COM PERÍODOS, LINHAS À MÃO E RESULTADOS: `span`, `within`,
+# `notBefore` e `system.periods` nos parâmetros, `rows` no binding,
+# `filing.eventId` (o resultado da Receita importado pelo id do evento) e o recibo
+# guardado, que a retificação deixada em branco toma. Um Reporter anterior recusa o
 # contrato (chave desconhecida).
 #
 # O motor confia neste contrato; não há validação XSD em runtime. A homologação do
@@ -52,8 +54,8 @@ metadata:
   family: e-financeira   # o agrupamento: os eventos da e-Financeira
   title: e-Financeira — Abertura
   summary: >-
-    Abertura da e-Financeira de um semestre: as datas do período, o responsável pelas requisições de movimentação financeira (RMF), os responsáveis pela e-Financeira e o representante legal. Uma abertura original por semestre; reenviada como retificação quando muda.
-  version: 1.0.1
+    Abertura da e-Financeira de um semestre: as datas do período, o responsável pelas requisições de movimentação financeira (RMF), os responsáveis pela e-Financeira e o representante legal. Uma abertura original por semestre; reenviada como retificação quando muda, com o recibo da última aceita.
+  version: 1.1.0
   status: draft
   output: xml
   appliesTo:
@@ -109,14 +111,17 @@ parameters:
     description: 1 para o arquivo original, 2 para retificação espontânea.
 
   # O recibo do evento que a retificação substitui (A II p.20, campo 5). Quem
-  # transmite é a borda que envia o arquivo, então o Reporter nunca vê a resposta
-  # da Receita: a pessoa digita o recibo ao gerar a retificação. O formato é o do XSD
-  # (15 a 49 posições, que o próprio padrão garante).
+  # transmite é a borda que envia o arquivo; o Reporter conhece o recibo quando o
+  # resultado da Receita é importado (pelo id do evento, filing.eventId). Na
+  # retificação, a pessoa digita o recibo, ou o deixa em branco e o Reporter toma o
+  # da última entrega aceita do semestre (recusa com RPT-0270 quando não há: nada
+  # aceito, o resultado ainda não importado, ou a última excluída). O formato é o do
+  # XSD (15 a 49 posições, que o próprio padrão garante).
   - name: nrRecibo
     type: string
     required: false
     pattern: '[0-9]{1,18}-[0-9]{2}-[0-9]{3}-[0-9]{4}-[0-9]{1,18}'
-    description: Recibo de entrega da abertura que esta retificação substitui.
+    description: Recibo de entrega da abertura que esta retificação substitui; em branco, o da última entrega aceita do semestre.
 
 # ---------------------------------------------------------------------------
 # A entrega e a remessa.
@@ -130,6 +135,11 @@ parameters:
 # retificação, recusada na original (MS1005, MS1123). Com a referência, a
 # retificação não precisa de uma original aprovada no Reporter — a original pode ter
 # sido enviada por outra ferramenta; é a Receita, que tem o recibo, quem o confere.
+# Deixada em branco, a retificação toma o recibo da última entrega aceita do
+# semestre (o resultado importado).
+#
+# `eventId` — o id do evento é ID + o número gerado no declarante; o resultado da
+# Receita (recibo ou recusa) é importado por ele.
 # ---------------------------------------------------------------------------
 filing:
   period: [semestre]
@@ -138,6 +148,9 @@ filing:
     original: "1"
     replacement: ["2"]
     reference: nrRecibo
+  eventId:
+    field: declarante.eventId
+    prefix: "ID"
 
 datasets:
   - name: declarante
@@ -451,7 +464,7 @@ datasets:
 knownGaps:
   - id: assinatura-e-transmissao
     description: >-
-      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. Pela mesma razão o Reporter não vê o recibo que a Receita devolve — a pessoa o digita ao gerar uma retificação.
+      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. O recibo que a Receita devolve, o Reporter conhece quando o resultado é importado (pelo id do evento); sem a importação, a pessoa o digita ao gerar uma retificação.
   - id: cadastro-do-declarante-ativo
     description: >-
       A abertura só é recebida se houver um evento de cadastro do declarante (evtCadDeclarante) ativo na Receita (REGRA_EXISTE_INFO_DECLARANTE, A II p.28, MS1007). O Reporter não liga um documento a outro nem vê o que foi transmitido: envie o cadastro antes, por este catálogo (br.rfb.efinanceira-cad-declarante) ou por outra ferramenta.
@@ -469,7 +482,7 @@ knownGaps:
       Na retificação, a data inicial só muda dentro do mesmo semestre e se não houver eventos de movimentação ativos fora do novo período (REGRA_ALTERA_DTINI, A II p.28, MS1194 e MS1198), e a data final não pode cortar eventos já enviados com período de apuração posterior a ela (REGRA_VALIDA_FIM_MOVIMENTO, A II p.31, MS1011). O motor prende as datas ao semestre da entrega; que eventos de movimentação já foram enviados, e com que datas, só a Receita sabe. E o Anexo II não fecha a questão: a chave do evento inclui as datas (cnpjDeclarante + dtIni + dtFim, A II p.18), e a retificação tem de trazer a mesma chave do evento retificado (REGRA_MESMO_IDENTIFICADOR, A II p.28, MS1006), enquanto a REGRA_ALTERA_DTINI admite mudar a data inicial. O que a Receita faz com uma retificação que muda uma data não foi conferido.
   - id: retificacao-do-ultimo-recibo
     description: >-
-      A retificação deve citar o recibo do ÚLTIMO evento aceito, ativo, do mesmo tipo e da mesma declarante (REGRA_OBRIGATORIO_NR_ULTIMO_RECIBO e REGRA_VALIDA_NR_RECIBO, A II p.29, MS1004), e com a mesma chave (REGRA_MESMO_IDENTIFICADOR, A II p.28, MS1006). O contrato confere só o formato do recibo digitado; qual é o último, e de que semestre, é a Receita quem sabe.
+      A retificação deve citar o recibo do ÚLTIMO evento aceito, ativo, do mesmo tipo e da mesma declarante (REGRA_OBRIGATORIO_NR_ULTIMO_RECIBO e REGRA_VALIDA_NR_RECIBO, A II p.29, MS1004), e com a mesma chave (REGRA_MESMO_IDENTIFICADOR, A II p.28, MS1006). Deixado em branco, o Reporter toma o recibo da última entrega aceita do semestre entre as dele, cujo resultado foi importado; uma abertura aceita depois, enviada por outra ferramenta, ele não vê. Um recibo digitado tem só o formato conferido; qual é o último, e de que semestre, é a Receita quem sabe.
   - id: digitos-verificadores
     description: >-
       Os dígitos verificadores são conferidos pela Receita: os do CNPJ da declarante e do CNPJ do responsável pela RMF (REGRA_VALIDA_CNPJ, A II p.21 e p.29-30, MS1002), e os do CPF do responsável pela RMF, dos responsáveis pela e-Financeira e do representante legal (REGRA_VALIDA_CPF, A II p.31-32, MS1057). O Reporter não os confere, por princípio: ele confia na origem do dado, a fonte (o Midaz) ou quem digita o valor no mapeamento ou corrige o rascunho, e o contrato confere só o formato que o arquivo exige (as quatorze posições do CNPJ, as onze do CPF). Um dígito errado passa daqui como foi informado e é recusado pela Receita.
@@ -481,7 +494,7 @@ knownGaps:
       O representante legal é opcional no XSD, mas, quando vem, vem com CPF, setor, DDD e número do telefone. O motor ainda não declara "obrigatório quando outro campo vem" (requiredWhen): os campos do grupo são todos opcionais aqui, e o template escreve o grupo quando qualquer um está preenchido. Um grupo preenchido pela metade passa daqui e é recusado pelo XSD na borda. O Anexo II o diz obrigatório (1-1); o XSD, que recusa o arquivo, não.
   - id: abertura-excluida-nao-marcada
     description: >-
-      A Exclusão da e-Financeira (br.rfb.efinanceira-exclusao-efinanceira) só exclui uma abertura enquanto o fechamento do semestre não foi enviado (A II p.60-61); depois do fechamento, nem a abertura nem o fechamento se excluem (MS1083, Anexo VI; Manual de Orientação do Usuário v2.1.2, p.25), e o semestre fechado se corrige pela retificação da abertura, que o reabre, e depois a do fechamento (p.23-24). Uma abertura excluída não se retifica: a Receita recusa a retificação de um recibo que não está mais ativo, e a abertura é enviada de novo como original. O Reporter não fica sabendo da exclusão; até a pessoa marcar como "excluída na Receita" o relatório Final da abertura excluída e cada retificação aprovada dela, a nova original do semestre é recusada (RPT-0197, ou RPT-0203 se ficar uma retificação aprovada sem marca). A marcação exige a versão do Reporter que a traz.
+      A Exclusão da e-Financeira (br.rfb.efinanceira-exclusao-efinanceira) só exclui uma abertura enquanto o fechamento do semestre não foi enviado (A II p.60-61); depois do fechamento, nem a abertura nem o fechamento se excluem (MS1083, Anexo VI; Manual de Orientação do Usuário v2.1.2, p.25), e o semestre fechado se corrige pela retificação da abertura, que o reabre, e depois a do fechamento (p.23-24). Uma abertura excluída não se retifica: a Receita recusa a retificação de um recibo que não está mais ativo, e a abertura é enviada de novo como original. Quando a exclusão é gerada no Reporter a partir da abertura aceita e o aceite dela é importado, a abertura é marcada como excluída sozinha; os eventos de movimento que a Receita exclui junto, não: a pessoa os marca. Uma exclusão enviada por outra ferramenta o Reporter não vê; até a pessoa marcar como "excluída na Receita" o relatório Final da abertura excluída e cada retificação aprovada dela, a nova original do semestre é recusada (RPT-0197, ou RPT-0203 se ficar uma retificação aprovada sem marca).
   - id: ambiente-de-destino
     description: >-
       Só dados reais (tpAmb 1) vão ao ambiente de produção da e-Financeira, que recusa um arquivo com tpAmb 2 (REGRA_VALIDA_TIPO_AMBIENTE, A II p.29, MS1163). O tpAmb é preenchido pelo cliente no mapeamento; o contrato confere só o domínio (1 ou 2), não que ele bate com o ambiente para onde a borda transmite.

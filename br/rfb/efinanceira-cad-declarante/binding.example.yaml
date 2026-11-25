@@ -12,7 +12,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-cad-declarante
-contractVersion: 1.0.0
+contractVersion: 1.1.0
 
 queries:
   - name: declarante
