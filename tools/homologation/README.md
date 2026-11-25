@@ -254,8 +254,11 @@ execução, com ou sem `--bindings`, cada assinatura volta ao binding que tinha 
   id do evento NÃO: a correção re-renderiza as mesmas linhas, e o `generatedIds`
   do relatório continua nomeando o id do arquivo. A geração seguinte tem id maior.
 - **`refused`** — recusa na hora: `{"status": 400, "code": "RPT-0140",
-  "detailContains": [...]}` para o recibo na original, a retificação sem recibo e o
-  recibo fora do formato; `{"status": 409, "code": "RPT-0197"}` para a segunda
+  "detailContains": [...]}` para o recibo na original e o recibo fora do formato;
+  `{"status": 409, "code": "RPT-0270"}` para a retificação sem recibo enquanto o
+  último aprovado da entrega não tem resultado da Receita importado (com um aceite
+  importado, o Reporter preenche o recibo dele e a retificação é gerada; por isso os
+  cenários I e M não importam resultado); `{"status": 409, "code": "RPT-0197"}` para a segunda
   original depois da aprovada; `{"status": 409, "code": "RPT-0203"}` para o
   original depois de uma retificação aprovada sem original no Reporter (cenário K).
 - **`errored`** — as regras do contrato (`municipio-da-uf`,
@@ -342,6 +345,123 @@ ficam em semestres diferentes: o de 2026-06 (com movimento) é o aprovado, e os 
 de domínio e a do indicador de movimento ausente são de 2026-12, onde não há
 original aprovado.
 
+## O lado do Reporter: gerações divididas, resultados da Receita, exclusões e prévia
+
+O gabarito de um cenário da e-Financeira aceita, além das entradas de evento acima,
+as que o `efinanceira_mov.py` roda (importado só quando o gabarito as traz). Antes de
+pedir qualquer coisa ao Reporter, o gabarito inteiro é conferido: todo `of` nomeia uma
+entrada listada ANTES que gera uma entrega (nem `refused`, nem `errored`, nem
+resultado ou prévia), um filho só é nomeado de uma geração dividida e entre os
+`children` dela, as chaves são `tpNI|NI`, `children` e `absent` não se cruzam, e o
+`counts` de um resultado é a soma dos desfechos dos eventos dele.
+
+**A geração dividida** (o documento tem `split` em `EVENT_DOCUMENTS`: a MovOpFin, por
+`anoMesCaixa`). Gerada só pela rota de gerações (`POST
+/v1/regulatory/subscriptions/{id}/generations`, `{parameters, only?}`), esperada até
+`Done` ou `Failed` (`timeout`, 1800 s por padrão):
+
+```json
+{"documentId": "br.rfb.efinanceira-mov-op-fin", "label": "junho",
+ "parameters": {"anoMesCaixa": "2026-06", "indRetificacao": "1"}, "only": ["1|12345678909"],
+ "counts": {"kept": 2, "dropped": 1, "skipped": 0},
+ "skipped": [{"key": "2|12345678000195", "code": "RPT-0270"}],
+ "warnings": [{"id": "conta-sem-titular", "count": 2, "values": ["cc-1", "cc-2"]}],
+ "children": {"1|12345678909": {"elements": {"...": "..."}}},
+ "absent": ["1|98765432100"], "approve": true, "rerun": "skipped"}
+```
+
+- `counts` confere as chaves dadas; `skipped` confere o conjunto (chave, código), sem
+  faltar nem sobrar; `warnings` confere os ids (um aviso a mais falha), e de cada um o
+  `count` e os `values` (em qualquer ordem) quando dados.
+- Os filhos são listados (`GET .../generations/{id}/reports`) e baixados de uma vez no
+  zip (`download?status=draft`, ou `final` da aprovada), lido pelo `index.csv`. Cada
+  filho de `children` é julgado como um evento (`elements` debaixo de `evtMovOpFin`,
+  XSD sem a assinatura, `ID` + 18 dígitos acima dos ids julgados antes na execução,
+  nenhum id repetido entre os filhos, o `eventId` do `index.csv` igual ao do arquivo).
+  Um filho gerado que o gabarito não nomeia é "a mais"; um de `absent` gerado falha; um
+  de `children` que não veio falta. O arquivo de cada filho fica em `--out`.
+- `approve: true`: só com tudo certo, os rascunhos são aprovados em lote (`POST
+  .../generations/{id}/approve`, 200 por pedido, com a `draftVersion` de cada um) e
+  têm de ficar todos `Final`.
+- **Idempotente:** numa execução seguinte, a geração mais nova da assinatura com os
+  mesmos parâmetros (e o mesmo `only`) que está `Done`, com filho `Final` e nenhum
+  `Draft`, é julgada no lugar, sem gerar outra, como o original aprovado de um
+  evento. Com `rerun: "skipped"`, uma geração aprovada (nesta execução ou antes) é
+  pedida de novo, e a nova tem de pular TODA chave da aprovada com `RPT-0197`, sem
+  criar filho.
+- `refused` pede a recusa na própria rota de gerações (`RPT-0258`, `RPT-0259`, ...).
+
+**O resultado da Receita** (`"action": "results"`):
+
+```json
+{"action": "results", "label": "retorno-junho", "form": "return-xml", "lot": "v1_1_0",
+ "events": [{"of": "junho", "child": "1|12345678909", "status": "accepted", "receipt": "1-01-001-2026-1"},
+            {"of": "original", "status": "refused", "code": "MS1047", "message": "...",
+             "occurrences": [{"kind": "error", "code": "MS1047", "message": "...", "location": "/eFinanceira/..."}]},
+            {"eventId": "ID999999999999999999", "status": "accepted", "receipt": "...", "outcome": "unknownEvent"}],
+ "counts": {"accepted": 1, "refused": 1, "unknownEvent": 1}}
+```
+
+- `form`: `return-xml` (`POST /v1/regulatory/results/return-xml`), `csv` (`.../csv`) ou
+  `json` (`/v1/regulatory/results`). Cada evento nomeia o relatório por `of` (o
+  `label`; de uma geração, com `child`) ou traz o `eventId` cru (um id que nenhum
+  relatório tem). `outcome` é o desfecho esperado (`accepted`, `refused`, `conflict`,
+  `unknownEvent`, `notFinal`, `institutionMismatch`, `invalid`, `notAttempted`; por
+  padrão, o `status`).
+- **O id do evento** é escrito como o contrato o casa: `filing.eventId.prefix` do
+  contrato que a assinatura serve (lido em `GET .../subscriptions/{id}/contract`) +
+  o valor sorteado; sem `filing.eventId`, o JSON e o CSV mandam o valor cru (o do
+  `index.csv`). O retorno XML escreve sempre `ID` + valor, como a Receita: sob um
+  contrato sem `filing.eventId` o Reporter não o casa, e o gabarito diz o desfecho.
+- **O retorno XML** é montado pela ferramenta: um `retornoLoteEventosAssincrono`
+  (`lot` `v1_1_0`, o vigente, ou `v1_0_0`) com até 50 eventos por arquivo e até 20
+  arquivos por pedido, cada evento um `retornoEvento` v1_5_0 (aceito: `cdRetorno` 0 e
+  `dadosReciboEntrega/numeroRecibo`; recusado: `cdRetorno` 1 e as ocorrências, `tipo`
+  2 erro e 1 aviso), sem assinatura. ANTES de enviar, cada arquivo passa no XSD do lote
+  e cada `retornoEvento` no XSD dele, ambos sem a assinatura; um que não passa PARA a
+  execução e nada é importado. Os XSDs vêm de `br/rfb/e-financeira/schema/` do
+  `--catalog`. O catálogo guarda só o lote v1_1_0: o v1_0_0 é derivado dele trocando o
+  namespace e voltando o `cnpjDeclarante` a numérico (`[0-9]{14}`), cada troca achada
+  exatamente onde se espera. Os arquivos ficam em `--out`.
+- **O CSV** tem uma linha por ocorrência (`;`, as nove colunas do Reporter); o JSON,
+  até 1 000 resultados por pedido.
+- **A resposta** (`RegulatorResultImport`): `source` (`xml`, `csv`, `api`), `received`,
+  cada contagem, o item de todo evento cujo desfecho não é aceito/recusado/duplicado,
+  e, no XML, os eventos e o declarante de cada arquivo. Depois, cada relatório que
+  recebeu resultado é relido: `regulatorResult` com o status, o recibo (aceito) ou o
+  código e as ocorrências (recusado), e o `source`.
+- **Idempotente:** `counts` é o da PRIMEIRA importação. Antes de importar, o resultado
+  que cada relatório já guarda é lido; o evento cujo resultado é o mesmo que vai
+  (mesmo recibo; mesma recusa, mesmos códigos) é esperado `duplicate`.
+
+**A exclusão pelo relatório excluído** (`"action": "exclusion"`, `documentId` da
+exclusão, `of`/`child` do relatório excluído): `POST
+/v1/regulatory/reports/{id}/exclusion-filing` com a assinatura da exclusão da execução
+(`subscribe: false`: a instituição não a assina e o pedido não nomeia nenhuma), o
+`excludes` do rascunho tem de nomear o relatório e o recibo dele, o arquivo é julgado
+(`elements`) e, com `approve`, aprovado. Com `result` (`{form, receipt, lot?}`) a
+aceitação da exclusão é importada (com o recibo excluído) e o relatório excluído tem
+de ficar com `excludedAt` e `excludedByReportId` igual à exclusão. Numa execução
+seguinte, a exclusão aprovada antes (a que marcou o relatório, ou uma `Final` dele que
+a Receita não recusou) é julgada no lugar. `refused` pede a recusa da rota
+(`RPT-0272`, `RPT-0273`, `RPT-0274`, `RPT-0277`, ...).
+
+**A prévia dos parâmetros derivados** (`"action": "preview"`): `POST
+/v1/regulatory/subscriptions/{id}/derived-parameters` com os `parameters`, sem criar
+nada. `derivedParameters: [{name, derived?, used?, basis?, counted?, overridden?,
+fromReportId?, noteContains?}]` confere os nomes (sem faltar nem sobrar) e cada campo
+dado; `warnings`, como na geração.
+
+**Assinatura do XSD.** `relaxed_schema` tira o import do XMLDSig e o `ds:Signature`
+onde quer que o import aponte (`../../Comum/` nos eventos, `../comum/` nos retornos);
+`resolved_schema` mantém a assinatura e aponta o import para o
+`xmldsig-core-schema.xsd` da pasta do XSD, para conferir um retorno que a Receita
+assinou (um arquivo que traz `xmldsig#` é conferido assim).
+
+Os testes (`test_homologate.py`) rodam estes fluxos contra um Reporter falso. Os que
+precisam dos XSDs do retorno leem o catálogo de `HOMOLOGATION_CATALOG` (por padrão,
+este checkout) e são pulados, dizendo por quê, sem eles ou sem `xmllint`.
+
 **Autenticação.** O script não manda token ao Reporter. Com a autenticação do Reporter ligada,
 a aprovação exige o token de uma **pessoa** (`RPT-0201` para um token de aplicação);
 a homologação roda contra um Reporter sem autenticação.
@@ -381,6 +501,17 @@ O teste que roda os cenários fica no Reporter (o motor) e lê
 linhas e da norma, nunca copiado da saída do motor.
 
 ## O que esta ferramenta já encontrou
+
+- **Contrato sem `filing.eventId` não casa o retorno da Receita.** Os contratos 1.0.0
+  da e-Financeira não declaram `filing.eventId`: o Reporter casa só o valor sorteado
+  cru, e o retorno da Receita escreve `ID` + valor. Importar por JSON ou CSV com o
+  valor cru funciona; o retorno XML só casa com o `filing.eventId` (`prefix: ID`).
+- **Uma cópia de contrato perdida trava a importação.** O Reporter lê, a cada
+  importação, o contrato de TODA assinatura do tenant, ativa ou não; uma assinatura
+  inativa cuja versão não está materializada (no stack local, duas da abertura 1.0.2)
+  torna o documento ilegível, e todo id que não casa um relatório de outro documento
+  fica `not_attempted` (falha fechado, como documentado). Até readotar ou remover a
+  assinatura, nenhum resultado de abertura importa nesse tenant.
 
 - **O Midaz não grava status na operação.** Os bindings filtravam
   `status = APPROVED`, que não casava linha nenhuma: 4010 e 4016 saíam vazios (e o

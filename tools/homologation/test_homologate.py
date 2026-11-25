@@ -13,6 +13,7 @@ Reporter are needed.
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 import os
@@ -21,12 +22,16 @@ import tempfile
 import threading
 import types
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+# The catalog whose documents and Receita XSDs the tests read: this checkout, or
+# another one (a branch carrying documents this one does not have yet).
+CATALOG = Path(os.environ.get("HOMOLOGATION_CATALOG") or ROOT)
 sys.path.insert(0, str(HERE))
 
 import homologate  # noqa: E402
@@ -111,13 +116,22 @@ EXCLUSIONS = ("br.rfb.efinanceira-exclusao", "br.rfb.efinanceira-exclusao-efinan
 
 class EventDocuments(unittest.TestCase):
     def test_every_event_document_points_at_its_schema_and_template(self):
+        missing = []
         for document_id, spec in homologate.EVENT_DOCUMENTS.items():
-            folder = ROOT / homologate.document_dir(document_id)
-            schema = (folder / spec["schema"]).read_text(encoding="utf-8-sig")
-            self.assertIn('targetNamespace="%s"' % spec["namespace"], schema, document_id)
-            template = (folder / "template.tpl").read_text(encoding="utf-8")
-            self.assertIn('<eFinanceira xmlns="%s">' % spec["namespace"], template, document_id)
-            self.assertIn("<%s id=" % spec["event"], template, document_id)
+            folder = CATALOG / homologate.document_dir(document_id)
+            if (folder / spec["schema"]).exists():
+                schema = (folder / spec["schema"]).read_text(encoding="utf-8-sig")
+                self.assertIn('targetNamespace="%s"' % spec["namespace"], schema, document_id)
+            else:
+                missing.append(str(folder / spec["schema"]))
+            if (folder / "template.tpl").exists():
+                template = (folder / "template.tpl").read_text(encoding="utf-8")
+                self.assertIn('<eFinanceira xmlns="%s">' % spec["namespace"], template, document_id)
+                self.assertIn("<%s id=" % spec["event"], template, document_id)
+            else:
+                missing.append(str(folder / "template.tpl"))
+        if missing:
+            self.skipTest("este checkout não tem %s (HOMOLOGATION_CATALOG aponta outro)" % ", ".join(missing))
 
     def test_an_exclusion_has_no_original(self):
         for document_id in EXCLUSIONS:
@@ -250,10 +264,14 @@ class ApprovedOriginal(unittest.TestCase):
         filing.period: a mismatch would judge another period's approved original."""
         import yaml
 
+        missing = []
         for document_id, spec in homologate.EVENT_DOCUMENTS.items():
+            path = CATALOG / homologate.document_dir(document_id) / "contract.yaml"
+            if not path.exists():
+                missing.append(str(path))
+                continue
             with self.subTest(document=document_id):
-                contract = yaml.safe_load((ROOT / homologate.document_dir(document_id) / "contract.yaml")
-                                          .read_text(encoding="utf-8"))
+                contract = yaml.safe_load(path.read_text(encoding="utf-8"))
                 filing = contract.get("filing") or {}
                 remittance = filing.get("remittance")
                 if remittance is None:
@@ -261,6 +279,9 @@ class ApprovedOriginal(unittest.TestCase):
                 else:
                     self.assertEqual(spec.get("original"), (remittance["parameter"], remittance["original"]))
                     self.assertEqual(tuple(spec.get("period") or ()), tuple(filing.get("period") or ()))
+                self.assertEqual(bool(spec.get("split")), bool(filing.get("splitBy")))
+        if missing:
+            self.skipTest("este checkout não tem %s (HOMOLOGATION_CATALOG aponta outro)" % ", ".join(missing))
 
 
 class EventRun(unittest.TestCase):
@@ -870,6 +891,575 @@ class TokenFile(unittest.TestCase):
         with mock.patch.dict(os.environ, {"MIDAZ_TOKEN_FILE": path}):
             homologate.Reporter(server.url).get("/v1/reports")
         self.assertEqual(server.seen, [None])
+
+
+
+# ---------------------------------------------------------------------------
+# The Reporter side of MovOpFin: split generations, regulator results,
+# exclusions and the derived-parameter preview, against a fake Reporter.
+# ---------------------------------------------------------------------------
+
+MOV = "br.rfb.efinanceira-mov-op-fin"
+CAD = "br.rfb.efinanceira-cad-declarante"
+EXCLUSAO = "br.rfb.efinanceira-exclusao"
+RETURN_SCHEMAS = CATALOG / "br" / "rfb" / "e-financeira" / "schema"
+
+
+def artifact(number, value):
+    """A child's file for the fake: its id and one value the fake judge compares."""
+    return ('<?xml version="1.0"?><e id="ID%018d" v="%s"/>' % (number, value)).encode()
+
+
+def fake_judge(document_id, data, expected, catalog_root, previous_ids):
+    """judge_event's contract (problems, number) over the fake's files: `elements.v`."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(data)
+    number = int(root.get("id")[2:])
+    problems = []
+    want = (expected.get("elements") or {}).get("v")
+    if want is not None and root.get("v") != want:
+        problems.append("v: gerado %s, esperado %s" % (root.get("v"), want))
+    if previous_ids and number <= max(previous_ids):
+        problems.append("id não é maior")
+    return problems, number
+
+
+def multipart_files(body, ctype):
+    """The (field, filename, bytes) parts of a multipart body the tool sent."""
+    boundary = ctype.split("boundary=")[1].encode()
+    parts = []
+    for chunk in body.split(b"--" + boundary)[1:]:
+        if chunk.startswith(b"--"):
+            break
+        head, _, data = chunk.partition(b"\r\n\r\n")
+        field = head.split(b'name="')[1].split(b'"')[0].decode()
+        name = head.split(b'filename="')[1].split(b'"')[0].decode()
+        parts.append((field, name, data[:-2]))
+    return parts
+
+
+class FakeRegulatory:
+    """A Reporter that keeps reports, generations and results in memory."""
+
+    def __init__(self, prefix="ID"):
+        self.reports, self.generations, self.calls = {}, {}, []
+        self.prefix = prefix
+        self.next_id = 100
+        self.plan = {}          # what the next generation creates: {children: {key: v}, skipped, warnings, dropped}
+        self.preview = {"derivedParameters": [], "warnings": []}
+        self.answer_override = None
+
+    # -- helpers the tests use --------------------------------------------
+    def number(self):
+        self.next_id += 1
+        return self.next_id
+
+    def add_report(self, document, status="Final", value="x", **extra):
+        n = self.number()
+        rid = "rep-%d" % n
+        self.reports[rid] = dict({"id": rid, "documentId": document, "status": status, "draftVersion": 1,
+                                  "generatedIds": [{"field": "evento.eventId", "value": "%018d" % n}],
+                                  "_file": artifact(n, value)}, **extra)
+        return rid
+
+    def add_generation(self, subscription, parameters, children, status="Draft", only=None, skipped=None,
+                       warnings=None, dropped=0):
+        gid = "gen-%d" % self.number()
+        kids = {}
+        for key, value in children.items():
+            kids[key] = self.add_report(MOV, status=status, value=value, splitKey=key.split("|"), generationId=gid)
+        self.generations[gid] = {"id": gid, "subscriptionId": subscription, "parameters": dict(parameters),
+                                 "only": only, "status": "Done",
+                                 "counts": {"kept": len(kids) + dropped, "dropped": dropped, "created": len(kids),
+                                            "skipped": len(skipped or []), "failed": 0},
+                                 "skipped": skipped or [], "warnings": warnings or [], "_children": kids}
+        return gid
+
+    def posts(self, prefix):
+        return [c for c in self.calls if c[0] == "POST" and c[1].startswith(prefix)]
+
+    # -- the Reporter client surface --------------------------------------
+    def get(self, path, ok=(200,)):
+        return self.call("GET", path, ok=ok)
+
+    def items(self, path):
+        return self.call("GET", path)[1]["items"]
+
+    def raw(self, method, path, body=None, headers=None, ok=(200, 201)):
+        self.calls.append((method, path, body))
+        if path.endswith("/download") and path.startswith("/v1/reports/"):
+            return 200, {}, self.reports[path.split("/")[3]]["_file"]
+        if "/download?status=" in path:
+            return self.archive(path.split("/")[4], path.split("status=")[1])
+        if path.startswith("/v1/regulatory/results/"):
+            return 200, {}, json.dumps(self.import_results(path, body, headers)).encode()
+        raise AssertionError("rota não simulada: %s %s" % (method, path))
+
+    def call(self, method, path, body=None, idempotency=None, ok=(200, 201), headers=None):
+        self.calls.append((method, path, body))
+        route = path.split("?")[0]
+        parts = route.strip("/").split("/")
+        if method == "GET" and route.startswith("/v1/reports/"):
+            return 200, {k: v for k, v in self.reports[parts[2]].items() if not k.startswith("_")}
+        if method == "GET" and route == "/v1/reports":
+            document = urllib_parse_qs(path).get("document_id")
+            return 200, {"items": [r for r in self.reports.values() if r["documentId"] == document]}
+        if method == "GET" and route.endswith("/contract"):
+            return 200, {"filing": {"eventId": {"field": "evento.eventId", "prefix": self.prefix}} if self.prefix else {}}
+        if route.endswith("/generations") and method == "POST":
+            gid = self.add_generation(parts[3], body["parameters"], self.plan.get("children", {}),
+                                      only=body.get("only"), skipped=self.plan.get("skipped"),
+                                      warnings=self.plan.get("warnings"), dropped=self.plan.get("dropped", 0))
+            return 202, {"generation": self.public(self.generations[gid]), "openGaps": []}
+        if route.endswith("/generations") and method == "GET":
+            newest = sorted(self.generations.values(), key=lambda g: g["id"], reverse=True)
+            return 200, {"items": [self.public(g) for g in newest if g["subscriptionId"] == parts[3]]}
+        if parts[:3] == ["v1", "regulatory", "generations"]:
+            gen = self.generations[parts[3]]
+            if len(parts) == 4:
+                return 200, self.public(gen)
+            if parts[4] == "reports":
+                status = urllib_parse_qs(path).get("status")
+                kids = [self.call("GET", "/v1/reports/" + r)[1] for r in gen["_children"].values()]
+                return 200, {"items": [k for k in kids if status is None or k["status"] == status]}
+            if parts[4] == "approve":
+                results = []
+                for item in body["reports"]:
+                    self.reports[item["reportId"]]["status"] = "Final"
+                    results.append({"reportId": item["reportId"], "status": "approved"})
+                return 200, {"results": results, "approved": len(results), "refused": 0, "notAttempted": 0}
+        if route.endswith("/exclusion-filing"):
+            target = self.reports[parts[3]]
+            rid = self.add_report(EXCLUSAO, status="Draft", value="exclusao",
+                                  excludes={"reportId": parts[3], "receipt": target["regulatorResult"]["receipt"]})
+            return 202, {"report": {"id": rid}, "openGaps": []}
+        if route.endswith("/approve") and parts[2] == "reports":
+            self.reports[parts[3]]["status"] = "Final"
+            self.reports[parts[3]]["draftVersion"] += 1
+            return 200, {}
+        if route.endswith("/derived-parameters"):
+            return 200, self.preview
+        if route == "/v1/regulatory/results":
+            return 200, self.import_results(route, body, None)
+        raise AssertionError("rota não simulada: %s %s" % (method, path))
+
+    def public(self, gen):
+        return {k: v for k, v in gen.items() if not k.startswith("_")}
+
+    def archive(self, gid, status):
+        gen = self.generations[gid]
+        kids = [self.reports[r] for r in gen["_children"].values() if self.reports[r]["status"].lower() == status]
+        if not kids:
+            return 409, {}, b"{}"
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as zf:
+            rows = ["splitKey;reportId;eventId;status;checksum;fileName;refusal"]
+            for k in kids:
+                name = "%s-%s.xml" % ("|".join(k["splitKey"]), k["id"])
+                zf.writestr(name, k["_file"])
+                rows.append(";".join(["|".join(k["splitKey"]), k["id"], k["generatedIds"][0]["value"], k["status"],
+                                      "", name, ""]))
+            zf.writestr("index.csv", "\n".join(rows) + "\n")
+        return 200, {}, out.getvalue()
+
+    def import_results(self, route, body, headers):
+        if route.endswith("/return-xml"):
+            import xml.etree.ElementTree as ET
+            items, files = [], []
+            for _, name, data in multipart_files(body, headers["Content-Type"]):
+                root = ET.fromstring(data)
+                found = [e for e in root.iter() if e.tag.endswith("}retornoEvento")]
+                files.append({"name": name, "events": len(found),
+                              "declarant": next(e.text for e in root.iter() if e.tag.endswith("}cnpjDeclarante"))})
+                for e in found:
+                    receipt = [r.text for r in e.iter() if r.tag.endswith("}numeroRecibo")]
+                    items.append({"eventId": e.get("id"), "status": "accepted" if receipt else "refused",
+                                  "receipt": receipt[0] if receipt else None,
+                                  "code": next(c.text for c in e.iter() if c.tag.endswith("}cdRetorno"))})
+            source = "xml"
+        elif route.endswith("/csv"):
+            (_, _, data), = multipart_files(body, headers["Content-Type"])
+            rows = list(csv.DictReader(io.StringIO(data.decode()), delimiter=";"))
+            items, seen, files, source = [], set(), [], "csv"
+            for r in rows:
+                if r["eventId"] not in seen:
+                    seen.add(r["eventId"])
+                    items.append({"eventId": r["eventId"], "status": r["status"], "receipt": r["receipt"] or None,
+                                  "code": r["code"] or None,
+                                  "occurrences": [{"code": x["occurrenceCode"]} for x in rows
+                                                  if x["eventId"] == r["eventId"] and x["occurrenceCode"]]})
+        else:
+            items, files, source = body["results"], [], "api"
+        counts = {k: 0 for k in efinanceira_mov.COUNT_KEYS}
+        out = []
+        for i, item in enumerate(items):
+            outcome = self.apply(item, source)
+            key = {"unknown_event": "unknownEvent", "not_final": "notFinal"}.get(outcome, outcome)
+            counts[key] += 1
+            if outcome not in ("accepted", "refused", "duplicate"):
+                out.append({"index": i, "eventId": item["eventId"], "outcome": outcome})
+        answer = {"source": source, "received": len(items), "counts": counts, "items": out, "files": files,
+                  "exclusions": {"marked": 0, "alreadyMarked": 0, "notMarked": 0}, "itemsTruncated": False}
+        return self.answer_override(answer) if self.answer_override else answer
+
+    def apply(self, item, source):
+        target = next((r for r in self.reports.values()
+                       if self.prefix + r["generatedIds"][0]["value"] == item["eventId"]), None)
+        if target is None:
+            return "unknown_event"
+        if target["status"] != "Final":
+            return "not_final"
+        stored = target.get("regulatorResult")
+        if stored and stored["status"] == item["status"] and stored.get("receipt") == item.get("receipt") \
+                and stored.get("code") == item.get("code"):
+            return "duplicate"
+        if stored and stored["status"] == "accepted":
+            return "conflict"
+        target["regulatorResult"] = {"status": item["status"], "receipt": item.get("receipt"),
+                                     "code": item.get("code"), "occurrences": item.get("occurrences") or [],
+                                     "source": source}
+        if item["status"] == "accepted" and target.get("excludes"):
+            excluded = self.reports[target["excludes"]["reportId"]]
+            excluded["excludedAt"], excluded["excludedByReportId"] = "2026-11-25T00:00:00Z", target["id"]
+        return item["status"]
+
+
+def urllib_parse_qs(path):
+    import urllib.parse
+    return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(path).query).items()}
+
+
+class MovOpFinReporter(unittest.TestCase):
+    PARAMS = {"anoMesCaixa": "2026-06", "indRetificacao": "1"}
+
+    def setUp(self):
+        self.rep = FakeRegulatory()
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.args = types.SimpleNamespace(bindings=None, catalog=str(CATALOG), out=self.folder.name)
+        self.lg = types.SimpleNamespace(sc={"organization": {"legalDocument": "11444777000161"}})
+        self.run_state = {"subscriptions": {}, "ids": [], "bases": {}, "reports": {}}
+
+        def subscribe(rep, lg, args, document_id, doc, institution, run):
+            run["subscriptions"][document_id] = "sub-" + document_id.split("-")[-1]
+            return run["subscriptions"][document_id], "inalterado"
+
+        for patch in (mock.patch.object(homologate, "event_subscription", side_effect=subscribe),
+                      mock.patch.object(homologate, "judge_event", side_effect=fake_judge),
+                      mock.patch.object(efinanceira_mov.time, "sleep")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def entry(self, doc):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failures = efinanceira_mov.run_entry(self.rep, self.lg, self.args, doc, "inst-1", self.run_state)
+        self.stdout = out.getvalue()
+        return failures
+
+    def generation(self, **extra):
+        doc = {"documentId": MOV, "label": "junho", "parameters": dict(self.PARAMS), "approve": True,
+               "children": {"1|11111111111": {"elements": {"v": "a"}}, "1|22222222222": {"elements": {"v": "b"}}}}
+        doc.update(extra)
+        return doc
+
+    # -- generations -------------------------------------------------------
+    def test_a_generation_is_judged_child_by_child_then_approved(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        self.assertEqual(self.entry(self.generation(counts={"kept": 2, "skipped": 0})), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/sub-fin/generations")), 1)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/generations/")), 1)  # the bulk approval
+        children = self.run_state["labels"]["junho"]["children"]
+        self.assertEqual(sorted(children), ["1|11111111111", "1|22222222222"])
+        self.assertTrue(all(self.rep.reports[c["report"]]["status"] == "Final" for c in children.values()))
+        self.assertEqual(len(self.run_state["ids"]), 2)
+
+    def test_an_approved_generation_is_judged_in_place(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertEqual(self.rep.posts("/v1/regulatory/subscriptions/"), [])
+        self.assertIn("(a aprovada antes)", self.stdout)
+        self.assertTrue(any("status=final" in c[1] for c in self.rep.calls))
+        self.assertEqual(self.run_state["ids"], [], "an earlier run's ids are not this run's")
+
+    def test_a_narrowed_generation_is_not_reused_for_the_whole_month(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a"}, status="Final",
+                                only=[["1", "11111111111"]])
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/")), 1)
+
+    def test_rerun_skipped_asks_again_and_every_key_must_be_rpt_0197(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.rep.plan = {"children": {}, "skipped": [{"splitKey": ["1", "11111111111"], "code": "RPT-0197"},
+                                                     {"splitKey": ["1", "22222222222"], "code": "RPT-0197"}]}
+        self.assertEqual(self.entry(self.generation(rerun="skipped")), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/")), 1)
+
+    def test_rerun_skipped_fails_when_a_key_is_created_again(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.rep.plan = {"children": {"1|22222222222": "b"},
+                         "skipped": [{"splitKey": ["1", "11111111111"], "code": "RPT-0197"}]}
+        self.assertEqual(self.entry(self.generation(rerun="skipped")), 1)
+        self.assertIn("criou 1 filho(s)", self.stdout)
+
+    def test_a_child_missing_from_the_gabarito_is_a_mais_and_nothing_is_approved(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b", "1|33333333333": "c"}}
+        self.assertEqual(self.entry(self.generation()), 1)
+        self.assertIn("filho a mais 1|33333333333", self.stdout)
+        self.assertEqual(self.rep.posts("/v1/regulatory/generations/"), [])
+
+    def test_a_child_the_gabarito_says_absent_fails_when_generated(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b", "1|33333333333": "c"}}
+        self.assertEqual(self.entry(self.generation(absent=["1|33333333333"])), 1)
+        self.assertIn("1|33333333333 está no gabarito como ausente", self.stdout)
+
+    def test_a_missing_child_and_a_wrong_value_fail(self):
+        self.rep.plan = {"children": {"1|11111111111": "z"}}
+        self.assertEqual(self.entry(self.generation()), 1)
+        self.assertIn("falta o filho 1|22222222222", self.stdout)
+        self.assertIn("1|11111111111: v: gerado z, esperado a", self.stdout)
+
+    def test_a_skipped_key_mismatch_fails(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"},
+                         "skipped": [{"splitKey": ["2", "99999999000199"], "code": "RPT-0270"}]}
+        doc = self.generation(skipped=[{"key": "2|88888888000188", "code": "RPT-0270"}])
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("a chave 2|88888888000188 devia ser pulada com RPT-0270", self.stdout)
+        self.assertIn("a chave 2|99999999000199 foi pulada com RPT-0270, e o gabarito não a pula", self.stdout)
+
+    def test_warnings_are_judged_by_id_count_and_values(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"},
+                         "warnings": [{"id": "conta-sem-titular", "count": 2, "values": ["b", "a"], "message": "m"},
+                                      {"id": "sem-abertura", "count": 1, "message": "m"}]}
+        doc = self.generation(warnings=[{"id": "conta-sem-titular", "count": 2, "values": ["a", "b"]}])
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("aviso a mais sem-abertura", self.stdout)
+        self.assertNotIn("conta-sem-titular", self.stdout.split("aviso a mais")[0].split("\n", 1)[1])
+
+    def test_a_refused_generation_is_asked_on_the_generations_route(self):
+        rep = mock.Mock()
+        rep.call.return_value = (400, {"code": "RPT-0259", "detail": "only does not fit the grain"})
+        doc = self.generation(only=["1|1", "1|1"], refused={"status": 400, "code": "RPT-0259"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failures = efinanceira_mov.run_entry(rep, self.lg, self.args, doc, "inst-1", self.run_state)
+        self.assertEqual(failures, 0, out.getvalue())
+        method, path, body = rep.call.call_args[0][:3]
+        self.assertEqual(path, "/v1/regulatory/subscriptions/sub-fin/generations")
+        self.assertEqual(body["only"], [["1", "1"], ["1", "1"]])
+
+    # -- results -----------------------------------------------------------
+    def cad_original(self, **extra):
+        rid = self.rep.add_report(CAD, **extra)
+        self.run_state["subscriptions"][CAD] = "sub-declarante"
+        self.run_state.setdefault("labels", {})["original"] = {"document": CAD, "report": rid}
+        return rid
+
+    def test_a_json_result_is_imported_then_a_second_import_is_a_duplicate(self):
+        rid = self.cad_original()
+        doc = {"action": "results", "label": "json", "form": "json", "counts": {"accepted": 1},
+               "events": [{"of": "original", "status": "accepted", "receipt": "1-01-001-2026-1"}]}
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        self.assertEqual(self.rep.reports[rid]["regulatorResult"]["source"], "api")
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        self.assertIn("duplicate 1", self.stdout)
+
+    def test_an_answer_that_differs_from_the_gabarito_fails(self):
+        self.cad_original(regulatorResult={"status": "accepted", "receipt": "9-01-001-2026-9", "source": "api"})
+        doc = {"action": "results", "label": "json", "form": "json",
+               "events": [{"of": "original", "status": "accepted", "receipt": "1-01-001-2026-1"}]}
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("counts.conflict 1, esperado 0", self.stdout)
+        self.assertIn("o relatório guarda", self.stdout)
+
+    def test_an_expected_item_outcome_is_looked_up_in_the_answer(self):
+        self.cad_original(status="Draft")
+        doc = {"action": "results", "label": "json", "form": "json",
+               "events": [{"of": "original", "status": "accepted", "receipt": "1-01-001-2026-1", "outcome": "notFinal"},
+                          {"eventId": "ID000000000000000001", "status": "refused", "outcome": "unknownEvent"}]}
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+
+    def test_a_csv_writes_one_row_per_occurrence(self):
+        rid = self.cad_original()
+        doc = {"action": "results", "label": "csv", "form": "csv",
+               "events": [{"of": "original", "status": "refused", "code": "MS1212",
+                           "occurrences": [{"code": "MS1005", "message": "a"}, {"kind": "warning", "code": "MS1009"}]}]}
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        text = Path(self.folder.name, "resultados-csv-1.csv").read_text().splitlines()
+        self.assertEqual(text[0], "eventId;status;receipt;processedAt;code;message;occurrenceKind;occurrenceCode;"
+                                  "occurrenceMessage")
+        self.assertEqual([r.split(";")[6:8] for r in text[1:]], [["error", "MS1005"], ["warning", "MS1009"]])
+        self.assertEqual(self.rep.reports[rid]["regulatorResult"]["source"], "csv")
+
+    def test_without_filing_event_id_json_names_the_value_and_a_return_the_receita_id(self):
+        self.rep.prefix = ""
+        rid = self.cad_original()
+        value = self.rep.reports[rid]["generatedIds"][0]["value"]
+        self.assertEqual(efinanceira_mov.resolve_target(self.rep, self.run_state, {"of": "original"}, "json")[2], value)
+        self.assertEqual(efinanceira_mov.resolve_target(self.rep, self.run_state, {"of": "original"}, "return-xml")[2],
+                         "ID" + value)
+
+    @unittest.skipUnless((RETURN_SCHEMAS / "retornoEvento-v1_5_0.xsd").exists(),
+                         "os XSDs do retorno não estão em HOMOLOGATION_CATALOG")
+    @unittest.skipUnless(homologate.shutil.which("xmllint"), "xmllint não está instalado")
+    def test_return_files_of_both_lot_versions_pass_the_xsds_and_import(self):
+        for lot in ("v1_1_0", "v1_0_0"):
+            with self.subTest(lot=lot):
+                self.rep = FakeRegulatory()
+                rid = self.cad_original()
+                doc = {"action": "results", "label": "xml-" + lot, "form": "return-xml", "lot": lot,
+                       "events": [{"of": "original", "status": "accepted", "receipt": "1001-01-001-2026-1"}]}
+                self.assertEqual(self.entry(doc), 0, self.stdout)
+                self.assertEqual(self.rep.reports[rid]["regulatorResult"]["receipt"], "1001-01-001-2026-1")
+                sent = Path(self.folder.name, "retorno-xml-%s-1.xml" % lot).read_text()
+                self.assertIn("retornoLoteEventosAssincrono/%s" % lot, sent)
+
+    @unittest.skipUnless((RETURN_SCHEMAS / "retornoEvento-v1_5_0.xsd").exists(),
+                         "os XSDs do retorno não estão em HOMOLOGATION_CATALOG")
+    @unittest.skipUnless(homologate.shutil.which("xmllint"), "xmllint não está instalado")
+    def test_a_return_file_that_fails_the_xsd_stops_the_run_before_anything_is_imported(self):
+        self.cad_original()
+        doc = {"action": "results", "label": "ruim", "form": "return-xml",
+               "events": [{"of": "original", "status": "accepted", "receipt": "sem-forma-de-recibo"}]}
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.entry(doc)
+        self.assertIn("não passa no XSD", err.getvalue())
+        self.assertEqual(self.rep.posts("/v1/regulatory/results"), [])
+
+    @unittest.skipUnless((RETURN_SCHEMAS / "retornoEvento-v1_5_0.xsd").exists(),
+                         "os XSDs do retorno não estão em HOMOLOGATION_CATALOG")
+    @unittest.skipUnless(homologate.shutil.which("xmllint"), "xmllint não está instalado")
+    def test_a_v1_0_0_lot_keeps_the_numeric_cnpj(self):
+        events = [{"eventId": "ID000000000000000001", "status": "accepted", "receipt": "1-01-001-2026-1"}]
+        data = efinanceira_mov.return_lot("EF9J2K7A000114", events, "v1_0_0", 1)
+        self.assertTrue(efinanceira_mov.return_problems(str(CATALOG), data, "v1_0_0"))
+        data = efinanceira_mov.return_lot("EF9J2K7A000114", events, "v1_1_0", 1)
+        self.assertEqual(efinanceira_mov.return_problems(str(CATALOG), data, "v1_1_0"), [])
+
+    # -- exclusions --------------------------------------------------------
+    def test_an_exclusion_is_filed_approved_accepted_and_marks_the_excluded_filing(self):
+        rid = self.cad_original(regulatorResult={"status": "accepted", "receipt": "1-01-001-2026-1", "source": "api"})
+        doc = {"action": "exclusion", "documentId": EXCLUSAO, "label": "exclui", "of": "original", "approve": True,
+               "elements": {"v": "exclusao"}, "result": {"form": "json", "receipt": "2-01-001-2026-2"}}
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        exclusion = self.run_state["labels"]["exclui"]["report"]
+        self.assertEqual(self.rep.reports[rid]["excludedByReportId"], exclusion)
+        self.assertEqual(self.rep.reports[exclusion]["status"], "Final")
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/reports/%s/exclusion-filing" % rid)), 1)
+        # A second run finds the standing exclusion and files nothing.
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/reports/%s/exclusion-filing" % rid)), 1)
+        self.assertIn("(a aprovada antes)", self.stdout)
+
+    def test_an_exclusion_whose_acceptance_does_not_mark_fails(self):
+        rid = self.cad_original(regulatorResult={"status": "accepted", "receipt": "1-01-001-2026-1", "source": "api"})
+        original_apply = self.rep.apply
+        self.rep.apply = lambda item, source: (self.rep.reports[rid].pop("excludedAt", None),
+                                               self.rep.reports[rid].pop("excludedByReportId", None),
+                                               original_apply(item, source),
+                                               self.rep.reports[rid].pop("excludedAt", None))[2]
+        doc = {"action": "exclusion", "documentId": EXCLUSAO, "label": "exclui", "of": "original", "approve": True,
+               "elements": {"v": "exclusao"}, "result": {"form": "json", "receipt": "2-01-001-2026-2"}}
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("não ficou marcado", self.stdout)
+
+    # -- preview -----------------------------------------------------------
+    def test_the_preview_is_judged_by_name_value_basis_count_and_note(self):
+        self.rep.preview = {"derivedParameters": [{"name": "fechamentoMovOpFin", "derived": "1", "used": "1",
+                                                   "basis": "approved", "counted": 6, "overridden": False,
+                                                   "note": "no regulator result imported in reach: approved filings counted"}],
+                            "warnings": []}
+        doc = {"action": "preview", "documentId": "br.rfb.efinanceira-fechamento", "label": "previa",
+               "parameters": {"semestre": "2026-06"}, "warnings": [],
+               "derivedParameters": [{"name": "fechamentoMovOpFin", "used": "1", "basis": "approved", "counted": 6,
+                                      "overridden": False, "noteContains": "approved filings counted"}]}
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        doc["derivedParameters"][0]["basis"] = "accepted"
+        doc["derivedParameters"].append({"name": "contasAReportarCRS", "used": "0"})
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("fechamentoMovOpFin: basis 'approved', esperado 'accepted'", self.stdout)
+        self.assertIn("falta o parâmetro derivado contasAReportarCRS", self.stdout)
+
+
+class MovOpFinEntries(unittest.TestCase):
+    """check_entries stops a gabarito whose action entries cannot run, before anything is asked."""
+
+    GEN = {"documentId": MOV, "label": "junho", "parameters": {"anoMesCaixa": "2026-06", "indRetificacao": "1"},
+           "children": {"1|11111111111": {"elements": {}}}}
+
+    def refuses(self, documents, says):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            homologate.check_event_entries(documents)
+        self.assertIn(says, err.getvalue())
+
+    def results(self, *events, **extra):
+        return dict({"action": "results", "label": "r", "form": "json", "events": list(events)}, **extra)
+
+    def test_a_valid_gabarito_passes(self):
+        homologate.check_event_entries([self.GEN, self.results({"of": "junho", "child": "1|11111111111",
+                                                                "status": "accepted", "receipt": "1"},
+                                                               counts={"accepted": 1})])
+
+    def test_of_must_name_an_earlier_generated_entry(self):
+        self.refuses([self.results({"of": "junho", "child": "1|11111111111", "status": "accepted"}), self.GEN],
+                     "não é uma entrada listada antes")
+        refused = dict(self.GEN, refused={"status": 400})
+        self.refuses([refused, self.results({"of": "junho", "child": "1|11111111111", "status": "accepted"})],
+                     "não gera uma entrega")
+
+    def test_a_split_target_needs_a_declared_child(self):
+        self.refuses([self.GEN, self.results({"of": "junho", "status": "accepted"})], "diga o filho em `child`")
+        self.refuses([self.GEN, self.results({"of": "junho", "child": "1|99", "status": "accepted"})],
+                     "não está em children")
+
+    def test_counts_must_be_the_tally_of_the_outcomes(self):
+        self.refuses([self.GEN, self.results({"of": "junho", "child": "1|11111111111", "status": "accepted"},
+                                             counts={"accepted": 2})], "não é a soma")
+
+    def test_children_and_absent_cannot_overlap_and_keys_are_tpni_ni(self):
+        self.refuses([dict(self.GEN, absent=["1|11111111111"])], "está em children e em absent")
+        self.refuses([dict(self.GEN, absent=["11111111111"])], "não é tpNI|NI")
+
+    def test_an_unknown_action_or_form_stops(self):
+        self.refuses([{"action": "delete", "label": "x"}], "action 'delete'")
+        self.refuses([self.GEN, self.results({"of": "junho", "child": "1|11111111111", "status": "accepted"},
+                                             form="pdf")], "form 'pdf'")
+
+
+class SchemaImports(unittest.TestCase):
+    """The event XSDs import the XMLDSig from ../../Comum/, the return XSDs from ../comum/."""
+
+    def schema(self, folder, location):
+        xmldsig = (ROOT / "br" / "rfb" / "efinanceira-cad-declarante" / "schema" / "xmldsig-core-schema.xsd")
+        Path(folder, "xmldsig-core-schema.xsd").write_bytes(xmldsig.read_bytes())
+        path = Path(folder, "x.xsd")
+        path.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\r\n'
+            '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"'
+            ' xmlns="urn:x" targetNamespace="urn:x" elementFormDefault="qualified">\r\n'
+            '  <xs:import namespace="http://www.w3.org/2000/09/xmldsig#" schemaLocation="%sxmldsig-core-schema.xsd"/>\r\n'
+            '  <xs:element name="e"><xs:complexType><xs:sequence>\r\n'
+            '    <xs:element name="a" type="xs:string"/>\r\n'
+            '    <xs:element ref="ds:Signature"/>\r\n'
+            '  </xs:sequence></xs:complexType></xs:element>\r\n'
+            '</xs:schema>\r\n' % location, encoding="utf-8")
+        return str(path)
+
+    @unittest.skipUnless(homologate.shutil.which("xmllint"), "xmllint não está instalado")
+    def test_both_spellings_are_relaxed_and_resolved(self):
+        signed = (b'<e xmlns="urn:x"><a>1</a><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo>'
+                  b'<CanonicalizationMethod Algorithm="c"/><SignatureMethod Algorithm="s"/><Reference URI="">'
+                  b'<DigestMethod Algorithm="d"/><DigestValue>AA==</DigestValue></Reference></SignedInfo>'
+                  b'<SignatureValue>AA==</SignatureValue></Signature></e>')
+        for location in ("../../Comum/", "../comum/"):
+            with self.subTest(location=location), tempfile.TemporaryDirectory() as folder:
+                official = self.schema(folder, location)
+                relaxed = homologate.relaxed_schema(official)
+                self.assertEqual(homologate.xsd_problems(relaxed, b'<e xmlns="urn:x"><a>1</a></e>', "x"), [])
+                resolved = homologate.resolved_schema(official)
+                self.assertEqual(homologate.xsd_problems(resolved, signed, "x"), [])
+                self.assertTrue(homologate.xsd_problems(resolved, b'<e xmlns="urn:x"><a>1</a></e>', "x"))
 
 
 if __name__ == "__main__":

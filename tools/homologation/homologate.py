@@ -31,6 +31,7 @@ import calendar
 import datetime
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -950,7 +951,15 @@ def run_reports(lg, args):
     # (fail() exits): the next run starts from the binding this one found.
     atexit.register(restore_bindings, rep, events["bases"])
 
+    mov = None
     for doc in expected["documents"]:
+        if doc.get("action") or EVENT_DOCUMENTS.get(doc.get("documentId"), {}).get("split"):
+            # Gerações divididas, resultados da Receita, exclusões pelo relatório
+            # excluído e a prévia dos parâmetros derivados: efinanceira_mov.
+            if mov is None:
+                import efinanceira_mov as mov
+            failures += mov.run_entry(rep, lg, args, doc, institution, events)
+            continue
         if doc.get("documentId") in EVENT_DOCUMENTS:
             failures += run_event(rep, lg, args, doc, institution, events)
             continue
@@ -1068,6 +1077,17 @@ EVENT_DOCUMENTS = {
         "namespace": "http://www.eFinanceira.gov.br/schemas/evtExclusaoeFinanceira/v1_5_0",
         "event": "evtExclusaoeFinanceira",
     },
+    # A movimentação é DIVIDIDA (filing.splitBy): uma geração por mês de caixa, um
+    # filho (um evento) por declarado, cada um com a sua entrega. É gerada só pela
+    # rota de gerações, e o gabarito a julga filho a filho (efinanceira_mov).
+    "br.rfb.efinanceira-mov-op-fin": {
+        "schema": "schema/evtMovOpFin-v1_5_0.xsd",
+        "namespace": "http://www.eFinanceira.gov.br/schemas/evtMovOpFin/v1_5_0",
+        "event": "evtMovOpFin",
+        "original": ("indRetificacao", "1"),
+        "period": ("anoMesCaixa",),
+        "split": True,
+    },
 }
 
 
@@ -1107,7 +1127,8 @@ def relaxed_schema(official):
     on every run, so it cannot drift from the official one. Removed are the
     import of the XMLDSig schema and the `ds:Signature` element — each exactly
     once; an official file of another shape stops the run instead of being
-    half-derived.
+    half-derived. The import goes wherever it points: `../../Comum/` in the
+    event XSDs, `../comum/` in the Receita's return XSDs.
     """
     if official in _RELAXED:
         return _RELAXED[official]
@@ -1124,6 +1145,42 @@ def relaxed_schema(official):
     with open(derived, "w", encoding="utf-8") as fh:
         fh.write(text)
     _RELAXED[official] = derived
+    return derived
+
+
+# Onde cada XSD oficial importa o XMLDSig: os dos eventos em `../../Comum/`, os do
+# retorno da Receita em `../comum/` (minúsculo). A cópia que o catálogo guarda fica
+# na mesma pasta do XSD, com este nome.
+XMLDSIG_IMPORT = re.compile(r'(<xs:import\s+namespace="http://www\.w3\.org/2000/09/xmldsig#"\s+schemaLocation=")'
+                            r'(\.\./\.\./Comum/|\.\./comum/)(xmldsig-core-schema\.xsd")')
+_RESOLVED = {}
+
+
+def resolved_schema(official):
+    """A copy of the official XSD whose XMLDSig import points at the catalog's own copy.
+
+    For a file that CARRIES its signature (a return the Receita signed): the
+    official import is `../../Comum/` (events) or `../comum/` (returns), folders
+    the catalog does not have; the copy imports `xmldsig-core-schema.xsd` from the
+    official XSD's folder. Exactly one import of either spelling, or the run stops.
+    """
+    if official in _RESOLVED:
+        return _RESOLVED[official]
+    with open(official, encoding="utf-8-sig") as fh:
+        text = fh.read()
+    folder = os.path.dirname(os.path.abspath(official))
+    local = os.path.join(folder, "xmldsig-core-schema.xsd")
+    if len(XMLDSIG_IMPORT.findall(text)) != 1:
+        fail("%s: esperava um import do xmldsig em ../../Comum/ ou ../comum/; o XSD mudou de forma" % official)
+    if not os.path.exists(local):
+        fail("%s: o XSD importa o xmldsig e a pasta dele não tem xmldsig-core-schema.xsd" % official)
+    text = XMLDSIG_IMPORT.sub(lambda m: m.group(1) + pathlib.Path(folder).as_uri() + "/" + m.group(3), text)
+    derived_folder = tempfile.mkdtemp(prefix="xsd-com-assinatura-")
+    atexit.register(shutil.rmtree, derived_folder, True)
+    derived = os.path.join(derived_folder, os.path.basename(official))
+    with open(derived, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    _RESOLVED[official] = derived
     return derived
 
 
@@ -1481,25 +1538,28 @@ def approved_event_original(rep, document_id, cnpj, parameters=None):
     return None
 
 
-def expect_generation_refusal(rep, subscription, doc, name):
+def expect_generation_refusal(rep, subscription, doc, name, path="/v1/regulatory/reports", body=None):
     """A generation the Reporter must refuse while the caller waits, as the gabarito says.
 
     `refused` carries the HTTP status and the code (400 RPT-0140 by default) and,
-    optionally, `detailContains`: what the refusal has to say.
+    optionally, `detailContains`: what the refusal has to say. `path` and `body`
+    name another route that must refuse (a split generation, an exclusion
+    filing, a preview); by default, the plain generation of the entry's parameters.
     """
     refusal = doc["refused"] if isinstance(doc["refused"], dict) else {}
     want_status, want_code = refusal.get("status", 400), refusal.get("code", "RPT-0140")
-    status, answer = rep.call("POST", "/v1/regulatory/reports",
-                              {"subscriptionId": subscription, "parameters": doc["parameters"]},
-                              ok=(200, 201, 400, 409, 422))
+    if body is None:
+        body = {"subscriptionId": subscription, "parameters": doc["parameters"]}
+    status, answer = rep.call("POST", path, body, ok=(200, 201, 202, 400, 404, 409, 422))
     answer = answer if isinstance(answer, dict) else {}
     detail = answer.get("detail", "") or answer.get("message", "")
     wanted = refusal.get("detailContains") or []
     ok = status == want_status and answer.get("code") == want_code and all(w in detail for w in wanted)
     if ok:
         said = "%d %s %s" % (status, want_code, detail[:150])
-    elif status in (200, 201):
-        said = "foi aceita (report %s), esperado %d %s" % (((answer.get("report") or {}).get("id")), want_status, want_code)
+    elif status in (200, 201, 202):
+        accepted = answer.get("report") or answer.get("generation") or {}
+        said = "foi aceita (%s), esperado %d %s" % (accepted.get("id") or "200", want_status, want_code)
     else:
         said = "respondeu %d %s, esperado %d %s%s: %s" % (status, answer.get("code"), want_status, want_code,
                                                           (" dizendo " + " + ".join(wanted)) if wanted else "",
@@ -1558,25 +1618,31 @@ def check_event_entries(documents):
     """
     seen = {}
     for doc in documents:
-        if doc.get("documentId") not in EVENT_DOCUMENTS:
+        if doc.get("documentId") not in EVENT_DOCUMENTS and not doc.get("action"):
             continue
         label = doc.get("label")
         if label in seen:
             fail("o gabarito repete o label %r (%s e %s): cada entrada precisa de um label só dela"
-                 % (label, seen[label]["documentId"], doc["documentId"]))
+                 % (label, seen[label].get("documentId") or seen[label].get("action"),
+                    doc.get("documentId") or doc.get("action")))
         earlier = doc.get("supersedes")
         if earlier is not None:
             if earlier not in seen:
                 fail("%r: supersedes nomeia %r, que não é uma entrada listada antes no gabarito" % (label, earlier))
-            if seen[earlier]["documentId"] != doc["documentId"]:
+            if seen[earlier].get("documentId") != doc.get("documentId"):
                 fail("%r: supersedes nomeia %r, que é de outro documento (%s, não %s)"
-                     % (label, earlier, seen[earlier]["documentId"], doc["documentId"]))
+                     % (label, earlier, seen[earlier].get("documentId"), doc.get("documentId")))
             # A refused or errored entry is never generated: there is no draft of it
             # for this one to supersede.
             for outcome in ("refused", "errored"):
                 if seen[earlier].get(outcome):
                     fail("%r: supersedes nomeia %r, que é marcada %s e nunca é gerada" % (label, earlier, outcome))
         seen[label] = doc
+    if any(d.get("action") or EVENT_DOCUMENTS.get(d.get("documentId"), {}).get("split") for d in documents):
+        # The entries that drive a split generation, results, exclusions and
+        # previews name earlier entries and children: efinanceira_mov checks them.
+        import efinanceira_mov
+        efinanceira_mov.check_entries(documents)
 
 
 def superseded_problems(rep, run, document_id, earlier_label, report):
@@ -1601,6 +1667,27 @@ def superseded_problems(rep, run, document_id, earlier_label, report):
     return problems
 
 
+def event_subscription(rep, lg, args, document_id, doc, institution, run):
+    """The run's subscription of an event document, with the entry's binding on it.
+
+    The binding is the reference's (`--bindings`) or the one the subscription had,
+    with the scenario's fills for the document and the entry's own on top.
+    Answers the subscription and how the binding was put ("inalterado", "preenchido").
+    """
+    subscription = run["subscriptions"].get(document_id)
+    if subscription is None:
+        subscription = ensure_subscription(rep, document_id, institution,
+                                           contract_version(args.bindings, document_id) if args.bindings else None)
+        run["subscriptions"][document_id] = subscription
+
+    fills = dict((lg.sc.get("fills") or {}).get(document_id) or {})
+    fills.update(doc.get("fills") or {})
+    base = os.path.join(args.bindings, document_dir(document_id), "binding.example.yaml") if args.bindings else None
+    how = apply_filled_binding(rep, subscription, base, fills, doc.get("binding"),
+                               run.setdefault("bases", {}))
+    return subscription, how
+
+
 def run_event(rep, lg, args, doc, institution, run):
     """One gabarito entry of an e-Financeira event: generated, refused or errored, and judged.
 
@@ -1613,17 +1700,7 @@ def run_event(rep, lg, args, doc, institution, run):
     name = EVENT_DOCUMENTS[document_id]["event"]
     cnpj = lg.sc["organization"]["legalDocument"]
 
-    subscription = run["subscriptions"].get(document_id)
-    if subscription is None:
-        subscription = ensure_subscription(rep, document_id, institution,
-                                           contract_version(args.bindings, document_id) if args.bindings else None)
-        run["subscriptions"][document_id] = subscription
-
-    fills = dict((lg.sc.get("fills") or {}).get(document_id) or {})
-    fills.update(doc.get("fills") or {})
-    base = os.path.join(args.bindings, document_dir(document_id), "binding.example.yaml") if args.bindings else None
-    how = apply_filled_binding(rep, subscription, base, fills, doc.get("binding"),
-                               run.setdefault("bases", {}))
+    subscription, how = event_subscription(rep, lg, args, document_id, doc, institution, run)
 
     if doc.get("refused"):
         return expect_generation_refusal(rep, subscription, doc, name)
@@ -1680,6 +1757,7 @@ def run_event(rep, lg, args, doc, institution, run):
             problems += superseded_problems(rep, run, document_id, doc["supersedes"], report)
 
     run["reports"][(document_id, label)] = report
+    run.setdefault("labels", {})[label] = {"document": document_id, "report": report}
     failures = bool(problems)
     print("%-6s %-22s %-28s binding %-10s %-6s report %s" % ("OK" if not problems else "FALHOU", name, label,
                                                              how, status, report))
