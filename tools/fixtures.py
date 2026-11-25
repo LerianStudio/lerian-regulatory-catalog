@@ -326,6 +326,8 @@ HIER_CONTRACT = {
          "childOf": {"dataset": "resumos"}, "grain": ["id"],
          "fields": [
              {"name": "id", "type": "string", "required": True, "description": "Id do detalhe."},
+             # O titular da linha: o campo que carrega a coluna do pareamento com o resumo.
+             {"name": "codTitular", "type": "string", "required": True, "description": "Titular do detalhe."},
              {"name": "valor", "type": "decimal", "required": True,
               "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
               "description": "Valor."},
@@ -346,7 +348,7 @@ HIER_TEMPLATE = """{# Fixture HIER — hierarquia de conjuntos. #}
 {%- for r in resumos %}
 |R|{{ r.codTitular }}|{{ r.total }}|{{ r.inscricao }}|
 {%- for d in r.detalhes %}
-|D|{{ d.id }}|{{ d.valor }}|
+|D|{{ d.id }}|{{ d.codTitular }}|{{ d.valor }}|
 {%- endfor %}
 {%- endfor %}
 """
@@ -387,6 +389,7 @@ HIER_BINDING = {
         "detalhes": {"from": {"query": "detalhado"},
                      "parentMatch": {"codTitular": "titular"},
                      "fields": {"id": {"from": "query", "column": "ident"},
+                                "codTitular": {"from": "query", "column": "titular"},
                                 "valor": {"from": "query", "column": "valor"}}},
     },
     "manualOverrides": [],

@@ -2248,6 +2248,15 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
                         f"'{key}', e uma linha de {parent} é identificada por {', '.join(map(str, grain))}, "
                         f"todas; um pareamento sem uma das chaves pendura as linhas num pai que ninguém escolheu"
                     )
+                elif isinstance(key, str) and not _pairing_field(ds, entry, key, parent_match.get(key)):
+                    # espelha pairingField: o pareamento nomeia uma coluna, e as linhas pareadas
+                    # carregam campos; sem um campo do filho que leia a coluna, nenhuma linha
+                    # carrega a chave e todas ficam sem pai.
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch pareia '{key}' de {parent} pela "
+                        f"coluna {parent_match.get(key)!r}, e nenhum campo de {name} é essa coluna nem a lê "
+                        f"da consulta do conjunto; mapeie um campo de {name} dessa coluna"
+                    )
 
 
 def _check_query_joins(doc_dir: Path, binding: dict) -> None:
@@ -2400,6 +2409,22 @@ def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
                 fail(f"{at} compõe sobre '{query.get('from')}' e junta uma tabela ou seleciona; uma composição "
                      "lê as linhas de outra consulta, não tem tabela a juntar, e o select sobre elas o motor "
                      "ainda não executa")
+
+
+def _pairing_field(ds: dict, entry: dict, key: str, column: object) -> bool:
+    """Se um campo do filho carrega nas linhas a coluna que o parentMatch nomeia (espelha pairingField)."""
+    if not isinstance(column, str):
+        return True  # a forma da coluna é recusada pela sobrevivência de colunas, não aqui
+    declared = {f.get("name") for f in fields_of(ds) if isinstance(f, dict)}
+    own = _source_query(entry)
+    if column in declared or own is None:
+        return True
+    fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+    for name, spec in fields.items():
+        if (name in declared and isinstance(spec, dict) and spec.get("from") == "query"
+                and spec.get("column") == column and spec.get("query") in (None, "", own)):
+            return True
+    return False
 
 
 def _aggregation(query: object) -> dict | None:

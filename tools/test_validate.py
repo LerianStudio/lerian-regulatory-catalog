@@ -661,6 +661,14 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
 
+    Mutation(
+        "parentmatch-coluna-que-nenhum-campo-le",
+        "as linhas pareadas carregam campos, e nenhum campo do filho carrega a coluna do pareamento",
+        lambda b: b[HIER]["binding"]["datasets"]["detalhes"]["fields"]["codTitular"].update({"column": "ident"}),
+        "detalhes.parentMatch pareia 'codTitular' de resumos pela coluna 'titular', e nenhum campo de detalhes",
+        engine=True,
+    ),
+
     # -------------------------------------------- o que o motor carrega e não executa
     # O binding de referência é o que o cliente copia: numa consulta que um conjunto lê,
     # ele usa só o que o motor executa (unsupportedIn).
