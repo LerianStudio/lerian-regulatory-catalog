@@ -146,7 +146,9 @@ nos meses em que tem movimento, como já entra no limite. A conta criada depois 
 movimento até ele não entra, nem em dezembro.
 
 A conta de cliente **sem titular** não entra em nenhuma entrega, porque não há a quem
-declarar, e a geração avisa (`conta-sem-titular`), com o apelido de cada uma.
+declarar, e a geração avisa (`conta-sem-titular`), com o apelido de cada uma. O aviso usa o
+mesmo corte: a conta sem titular criada no Midaz depois do mês, mas com movimento datado nele,
+é avisada; a criada depois e sem movimento até o mês, não.
 
 A **conta de investimento** não entra: a conta cujo instrumento tem
 `regulatory_fields.account_type` `INVESTMENT` ou `OTHER_FINANCIAL_INVESTMENTS` é de outro
@@ -276,7 +278,8 @@ instituição os guarda.
 
 **As contas de cliente sem titular.** O aviso lê as contas sem titular dos tipos que a sua
 instituição usa para conta de cliente no Midaz. O exemplo lista os tipos da homologação
-(`deposit`, `conta_pre_paga`, `passivo`); troque pelos seus.
+(`deposit`, `conta_pre_paga`, `passivo`); troque pelos seus, nas duas leituras
+(`contasSemTitular` e `contasSemTitularCriadasAteOMes`).
 
 **O número e o bairro do endereço.** O Midaz guarda o logradouro com o número numa linha e
 não tem bairro. Se a sua instituição os guarda à parte (em `metadata`, por exemplo), aponte

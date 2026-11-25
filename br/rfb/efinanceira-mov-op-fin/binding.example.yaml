@@ -60,8 +60,9 @@
 # leituras de instrumento pedem `deleted_at` nulo: os índices de aliases_<org> são
 # parciais (deleted_at: null). Lidas inteiras, uma vez por entrega da parte:
 # `partesDasContas` e `partesEncerradas` (as partes de todos os instrumentos),
-# `cadastros` (o documento e o tipo de todo titular), `contasSemTitular` e `livros`
-# (os ledgers). O custo das três primeiras numa organização grande é medido na
+# `cadastros` (o documento e o tipo de todo titular), `contasSemTitular` e
+# `contasSemTitularCriadasAteOMes` (com o movimento delas, `movimentoSemTitular`) e
+# `livros` (os ledgers). O custo das três primeiras numa organização grande é medido na
 # tarefa 4.4.9. As operações são lidas pelas contas que a parte alcança
 # (`narrowBy` em account_id ou transaction_id), os titulares das contrapartes pelo
 # `_id` (`niContraparte`, `niMista`) e a transação estornada pelo id dela
@@ -801,8 +802,12 @@ queries:
   # ---------------------------------------------------------------------------
   # Contas de cliente sem titular. "De cliente" é o tipo de conta que a SUA
   # instituição usa para conta de cliente no Midaz — o tipo é seu, não do Midaz.
-  # O exemplo lista os tipos da homologação; troque pelos seus. Lida inteira (são
-  # poucas: só as sem titular).
+  # O exemplo lista os tipos da homologação; troque pelos seus (nas duas leituras
+  # abaixo). Lidas inteiras (são poucas: só as sem titular). Existia no mês, com o
+  # mesmo corte da conta do titular, a conta criada no Midaz até o fim dele ou criada
+  # depois com movimento datado até ali (`semTitularCriadaAteOMes`,
+  # `semTitularMovidaAteOMes`): sem o segundo, a conta sem titular de um histórico
+  # carregado com data retroativa não seria avisada no mês do movimento dela.
   - name: contasSemTitular
     description: As contas de cliente em BRL, abertas, sem titular.
     dataSource: midaz_onboarding
@@ -812,9 +817,76 @@ queries:
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: deleted_at, operator: isNull}
       - {field: closed_at, operator: isNull}
-      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
       - {field: type, operator: in, values: [deposit, conta_pre_paga, passivo]}
     select: [id, alias]
+
+  - name: contasSemTitularCriadasAteOMes
+    description: As contas de cliente em BRL, abertas, sem titular, criadas no Midaz até o fim do mês.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+      - {field: closed_at, operator: isNull}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+      - {field: type, operator: in, values: [deposit, conta_pre_paga, passivo]}
+    select: [id, asset_code]
+
+  - name: semTitularCriadaAteOMes
+    from: contasSemTitularCriadasAteOMes
+    compute:
+      - as: contaCriadaAteOMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaCriadaAteOMes]
+      measures:
+        - {as: criadaNoMidazAteOMes, fn: sum, of: marca}
+
+  - name: movimentoSemTitular
+    description: As contas sem titular com alguma operação que mexeu no saldo até o fim do mês.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasSemTitular, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: contaMovida
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: nin, values: [CANCELED, PENDING, NOTED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [contaMovida]
+      measures:
+        - {as: movidaAteOMes, fn: sum, of: marca}
+
+  - name: contaSemTitularLida
+    from: contasSemTitular
+    join:
+      - query: semTitularCriadaAteOMes
+        match: {id: contaCriadaAteOMes}
+      - query: movimentoSemTitular
+        match: {id: contaMovida}
+
+  - name: contaSemTitularNoMes
+    from: contaSemTitularLida
+    compute:
+      - as: existeNoMes
+        case: {column: criadaNoMidazAteOMes, when: {"1": {constant: "1"}}, otherwise: {column: movidaAteOMes}}
+    filters:
+      - {field: existeNoMes, operator: notNull}
 
   # O documento e o tipo de todo titular do CRM: o titular da conta da pessoa ligada
   # (pelo _id) e a pessoa ligada sem cadastro (pelo documento). Lida inteira: a pessoa
@@ -1589,7 +1661,7 @@ datasets:
 
   contaSemTitular:
     from:
-      query: contasSemTitular
+      query: contaSemTitularNoMes
     fields:
       conta: {from: query, column: id}
       alias: {from: query, column: alias}
