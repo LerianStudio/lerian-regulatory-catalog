@@ -856,9 +856,9 @@ queries:
         columns: {situacao: status}
         type: inner
     compute:
-      - as: contaMovida
+      - as: contaSemTitularMovida
         case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
-      - as: marca
+      - as: marcaSemTitular
         case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
@@ -867,17 +867,30 @@ queries:
       - {field: situacao, operator: nin, values: [CANCELED, PENDING, NOTED]}
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    # A marca é chave do agrupamento aqui, e a soma dela é feita em memória
+    # (`semTitularMovidaAteOMes`), como em `saldoConta`/`contaMovidaAteOMes`: a marca é
+    # texto, e somá-la na leitura da fonte pede ao banco uma soma de texto.
+    aggregate:
+      groupBy: [contaSemTitularMovida, marcaSemTitular]
+      measures:
+        - {as: somaSemTitular, fn: sum, of: amount}
+
+  - name: semTitularMovidaAteOMes
+    from: movimentoSemTitular
+    compute:
+      - as: contaMovida
+        case: {column: marcaSemTitular, when: {"1": {column: contaSemTitularMovida}}, otherwise: {column: contaSemTitularMovida}}
     aggregate:
       groupBy: [contaMovida]
       measures:
-        - {as: movidaAteOMes, fn: sum, of: marca}
+        - {as: movidaAteOMes, fn: sum, of: marcaSemTitular}
 
   - name: contaSemTitularLida
     from: contasSemTitular
     join:
       - query: semTitularCriadaAteOMes
         match: {id: contaCriadaAteOMes}
-      - query: movimentoSemTitular
+      - query: semTitularMovidaAteOMes
         match: {id: contaMovida}
 
   - name: contaSemTitularNoMes
