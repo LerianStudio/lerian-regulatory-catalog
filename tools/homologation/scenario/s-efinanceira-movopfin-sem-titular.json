@@ -1,0 +1,204 @@
+{
+ "_about": "Cenário S — as contas de cliente sem titular no evtMovOpFin (D12) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Duas contas de cliente (tipo passivo) sem titular no Midaz, com movimento em abril: fora de toda entrega, nomeadas pelo aviso conta-sem-titular. Uma terceira, também sem titular, só com movimento em maio: criada no Midaz depois de abril e sem movimento até ele, não existia em abril e não é avisada. O caixa (tipo ativo, conta interna) movimenta e não é avisado. Tito, com titular, acima do limite, recebe também de uma conta sem titular: o crédito conta no total e não é de mesma titularidade.",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Sem Titular (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Sem Titular",
+  "legalDocument": "61546030000192",
+  "address": {
+   "line1": "Av. Sete de Setembro 1000",
+   "zipCode": "40060001",
+   "city": "Salvador",
+   "state": "BA",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Sem Titular",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "tito",
+   "type": "NATURAL_PERSON",
+   "document": "72130601391",
+   "name": "Tito Com Titular",
+   "birthDate": "1979-10-03",
+   "address": {
+    "line1": "Rua Chile 100",
+    "zipCode": "40020000",
+    "city": "Salvador",
+    "state": "BA",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@s-tito",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Tito — conta",
+   "holder": "tito",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8500101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@s-sem-titular-1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Conta de cliente sem titular 1"
+  },
+  {
+   "alias": "@s-sem-titular-2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Conta de cliente sem titular 2"
+  },
+  {
+   "alias": "@s-sem-titular-3",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Conta de cliente sem titular, movimento só em maio"
+  }
+ ],
+ "transactions": [
+  {
+   "key": "S1",
+   "date": "2026-04-06T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Tito: depósito",
+   "debit": "@caixa",
+   "credit": "@s-tito"
+  },
+  {
+   "key": "S2",
+   "date": "2026-04-10T10:00:00-03:00",
+   "amount": "700.00",
+   "description": "Sem titular 1: depósito",
+   "debit": "@caixa",
+   "credit": "@s-sem-titular-1"
+  },
+  {
+   "key": "S3",
+   "date": "2026-04-11T10:00:00-03:00",
+   "amount": "300.00",
+   "description": "Sem titular 2: depósito",
+   "debit": "@caixa",
+   "credit": "@s-sem-titular-2"
+  },
+  {
+   "key": "S4",
+   "date": "2026-04-12T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Sem titular 2 -> Tito",
+   "debit": "@s-sem-titular-2",
+   "credit": "@s-tito"
+  },
+  {
+   "key": "S5",
+   "date": "2026-05-04T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Sem titular 3: depósito de maio",
+   "debit": "@caixa",
+   "credit": "@s-sem-titular-3"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61546030000192",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "61546030000192",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "168.995.350-09",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  }
+ }
+}

@@ -1,0 +1,468 @@
+{
+ "_about": "Cenário Q — as pessoas ligadas do evtMovOpFin (D5, MS1102) em maio de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados; as contas são criadas no Midaz no dia do setup, depois de maio, e existem em maio pelo movimento datado nele (o corte da 76091ea, aqui também nas contas da pessoa ligada, contasVinculadas). Ana (acima: 5.000,00) é titular de uma conta conjunta: o próprio instrumento a lista como PRIMARY_HOLDER (não conta duas vezes), Bruno é cotitular E procurador nela (uma relação só, 1, e NoTitulares 2), Gil foi cotitular até março (vínculo encerrado: fora da entrega e do NoTitulares) e Joana, procuradora, não tem cadastro de titular (não é declarada; aviso vinculado-sem-cadastro). Bruno e Carla têm contas próprias abaixo do limite: vão só pela conta em que são ligados. Acme (PJ, acima: 8.000,00) tem Carla como representante legal (3) e Davi como procurador e representante (2, a menor). Lucas, menor (acima: 3.000,00), tem Fabio responsável (2), Hugo responsável com o vínculo terminando em 01/05 (vigente no dia 1º: vai) e Ivo responsável a partir de 01/06 (fora de maio). Ana é procuradora na conta da Carla, que está abaixo do limite: a conta não vai a ninguém (quem decide é o titular). Equivalência das partes: o mesmo mês gerado com o tamanho de parte padrão (todas as chaves numa parte) e com REGULATORY_SPLIT_PARTITION_SIZE=2 dá os mesmos desfechos e as mesmas chaves (README).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Vinculados (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Vinculados",
+  "legalDocument": "61546010000111",
+  "address": {
+   "line1": "Rua XV de Novembro 1000",
+   "zipCode": "80020310",
+   "city": "Curitiba",
+   "state": "PR",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Vinculados",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "ana",
+   "type": "NATURAL_PERSON",
+   "document": "72130600158",
+   "name": "Ana Titular Conjunta",
+   "birthDate": "1980-02-11",
+   "address": {
+    "line1": "Rua Marechal Deodoro 100",
+    "zipCode": "80010010",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR",
+    "line2": "apto 21"
+   }
+  },
+  {
+   "key": "bruno",
+   "type": "NATURAL_PERSON",
+   "document": "72130600239",
+   "name": "Bruno Cotitular",
+   "birthDate": "1978-07-30",
+   "address": {
+    "line1": "Rua XV de Novembro 200",
+    "zipCode": "80020310",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "carla",
+   "type": "NATURAL_PERSON",
+   "document": "72130600310",
+   "name": "Carla Representante",
+   "birthDate": "1990-11-05",
+   "address": {
+    "line1": "Av. Sete de Setembro 300",
+    "zipCode": "80230010",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "acme",
+   "type": "LEGAL_PERSON",
+   "document": "61546110000148",
+   "name": "Acme Vinculados Ltda",
+   "foundingDate": "2015-03-01",
+   "address": {
+    "line1": "Rua Visconde de Guarapuava 400",
+    "zipCode": "80010100",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR",
+    "line2": "conj. 5"
+   }
+  },
+  {
+   "key": "davi",
+   "type": "NATURAL_PERSON",
+   "document": "72130600409",
+   "name": "Davi Procurador e Representante",
+   "birthDate": "1970-01-20",
+   "address": {
+    "line1": "Rua Comendador Araújo 500",
+    "zipCode": "80420000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "lucas",
+   "type": "NATURAL_PERSON",
+   "document": "72130600581",
+   "name": "Lucas Menor de Idade",
+   "birthDate": "2012-08-15",
+   "address": {
+    "line1": "Rua Mateus Leme 600",
+    "zipCode": "80510190",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "fabio",
+   "type": "NATURAL_PERSON",
+   "document": "72130600662",
+   "name": "Fabio Responsavel",
+   "birthDate": "1975-04-09",
+   "address": {
+    "line1": "Rua Mateus Leme 600",
+    "zipCode": "80510190",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "gil",
+   "type": "NATURAL_PERSON",
+   "document": "72130600743",
+   "name": "Gil Vinculo Encerrado",
+   "birthDate": "1982-12-01",
+   "address": {
+    "line1": "Rua Emiliano Perneta 700",
+    "zipCode": "80420080",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "hugo",
+   "type": "NATURAL_PERSON",
+   "document": "72130600824",
+   "name": "Hugo Vinculo Ate o Dia Primeiro",
+   "birthDate": "1968-06-18",
+   "address": {
+    "line1": "Rua Desembargador Westphalen 800",
+    "zipCode": "80010110",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "ivo",
+   "type": "NATURAL_PERSON",
+   "document": "72130600905",
+   "name": "Ivo Vinculo Desde Junho",
+   "birthDate": "1988-09-27",
+   "address": {
+    "line1": "Rua Brigadeiro Franco 900",
+    "zipCode": "80430210",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@q-ana",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Ana — conta conjunta",
+   "holder": "ana",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8300101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130600158",
+     "name": "Ana Titular Conjunta",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130600239",
+     "name": "Bruno Cotitular",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130600239",
+     "name": "Bruno Cotitular",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130600743",
+     "name": "Gil Vinculo Encerrado",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2024-01-10",
+     "endDate": "2026-03-31"
+    },
+    {
+     "document": "72130601049",
+     "name": "Joana Sem Cadastro",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@q-bruno",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Bruno — conta própria abaixo do limite",
+   "holder": "bruno",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8300202",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@q-carla",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Carla — conta própria abaixo do limite",
+   "holder": "carla",
+   "accountType": "DEPOSIT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8300303",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130600158",
+     "name": "Ana Titular Conjunta",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@q-acme",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Acme — conta da empresa",
+   "holder": "acme",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8300404",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130600310",
+     "name": "Carla Representante",
+     "role": "LEGAL_REPRESENTATIVE",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130600409",
+     "name": "Davi Procurador e Representante",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130600409",
+     "name": "Davi Procurador e Representante",
+     "role": "LEGAL_REPRESENTATIVE",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@q-lucas",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Lucas — conta do menor",
+   "holder": "lucas",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8300505",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130600662",
+     "name": "Fabio Responsavel",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130600824",
+     "name": "Hugo Vinculo Ate o Dia Primeiro",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2025-01-02",
+     "endDate": "2026-05-01"
+    },
+    {
+     "document": "72130600905",
+     "name": "Ivo Vinculo Desde Junho",
+     "role": "RESPONSIBLE_PARTY",
+     "startDate": "2026-06-01"
+    }
+   ]
+  }
+ ],
+ "transactions": [
+  {
+   "key": "QA1",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "5000.00",
+   "description": "Ana: depósito na conta conjunta",
+   "debit": "@caixa",
+   "credit": "@q-ana"
+  },
+  {
+   "key": "QA2",
+   "date": "2026-05-20T10:00:00-03:00",
+   "amount": "1200.00",
+   "description": "Ana: saque da conta conjunta",
+   "debit": "@q-ana",
+   "credit": "@caixa"
+  },
+  {
+   "key": "QB1",
+   "date": "2026-05-08T10:00:00-03:00",
+   "amount": "300.00",
+   "description": "Bruno: depósito na conta própria",
+   "debit": "@caixa",
+   "credit": "@q-bruno"
+  },
+  {
+   "key": "QC1",
+   "date": "2026-05-09T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Carla: depósito na conta própria",
+   "debit": "@caixa",
+   "credit": "@q-carla"
+  },
+  {
+   "key": "QE1",
+   "date": "2026-05-06T10:00:00-03:00",
+   "amount": "8000.00",
+   "description": "Acme: recebimento",
+   "debit": "@caixa",
+   "credit": "@q-acme"
+  },
+  {
+   "key": "QE2",
+   "date": "2026-05-25T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Acme: pagamento",
+   "debit": "@q-acme",
+   "credit": "@caixa"
+  },
+  {
+   "key": "QL1",
+   "date": "2026-05-12T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Lucas: depósito na conta do menor",
+   "debit": "@caixa",
+   "credit": "@q-lucas"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61546010000111",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "61546010000111",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "168.995.350-09",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  }
+ }
+}

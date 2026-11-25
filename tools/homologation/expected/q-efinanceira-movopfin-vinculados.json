@@ -1,0 +1,735 @@
+{
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/q-efinanceira-movopfin-vinculados.json, da IN RFB 1571/2015 (art. 5º, §§ 12 e 14; art. 7º), do Anexo III (tpRelacaoDeclarado, NoTitulares; MS1102) e do XSD evtMovOpFin-v1_5_0. A abertura de 2026-06 aprovada antes; maio gerado e julgado, sem aprovar: a mesma geração é a que a equivalência das partes repete com outro tamanho de parte (README), e cada execução gera de novo (o rascunho anterior fica supersededBy).",
+ "documents": [
+  {
+   "documentId": "br.rfb.efinanceira-abertura",
+   "label": "abertura-2026-06",
+   "parameters": {
+    "semestre": "2026-06",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "A abertura do primeiro semestre de 2026, aprovada antes da movimentação: sem ela, o mês avisaria sem-abertura (MS1047). Os mesmos responsáveis do cenário O, com o CNPJ desta organização.",
+   "elements": {
+    "ideEvento/indRetificacao": "1",
+    "ideEvento/nrRecibo": null,
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "61546010000111",
+    "infoAbertura/dtInicio": "2026-01-01",
+    "infoAbertura/dtFim": "2026-06-30",
+    "AberturaPP": null,
+    "AberturaMovOpFin/ResponsavelRMF/CNPJ": "61546010000111",
+    "AberturaMovOpFin/ResponsavelRMF/CPF": "52998224725",
+    "AberturaMovOpFin/ResponsavelRMF/Nome": "Marina Costa Ribeiro",
+    "AberturaMovOpFin/ResponsavelRMF/Setor": "Jurídico — Atendimento a Requisições",
+    "AberturaMovOpFin/ResponsavelRMF/Telefone/DDD": "19",
+    "AberturaMovOpFin/ResponsavelRMF/Telefone/Numero": "32321500",
+    "AberturaMovOpFin/ResponsavelRMF/Telefone/Ramal": "210",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Logradouro": "Av. Brasil",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Numero": "1.500",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Complemento": "sala 10.0",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Bairro": "Jardim Guanabara",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/CEP": "13015904",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Municipio": "Campinas",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/UF": "SP",
+    "AberturaMovOpFin/RespeFin/CPF": [
+     "39053344705",
+     "11144477735",
+     "28001238938"
+    ],
+    "AberturaMovOpFin/RespeFin/Nome": [
+     "Carla Mendes",
+     "Diego Araújo",
+     "Fernanda Lopes"
+    ],
+    "AberturaMovOpFin/RespeFin/Setor": [
+     "Compliance",
+     "Tecnologia da Informação",
+     "Contabilidade"
+    ],
+    "AberturaMovOpFin/RespeFin/Telefone/DDD": [
+     "19",
+     "11",
+     "21"
+    ],
+    "AberturaMovOpFin/RespeFin/Telefone/Numero": [
+     "32321501",
+     "987654321",
+     "25550101"
+    ],
+    "AberturaMovOpFin/RespeFin/Telefone/Ramal": [
+     "11",
+     "4"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Logradouro": [
+     "Av. Brasil",
+     "Rua Vergueiro",
+     "Rua da Assembleia"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Numero": [
+     "1500",
+     "S/N",
+     "10"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Complemento": [
+     "sala 10",
+     "andar 7"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Bairro": [
+     "Jardim Guanabara",
+     "Liberdade",
+     "Centro"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/CEP": [
+     "13015904",
+     "01504001",
+     "20011000"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Municipio": [
+     "Campinas",
+     "São Paulo",
+     "Rio de Janeiro"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/UF": [
+     "SP",
+     "SP",
+     "RJ"
+    ],
+    "AberturaMovOpFin/RespeFin/Email": [
+     "carla.mendes@declarante.example",
+     "diego@declarante.example",
+     "fernanda@declarante.example"
+    ],
+    "AberturaMovOpFin/RepresLegal/CPF": "16899535009",
+    "AberturaMovOpFin/RepresLegal/Setor": "Diretoria",
+    "AberturaMovOpFin/RepresLegal/Telefone/DDD": "19",
+    "AberturaMovOpFin/RepresLegal/Telefone/Numero": "32321599",
+    "AberturaMovOpFin/RepresLegal/Telefone/Ramal": null
+   }
+  },
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "maio",
+   "parameters": {
+    "anoMesCaixa": "2026-05",
+    "indRetificacao": "1"
+   },
+   "_note": "Dez cadastros, dez chaves. Ana: a conta conjunta 8300101 em contaTitular (5.000,00 / 1.200,00), NoTitulares 2 (Ana e Bruno; Gil encerrado em 31/03 e Joana, procuradora, não contam; o PRIMARY_HOLDER da própria Ana não a conta duas vezes); a conta da Carla, em que Ana é procuradora, não vai (Carla abaixo: 500,00). Bruno: a conjunta em contaVinculado com os valores inteiros e a relação 1 (cotitular e procurador: fica 1); a conta própria (300,00) não vai. Carla: a da Acme em contaVinculado, relação 3 (8.000,00 / 2.500,00); a própria não vai. Acme (PJ, sem DataNasc): a própria, relação 1. Davi (procurador e representante da Acme): relação 2, a menor. Lucas: a própria (3.000,00 / 0,00). Fabio: a do Lucas, relação 2. Hugo: o vínculo termina em 01/05 e vale no dia 1º de maio, relação 2. Gil (vínculo encerrado em março) e Ivo (vínculo desde 01/06) não têm conta a declarar em maio: descartados. Joana não tem cadastro: nenhuma chave, e o aviso vinculado-sem-cadastro nomeia a conta @q-ana. Maio não é dezembro nem há encerramento: sem vlrUltDia.",
+   "counts": {
+    "kept": 8,
+    "dropped": 2,
+    "skipped": 0
+   },
+   "skipped": [],
+   "warnings": [
+    {
+     "id": "vinculado-sem-cadastro",
+     "count": 1,
+     "values": [
+      "@q-ana"
+     ]
+    }
+   ],
+   "children": {
+    "1|72130600158": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600158",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Ana Titular Conjunta",
+      "ideDeclarado/DataNasc": "1980-02-11",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Marechal Deodoro 100, apto 21/80010010/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300101"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "5000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "1200,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130600239": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600239",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Bruno Cotitular",
+      "ideDeclarado/DataNasc": "1978-07-30",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua XV de Novembro 200/80020310/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300101"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "5000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "1200,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130600310": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600310",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Carla Representante",
+      "ideDeclarado/DataNasc": "1990-11-05",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Av. Sete de Setembro 300/80230010/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300404"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "3"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "8000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "2500,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "2|61546110000148": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "2",
+      "ideDeclarado/NIDeclarado": "61546110000148",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Acme Vinculados Ltda",
+      "ideDeclarado/DataNasc": null,
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Visconde de Guarapuava 400, conj. 5/80010100/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300404"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "8000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "2500,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130600409": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600409",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Davi Procurador e Representante",
+      "ideDeclarado/DataNasc": "1970-01-20",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Comendador Araújo 500/80420000/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300404"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "8000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "2500,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130600581": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600581",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Lucas Menor de Idade",
+      "ideDeclarado/DataNasc": "2012-08-15",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Mateus Leme 600/80510190/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300505"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130600662": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600662",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Fabio Responsavel",
+      "ideDeclarado/DataNasc": "1975-04-09",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Mateus Leme 600/80510190/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300505"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130600824": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546010000111",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130600824",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Hugo Vinculo Ate o Dia Primeiro",
+      "ideDeclarado/DataNasc": "1968-06-18",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Desembargador Westphalen 800/80010110/Curitiba/PR",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202605",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8300505"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    }
+   },
+   "absent": [
+    "1|72130600743",
+    "1|72130600905"
+   ]
+  }
+ ]
+}
