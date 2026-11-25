@@ -29,6 +29,8 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `l-efinanceira-exclusoes` | **Sintético, declarado como tal** | as duas exclusões da e-Financeira (`br.rfb.efinanceira-exclusao` e `br.rfb.efinanceira-exclusao-efinanceira`) sobre a organização do cenário J: um evtExclusao e um evtExclusaoeFinanceira julgados elemento a elemento (este com o recibo de 49 posições, o maior do formato), um evtExclusao com o recibo de 15 posições, o menor, um recibo fora do formato recusado na geração em cada documento (`400 RPT-0140`), e o mesmo recibo gerado duas vezes — dois rascunhos aceitos, o anterior `supersededBy` o mais novo, porque sem remessa não há regra de original |
 | `m-efinanceira-abertura` | **Sintético, declarado como tal** | a abertura da e-Financeira (`br.rfb.efinanceira-abertura`) sobre a organização do cenário J: o original de 2026-06 com as datas do semestre, o responsável pela RMF digitado com pontuação (sai só com os algarismos), três responsáveis pela e-Financeira escritos à mão (`rows`) fora da ordem dos CPFs e o representante legal, julgado e só então aprovado; uma retificação sem o representante legal; as duas datas no último dia do semestre (bordas aceitas); uma abertura no meio de 2026-12 (`dtInicio`) e um encerramento no meio (`dtFim`); o CNPJ do responsável pela RMF e dois CPFs com o dígito verificador errado, gerados e escritos como digitados (o Reporter confia na origem do dado; quem confere os dígitos é a Receita); as recusas na geração — data fora do semestre e fim antes do início (`400 RPT-0140` com as datas do semestre), semestre em setembro, `indRetificacao` 3, retificação sem recibo — e a segunda original do semestre, com outra data inicial (`409 RPT-0197`) |
 | `n-efinanceira-fechamento` | **Sintético, declarado como tal** | o fechamento da e-Financeira (`br.rfb.efinanceira-fechamento`) sobre a organização do cenário J, com os indicadores informados ou, na 1.1.0, derivados (`fromFilings`): o original de 2026-06 com movimento (`FechamentoMovOpFin` 1) e `sitEspecial` 0 pelo padrão, julgado e só então aprovado; uma retificação com recibo que acrescenta `ContasAReportarCRS` e `ContasAReportarFATCA` 0 (na ordem do XSD); o original de 2026-12 sem movimento (0), com CRS e FATCA 0 derivados do cadastro do J; uma retificação de 2026-12 com encerramento no meio (`dtFim` 2026-11-30) e `sitEspecial` 1 (extinção); o indicador de movimento ausente, derivado 0, e a prévia que confere a origem dos três; as recusas na geração (`400 RPT-0140`) — `sitEspecial` 4, `contasAReportarCRS` 1, `fechamentoMovOpFin` 2, `dtFim` fora do semestre, `indRetificacao` 3 — e a segunda original de 2026-06 (`409 RPT-0197`) |
+| `o-efinanceira-movopfin-limites` | **Sintético, declarado como tal** | o limite do evtMovOpFin (`br.rfb.efinanceira-mov-op-fin`, D2) em janeiro a julho de 2026, numa organização só dele, com lançamentos v1 retrodatados: acima em janeiro (2.000,01), abaixo o semestre todo (1.999,99), passa em fevereiro só pelos débitos, passa em março só pelo saldo do fim do mês com o crédito às 22h30 de 31/03 em Brasília (01/04 em UTC), PJ com exatamente 6.000,00 (estrito: ausente) e com 6.000,01, duas contas cada uma abaixo e juntas acima (com uma transferência de mesma titularidade entre elas), carregado do mês em que passou até junho, e o recomeço em julho (ausentes os do primeiro semestre, presente quem passa em julho, e o aviso `sem-abertura` sem a abertura de 2026-12); uma conta de investimento fora da entrega e do limite; a abertura de 2026-06 gerada e aprovada antes; cada mês aprovado, janeiro pedido de novo com `RPT-0197` |
+| `p-efinanceira-movopfin-dezembro` | **Sintético, declarado como tal** | dezembro e o mês do encerramento no evtMovOpFin (D3, art. 7º-A), numa organização só dele: dezembro de 2025 com quem nunca passou do limite (totais 0,00 e o saldo real, inclusive o saldo 0,00), um PJ sem movimento no semestre com o saldo de antes dele, e quem passou em outubro (totais reais); novembro de 2025 sem `vlrUltDia`; uma conta criada no Midaz depois de dezembro e sem movimento até ele, ausente; o mês da execução (`{runMonth}`), com a conta encerrada no dia (`{runDay}`) e retenções confirmada e pendente, é recusado (`has not closed`) até o mês fechar e, depois, gerado e julgado sem mudar o gabarito |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -188,6 +190,8 @@ não retrodata traz data. As chaves, além das de um cenário comum:
   | `fee` | `POST /v2/transactions/direct` na rota do pacote `package` (`debit`/`credit` iguais aos dele); a tarifa sai como mais um par DEBIT/CREDIT | **não** |
   | `collect` | cobra a dívida de tarifa da conta `account` (`POST .../fee-debts/collect`, `maxAmount?`): operações `FEE_SETTLEMENT` | **não** |
 
+- Uma conta sem vinculados não manda `relatedParties`: o Midaz v4.6.0 recusa a lista vazia
+  como campo inesperado (`0053`).
 - `close`: `[alias, ...]`, depois dos lançamentos — `POST .../accounts/{id}/close`.
   Uma conta com saldo disponível ou retido não fecha: o `setup` para dizendo qual
   conta e quanto, e o cenário tem de declarar antes um lançamento que a zere.
@@ -394,6 +398,19 @@ resultado ou prévia), um filho só é nomeado de uma geração dividida e entre
   pedida de novo, e a nova tem de pular TODA chave da aprovada com `RPT-0197`, sem
   criar filho.
 - `refused` pede a recusa na própria rota de gerações (`RPT-0258`, `RPT-0259`, ...).
+- **O mês que ainda não fechou.** O contrato declara `closed: true`: uma entrada cujo
+  `anoMesCaixa` ainda não terminou em Brasília espera a recusa `400 RPT-0140` dizendo
+  `has not closed`, e do primeiro dia do mês seguinte em diante é gerada e julgada como
+  qualquer outra, sem mudar o gabarito. É assim que o mês da execução (`{runMonth}`), onde o
+  Midaz grava encerramentos, retenções e tarifas, entra num gabarito: os `parameters` e os
+  `elements` de uma entrada aceitam `{runDay}` e `{runMonth}`, trocados pelo dia que o `setup`
+  registrou (sem ele, a execução para antes de pedir qualquer coisa).
+- **A instituição de um cenário com `holders`** leva no escopo, além do de todo cenário, o
+  CRM (`plugin_crm`: `holders` e `aliases` com `organization_id`), as contas e os ledgers
+  (`midaz_onboarding`: `account` e `ledger`) e as transações (`midaz_transaction`:
+  `transaction`), todos pela organização. Sem o CRM no escopo, o Reporter não acha a coleção
+  `holders_<organização>`; sem as contas, uma leitura que o binding deixa larga (as contas
+  sem titular do aviso) alcançaria outras organizações.
 
 **O resultado da Receita** (`"action": "results"`):
 
@@ -581,6 +598,22 @@ linhas e da norma, nunca copiado da saída do motor.
   (`GET /v1/.../accounts`) não o traz.
 - **Midaz v4.6.0: fechar logo depois de lançar responde `409` (`0518`).** A conta
   ainda está persistindo o que recebeu; o `setup` espera e tenta de novo.
+- **A conta criada depois do mês com movimento retrodatado nele (cenários O e P).** O
+  binding da MovOpFin cortava as contas por `account.created_at` até o fim do mês, e o
+  limite soma toda operação datada no semestre. Como o Midaz não retrodata a criação da
+  conta, todo mês anterior ao `setup` saía sem conta nenhuma (janeiro de 2026: 0 entregas,
+  10 declarados descartados), e um histórico carregado com data retroativa levava o titular
+  acima do limite por uma conta que a entrega não mostrava. Corrigido no binding: a conta
+  existe no mês se foi criada até o fim dele ou tem movimento datado até ali.
+- **Reporter: a primeira geração de uma organização nova pode falhar por até 10 minutos.**
+  A coleção `holders_<organização>` criada depois de o worker guardar o esquema do CRM no
+  cache (10 minutos, em processo) não é achada: a geração termina `Failed` com
+  `titulares: RPT-0069`. Sem nada mudar, passa depois do prazo (cenário P, 25/11).
+- **Reporter: a prontidão do binding diz "não achada" em colunas que o CRM tem.** O esquema
+  do CRM é a união de no máximo cinco coleções `holders_*`/`aliases_*`, as primeiras pelo
+  nome, e não as da organização da instituição: `addresses.primary.*` e
+  `regulatory_fields.account_type` saem `found: false` embora os arquivos dos cenários O e P
+  os tragam. Não bloqueia a geração.
 
 ## Regras
 
