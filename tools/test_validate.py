@@ -114,6 +114,16 @@ def rule(contract: dict, rule_id: str) -> dict:
     return next(r for r in contract["rules"] if r["id"] == rule_id)
 
 
+def keep(bundle: dict, rule_id: str = "conta-reportavel") -> list:
+    """As condições (`anyOf`) de uma regra keepWhen de SPLIT, para a mutação editar no lugar."""
+    return rule(bundle[SPLIT]["contract"], rule_id)["transform"]["keepWhen"]["anyOf"]
+
+
+def exceeds(bundle: dict) -> dict:
+    """O primeiro `exceeds` de `conta-reportavel`: titular, por mês, contra o limite do tipo."""
+    return keep(bundle)[2]["exceeds"]
+
+
 def nifs_by_hand(bundle: dict, rows: list, **entry) -> dict:
     """FECHADO com `nifs` preenchido à mão (`rows`), e um campo opcional `pais` de duas posições.
 
@@ -1747,6 +1757,290 @@ MUTATIONS: list[Mutation] = [
             {"name": "eventId", "type": "string", "length": 18, "required": True,
              "generate": "timeOrderedId", "description": "Número."}),
         "limite.eventId.generate está num conjunto que não é singleton nem o conjunto dividido",
+    ),
+
+    # ------------------------------------------- manter linhas (transform.keepWhen)
+    Mutation(
+        "keep-com-where",
+        "as condições já dizem quais linhas ficam; um where deixaria linhas que nada julga",
+        lambda b: rule(b[SPLIT]["contract"], "conta-reportavel").update({"where": {"field": "titular", "equals": "x"}}),
+        "declara where numa regra keepWhen",
+    ),
+    Mutation(
+        "keep-com-severity",
+        "manter linhas é uma transformação, e uma transformação não falha",
+        lambda b: rule(b[SPLIT]["contract"], "conta-reportavel").update({"severity": "error"}),
+        "regra 'conta-reportavel' é uma transformação e declara severity",
+    ),
+    Mutation(
+        "keep-em-conjunto-fechado",
+        "as linhas de um conjunto fechado são do catálogo; nenhuma regra as descarta",
+        lambda b: dataset(b[SPLIT]["contract"], "pessoa").update(
+            {"rowSet": {"from": "contas.yaml", "key": "documento"}}),
+        "mantém linhas de 'pessoa', um conjunto fechado",
+    ),
+    Mutation(
+        "keep-nao-mapeamento",
+        "keepWhen é um mapeamento com anyOf",
+        lambda b: rule(b[SPLIT]["contract"], "pessoa-com-conta")["transform"].update({"keepWhen": ["conta"]}),
+        "keepWhen é ['conta']; keepWhen é um mapeamento com anyOf",
+    ),
+    Mutation(
+        "keep-chave-desconhecida",
+        "allOf não é da gramática: uma linha fica quando QUALQUER condição vale",
+        lambda b: rule(b[SPLIT]["contract"], "pessoa-com-conta")["transform"]["keepWhen"].update(
+            {"allOf": [{"hasRows": "conta"}]}),
+        "keepWhen declara ['allOf']; keepWhen é só anyOf",
+    ),
+    Mutation(
+        "keep-sem-condicao",
+        "uma regra sem condição descartaria toda linha",
+        lambda b: keep(b, "pessoa-com-conta").clear(),
+        "anyOf não lista condição nenhuma",
+    ),
+    Mutation(
+        "keep-anyof-nao-lista",
+        "anyOf é a lista das condições",
+        lambda b: rule(b[SPLIT]["contract"], "pessoa-com-conta")["transform"]["keepWhen"].update(
+            {"anyOf": {"hasRows": "conta"}}),
+        "anyOf lista as condições que mantêm uma linha",
+    ),
+    Mutation(
+        "keep-condicao-nao-mapeamento",
+        "uma condição é um mapeamento que nomeia o seu tipo",
+        lambda b: keep(b, "pessoa-com-conta").__setitem__(0, "conta"),
+        "anyOf[0] é 'conta'; uma condição é um mapeamento",
+    ),
+    Mutation(
+        "keep-condicao-vazia",
+        "uma condição sem tipo não diz nada",
+        lambda b: keep(b, "pessoa-com-conta").__setitem__(0, {}),
+        "nomeia 0 tipos de condição",
+    ),
+    Mutation(
+        "keep-condicao-dupla",
+        "uma condição é exatamente um tipo; dois seriam um E que a gramática não tem",
+        lambda b: keep(b, "pessoa-com-conta")[0].update({"field": {"name": "nome", "present": True}}),
+        "nomeia 2 tipos de condição",
+    ),
+    Mutation(
+        "keep-condicao-desconhecida",
+        "o motor executa parameter, field, exceeds e hasRows",
+        lambda b: keep(b, "pessoa-com-conta").__setitem__(0, {"lacks": "conta"}),
+        "é 'lacks'; uma condição é um de parameter, field, exceeds, hasRows",
+    ),
+    Mutation(
+        "keep-parametro-desconhecido",
+        "um parâmetro que o contrato não declara nunca tem valor",
+        lambda b: keep(b)[0]["parameter"].update({"name": "competencia"}),
+        "nomeia o parâmetro 'competencia', que o contrato não declara",
+    ),
+    Mutation(
+        "keep-parametro-sem-nome",
+        "a condição de parâmetro nomeia o parâmetro",
+        lambda b: keep(b)[0]["parameter"].pop("name"),
+        "parameter.name é None; parameter nomeia um parâmetro de geração",
+    ),
+    Mutation(
+        "keep-parte-de-texto",
+        "mês e ano se leem de um month ou de um date, não de um texto",
+        lambda b: keep(b)[0]["parameter"].update({"name": "tipoRemessa"}),
+        "lê o mês do parâmetro 'tipoRemessa'",
+    ),
+    Mutation(
+        "keep-parte-desconhecida",
+        "a parte é o mês ou o ano",
+        lambda b: keep(b)[0]["parameter"].update({"part": "day"}),
+        "part é 'day'; part é month ou year",
+    ),
+    Mutation(
+        "keep-parametro-sem-valores",
+        "uma comparação com nada nunca vale",
+        lambda b: keep(b)[0]["parameter"].update({"in": []}),
+        "parameter.in não lista valor nenhum",
+    ),
+    Mutation(
+        "keep-parametro-valores-nao-lista",
+        "in é a lista dos valores",
+        lambda b: keep(b)[0]["parameter"].update({"in": "12"}),
+        "parameter.in é '12'; in lista os valores",
+    ),
+    Mutation(
+        "keep-parametro-chave-desconhecida",
+        "a condição de parâmetro compara com in, e só",
+        lambda b: keep(b)[0]["parameter"].update({"equals": "12"}),
+        "parameter declara ['equals']; parameter é name, part e in",
+    ),
+    Mutation(
+        "keep-campo-desconhecido",
+        "um campo que o conjunto não declara nunca está escrito",
+        lambda b: keep(b)[1]["field"].update({"name": "encerradaEm"}),
+        "lê o campo 'encerradaEm', que 'conta' não declara",
+    ),
+    Mutation(
+        "keep-campo-present-e-in",
+        "present e in são duas perguntas; a condição faz uma",
+        lambda b: keep(b)[1]["field"].update({"in": ["2026-01-01"]}),
+        "field compara com present ou in, exatamente um dos dois",
+    ),
+    Mutation(
+        "keep-campo-sem-comparacao",
+        "um campo sem present nem in não pergunta nada",
+        lambda b: keep(b)[1]["field"].pop("present"),
+        "field compara com present ou in, exatamente um dos dois",
+    ),
+    Mutation(
+        "keep-campo-present-nao-booleano",
+        "present é true ou false",
+        lambda b: keep(b)[1]["field"].update({"present": "sim"}),
+        "field.present é 'sim'; present é true ou false",
+    ),
+    Mutation(
+        "keep-campo-in-vazio",
+        "uma comparação com nada nunca vale",
+        lambda b: (keep(b)[1]["field"].pop("present"), keep(b)[1]["field"].update({"in": []})),
+        "field.in não lista valor nenhum",
+    ),
+    Mutation(
+        "keep-campo-chave-desconhecida",
+        "a condição de campo é name, e present ou in",
+        lambda b: keep(b)[1]["field"].update({"equals": "x"}),
+        "field declara ['equals']; field é name, e present ou in",
+    ),
+    Mutation(
+        "keep-campo-gerado",
+        "a regra roda antes de o motor gerar o valor, e leria nada",
+        lambda b: keep(b, "pessoa-com-conta").__setitem__(0, {"field": {"name": "eventId", "present": True}}),
+        "regra 'pessoa-com-conta' é uma transformação que lê 'eventId'",
+    ),
+    Mutation(
+        "keep-soma-conjunto-desconhecido",
+        "um conjunto que o contrato não declara não tem o que somar",
+        lambda b: exceeds(b).update({"set": "limites"}),
+        "soma o conjunto 'limites', que o contrato não declara",
+    ),
+    Mutation(
+        "keep-soma-sem-conjunto",
+        "exceeds nomeia o conjunto somado",
+        lambda b: exceeds(b).pop("set"),
+        "exceeds.set é None; exceeds nomeia o conjunto",
+    ),
+    Mutation(
+        "keep-match-vazio",
+        "sem par, toda linha do conjunto somado seria de toda linha mantida",
+        lambda b: exceeds(b).update({"match": {}}),
+        "exceeds.match não pareia campo nenhum",
+    ),
+    Mutation(
+        "keep-match-nao-mapeamento",
+        "match pareia campo com campo",
+        lambda b: exceeds(b).update({"match": ["documento"]}),
+        "exceeds.match é ['documento']; match pareia campos",
+    ),
+    Mutation(
+        "keep-match-campo-do-somado-desconhecido",
+        "a chave de um par é um campo do conjunto somado",
+        lambda b: exceeds(b).update({"match": {"titular": "titular"}}),
+        "pareia 'limite.titular', um campo que esse conjunto não declara",
+    ),
+    Mutation(
+        "keep-match-campo-do-mantido-desconhecido",
+        "o valor de um par é um campo da linha mantida",
+        lambda b: exceeds(b).update({"match": {"documento": "titularNI"}}),
+        "lê o campo 'titularNI', que 'conta' não declara",
+    ),
+    Mutation(
+        "keep-match-valor-nao-texto",
+        "o valor de um par é o nome de um campo",
+        lambda b: exceeds(b).update({"match": {"documento": ["titular"]}}),
+        "exceeds.match.documento é ['titular']",
+    ),
+    Mutation(
+        "keep-groupby-desconhecido",
+        "uma soma por um campo que o conjunto não declara não agrupa nada",
+        lambda b: exceeds(b).update({"groupBy": ["competencia"]}),
+        "agrupa por 'limite.competencia', um campo que esse conjunto não declara",
+    ),
+    Mutation(
+        "keep-groupby-nao-lista",
+        "groupBy é a lista dos campos",
+        lambda b: exceeds(b).update({"groupBy": "mes"}),
+        "exceeds.groupBy é 'mes'; groupBy lista os campos",
+    ),
+    Mutation(
+        "keep-soma-campo-desconhecido",
+        "um campo que o conjunto não declara não tem o que somar",
+        lambda b: exceeds(b).update({"sum": "debitos"}),
+        "soma 'limite.debitos', um campo que esse conjunto não declara",
+    ),
+    Mutation(
+        "keep-soma-nao-decimal",
+        "a soma é de valores decimais",
+        lambda b: exceeds(b).update({"sum": "mes"}),
+        "soma 'limite.mes', um campo 'string'; uma soma lê um campo decimal",
+    ),
+    Mutation(
+        "keep-soma-gerado",
+        "a regra roda antes de o motor gerar o valor somado",
+        lambda b: exceeds(b).update({"set": "pessoa", "groupBy": [], "sum": "eventId"}),
+        "soma 'pessoa.eventId', que o motor gera depois das transformações",
+    ),
+    Mutation(
+        "keep-exceeds-chave-desconhecida",
+        "exceeds é set, match, groupBy, sum e over",
+        lambda b: exceeds(b).update({"having": "x"}),
+        "exceeds declara ['having']",
+    ),
+    Mutation(
+        "keep-sem-over",
+        "sem tabela não há limite a comparar",
+        lambda b: exceeds(b).pop("over"),
+        "exceeds.over é None; over nomeia a tabela",
+    ),
+    Mutation(
+        "keep-over-chave-desconhecida",
+        "over é table e key",
+        lambda b: exceeds(b)["over"].update({"default": "2000.00"}),
+        "over declara ['default']; over é table e key",
+    ),
+    Mutation(
+        "keep-tabela-desconhecida",
+        "uma tabela que o contrato não publica não dá limite",
+        lambda b: exceeds(b)["over"].update({"table": "tetos"}),
+        "consulta a tabela 'tetos', que o contrato não publica",
+    ),
+    Mutation(
+        "keep-chave-do-limite-desconhecida",
+        "o limite é procurado por um campo da linha mantida",
+        lambda b: exceeds(b)["over"].update({"key": "tpNI2"}),
+        "lê o campo 'tpNI2', que 'conta' não declara",
+    ),
+    Mutation(
+        "keep-limite-nao-numero",
+        "um limite que não é número recusaria a geração na primeira linha comparada",
+        lambda b: b[SPLIT]["tabelas"]["limites.yaml"]["byPrefix"].update({"1": "dois mil"}),
+        "a entrada '1' é 'dois mil'; um limite é um número",
+    ),
+    Mutation(
+        "keep-hasrows-fora-da-arvore",
+        "hasRows lê as linhas que a linha mantida tem num conjunto pendurado nela",
+        lambda b: keep(b, "pessoa-com-conta")[0].update({"hasRows": "limite"}),
+        "nomeia 'limite', que não é um conjunto pendurado diretamente em 'pessoa'",
+    ),
+    Mutation(
+        "keep-hasrows-neto",
+        "só o filho direto é pareado com a linha mantida",
+        lambda b: (b[SPLIT]["contract"]["datasets"].append(
+            {"name": "movimento", "description": "Movimentos.", "grain": ["seq"], "childOf": {"dataset": "conta"},
+             "fields": [{"name": "seq", "type": "string", "required": True, "description": "Sequência."}]}),
+            keep(b, "pessoa-com-conta")[0].update({"hasRows": "movimento"})),
+        "nomeia 'movimento', que não é um conjunto pendurado diretamente em 'pessoa'",
+    ),
+    Mutation(
+        "keep-hasrows-vazio",
+        "hasRows nomeia um conjunto",
+        lambda b: keep(b, "pessoa-com-conta")[0].update({"hasRows": ""}),
+        "hasRows é ''; hasRows nomeia um conjunto pendurado",
     ),
 
     # ------------------------------- a gramática de binding das Fases 1–2 (doc-split)

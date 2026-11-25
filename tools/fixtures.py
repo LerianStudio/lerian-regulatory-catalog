@@ -525,6 +525,14 @@ SPLIT_CONTRACT = {
              {"name": "saldo", "type": "decimal", "required": True,
               "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
               "description": "Saldo."},
+             # Lidos só pela regra de manter linhas: quem é o titular, o tipo dele, quem
+             # representa a conta e quando ela foi encerrada.
+             {"name": "titular", "type": "string", "required": True, "description": "Documento do titular."},
+             {"name": "tipoTitular", "type": "string", "required": True, "domain": ["1", "2"],
+              "description": "Tipo do titular."},
+             {"name": "representante", "type": "string", "required": False,
+              "description": "Documento do representante."},
+             {"name": "encerramento", "type": "date", "required": False, "description": "Encerramento da conta."},
          ]},
         # Evidência: lida por regra, nenhuma entrega a leva.
         {"name": "limite", "description": "Créditos por pessoa e mês.", "grain": ["documento", "mes"],
@@ -536,6 +544,24 @@ SPLIT_CONTRACT = {
          ]},
     ],
     "tables": [{"name": "limites", "from": "limites.yaml", "match": "longestPrefix"}],
+    # As contas que vão à entrega: em dezembro todas; fora dele, a encerrada e a de
+    # quem passou do limite (num mês, pelo representante, ou no semestre). Depois, a
+    # pessoa que ficou sem conta sai também. Na ordem: a segunda lê a primeira.
+    "rules": [
+        {"id": "conta-reportavel", "appliesTo": "conta",
+         "transform": {"keepWhen": {"anyOf": [
+             {"parameter": {"name": "mes", "part": "month", "in": ["12"]}},
+             {"field": {"name": "encerramento", "present": True}},
+             {"exceeds": {"set": "limite", "match": {"documento": "titular"}, "groupBy": ["mes"],
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+             {"exceeds": {"set": "limite", "match": {"documento": "representante"}, "groupBy": ["mes"],
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+             {"exceeds": {"set": "limite", "match": {"documento": "titular"},
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+         ]}}},
+        {"id": "pessoa-com-conta", "appliesTo": "pessoa",
+         "transform": {"keepWhen": {"anyOf": [{"hasRows": "conta"}]}}},
+    ],
 }
 
 # O limite mensal por tipo de pessoa.
@@ -565,7 +591,7 @@ SPLIT_BINDING = {
          "filters": [{"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
         # Estreitada às contas das pessoas da partição.
         {"name": "contas", "dataSource": "fonte_x", "table": "conta",
-         "select": ["documento", "numero", "saldo"],
+         "select": ["documento", "numero", "saldo", "tipo_titular", "representante", "encerrada_em"],
          "narrowBy": {"column": "documento", "query": "pessoas", "as": "documento"},
          "filters": [{"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
         # Os movimentos do semestre até o mês, por documento e mês (o mês derivado do
@@ -603,7 +629,11 @@ SPLIT_BINDING = {
         "conta": {"from": {"query": "contas"},
                   "parentMatch": {"documento": "documento"},
                   "fields": {"numero": {"from": "query", "column": "numero"},
-                             "saldo": {"from": "query", "column": "saldo"}}},
+                             "saldo": {"from": "query", "column": "saldo"},
+                             "titular": {"from": "query", "column": "documento"},
+                             "tipoTitular": {"from": "query", "column": "tipo_titular"},
+                             "representante": {"from": "query", "column": "representante"},
+                             "encerramento": {"from": "query", "column": "encerrada_em"}}},
         "limite": {"from": {"query": "creditos_mes"},
                    "fields": {"documento": {"from": "query", "column": "documento"},
                               "mes": {"from": "query", "column": "mes"},

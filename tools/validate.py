@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
@@ -164,6 +165,31 @@ def fields_read_by_rules(contract: dict) -> set[tuple[str, str]]:
             for spec in block.values():
                 if isinstance(spec, dict) and isinstance(spec.get("field"), str):
                     read.add((rule["appliesTo"], spec["field"]))
+
+    # Uma regra keepWhen lê campos do próprio conjunto e, num exceeds, os do conjunto
+    # somado: a evidência que nenhum template leva existe para essa regra ler.
+    for target, condition in _keep_conditions(contract):
+        kind, body = next(iter(condition.items())) if len(condition) == 1 else (None, None)
+        if not isinstance(body, dict):
+            continue
+        if kind == "field" and isinstance(body.get("name"), str):
+            read.add((target, body["name"]))
+        if kind != "exceeds":
+            continue
+        summed = body.get("set") if isinstance(body.get("set"), str) else None
+        match = body.get("match") if isinstance(body.get("match"), dict) else {}
+        for summed_field, kept in match.items():
+            if isinstance(kept, str):
+                read.add((target, kept))
+            if summed:
+                read.add((summed, str(summed_field)))
+        over = body.get("over")
+        if isinstance(over, dict) and isinstance(over.get("key"), str):
+            read.add((target, over["key"]))
+        group_by = body.get("groupBy")
+        for name in (group_by if isinstance(group_by, list) else []) + [body.get("sum")]:
+            if summed and isinstance(name, str):
+                read.add((summed, name))
 
     return read
 
@@ -3394,6 +3420,14 @@ def check_tables(doc_dir: Path, contract: dict) -> None:
             if not isinstance(key, str) or not key.strip() or not isinstance(value, str) or not value.strip():
                 fail(f"{where}: {source}: a entrada {key!r}: {value!r} não é texto → texto")
 
+        # espelha Contract.refuseLimitsThatAreNotNumbers: um limite que não é número
+        # recusaria a geração na primeira linha comparada com ele.
+        if name in tables_read_by_keep_limits(contract):
+            for key, value in entries.items():
+                if isinstance(value, str) and value.strip() and not DECIMAL_TEXT.fullmatch(value.strip()):
+                    fail(f"{where}: a tabela '{name}' dá limites a uma regra keepWhen, e a entrada "
+                         f"{key!r} é {value!r}; um limite é um número")
+
         # A tabela de NATUREZA, desta curadoria: gerada do elenco, amarrada ao PDF e
         # idêntica em todo documento que a leva.
         if source == "natureza.yaml":
@@ -4635,7 +4669,7 @@ def _check_parameter_relations(doc_dir: Path, contract: dict) -> None:
 
 
 RULE_KEYS = {"id", "severity", "appliesTo", "message", "where", "transform", "check"}
-TRANSFORM_KINDS = {"negateWhen"}
+TRANSFORM_KINDS = {"negateWhen", "keepWhen"}
 CHECK_KINDS = {"unique", "notStartsWith", "existsIn", "equalsLookup", "contains"}
 # Definidos na gramática e ainda não executados pelo motor: um contrato que os use
 # é recusado lá, e aqui também, em vez de carregar uma regra que ninguém roda.
@@ -4721,7 +4755,17 @@ def check_rules(doc_dir: Path, contract: dict) -> None:
         if kind == "contains":
             _check_contains_target(label, contract, target, spec)
 
-        named_fields, named_tables = _rule_names(label, kind, spec, row_sets.get(target))
+        if kind == "keepWhen":
+            # espelha refuseWhereOnKeep e a primeira recusa de Contract.resolveKeepWhen
+            if "where" in rule:
+                fail(f"{label} declara where numa regra keepWhen; as condições dela já dizem quais "
+                     "linhas ficam, então tire o where")
+            if target in row_sets:
+                fail(f"{label} mantém linhas de '{target}', um conjunto fechado cujas linhas são do "
+                     "catálogo; uma regra keepWhen descarta linhas de um conjunto aberto")
+            named_fields, named_tables = _check_keep_when(label, contract, target, spec)
+        else:
+            named_fields, named_tables = _rule_names(label, kind, spec, row_sets.get(target))
         where_clause = rule.get("where")
         if where_clause is not None:
             named_fields |= _rule_where(label, where_clause, row_sets.get(target))
@@ -4751,6 +4795,261 @@ def _check_contains_target(label: str, contract: dict, target: str, spec: object
         for value in spec["values"]:
             if isinstance(value, str) and value not in allowed:
                 fail(f"{label} pede '{value}', que o domain de '{spec.get('field')}' não permite; nenhum arquivo passaria")
+
+
+KEEP_KINDS = ("parameter", "field", "exceeds", "hasRows")
+KEEP_PARTS = {"month", "year"}
+# O que shopspring/decimal.NewFromString lê: sinal opcional, dígitos com um ponto, expoente.
+DECIMAL_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+def _keep_scalar(value: object) -> bool:
+    """Um valor escrito que o motor lê como texto: qualquer escalar que não seja nulo."""
+    return isinstance(value, (str, int, float, bool))
+
+
+def _keep_values(where: str, block: dict) -> None:
+    """`in` lista os valores comparados, não vazia (espelha readKeepValues e keepNoValues)."""
+    values = block.get("in")
+    if not isinstance(values, list) or not all(_keep_scalar(v) for v in values):
+        fail(f"{where}.in é {values!r}; in lista os valores com que se compara")
+    elif not values:
+        fail(f"{where}.in não lista valor nenhum; a condição vale quando o valor é um dos listados")
+
+
+def _check_keep_when(label: str, contract: dict, target: str, spec: object) -> tuple[set[str], set[str]]:
+    """Uma regra `keepWhen` é uma que o motor executa (espelha readKeepWhen e Contract.resolveKeepWhen).
+
+    Mantém uma linha do conjunto quando QUALQUER condição vale e descarta a linha, e
+    tudo o que pende dela, quando nenhuma vale. Cada condição é exatamente uma de
+    `parameter` (o valor, ou a parte mês/ano, de um parâmetro de geração), `field`
+    (um campo da linha escrito, ou com um dos valores), `exceeds` (uma soma agrupada
+    de outro conjunto acima do limite que uma tabela publica) e `hasRows` (a linha
+    ainda tem linhas num conjunto pendurado nela).
+
+    Devolve os campos do PRÓPRIO conjunto que a regra lê e as tabelas que consulta,
+    para as conferências comuns a toda regra (campo declarado, campo gerado, tabela
+    publicada). Os campos do conjunto somado são conferidos aqui.
+    """
+    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    own: set[str] = set()
+    tables: set[str] = set()
+    at = f"{label}: keepWhen"
+
+    if not isinstance(spec, dict):
+        fail(f"{at} é {spec!r}; keepWhen é um mapeamento com anyOf, as condições que mantêm uma linha")
+        return own, tables
+
+    extra = set(spec) - {"anyOf"}
+    if extra:
+        fail(f"{at} declara {sorted(extra)}; keepWhen é só anyOf")
+
+    conditions = spec.get("anyOf")
+    if conditions is not None and not isinstance(conditions, list):
+        fail(f"{at}.anyOf é {conditions!r}; anyOf lista as condições que mantêm uma linha")
+        return own, tables
+    if not conditions:
+        fail(f"{at}.anyOf não lista condição nenhuma; uma linha fica quando uma das condições vale, "
+             "então uma regra sem nenhuma descartaria toda linha")
+        return own, tables
+
+    for index, condition in enumerate(conditions):
+        where = f"{at}.anyOf[{index}]"
+        if not isinstance(condition, dict):
+            fail(f"{where} é {condition!r}; uma condição é um mapeamento que nomeia um de {', '.join(KEEP_KINDS)}")
+            continue
+        if len(condition) != 1:
+            fail(f"{where} nomeia {len(condition)} tipos de condição; uma condição é exatamente um de "
+                 f"{', '.join(KEEP_KINDS)}")
+            continue
+
+        kind, body = next(iter(condition.items()))
+        if kind not in KEEP_KINDS:
+            fail(f"{where} é {kind!r}; uma condição é um de {', '.join(KEEP_KINDS)}")
+            continue
+
+        where = f"{where}.{kind}"
+        if kind == "hasRows":
+            _keep_has_rows(where, by_name, target, body)
+        elif kind == "parameter":
+            _keep_parameter(where, params, body)
+        elif kind == "field":
+            own |= _keep_field(where, body)
+        else:
+            read_own, read_tables = _keep_exceeds(where, by_name, target, body)
+            own |= read_own
+            tables |= read_tables
+
+    return own, tables
+
+
+def _keep_has_rows(where: str, by_name: dict[str, dict], target: str, child: object) -> None:
+    """espelha Contract.resolveKeepHasRows: um conjunto pendurado DIRETAMENTE no conjunto da regra."""
+    if not isinstance(child, str) or not child:
+        fail(f"{where} é {child!r}; hasRows nomeia um conjunto pendurado no conjunto da regra")
+    elif child not in by_name or child_parent(by_name[child]) != target:
+        fail(f"{where} nomeia '{child}', que não é um conjunto pendurado diretamente em '{target}'; "
+             "hasRows lê as linhas que a linha mantida tem num conjunto pendurado nela")
+
+
+def _keep_parameter(where: str, params: dict[str, dict], body: object) -> None:
+    """espelha readKeepParameter e Contract.resolveKeepParameter."""
+    if not isinstance(body, dict):
+        fail(f"{where} é {body!r}; parameter é um mapeamento de name, part e in")
+        return
+
+    extra = set(body) - {"name", "part", "in"}
+    if extra:
+        fail(f"{where} declara {sorted(extra)}; parameter é name, part e in")
+
+    part = body.get("part")
+    known_part = isinstance(part, str) and part in KEEP_PARTS
+    if part is not None and not known_part:
+        fail(f"{where}.part é {part!r}; part é month ou year, ou fica de fora para comparar o valor inteiro")
+    _keep_values(where, body)
+
+    name = body.get("name")
+    if not isinstance(name, str) or not name:
+        fail(f"{where}.name é {name!r}; parameter nomeia um parâmetro de geração")
+    elif name not in params:
+        fail(f"{where} nomeia o parâmetro '{name}', que o contrato não declara")
+    elif known_part and params[name].get("type") not in ("month", "date"):
+        fail(f"{where} lê o {'mês' if part == 'month' else 'ano'} do parâmetro '{name}', do tipo "
+             f"{params[name].get('type')!r}; uma parte se lê de um month ou de um date")
+
+
+def _keep_field(where: str, body: object) -> set[str]:
+    """espelha readKeepField: name, e exatamente um de present ou in."""
+    if not isinstance(body, dict):
+        fail(f"{where} é {body!r}; field é um mapeamento de name, e present ou in")
+        return set()
+
+    extra = set(body) - {"name", "present", "in"}
+    if extra:
+        fail(f"{where} declara {sorted(extra)}; field é name, e present ou in")
+    if ("present" in body) == ("in" in body):
+        fail(f"{where} compara com present ou in, exatamente um dos dois")
+    elif "present" in body and not isinstance(body["present"], bool):
+        fail(f"{where}.present é {body['present']!r}; present é true ou false")
+    elif "in" in body:
+        _keep_values(where, body)
+
+    name = body.get("name")
+    if not isinstance(name, str) or not name:
+        fail(f"{where}.name é {name!r}; field nomeia um campo do conjunto da regra")
+        return set()
+    return {name}
+
+
+def _keep_exceeds(where: str, by_name: dict[str, dict], target: str, body: object) -> tuple[set[str], set[str]]:
+    """espelha readKeepExceeds e Contract.resolveKeepExceeds.
+
+    Os pares de `match` ligam um campo do conjunto somado (a chave) a um campo da
+    linha mantida (o valor); `groupBy` e `sum` são do conjunto somado, `over.key` da
+    linha mantida. Os campos do conjunto somado são conferidos aqui, como
+    keepFieldDeclared: declarados, e não gerados (a regra roda antes de o motor
+    gerar os valores).
+    """
+    if not isinstance(body, dict):
+        fail(f"{where} é {body!r}; exceeds é um mapeamento de set, match, groupBy, sum e over")
+        return set(), set()
+
+    extra = set(body) - {"set", "match", "groupBy", "sum", "over"}
+    if extra:
+        fail(f"{where} declara {sorted(extra)}; exceeds é set, match, groupBy, sum e over")
+
+    own: set[str] = set()
+    tables: set[str] = set()
+    summed_fields: list[tuple[str, str]] = []
+
+    match = body.get("match")
+    if not isinstance(match, dict):
+        fail(f"{where}.match é {match!r}; match pareia campos do conjunto somado com campos da linha mantida")
+    elif not match:
+        fail(f"{where}.match não pareia campo nenhum; exceeds soma as linhas do seu conjunto que carregam, "
+             "nos campos que match pareia, os valores da linha mantida")
+    else:
+        for summed, kept in match.items():
+            summed_fields.append(("pareia", str(summed)))
+            if not isinstance(kept, str) or not kept:
+                fail(f"{where}.match.{summed} é {kept!r}; um par liga um campo do conjunto somado a um da linha mantida")
+            else:
+                own.add(kept)
+
+    group_by = body.get("groupBy")
+    if group_by is not None and (not isinstance(group_by, list) or not all(_keep_scalar(g) for g in group_by)):
+        fail(f"{where}.groupBy é {group_by!r}; groupBy lista os campos por que uma soma é feita")
+    elif group_by:
+        summed_fields += [("agrupa por", str(g)) for g in group_by]
+
+    total = body.get("sum")
+    if not isinstance(total, str) or not total:
+        fail(f"{where}.sum é {total!r}; sum nomeia o campo do conjunto que é somado")
+        total = None
+    else:
+        summed_fields.append(("soma", total))
+
+    over = body.get("over")
+    if not isinstance(over, dict):
+        fail(f"{where}.over é {over!r}; over nomeia a tabela em que o limite é procurado e o campo por que é procurado")
+    else:
+        extra = set(over) - {"table", "key"}
+        if extra:
+            fail(f"{where}.over declara {sorted(extra)}; over é table e key")
+        if isinstance(over.get("table"), str) and over["table"]:
+            tables.add(over["table"])
+        else:
+            fail(f"{where}.over.table é {over.get('table')!r}; over nomeia a tabela que publica o limite")
+        if isinstance(over.get("key"), str) and over["key"]:
+            own.add(over["key"])
+        else:
+            fail(f"{where}.over.key é {over.get('key')!r}; over nomeia o campo da linha mantida por que o limite é procurado")
+
+    name = body.get("set")
+    if not isinstance(name, str) or not name:
+        fail(f"{where}.set é {name!r}; exceeds nomeia o conjunto cujas linhas são somadas")
+        return own, tables
+    if name not in by_name:
+        fail(f"{where} soma o conjunto '{name}', que o contrato não declara")
+        return own, tables
+
+    declared = {f["name"]: f for f in fields_of(by_name[name])}
+    for verb, field_name in summed_fields:
+        found = declared.get(field_name)
+        if found is None:
+            fail(f"{where} {verb} '{name}.{field_name}', um campo que esse conjunto não declara")
+        elif found.get("generate") is not None:
+            fail(f"{where} {verb} '{name}.{field_name}', que o motor gera depois das transformações")
+        elif verb == "soma" and found.get("type") != "decimal":
+            fail(f"{where} soma '{name}.{field_name}', um campo {found.get('type')!r}; uma soma lê um campo decimal")
+
+    return own, tables
+
+
+def tables_read_by_keep_limits(contract: dict) -> set[str]:
+    """As tabelas de onde uma regra keepWhen lê limites (`exceeds.over.table`)."""
+    out: set[str] = set()
+    for _, condition in _keep_conditions(contract):
+        body = condition.get("exceeds")
+        over = body.get("over") if isinstance(body, dict) else None
+        if isinstance(over, dict) and isinstance(over.get("table"), str):
+            out.add(over["table"])
+    return out
+
+
+def _keep_conditions(contract: dict) -> Iterator[tuple[str, dict]]:
+    """Cada condição bem formada de toda regra keepWhen: (conjunto da regra, condição)."""
+    for rule in rules_of(contract):
+        if not isinstance(rule, dict) or not isinstance(rule.get("appliesTo"), str):
+            continue
+        transform = rule.get("transform")
+        spec = transform.get("keepWhen") if isinstance(transform, dict) else None
+        conditions = spec.get("anyOf") if isinstance(spec, dict) else None
+        for condition in conditions if isinstance(conditions, list) else []:
+            if isinstance(condition, dict):
+                yield rule["appliesTo"], condition
 
 
 def _rule_names(label: str, kind: str, spec: object, row_set: str | None) -> tuple[set[str], set[str]]:
