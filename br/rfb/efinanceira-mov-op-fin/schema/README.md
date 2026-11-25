@@ -61,6 +61,20 @@ arquivo nunca é alterado, e a cópia não pode divergir dele. Quem valida o arq
 ASSINADO usa os dois XSDs desta pasta, com o import apontando para o
 `xmldsig-core-schema.xsd`.
 
+Para validar um arquivo do Reporter (sem assinatura) à mão, da raiz do catálogo, com o
+`xmllint` instalado:
+
+```bash
+python3 -c "import subprocess, sys; sys.path.insert(0, 'tools/homologation'); import homologate as h; x = h.relaxed_schema('br/rfb/efinanceira-mov-op-fin/schema/evtMovOpFin-v1_5_0.xsd'); sys.exit(subprocess.call(['xmllint', '--noout', '--schema', x, sys.argv[1]]))" <arquivo.xml>
+```
+
+A cópia sem a assinatura é derivada pela mesma função da homologação
+(`relaxed_schema`) numa pasta temporária, que é apagada quando o Python termina: por isso o
+`xmllint` roda dentro do mesmo comando. Imprimir o caminho e chamar o `xmllint` depois
+não funciona, porque a pasta já não existe. O exemplo escrito à mão
+(`tools/homologation/efinanceira/movopfin-amostra/expected/efinanceira-mov-op-fin.txt`)
+passa assim.
+
 ## Códigos
 
 O Anexo III remete cada código a uma tabela da Receita ou o lista no próprio campo.
@@ -142,7 +156,7 @@ A coluna "Onde" diz quem responde por ela:
 | `REGRA_EXISTE_TIPO_NOME` | MS2021 | tipo de nome na tabela | contrato (`tpNomeDeclarado`, opcional) |
 | `REGRA_VALIDA_NOME_PF` | MS1176 | `NomeOutros` de pessoa física usa `NomePF` | v1 |
 | `REGRA_VALIDA_NOME_PJ` | MS1177 | `NomeOutros` de pessoa jurídica usa `NomePJ` | v1 |
-| `REGRA_VALIDA_DATANASC` | MS1178 | data de nascimento depois de 01/01/1900 e antes de hoje | contrato |
+| `REGRA_VALIDA_DATANASC` | MS1178 | data de nascimento depois de 01/01/1900 e antes de hoje | contrato (o limite de baixo; "antes de hoje", a Receita) |
 | `REGRA_OBRIGATORIO_DATANASC` | MS1214 | nascimento obrigatório com conta reportável fora do BR | v1 |
 | `REGRA_OBRIGATORIO_ENDERECO` | MS1109 | endereço do titular | contrato (o XSD já exige `Endereco`) |
 | `REGRA_EXISTE_TP_ENDERECO` | MS2022 | tipo de endereço na tabela | contrato |
@@ -168,19 +182,19 @@ A coluna "Onde" diz quem responde por ela:
 | `REGRA_VALIDA_SUBTP_CONTA` | MS1087 | o primeiro dígito do subtipo é o `tpConta` | contrato |
 | `REGRA_EXISTE_TP_NUM_CONTA` | MS2018 | `tpNumConta` na tabela | contrato |
 | `REGRA_VALIDA_FORMATO_NUM_CONTA` | MS1040, MS1041 | IBAN com OECD601; máscara agência\|operação\|conta nos subtipos 101 e 102 | contrato |
-| `REGRA_OBRIGATORIO_CELULAR_MACADDRESS` | MS1222 | celular ou MAC na conta de depósito aberta de forma virtual a partir de 01/01/2027 | contrato (escolha pendente do cliente, D6) |
+| `REGRA_OBRIGATORIO_CELULAR_MACADDRESS` | MS1222 | celular ou MAC na conta de depósito aberta de forma virtual a partir de 01/01/2027 | Receita (o cliente aponta o campo no mapeamento; o contrato não confere a combinação) |
 | `REGRA_EXISTE_TP_RELACAO_DECLARADO` | MS2017 | tipo de relação na tabela | contrato |
 | `REGRA_VALIDA_MOEDA` | MS1154 | moeda na tabela | v1 (moeda omitida) |
 | `REGRA_VERIFICA_TP_RELACAO_DECLARADO` | MS1071 | relação 4 exige `Intermediario` | contrato (o domínio não tem o `4`) |
 | `REGRA_VERIFICA_GIIN_NI` | MS1085 | intermediário com GIIN ou NI | v1 |
 | `REGRA_VALIDA_INTERMEDIARIO` | MS1065 | intermediário cadastrado | v1 |
 | `REGRA_VALIDA_TITULARES_CONTA` | MS1070 | `NoTitulares` maior que zero | contrato |
-| `REGRA_VALIDA_DATA_ENCERRAMENTO_CONTA` | MS1107 | encerramento no mês de `anoMesCaixa` | contrato; "nunca em dois meses" é da Receita |
+| `REGRA_VALIDA_DATA_ENCERRAMENTO_CONTA` | MS1107 | encerramento no mês de `anoMesCaixa` | Receita (o mapeamento de referência só lê as encerradas no mês; o contrato não compara a data com o mês) |
 | `REGRA_VALIDA_FUNDO` | MS1037 | fundo com cadastro de patrocinado ativo | v1 |
 | `REGRA_VALIDA_GIIN_SP_FUNDOS_REPORTAVEIS_US` | MS1164 | GIIN tipo SP para fundo reportável aos EUA | v1 |
-| `REGRA_VALIDA_TOT_CREDITOS_TITULAR` | MS1072 | `totCreditosMesmaTitularidade` ≤ `totCreditos` | contrato |
-| `REGRA_VALIDA_TOT_DEBITOS_TITULAR` | MS1073 | `totDebitosMesmaTitularidade` ≤ `totDebitos` | contrato |
-| `REGRA_OBRIGATORIO_VLR_ULT_DIA` | MS1108 | `vlrUltDia` em dezembro e no mês do encerramento | contrato |
+| `REGRA_VALIDA_TOT_CREDITOS_TITULAR` | MS1072 | `totCreditosMesmaTitularidade` ≤ `totCreditos` | Receita (o motor não compara dois campos; o mapeamento tira um do outro) |
+| `REGRA_VALIDA_TOT_DEBITOS_TITULAR` | MS1073 | `totDebitosMesmaTitularidade` ≤ `totDebitos` | Receita (o motor não compara dois campos; o mapeamento tira um do outro) |
+| `REGRA_OBRIGATORIO_VLR_ULT_DIA` | MS1108 | `vlrUltDia` em dezembro e no mês do encerramento | contrato apaga o saldo nos outros meses; obrigatório nesses, a Receita (o mapeamento de referência o calcula sempre) |
 | `REGRA_VALIDA_TP_PGTO` | MS1039, MS1114, MS1115, MS1116 | `999` só com total zero; tipos FATCA/CRS conforme a conta reportável | contrato (`999`/`0,00`) |
 | `REGRA_EXISTE_TP_PGTO` | MS2010 | tipo de pagamento na tabela | contrato |
 | `REGRA_VALIDA_TP_NUM_CONTA_DIN_ELETRONICO` | MS1238 | OECD606 só com `tpConta` 1 | contrato |
@@ -192,7 +206,9 @@ A coluna "Onde" diz quem responde por ela:
 | `REGRA_VALIDA_TP_PGTO_CONTA_INVEST` | MS1243 | pagamento em conta de investimento | v1 |
 | `REGRA_EXISTE_TIPO_PART_SOCIETARIA` | MS2024 | tipo de participação societária na tabela (citada no leiaute, sem linha na tabela de regras) | v1 |
 
-São 77 regras: 28 do contrato, 39 que a v1 não dispara, 9 da Receita e 1 da borda.
+São 77 regras: 24 do contrato, 39 que a v1 não dispara, 13 da Receita e 1 da borda. O
+manual (`manual.md`) diz, em "O que o Reporter confere" e "O que o Reporter não confere",
+o que cada uma significa para quem gera.
 
 Mensagens do Anexo VI que valem para qualquer evento e são da borda: certificado e
 assinatura (MS0003–MS0007, MS0013–MS0017, MS1208), lote e criptografia (MS0027, MS0028,
