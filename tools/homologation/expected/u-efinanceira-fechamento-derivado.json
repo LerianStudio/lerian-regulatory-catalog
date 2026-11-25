@@ -1,0 +1,691 @@
+{
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/u-efinanceira-fechamento-derivado.json, do contrato do Fechamento 1.1.0 (fromFilings: o movimento pelas movimentações do semestre, aceitas e, sem resultado importado no semestre, aprovadas; CRS e FATCA pelo cadastro mais novo, 1 → 0) e do XSD evtFechamentoeFinanceira-v1_5_0. Um valor informado vale e fica registrado como trocado quando difere do derivado ou quando nada foi derivado. Numa execução seguinte os aprovados são julgados no lugar, com a origem registrada quando foram gerados, e a importação responde duplicate.",
+ "documents": [
+  {
+   "documentId": "br.rfb.efinanceira-cad-declarante",
+   "label": "cadastro",
+   "parameters": {
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "O cadastro do declarante: CRS 1 (declarante), FATCA 2 (não declarante), sem categoria. Aprovado e, abaixo, aceito.",
+   "elements": {
+    "ideEvento/indRetificacao": "1",
+    "ideEvento/nrRecibo": null,
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "62431200000156",
+    "infoCadastro/inDeclaranteCRS": "1",
+    "infoCadastro/inDeclaranteFATCA": "2",
+    "infoCadastro/tpEntidade": {
+     "unordered": [
+      "1"
+     ]
+    },
+    "infoCadastro/GIIN": null,
+    "infoCadastro/CategoriaDeclarante": null,
+    "infoCadastro/NIF": null,
+    "infoCadastro/nome": "e-Financeira Fechamento Derivado (sintética, homologação)",
+    "infoCadastro/tpNome": null,
+    "infoCadastro/enderecoLivre": "Av. José de Souza Campos 800/13092123/Campinas/SP",
+    "infoCadastro/tpEndereco": null,
+    "infoCadastro/municipio": "3509502",
+    "infoCadastro/UF": "SP",
+    "infoCadastro/CEP": "13092123",
+    "infoCadastro/Pais": "BR",
+    "infoCadastro/paisResid/Pais": {
+     "unordered": [
+      "BR"
+     ]
+    }
+   }
+  },
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "abril-2026",
+   "parameters": {
+    "anoMesCaixa": "2026-04",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "Abril de 2026: Úrsula acima pelos créditos (3.000,00); Vítor abaixo. Sem abertura de 2026-06: avisa sem-abertura.",
+   "counts": {
+    "kept": 1,
+    "dropped": 1,
+    "skipped": 0
+   },
+   "skipped": [],
+   "warnings": [
+    {
+     "id": "sem-abertura"
+    }
+   ],
+   "children": {
+    "1|73150000114": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "62431200000156",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "73150000114",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Úrsula Movimento Semestral",
+      "ideDeclarado/DataNasc": "1979-09-19",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Coronel Quirino 201/13025000/Campinas/SP",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202604",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "9200101"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-08-01"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    }
+   },
+   "absent": [
+    "1|73150000203"
+   ]
+  },
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "outubro-2025",
+   "parameters": {
+    "anoMesCaixa": "2025-10",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "Outubro de 2025: Úrsula acima (2.500,00 e 2.500,00); Vítor abaixo. Avisa sem-abertura. Aprovado, e nenhum resultado é importado para ele.",
+   "counts": {
+    "kept": 1,
+    "dropped": 1,
+    "skipped": 0
+   },
+   "skipped": [],
+   "warnings": [
+    {
+     "id": "sem-abertura"
+    }
+   ],
+   "children": {
+    "1|73150000114": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "62431200000156",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "73150000114",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Úrsula Movimento Semestral",
+      "ideDeclarado/DataNasc": "1979-09-19",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Coronel Quirino 201/13025000/Campinas/SP",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202510",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "9200101"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-08-01"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "2500,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "2500,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    }
+   },
+   "absent": [
+    "1|73150000203"
+   ]
+  },
+  {
+   "action": "results",
+   "label": "aceites",
+   "form": "json",
+   "_note": "A Receita aceita o cadastro e Úrsula em abril de 2026.",
+   "events": [
+    {
+     "of": "cadastro",
+     "status": "accepted",
+     "receipt": "6243120-01-001-2026-10001"
+    },
+    {
+     "of": "abril-2026",
+     "child": "1|73150000114",
+     "status": "accepted",
+     "receipt": "6243120-01-001-2026-20001"
+    }
+   ],
+   "counts": {
+    "accepted": 2
+   }
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "previa-2026-06",
+   "action": "preview",
+   "parameters": {
+    "semestre": "2026-06",
+    "indRetificacao": "1"
+   },
+   "_note": "A prévia do fechamento de 2026-06, sem nada informado: o movimento conta a entrega aceita de abril (base accepted, 1 entrega: 1); CRS 0 do cadastro aceito (inDeclaranteCRS 1); FATCA nada (o 2 não está no mapa), com a nota. O fromReportId é o cadastro desta execução.",
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "1",
+     "used": "1",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "note": null
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": null,
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ],
+   "warnings": []
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "previa-2026-06-trocada",
+   "action": "preview",
+   "parameters": {
+    "semestre": "2026-06",
+    "indRetificacao": "1",
+    "fechamentoMovOpFin": "0",
+    "contasAReportarFATCA": "0",
+    "contasAReportarCRS": "0"
+   },
+   "_note": "A mesma prévia com valores informados: o movimento 0 contra o derivado 1 e o FATCA 0 onde nada foi derivado são trocas (overridden); o CRS 0, igual ao derivado, não é.",
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "1",
+     "used": "0",
+     "overridden": true,
+     "basis": "accepted",
+     "counted": 1,
+     "note": null
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": "0",
+     "overridden": true,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ],
+   "warnings": []
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "fechamento-2026-06",
+   "parameters": {
+    "semestre": "2026-06",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "O fechamento de 2026-06 gerado sem indicadores informados: FechamentoMovOpFin 1 e CRS 0 derivados, FATCA ausente; a origem fica no relatório. Aprovado, e aceito abaixo.",
+   "elements": {
+    "ideEvento/indRetificacao": "1",
+    "ideEvento/nrRecibo": null,
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "62431200000156",
+    "infoFechamento/dtInicio": "2026-01-01",
+    "infoFechamento/dtFim": "2026-06-30",
+    "infoFechamento/sitEspecial": "0",
+    "infoFechamento/nadaADeclarar": null,
+    "FechamentoPP": null,
+    "FechamentoMovOpFin/FechamentoMovOpFin": "1",
+    "FechamentoMovOpFin/ContasAReportarCRS": "0",
+    "FechamentoMovOpFin/ContasAReportarFATCA": null,
+    "FechamentoMovOpFin/EntPatDecExterior": null,
+    "FechamentoMovOpFinAnual": null
+   },
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "1",
+     "used": "1",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "note": null
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": null,
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ]
+  },
+  {
+   "action": "results",
+   "label": "aceite-fechamento",
+   "form": "json",
+   "_note": "A Receita aceita o fechamento de 2026-06.",
+   "events": [
+    {
+     "of": "fechamento-2026-06",
+     "status": "accepted",
+     "receipt": "6243120-01-001-2026-30001"
+    }
+   ],
+   "counts": {
+    "accepted": 1
+   }
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "retificacao-2026-06",
+   "parameters": {
+    "semestre": "2026-06",
+    "indRetificacao": "2",
+    "contasAReportarFATCA": "0",
+    "contasAReportarCRS": "0"
+   },
+   "_note": "A retificação do fechamento de 2026-06 sem nrRecibo, que toma o recibo do aceito, e informa a inexistência de contas FATCA (0, onde nada foi derivado: trocado) e CRS (0, igual ao derivado: não trocado); o movimento continua derivado (1). Fica em rascunho; uma execução seguinte gera outra.",
+   "elements": {
+    "ideEvento/indRetificacao": "2",
+    "ideEvento/nrRecibo": "6243120-01-001-2026-30001",
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "62431200000156",
+    "infoFechamento/dtInicio": "2026-01-01",
+    "infoFechamento/dtFim": "2026-06-30",
+    "infoFechamento/sitEspecial": "0",
+    "infoFechamento/nadaADeclarar": null,
+    "FechamentoPP": null,
+    "FechamentoMovOpFin/FechamentoMovOpFin": "1",
+    "FechamentoMovOpFin/ContasAReportarCRS": "0",
+    "FechamentoMovOpFin/ContasAReportarFATCA": "0",
+    "FechamentoMovOpFin/EntPatDecExterior": null,
+    "FechamentoMovOpFinAnual": null
+   },
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "1",
+     "used": "1",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "note": null
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": "0",
+     "overridden": true,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ]
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "previa-2025-12",
+   "action": "preview",
+   "parameters": {
+    "semestre": "2025-12",
+    "indRetificacao": "1"
+   },
+   "_note": "O segundo semestre de 2025: a movimentação de outubro está aprovada e nenhuma entrega do semestre tem resultado importado, então contam as aprovadas (1), com a nota. CRS e FATCA como acima (o cadastro não tem período).",
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "1",
+     "used": "1",
+     "overridden": false,
+     "basis": "approved",
+     "counted": 1,
+     "noteContains": "no regulator result imported in reach: approved filings counted"
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": null,
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ],
+   "warnings": []
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "fechamento-2025-12",
+   "parameters": {
+    "semestre": "2025-12",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "O fechamento de 2025-12 com o movimento derivado das aprovadas (1).",
+   "elements": {
+    "ideEvento/indRetificacao": "1",
+    "ideEvento/nrRecibo": null,
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "62431200000156",
+    "infoFechamento/dtInicio": "2025-07-01",
+    "infoFechamento/dtFim": "2025-12-31",
+    "infoFechamento/sitEspecial": "0",
+    "infoFechamento/nadaADeclarar": null,
+    "FechamentoPP": null,
+    "FechamentoMovOpFin/FechamentoMovOpFin": "1",
+    "FechamentoMovOpFin/ContasAReportarCRS": "0",
+    "FechamentoMovOpFin/ContasAReportarFATCA": null,
+    "FechamentoMovOpFin/EntPatDecExterior": null,
+    "FechamentoMovOpFinAnual": null
+   },
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "1",
+     "used": "1",
+     "overridden": false,
+     "basis": "approved",
+     "counted": 1,
+     "noteContains": "no regulator result imported in reach: approved filings counted"
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": null,
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ]
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "previa-2025-06",
+   "action": "preview",
+   "parameters": {
+    "semestre": "2025-06",
+    "indRetificacao": "1"
+   },
+   "_note": "O primeiro semestre de 2025, sem movimentação entregue: nenhuma aceita nem aprovada, o movimento deriva 0 (base approved, 0 entregas, com a nota).",
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "approved",
+     "counted": 0,
+     "noteContains": "no regulator result imported in reach: approved filings counted"
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": null,
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ],
+   "warnings": []
+  },
+  {
+   "documentId": "br.rfb.efinanceira-fechamento",
+   "label": "fechamento-2025-06",
+   "parameters": {
+    "semestre": "2025-06",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "O fechamento de 2025-06 sem movimento: FechamentoMovOpFin 0 derivado, CRS 0, FATCA ausente.",
+   "elements": {
+    "ideEvento/indRetificacao": "1",
+    "ideEvento/nrRecibo": null,
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "62431200000156",
+    "infoFechamento/dtInicio": "2025-01-01",
+    "infoFechamento/dtFim": "2025-06-30",
+    "infoFechamento/sitEspecial": "0",
+    "infoFechamento/nadaADeclarar": null,
+    "FechamentoPP": null,
+    "FechamentoMovOpFin/FechamentoMovOpFin": "0",
+    "FechamentoMovOpFin/ContasAReportarCRS": "0",
+    "FechamentoMovOpFin/ContasAReportarFATCA": null,
+    "FechamentoMovOpFin/EntPatDecExterior": null,
+    "FechamentoMovOpFinAnual": null
+   },
+   "derivedParameters": [
+    {
+     "name": "fechamentoMovOpFin",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "approved",
+     "counted": 0,
+     "noteContains": "no regulator result imported in reach: approved filings counted"
+    },
+    {
+     "name": "contasAReportarCRS",
+     "derived": "0",
+     "used": "0",
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "note": null
+    },
+    {
+     "name": "contasAReportarFATCA",
+     "derived": null,
+     "used": null,
+     "overridden": false,
+     "basis": "accepted",
+     "counted": 1,
+     "fromReportOf": "cadastro",
+     "noteContains": "carries a value the contract's map does not list"
+    }
+   ]
+  }
+ ]
+}

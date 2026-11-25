@@ -1,0 +1,160 @@
+{
+ "_about": "Cenário U — o Fechamento 1.1 com os indicadores derivados das entregas (D11). Sintético. Uma organização só deste cenário. Úrsula passa do limite em outubro de 2025 (2.500,00 depositados e sacados) e em abril de 2026 (3.000,00); Vítor fica abaixo (100,00 em cada mês). O cadastro do declarante tem inDeclaranteCRS 1 e inDeclaranteFATCA 2 (não declarante do FATCA). Abril de 2026 e o cadastro têm resultado importado (aceitos); outubro de 2025 fica aprovado sem resultado. O primeiro semestre de 2025 não tem movimentação. Nenhuma abertura: cada mês avisa sem-abertura.",
+ "organization": {
+  "legalName": "e-Financeira Fechamento Derivado (sintética, homologação)",
+  "doingBusinessAs": "Fechamento Derivado",
+  "legalDocument": "62431200000156",
+  "address": {
+   "line1": "Av. José de Souza Campos 800",
+   "zipCode": "13092123",
+   "city": "Campinas",
+   "state": "SP",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão Fechamento Derivado",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "u1",
+   "type": "NATURAL_PERSON",
+   "document": "73150000114",
+   "name": "Úrsula Movimento Semestral",
+   "birthDate": "1979-09-19",
+   "address": {
+    "line1": "Rua Coronel Quirino 201",
+    "zipCode": "13025000",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "u2",
+   "type": "NATURAL_PERSON",
+   "document": "73150000203",
+   "name": "Vítor Sempre Abaixo",
+   "birthDate": "1990-10-20",
+   "address": {
+    "line1": "Rua Coronel Quirino 202",
+    "zipCode": "13025000",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@u1",
+   "holder": "u1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Úrsula — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9200101",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@u2",
+   "holder": "u2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Vítor — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9200202",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "U1O1",
+   "date": "2025-10-08T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Úrsula: depósito de outubro de 2025 (acima do limite)",
+   "debit": "@caixa",
+   "credit": "@u1"
+  },
+  {
+   "key": "U1O2",
+   "date": "2025-10-20T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Úrsula: saque de outubro de 2025 (saldo zero)",
+   "debit": "@u1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "U1A1",
+   "date": "2026-04-08T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Úrsula: depósito de abril de 2026 (acima do limite)",
+   "debit": "@caixa",
+   "credit": "@u1"
+  },
+  {
+   "key": "U2O1",
+   "date": "2025-10-09T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Vítor: depósito de outubro de 2025 (abaixo)",
+   "debit": "@caixa",
+   "credit": "@u2"
+  },
+  {
+   "key": "U2A1",
+   "date": "2026-04-09T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Vítor: depósito de abril de 2026 (abaixo)",
+   "debit": "@caixa",
+   "credit": "@u2"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "62431200000156",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-cad-declarante": {
+   "declarante.tpAmb": "2",
+   "declarante.inDeclaranteCRS": "1",
+   "declarante.inDeclaranteFATCA": "2",
+   "declarante.municipio": "3509502",
+   "tiposEntidade.tpEntidade": [
+    "1"
+   ],
+   "residenciasFiscais.pais": [
+    "BR"
+   ]
+  },
+  "br.rfb.efinanceira-fechamento": {
+   "declarante.tpAmb": "2"
+  }
+ }
+}

@@ -34,6 +34,8 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `q-efinanceira-movopfin-vinculados` | **Sintético, declarado como tal** | as pessoas ligadas do evtMovOpFin (D5, MS1102) em maio de 2026, numa organização só dele, com as contas criadas no Midaz depois de maio e movimento retrodatado nele (o corte das contas da pessoa ligada, `contasVinculadas`): a conta conjunta com o titular listado como `PRIMARY_HOLDER` no próprio instrumento (não conta duas vezes), um cotitular que é também procurador (relação 1, `NoTitulares` 2), um cotitular com o vínculo encerrado em março (fora da entrega e do `NoTitulares`) e uma procuradora sem cadastro de titular (não declarada; aviso `vinculado-sem-cadastro`); a conta de uma PJ com uma representante legal (3) que tem conta própria abaixo do limite (vai só pela conta da PJ) e um procurador que é também representante (2); a conta de um menor com o responsável (2), um vínculo que termina em 01/05 (vigente no dia 1º) e outro que começa em 01/06 (fora de maio); a conta de uma titular abaixo do limite em que um titular acima é procurador (não vai a ninguém); e a equivalência das partes (o mesmo mês com todas as chaves numa parte e com `REGULATORY_SPLIT_PARTITION_SIZE=2`: os mesmos desfechos e as mesmas chaves) |
 | `r-efinanceira-movopfin-mesma-titularidade` | **Sintético, declarado como tal** | a mesma titularidade (D4) em abril de 2026, numa organização só dele: transferência entre duas contas do mesmo CPF (nos dois lados), de uma conta para outras duas do mesmo CPF (o lado de várias contas lido perna por perna: conta), entre CPFs diferentes (não conta), o lado misto (uma conta do mesmo CPF e uma de outro: nunca conta para quem está do outro lado), e a TED para outra instituição pela conta de liquidação (só no total) |
 | `s-efinanceira-movopfin-sem-titular` | **Sintético, declarado como tal** | as contas de cliente sem titular (D12) em abril de 2026, numa organização só dele: duas com movimento em abril, fora de toda entrega e nomeadas pelo aviso `conta-sem-titular`; uma criada depois de abril com movimento só em maio (não existia em abril: sem aviso); o caixa, conta interna, sem aviso; e o crédito de uma conta sem titular para um titular, no total e fora da mesma titularidade |
+| `t-efinanceira-resultados` | **Sintético, declarado como tal** | o resultado da Receita (D10) numa organização só dele: março de 2026 com oito declarados aprovado em lote; retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON, aceitando e recusando filhos (recusas com uma e duas ocorrências, um id desconhecido) e aceitando o cadastro, as duas aberturas, o fechamento e as exclusões; os recusados de volta como originais (a recusa libera o período); a exclusão gerada de um filho aceito (evtExclusao 1.1.0), aceita e marcando o filho, e o novo original dele; uma exclusão pendente (`RPT-0277` na segunda); o cadastro excluído pelo evtExclusao e a abertura de 2025-12 pelo evtExclusaoeFinanceira, que marca só a abertura (o fechamento depois dela fica sem marca); uma exclusão digitada com o recibo, que marca o único aceito com ele; a retificação de março em lote sem `nrRecibo`, cada filho com o recibo da última entrega aceita da chave (`RPT-0270` e `RPT-0277` nas que não têm); as recusas da rota de exclusão (`RPT-0272` recusado, sem resultado e já substituído; `RPT-0273` do fechamento; `RPT-0275` recibo digitado); novembro de 2025 depois do fechamento aceito avisa `apos-fechamento` e `sem-abertura` |
+| `u-efinanceira-fechamento-derivado` | **Sintético, declarado como tal** | o Fechamento 1.1 com os indicadores derivados (D11) numa organização só dele: a prévia e a geração de 2026-06 com `fechamentoMovOpFin` 1 da movimentação aceita (base `accepted`), de 2025-12 com 1 da aprovada sem resultado (base `approved`, com a nota), de 2025-06 sem movimentação (0); `contasAReportarCRS` 0 do cadastro aceito com CRS 1 e `contasAReportarFATCA` não derivado (FATCA 2), com o `fromReportId` do cadastro; valores informados registrados como trocados (`overridden`) quando diferem do derivado ou onde nada foi derivado, e não quando iguais; a retificação de 2026-06 sem `nrRecibo`, com o recibo do fechamento aceito |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -81,6 +83,14 @@ python3 tools/homologation/homologate.py reports $S --bindings .
 S=tools/homologation/scenario/n-efinanceira-fechamento.json
 python3 tools/homologation/homologate.py setup   $S
 python3 tools/homologation/homologate.py reports $S --bindings .
+
+# O resultado da Receita, a retificação em lote e as exclusões (T), e o
+# fechamento derivado (U): organizações próprias, com titulares e contas
+for S in tools/homologation/scenario/t-efinanceira-resultados.json \
+         tools/homologation/scenario/u-efinanceira-fechamento-derivado.json; do
+  python3 tools/homologation/homologate.py setup   $S
+  python3 tools/homologation/homologate.py reports $S --bindings .
+done
 ```
 
 `MIDAZ_URL` (padrão `https://ledger.sandbox.lerian.net`) e `REPORTER_URL` (padrão
@@ -473,6 +483,15 @@ seguinte, a exclusão aprovada antes (a que marcou o relatório, ou uma `Final` 
 a Receita não recusou) é julgada no lugar. `refused` pede a recusa da rota
 (`RPT-0272`, `RPT-0273`, `RPT-0274`, `RPT-0277`, ...).
 
+**Chaves para a segunda execução (cenários T e U).**
+
+- `excludedBy: "<label>"` num original aprovado: a entrada de exclusão listada depois, gerada dele (`of`). Numa execução seguinte, o original a julgar no lugar é o que ela deixou marcado excluído (sem a marca, o que está de pé).
+- `once: true` com `approve`: numa execução seguinte, a entrega aprovada com os mesmos parâmetros (e o mesmo `only`) é julgada no lugar. Numa geração dividida de retificação, outra geração acharia os filhos desta aprovados sem resultado e pularia toda chave com `RPT-0270`; numa exclusão digitada à mão, a segunda seria recusada na aprovação com `RPT-0277`.
+- `marks: [{of, child?, by}]` num resultado: depois da importação, o relatório nomeado tem de estar marcado excluído pelo relatório da entrada `by` (a exclusão digitada é casada pelo recibo).
+- `untouched: [{of, child?}]` numa exclusão com `result`: o relatório nomeado NÃO pode ficar marcado (o Reporter marca só o que a exclusão nomeia).
+- `derivedParameters` numa entrada de evento é conferido contra o que o relatório gerado registrou, como na prévia; em ambos, `fromReportOf: "<label>"` vira o `fromReportId` do relatório daquela entrada nesta execução.
+- Uma entrega aprovada numa execução anterior e julgada no lugar não é conferida pela ordem dos ids desta execução.
+
 **A prévia dos parâmetros derivados** (`"action": "preview"`): `POST
 /v1/regulatory/subscriptions/{id}/derived-parameters` com os `parameters`, sem criar
 nada. `derivedParameters: [{name, derived?, used?, basis?, counted?, overridden?,
@@ -628,6 +647,12 @@ linhas e da norma, nunca copiado da saída do motor.
   não nomeava a conta sem titular de um histórico carregado com data retroativa. Corrigido
   no binding com o corte das contas do titular: criada até o fim do mês ou com movimento
   datado até ali.
+
+- **Uma versão já materializada não muda de conteúdo (cenários T e U).** O tenant local guardou a
+  MovOpFin 1.0.0 com o `binding.example.yaml` de antes da correção das contas criadas depois do
+  mês; com a correção no catálogo montado, toda assinatura NOVA da MovOpFin 1.0.0 é recusada
+  (`400 RPT-0154`), e só as que já existiam seguem (o `--bindings` troca o binding delas). Uma
+  organização nova precisa da cópia refeita ou de outra versão do documento.
 
 ## Regras
 

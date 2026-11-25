@@ -1,0 +1,453 @@
+{
+ "_about": "Cenário T — o resultado da Receita (D10), a retificação em lote com o recibo guardado e as exclusões geradas do relatório aceito. Sintético. Uma organização só deste cenário. Oito pessoas físicas, cada uma acima do limite em março de 2026 só pelos créditos (2.100,00 a 2.800,00, lançamentos v1 retrodatados; Davi também saca 400,00), e Ana acima em novembro de 2025 (3.000,00 depositados e sacados no mês). O cadastro do declarante, a abertura de 2025-12 e a de 2026-06, e o fechamento de 2025-12 são gerados e aprovados; os retornos da Receita importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON aceitam e recusam filhos de março, e aceitam cada evento; os recusados (Carla, Elisa, Gina) voltam como originais; Hugo é excluído e reenviado; Bruno fica com a exclusão pendente; Fábio é excluído por uma exclusão digitada com o recibo; o cadastro e a abertura de 2025-12 são excluídos; a retificação de março em lote toma o recibo de cada um. Novembro de 2025 vem depois do fechamento aceito.",
+ "organization": {
+  "legalName": "e-Financeira Resultados da Receita (sintética, homologação)",
+  "doingBusinessAs": "Resultados da Receita",
+  "legalDocument": "62431100000120",
+  "address": {
+   "line1": "Rua Regente Feijó 700",
+   "zipCode": "13013050",
+   "city": "Campinas",
+   "state": "SP",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão Resultados da Receita",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "t1",
+   "type": "NATURAL_PERSON",
+   "document": "73140000189",
+   "name": "Ana Aceita no Lote Novo",
+   "birthDate": "1980-01-11",
+   "address": {
+    "line1": "Rua Barreto Leme 101",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t2",
+   "type": "NATURAL_PERSON",
+   "document": "73140000260",
+   "name": "Bruno Exclusão Pendente",
+   "birthDate": "1981-02-12",
+   "address": {
+    "line1": "Rua Barreto Leme 102",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t3",
+   "type": "NATURAL_PERSON",
+   "document": "73140000340",
+   "name": "Carla Recusada e Reenviada",
+   "birthDate": "1982-03-13",
+   "address": {
+    "line1": "Rua Barreto Leme 103",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t4",
+   "type": "NATURAL_PERSON",
+   "document": "73140000421",
+   "name": "Davi Aceito no Lote Antigo",
+   "birthDate": "1983-04-14",
+   "address": {
+    "line1": "Rua Barreto Leme 104",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t5",
+   "type": "NATURAL_PERSON",
+   "document": "73140000502",
+   "name": "Elisa Recusada Sem Retorno",
+   "birthDate": "1984-05-15",
+   "address": {
+    "line1": "Rua Barreto Leme 105",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t6",
+   "type": "NATURAL_PERSON",
+   "document": "73140000693",
+   "name": "Fábio Exclusão Digitada",
+   "birthDate": "1985-06-16",
+   "address": {
+    "line1": "Rua Barreto Leme 106",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t7",
+   "type": "NATURAL_PERSON",
+   "document": "73140000774",
+   "name": "Gina Recusada no CSV",
+   "birthDate": "1986-07-17",
+   "address": {
+    "line1": "Rua Barreto Leme 107",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "t8",
+   "type": "NATURAL_PERSON",
+   "document": "73140000855",
+   "name": "Hugo Excluído e Reenviado",
+   "birthDate": "1987-08-18",
+   "address": {
+    "line1": "Rua Barreto Leme 108",
+    "zipCode": "13010201",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@t1",
+   "holder": "t1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Ana — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100101",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t2",
+   "holder": "t2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Bruno — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100202",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t3",
+   "holder": "t3",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Carla — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100303",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t4",
+   "holder": "t4",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Davi — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100404",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t5",
+   "holder": "t5",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Elisa — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100505",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t6",
+   "holder": "t6",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Fábio — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100606",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t7",
+   "holder": "t7",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Gina — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100707",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  },
+  {
+   "alias": "@t8",
+   "holder": "t8",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Hugo — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100808",
+    "type": "TRAN",
+    "openingDate": "2025-08-01"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "T1N1",
+   "date": "2025-11-10T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Ana: depósito de novembro de 2025 (acima do limite)",
+   "debit": "@caixa",
+   "credit": "@t1"
+  },
+  {
+   "key": "T1N2",
+   "date": "2025-11-20T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Ana: saque de novembro de 2025 (saldo zero)",
+   "debit": "@t1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "T1M1",
+   "date": "2026-03-10T10:00:00-03:00",
+   "amount": "2100.00",
+   "description": "Ana: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t1"
+  },
+  {
+   "key": "T2M1",
+   "date": "2026-03-11T10:00:00-03:00",
+   "amount": "2200.00",
+   "description": "Bruno: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t2"
+  },
+  {
+   "key": "T3M1",
+   "date": "2026-03-12T10:00:00-03:00",
+   "amount": "2300.00",
+   "description": "Carla: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t3"
+  },
+  {
+   "key": "T4M1",
+   "date": "2026-03-13T10:00:00-03:00",
+   "amount": "2400.00",
+   "description": "Davi: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t4"
+  },
+  {
+   "key": "T4M2",
+   "date": "2026-03-25T10:00:00-03:00",
+   "amount": "400.00",
+   "description": "Davi: saque de março de 2026",
+   "debit": "@t4",
+   "credit": "@caixa"
+  },
+  {
+   "key": "T5M1",
+   "date": "2026-03-14T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Elisa: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t5"
+  },
+  {
+   "key": "T6M1",
+   "date": "2026-03-15T10:00:00-03:00",
+   "amount": "2600.00",
+   "description": "Fábio: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t6"
+  },
+  {
+   "key": "T7M1",
+   "date": "2026-03-16T10:00:00-03:00",
+   "amount": "2700.00",
+   "description": "Gina: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t7"
+  },
+  {
+   "key": "T8M1",
+   "date": "2026-03-17T10:00:00-03:00",
+   "amount": "2800.00",
+   "description": "Hugo: depósito de março de 2026",
+   "debit": "@caixa",
+   "credit": "@t8"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "62431100000120",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "62431100000120",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "168.995.350-09",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  },
+  "br.rfb.efinanceira-cad-declarante": {
+   "declarante.tpAmb": "2",
+   "declarante.inDeclaranteCRS": "1",
+   "declarante.inDeclaranteFATCA": "1",
+   "declarante.municipio": "3509502",
+   "declarante.categoriaDeclarante": "FATCA602",
+   "tiposEntidade.tpEntidade": [
+    "6",
+    "1"
+   ],
+   "residenciasFiscais.pais": [
+    "BR"
+   ]
+  },
+  "br.rfb.efinanceira-fechamento": {
+   "declarante.tpAmb": "2"
+  },
+  "br.rfb.efinanceira-exclusao": {
+   "declarante.tpAmb": "2"
+  },
+  "br.rfb.efinanceira-exclusao-efinanceira": {
+   "declarante.tpAmb": "2"
+  }
+ }
+}
