@@ -30,6 +30,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
 import homologate  # noqa: E402
+import efinanceira_mov  # noqa: E402
 
 DOCUMENT = "br.rfb.efinanceira-cad-declarante"
 SUBSCRIPTION = "sub-1"
@@ -439,6 +440,321 @@ class Superseded(unittest.TestCase):
         run = {"reports": {(EXCLUSIONS[1], "a"): "rep-1"}}
         problems = homologate.superseded_problems(self.rep({}), run, EXCLUSIONS[0], "a", "rep-2")
         self.assertIn("não foi gerada antes", problems[0])
+
+
+ORG, LEDGER = "org-1", "led-1"
+V1 = "/v1/organizations/%s/ledgers/%s" % (ORG, LEDGER)
+V2O = "/v2/organizations/%s" % ORG
+V2 = "%s/ledgers/%s" % (V2O, LEDGER)
+
+
+class FakeMidaz:
+    """The CRM, account, transaction and close routes the MovOpFin setup calls, in memory."""
+
+    def __init__(self):
+        self.holders, self.accounts, self.instruments, self.balances = {}, {}, {}, {}
+        self.posts = []
+        self.seq = 0
+
+    def new_id(self, prefix):
+        self.seq += 1
+        return "%s-%d" % (prefix, self.seq)
+
+    def call(self, method, path, body=None, idempotency=None, ok=(200, 201), headers=None):
+        status, payload = self.answer(method, path, body)
+        if method == "POST":
+            self.posts.append(path)
+        if status not in ok:
+            homologate.fail("%s %s -> %d" % (method, path, status))
+        return status, payload
+
+    def get(self, path, ok=(200,)):
+        return self.call("GET", path, ok=ok)
+
+    def items(self, path):
+        return self.get(path)[1]["items"]
+
+    def answer(self, method, path, body):
+        route, _, query = path.partition("?")
+        q = dict(x.split("=", 1) for x in query.split("&") if "=" in x)
+        if route == V2O + "/holders" and method == "GET":
+            return 200, {"items": [x for x in self.holders.values() if x["externalId"] == q.get("external_id")]}
+        if route == V2O + "/holders" and method == "POST":
+            holder = dict(body, id=self.new_id("holder"))
+            self.holders[holder["id"]] = holder
+            return 201, holder
+        if route.startswith(V2O + "/holders/") and method == "GET":
+            holder = self.holders.get(route.rsplit("/", 1)[1])
+            return (200, holder) if holder else (404, None)
+        if route.startswith(V2 + "/holders/") and route.endswith("/accounts"):
+            holder = route.split("/")[-2]
+            account = {"id": self.new_id("acc"), "alias": body["alias"], "holderId": holder}
+            self.accounts[account["id"]] = account
+            self.balances[account["id"]] = [{"key": "default", "available": "0", "onHold": "0"}]
+            self.instruments[account["id"]] = {"id": self.new_id("inst"), "accountId": account["id"],
+                                               "relatedParties": body.get("relatedParties"),
+                                               "regulatoryFields": body.get("regulatoryFields")}
+            return 201, {"account": account, "instrument": self.instruments[account["id"]]}
+        if route == V2O + "/instruments":
+            found = self.instruments.get(q.get("account_id"))
+            return 200, {"items": [found] if found else []}
+        if route.startswith(V1 + "/accounts/") and route.endswith("/balances"):
+            return 200, {"items": self.balances[route.split("/")[-2]]}
+        if route.startswith(V1 + "/accounts/") and method == "GET":
+            return 200, self.accounts[route.rsplit("/", 1)[1]]
+        if route.startswith(V2 + "/accounts/") and method == "GET":
+            return 200, self.accounts[route.rsplit("/", 1)[1]]
+        if route == V1 + "/accounts" and method == "GET":
+            # The v1 listing does not carry holderId.
+            return 200, {"items": [{k: v for k, v in x.items() if k != "holderId"} for x in self.accounts.values()]}
+        if route.startswith(V2 + "/accounts/") and route.endswith("/close"):
+            self.accounts[route.split("/")[-2]]["closedAt"] = "2026-11-25T15:00:00Z"
+            return 204, None
+        if route.startswith(V1 + "/transactions/") and route.split("/")[-1] in ("commit", "cancel", "revert"):
+            kind, origin = route.split("/")[-1], route.split("/")[-2]
+            return 201, {"id": self.new_id("tx") if kind == "revert" else origin}
+        return 404, None
+
+
+def crm_scenario(**over):
+    sc = {
+        "organization": {"legalName": "Org", "legalDocument": "31415926000171"},
+        "ledger": "Razão",
+        "holders": [{"key": "ana", "type": "NATURAL_PERSON", "document": "31415926590", "name": "Ana"},
+                    {"key": "acme", "type": "LEGAL_PERSON", "document": "27182818000129", "name": "Acme Ltda"}],
+        "accounts": [
+            {"alias": "@ana", "holder": "ana", "type": "passivo", "code": "4111000005", "name": "Ana",
+             "accountType": "DEPOSIT", "bankingDetails": {"branch": "0001", "account": "1001"},
+             "relatedParties": [{"document": "31415926590", "name": "Ana", "role": "PRIMARY_HOLDER",
+                                 "startDate": "2026-01-01"}]},
+            {"alias": "@acme", "holder": "acme", "type": "passivo", "code": "4111000005", "name": "Acme",
+             "accountType": "PAYMENT",
+             "relatedParties": [{"document": "27182818205", "name": "Rep", "role": "LEGAL_REPRESENTATIVE",
+                                 "startDate": "2026-01-01"}]},
+            {"alias": "@caixa", "type": "ativo", "code": "1110000009", "name": "Caixa"},
+        ],
+        "transactions": [],
+    }
+    sc.update(over)
+    return sc
+
+
+class MovOpFinSetup(unittest.TestCase):
+    """efinanceira_mov against a fake Midaz: what it creates, and that a re-run creates nothing."""
+
+    def setUp(self):
+        patcher = mock.patch.object(homologate, "save_state")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.out = io.StringIO()
+        redirect = contextlib.redirect_stdout(self.out)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def ledger(self, midaz, sc, state=None):
+        lg = homologate.Ledger(midaz, sc, {} if state is None else state)
+        lg.org, lg.ledger = ORG, LEDGER
+        return lg
+
+    def stopped(self, fn, *args):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            fn(*args)
+        return err.getvalue()
+
+    def test_a_second_run_creates_nothing(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(close=["@ana"]), {}
+        for _ in range(2):
+            crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+            crm.ensure_holders()
+            crm.ensure_holder_accounts()
+            crm.close_accounts()
+            crm.check_holders()
+            crm.check_holder_accounts()
+            if _ == 0:
+                first = list(midaz.posts)
+        self.assertEqual(midaz.posts, first, "the second run posted again")
+        self.assertEqual(len([p for p in first if p.endswith("/holders")]), 2)
+        self.assertEqual(len([p for p in first if p.endswith("/accounts")]), 2)
+        self.assertEqual(len([p for p in first if p.endswith("/close")]), 1)
+        self.assertEqual(set(state["holderAccounts"]), {"@ana", "@acme"})
+        acme = state["holders"]["acme"]["id"]
+        self.assertEqual(state["holderAccounts"]["@acme"]["holder"], acme)
+        self.assertIn("runDate", state["closed"]["@ana"])
+
+    def test_holders_are_found_again_by_external_id(self):
+        midaz, sc = FakeMidaz(), crm_scenario()
+        efinanceira_mov.Crm(self.ledger(midaz, sc)).ensure_holders()
+        state = {}
+        efinanceira_mov.Crm(self.ledger(midaz, sc, state)).ensure_holders()
+        self.assertEqual(len(midaz.holders), 2, "a lost state created the holders again")
+        self.assertEqual(len(state["holders"]), 2)
+
+    def test_a_close_with_balance_stops_naming_the_account(self):
+        midaz, sc = FakeMidaz(), crm_scenario(close=["@ana"])
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        account = crm.state["holderAccounts"]["@ana"]["id"]
+        midaz.balances[account] = [{"key": "default", "available": "12.50", "onHold": "0"}]
+        err = self.stopped(crm.close_accounts)
+        self.assertIn("@ana", err)
+        self.assertIn("12.50", err)
+        self.assertFalse([p for p in midaz.posts if p.endswith("/close")])
+
+    def test_a_held_amount_also_stops_the_close(self):
+        midaz, sc = FakeMidaz(), crm_scenario(close=["@ana"])
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        midaz.balances[crm.state["holderAccounts"]["@ana"]["id"]] = [{"key": "default", "available": "0", "onHold": "5"}]
+        self.assertIn("retido 5", self.stopped(crm.close_accounts))
+
+    def test_an_account_of_another_holder_stops(self):
+        midaz, sc = FakeMidaz(), crm_scenario()
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        swapped = crm_scenario()
+        swapped["accounts"][0]["holder"] = "acme"
+        state = crm.state
+        err = self.stopped(efinanceira_mov.Crm(self.ledger(midaz, swapped, state)).ensure_holder_accounts)
+        self.assertIn("@ana", err)
+
+    def test_the_instrument_must_carry_the_declared_parties(self):
+        midaz, sc = FakeMidaz(), crm_scenario()
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        midaz.instruments[crm.state["holderAccounts"]["@acme"]["id"]]["relatedParties"] = []
+        self.assertIn("@acme", self.stopped(crm.check_holder_accounts))
+
+    def test_a_commit_is_dated_on_the_run_day_and_not_posted_twice(self):
+        midaz = FakeMidaz()
+        sc = crm_scenario(transactions=[{"key": "H1", "kind": "commit", "of": "H0"}])
+        state = {"transactions": {"H0": {"id": "hold-1", "finished": True}}}
+        for _ in range(2):
+            efinanceira_mov.Crm(self.ledger(midaz, sc, state)).post_undated(sc["transactions"][0], "commit")
+        self.assertEqual(midaz.posts, [V1 + "/transactions/hold-1/commit"])
+        self.assertEqual(state["transactions"]["H1"]["id"], "hold-1")
+        self.assertEqual(state["transactions"]["H1"]["runDate"], efinanceira_mov.today())
+        self.assertEqual(efinanceira_mov.run_dates(state)["{runMonth}"], efinanceira_mov.today()[:7])
+
+
+class MovOpFinScenario(unittest.TestCase):
+    """What check_scenario refuses before anything reaches Midaz."""
+
+    def refused(self, sc):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            efinanceira_mov.check_scenario(sc)
+        return err.getvalue()
+
+    def test_the_example_passes(self):
+        efinanceira_mov.check_scenario(crm_scenario())
+
+    def test_a_role_outside_the_three_is_refused(self):
+        sc = crm_scenario()
+        sc["accounts"][0]["relatedParties"][0]["role"] = "PROCURADOR"
+        err = self.refused(sc)
+        self.assertIn("PROCURADOR", err)
+        self.assertIn("LEGAL_REPRESENTATIVE", err)
+
+    def test_an_undated_kind_with_a_date_is_refused(self):
+        sc = crm_scenario(transactions=[
+            {"key": "H0", "kind": "hold", "amount": "1", "debit": "@caixa", "credit": "@ana", "description": "x"},
+            {"key": "H1", "kind": "commit", "of": "H0", "date": "2026-01-06T10:00:00-03:00"}])
+        self.assertIn("não retrodata commit", self.refused(sc))
+        sc["transactions"][0]["date"] = "2026-01-05T10:00:00-03:00"
+        self.assertIn("não retrodata hold", self.refused(sc))
+
+    def test_a_commit_of_a_later_or_unknown_entry_is_refused(self):
+        sc = crm_scenario(transactions=[{"key": "H1", "kind": "cancel", "of": "H9"}])
+        self.assertIn("H9", self.refused(sc))
+
+    def test_an_unknown_holder_or_account_type_is_refused(self):
+        sc = crm_scenario()
+        sc["accounts"][0]["holder"] = "bia"
+        self.assertIn("bia", self.refused(sc))
+        sc = crm_scenario()
+        sc["accounts"][0]["accountType"] = "CHECKING"
+        self.assertIn("CHECKING", self.refused(sc))
+
+    def test_a_fee_off_its_package_route_is_refused(self):
+        package = {"key": "tar", "label": "tarifa", "debit": "@ana", "credit": "@acme", "feeAccount": "@caixa",
+                   "amount": "2.50"}
+        sc = crm_scenario(packages=[package], transactions=[
+            {"key": "T1", "kind": "fee", "package": "tar", "debit": "@acme", "credit": "@ana", "amount": "10",
+             "description": "x"}])
+        self.assertIn("@ana -> @acme", self.refused(sc))
+
+
+class MovOpFinState(unittest.TestCase):
+    """A state written against another organization or ledger is dropped by setup, refused otherwise."""
+
+    def lg(self):
+        lg = homologate.Ledger(None, crm_scenario(), {})
+        lg.org, lg.ledger = ORG, LEDGER
+        return lg
+
+    def test_holder_accounts_of_another_ledger_are_refused_outside_setup(self):
+        state = {"organization": ORG, "holders": {"ana": {"id": "h"}},
+                 "holderAccounts": {"@ana": {"id": "a", "ledger": "led-old"}}}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            efinanceira_mov.adopt_state(self.lg(), state, create=False)
+        self.assertIn("outra organização ou ledger", err.getvalue())
+
+    def test_setup_drops_what_another_ledger_recorded_and_keeps_the_holders(self):
+        state = {"organization": ORG, "holders": {"ana": {"id": "h"}},
+                 "holderAccounts": {"@ana": {"id": "a", "ledger": "led-old"}}}
+        efinanceira_mov.adopt_state(self.lg(), state, create=True)
+        self.assertNotIn("holderAccounts", state)
+        self.assertEqual(state["holders"], {"ana": {"id": "h"}})
+
+    def test_setup_drops_the_holders_of_another_organization(self):
+        state = {"organization": "org-old", "holders": {"ana": {"id": "h"}}, "runDate": "2026-11-01"}
+        efinanceira_mov.adopt_state(self.lg(), state, create=True)
+        self.assertEqual(state, {"organization": ORG})
+
+
+class TransientMidaz(unittest.TestCase):
+    """A ledger restarting answers 502 (or refuses the connection) for a while; the call waits it out."""
+
+    def test_a_502_is_sent_again(self):
+        answers = [502, 200]
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                code = answers.pop(0)
+                body = b'{"ok": true}'
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        midaz = homologate.Midaz("http://127.0.0.1:%d" % httpd.server_port)
+        with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), contextlib.redirect_stderr(io.StringIO()):
+            status, payload = midaz.get("/v1/organizations")
+        self.assertEqual((status, payload), (200, {"ok": True}))
+        self.assertEqual(len(seen), 2)
+
+    def test_a_refused_connection_gives_up_with_a_message(self):
+        midaz = homologate.Midaz("http://127.0.0.1:9")
+        err = io.StringIO()
+        with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            midaz.get("/v1/organizations")
+        self.assertIn("não respondeu", err.getvalue())
 
 
 TOKEN = "s3cr3t-t0k3n"

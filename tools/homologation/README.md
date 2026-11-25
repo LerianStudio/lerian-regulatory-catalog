@@ -143,6 +143,65 @@ O Midaz grava as operações de uma transação de forma **assíncrona**: a leit
 razão espera até todo lançamento que o `setup` registrou aparecer, e para dizendo
 quais faltam depois de 30s.
 
+Um ledger local que reinicia (recusa a conexão, ou responde 502/503/504) é esperado:
+a chamada é repetida por até uns 4 minutos e, depois disso, para dizendo que o Midaz
+não respondeu. Toda escrita leva `X-Idempotency`, então repetir não duplica.
+
+## Titulares, contas de cliente e os casos da D12 (MovOpFin)
+
+Um cenário que declara `holders` é montado pelo módulo `efinanceira_mov.py`
+(importado só então), sempre pela API do Midaz v4.6.0. Antes de chamar o Midaz,
+o cenário inteiro é conferido: titular, conta, pacote e lançamento de referência
+existem, o papel de cada vinculado é um dos três do Midaz, e nenhum caso que o Midaz
+não retrodata traz data. As chaves, além das de um cenário comum:
+
+- `holders`: `{key, type: NATURAL_PERSON|LEGAL_PERSON, document, name, birthDate?,
+  foundingDate?, address?}` — `POST /v2/organizations/{org}/holders`, com
+  `externalId` `homologacao-<CNPJ da organização>-<key>`, por onde o titular é
+  achado de novo. Depois do `setup`, cada titular é **relido pela API** (documento e
+  nome); a ferramenta nunca lê o CRM no Mongo, que no modo envelope só guarda cifrado.
+- `accounts` com `holder` (a `key` do titular), `accountType`
+  (`DEPOSIT|SAVINGS|INVESTMENT|OTHER_FINANCIAL_INVESTMENTS|NON_RESIDENT|PAYMENT`),
+  `bankingDetails` e `relatedParties` (`[{document, name, role, startDate,
+  endDate?}]`, `role` em `PRIMARY_HOLDER|LEGAL_REPRESENTATIVE|RESPONSIBLE_PARTY`),
+  além de `alias`, `type`, `code` e `name` de toda conta (e `overdraft`/`balances`,
+  se quiser): conta e instrumento numa chamada só (`POST
+  /v2/organizations/{org}/ledgers/{l}/holders/{holder}/accounts`). Depois, a conta
+  tem de responder o titular (`holderId`, só na leitura v2) e o instrumento os
+  vinculados e o `accountType` do cenário. Uma conta sem `holder` é criada pela rota
+  comum: a conta de cliente sem titular (cenário S), ou uma conta interna.
+- `packages`: `{key, label, debit, credit, feeAccount, amount, deferrable?, min?,
+  max?}` — um pacote de tarifa (`POST .../ledgers/{l}/packages`) com uma tarifa fixa
+  `amount` paga por `debit` a `feeAccount`, preso a uma rota de transação própria
+  (`debit`, `credit` e `feeAccount`). `deferrable: true` faz a parte que o pagador
+  não cobre virar dívida de tarifa.
+- `transactions` aceitam `kind`:
+
+  | `kind` | O que o `setup` faz | Datado? |
+  |---|---|---|
+  | (nenhum) ou `transfer` | `POST .../transactions/json` | sim, `date` |
+  | `noted` | anotação (`/transactions/annotation`): operações com `balance_affected = false` | sim |
+  | `block` / `unblock` | `/transactions/block` e `/unblock` | sim |
+  | `hold` | `pending: true` (fica pendente até um `commit`/`cancel`, ou no fim do mês) | **não** |
+  | `commit` / `cancel` | `POST .../transactions/{id}/commit\|cancel` do lançamento `of` | **não** |
+  | `revert` | estorno do lançamento `of`; de uma tarifa diferida já cobrada, devolve (`FEE_REFUND`) | **não** |
+  | `fee` | `POST /v2/transactions/direct` na rota do pacote `package` (`debit`/`credit` iguais aos dele); a tarifa sai como mais um par DEBIT/CREDIT | **não** |
+  | `collect` | cobra a dívida de tarifa da conta `account` (`POST .../fee-debts/collect`, `maxAmount?`): operações `FEE_SETTLEMENT` | **não** |
+
+- `close`: `[alias, ...]`, depois dos lançamentos — `POST .../accounts/{id}/close`.
+  Uma conta com saldo disponível ou retido não fecha: o `setup` para dizendo qual
+  conta e quanto, e o cenário tem de declarar antes um lançamento que a zere.
+
+O que o Midaz não retrodata é gravado no dia em que o `setup` roda. Esse dia (no
+horário de Brasília) fica no estado como `runDate`, em cada lançamento e encerramento
+e no cenário, e o gabarito o escreve `{runDay}` (`AAAA-MM-DD`) e `{runMonth}`
+(`AAAA-MM`), como o `{crossDay}` do cenário G.
+
+Idempotente como o resto: titular, conta, pacote, lançamento e encerramento ficam no
+estado, e o segundo `setup` não cria nada (titulares e pacotes também são achados
+pelo `externalId` e pelo rótulo). Um estado de outra organização ou de outro ledger é
+descartado pelo `setup` e recusado pelo `ledger` e pelo `reports`.
+
 ## e-Financeira: o evtCadDeclarante, as exclusões, a abertura e o fechamento (cenários I a N)
 
 O cadastro do declarante não tem período: não há `dataBase` nem `tipoRemessa`.
@@ -367,6 +426,19 @@ linhas e da norma, nunca copiado da saída do motor.
   cenários usam só rubricas do elenco vigente: uma rubrica inventada dentro de um
   grupo existente receberia a natureza do grupo em silêncio, que é o erro que este
   achado descreve.
+- **Midaz v4.6.0: o hold não aceita data.** `pending: true` com `transactionDate` é
+  recusado (`0122`): o hold, como o commit, o cancel e o estorno, é gravado no dia da
+  chamada.
+- **Midaz v4.6.0: a tarifa de pacote só vale na v2**, que não retrodata. Pela v1, a
+  rota de transação com a perna da tarifa é recusada (`0116`: a contagem de rotas não
+  casa); e um crédito v1 numa conta com dívida de tarifa não a cobra. A cobrança é
+  por `fee-debts/collect` (o que a ferramenta usa) ou, pelos testes do Midaz, por um
+  crédito v2, e é ela que grava
+  `FEE_SETTLEMENT`; estornar a transação de origem grava `FEE_REFUND`.
+- **Midaz v4.6.0: o `holderId` só aparece na leitura v2 da conta.** A listagem v1
+  (`GET /v1/.../accounts`) não o traz.
+- **Midaz v4.6.0: fechar logo depois de lançar responde `409` (`0518`).** A conta
+  ainda está persistindo o que recebeu; o `setup` espera e tenta de novo.
 
 ## Regras
 
@@ -376,4 +448,5 @@ linhas e da norma, nunca copiado da saída do motor.
 - **O gabarito é escrito à mão.** Mudou um lançamento, refaça a conta e o gabarito.
 - **Commit, cancel e estorno não são retrodatados** pelo Midaz: os casos de
   outubro rodam na data da execução e só entram nos documentos cuja data-base vem
-  depois dela (o 4016 de dezembro).
+  depois dela (o 4016 de dezembro). No v4.6.0 também não o hold, a tarifa de pacote,
+  a cobrança da dívida de tarifa e o encerramento de conta (`{runDay}`).

@@ -105,11 +105,7 @@ class Midaz:
         if idempotency:
             request.add_header("X-Idempotency", idempotency)
 
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                status, raw = response.status, response.read()
-        except urllib.error.HTTPError as err:
-            status, raw = err.code, err.read()
+        status, raw = self.send(request)
 
         payload = json.loads(raw) if raw else None
 
@@ -117,6 +113,30 @@ class Midaz:
             fail("%s %s -> %d %s" % (method, path, status, json.dumps(payload, ensure_ascii=False)[:800]))
 
         return status, payload
+
+    # A local ledger restarts now and then (a licence-test build every ~2 h): the
+    # connection is refused, or a gateway answers 502/503/504, for a minute or two.
+    # Nothing was applied, so the same request is sent again; a write carries its
+    # X-Idempotency key, which makes a replay of an applied one return the first answer.
+    TRANSIENT = (502, 503, 504)
+    RETRY_DELAYS = (2, 5, 10, 15, 20, 30, 30, 30, 30, 30, 30)
+
+    def send(self, request):
+        for delay in self.RETRY_DELAYS + (None,):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    return response.status, response.read()
+            except urllib.error.HTTPError as err:
+                if err.code not in self.TRANSIENT or delay is None:
+                    return err.code, err.read()
+                reason = "HTTP %d" % err.code
+            except (urllib.error.URLError, ConnectionError) as err:
+                if delay is None:
+                    fail("%s %s: o Midaz não respondeu (%s)" % (request.get_method(), request.full_url, err))
+                reason = str(getattr(err, "reason", err))
+            print("aguardando   %s %s (%s); de novo em %ds" % (request.get_method(), request.selector, reason, delay),
+                  file=sys.stderr)
+            time.sleep(delay)
 
     def get(self, path, ok=(200,)):
         return self.call("GET", path, ok=ok)
@@ -367,78 +387,81 @@ class Ledger:
         return cache[title]
 
     def post_transactions(self):
+        for t in self.sc["transactions"]:
+            self.post_one(t)
+
+    def post_one(self, t):
+        """Post one scenario entry, unless the state records it as finished."""
         done = self.state.setdefault("transactions", {})
         slug = self.sc["organization"]["legalDocument"]
+        key = t["key"]
 
-        for t in self.sc["transactions"]:
-            key = t["key"]
+        if key in done and done[key].get("finished"):
+            return
 
-            if key in done and done[key].get("finished"):
-                continue
+        entry = done.setdefault(key, {})
 
-            entry = done.setdefault(key, {})
-
-            if "revert" in t:
-                origin = done.get(t["revert"], {}).get("id")
-                if not origin:
-                    fail("%s estorna %s, que ainda não foi lançado" % (key, t["revert"]))
-                _, reverted = self.midaz.call("POST", "%s/transactions/%s/revert" % (self.lp, origin),
-                                              idempotency="%s-%s" % (slug, key))
-                entry.update(id=reverted["id"], finished=True)
-                save_state(self.state)
-                print("lançamento   %s  estorno de %s -> %s" % (key, t["revert"], reverted["id"]))
-                continue
-
-            if "id" not in entry:
-                debit_alias, credit_alias = t["debit"], t["credit"]
-                debit_key, credit_key = self.leg_route(debit_alias), self.leg_route(credit_alias)
-                source = {"accountAlias": debit_alias, "chartOfAccounts": "",
-                          "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[debit_key]}
-                target = {"accountAlias": credit_alias, "chartOfAccounts": "",
-                          "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[credit_key]}
-                # A leg may name a balance of its account other than `default`: a
-                # block moves an amount from `default` to `bloqueio` and back.
-                if t.get("debitBalance"):
-                    source["balanceKey"] = t["debitBalance"]
-                if t.get("creditBalance"):
-                    target["balanceKey"] = t["creditBalance"]
-                body = {
-                    "description": t["description"],
-                    "routeId": self.transaction_route(debit_key, credit_key),
-                    "metadata": {"homologacao": key},
-                    "send": {
-                        "asset": "BRL", "value": t["amount"],
-                        "source": {"from": [source]},
-                        "distribute": {"to": [target]},
-                    },
-                }
-                if t.get("pending"):
-                    body["pending"] = True
-                if not t.get("now"):
-                    body["transactionDate"] = t["date"]
-                # An ANNOTATION (NOTED) is a transaction that moves no balance: Midaz
-                # writes its operations with balance_affected = false, rubric and
-                # amount included, so a document must leave them out.
-                endpoint = "/transactions/annotation" if t.get("annotation") else "/transactions/json"
-                # A BLOCK or UNBLOCK is a plain transaction whose operations Midaz
-                # types BLOCK/UNBLOCK: available moves between two balances.
-                if t.get("kind") in ("block", "unblock"):
-                    endpoint = "/transactions/" + t["kind"]
-                _, created = self.midaz.call("POST", self.lp + endpoint, body,
-                                             idempotency="%s-%s" % (slug, key))
-                entry["id"] = created["id"]
-                # Saved before the follow-up runs: if the commit or cancel fails, the
-                # next run must find the transaction and not post the hold again —
-                # the idempotency key does not outlive Midaz's retention of it.
-                save_state(self.state)
-
-            if t.get("then"):
-                self.midaz.call("POST", "%s/transactions/%s/%s" % (self.lp, entry["id"], t["then"]),
-                                idempotency="%s-%s-%s" % (slug, key, t["then"]))
-
-            entry["finished"] = True
-            print("lançamento   %s  %s%s" % (key, entry["id"], ("  -> " + t["then"]) if t.get("then") else ""))
+        if "revert" in t:
+            origin = done.get(t["revert"], {}).get("id")
+            if not origin:
+                fail("%s estorna %s, que ainda não foi lançado" % (key, t["revert"]))
+            _, reverted = self.midaz.call("POST", "%s/transactions/%s/revert" % (self.lp, origin),
+                                          idempotency="%s-%s" % (slug, key))
+            entry.update(id=reverted["id"], finished=True)
             save_state(self.state)
+            print("lançamento   %s  estorno de %s -> %s" % (key, t["revert"], reverted["id"]))
+            return
+
+        if "id" not in entry:
+            debit_alias, credit_alias = t["debit"], t["credit"]
+            debit_key, credit_key = self.leg_route(debit_alias), self.leg_route(credit_alias)
+            source = {"accountAlias": debit_alias, "chartOfAccounts": "",
+                      "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[debit_key]}
+            target = {"accountAlias": credit_alias, "chartOfAccounts": "",
+                      "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[credit_key]}
+            # A leg may name a balance of its account other than `default`: a
+            # block moves an amount from `default` to `bloqueio` and back.
+            if t.get("debitBalance"):
+                source["balanceKey"] = t["debitBalance"]
+            if t.get("creditBalance"):
+                target["balanceKey"] = t["creditBalance"]
+            body = {
+                "description": t["description"],
+                "routeId": self.transaction_route(debit_key, credit_key),
+                "metadata": {"homologacao": key},
+                "send": {
+                    "asset": "BRL", "value": t["amount"],
+                    "source": {"from": [source]},
+                    "distribute": {"to": [target]},
+                },
+            }
+            if t.get("pending"):
+                body["pending"] = True
+            if not t.get("now"):
+                body["transactionDate"] = t["date"]
+            # An ANNOTATION (NOTED) is a transaction that moves no balance: Midaz
+            # writes its operations with balance_affected = false, rubric and
+            # amount included, so a document must leave them out.
+            endpoint = "/transactions/annotation" if t.get("annotation") else "/transactions/json"
+            # A BLOCK or UNBLOCK is a plain transaction whose operations Midaz
+            # types BLOCK/UNBLOCK: available moves between two balances.
+            if t.get("kind") in ("block", "unblock"):
+                endpoint = "/transactions/" + t["kind"]
+            _, created = self.midaz.call("POST", self.lp + endpoint, body,
+                                         idempotency="%s-%s" % (slug, key))
+            entry["id"] = created["id"]
+            # Saved before the follow-up runs: if the commit or cancel fails, the
+            # next run must find the transaction and not post the hold again —
+            # the idempotency key does not outlive Midaz's retention of it.
+            save_state(self.state)
+
+        if t.get("then"):
+            self.midaz.call("POST", "%s/transactions/%s/%s" % (self.lp, entry["id"], t["then"]),
+                            idempotency="%s-%s-%s" % (slug, key, t["then"]))
+
+        entry["finished"] = True
+        print("lançamento   %s  %s%s" % (key, entry["id"], ("  -> " + t["then"]) if t.get("then") else ""))
+        save_state(self.state)
 
 
 def operations(lg, attempts=15):
@@ -2033,6 +2056,13 @@ def main():
         run_organization(args, scenario)
         return
 
+    # A scenario with CRM holders (MovOpFin) is built by its own module, imported
+    # only then; it checks the whole scenario before anything reaches Midaz.
+    crm = None
+    if "holders" in scenario:
+        import efinanceira_mov as crm
+        crm.check_scenario(scenario)
+
     lg = Ledger(Midaz(args.midaz, midaz_header()), scenario, state)
     # Only setup builds. reports and ledger read what setup built, and finding
     # nothing is a refusal: creating an empty organization there judged a file
@@ -2049,14 +2079,20 @@ def main():
             fail("o ledger encontrado não tem os lançamentos que o setup registrou (o Midaz foi recriado?); rode setup antes")
         state.clear()
     state["ledger"] = lg.ledger
+    if crm:
+        crm.adopt_state(lg, state, create=args.command == "setup")
 
     if args.command != "setup":
         missing = setup_missing(lg, state)
         if missing:
             fail("o setup não terminou neste ledger: %d lançamento(s) do cenário sem registro ou fora do Midaz (%s); "
                  "rode setup antes" % (len(missing), ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else "")))
+        if crm:
+            crm.verify(lg)
 
-    if args.command == "setup":
+    if args.command == "setup" and crm:
+        crm.setup(lg)
+    elif args.command == "setup":
         lg.ensure_asset()
         lg.ensure_account_types()
         lg.ensure_accounts()
@@ -2069,6 +2105,9 @@ def main():
     if args.command == "reports":
         args.expected = args.expected or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(args.scenario))),
                                                       "expected", os.path.basename(args.scenario))
+        if crm:
+            # Commit, cancel, revert, fees and closes are dated when setup ran.
+            args.dates = crm.run_dates(state)
         sys.exit(1 if run_reports(lg, args) else 0)
 
     report_ledger(lg)
@@ -2145,4 +2184,7 @@ def run_books(args, scenario, state):
 
 
 if __name__ == "__main__":
+    # efinanceira_mov imports this file as `homologate`: run as a script, it must
+    # find THIS module (its STATE_PATH, its helpers), not load a second copy.
+    sys.modules.setdefault("homologate", sys.modules[__name__])
     main()
