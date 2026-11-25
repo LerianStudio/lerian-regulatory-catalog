@@ -522,8 +522,11 @@ SPLIT_CONTRACT = {
          "childOf": {"dataset": "pessoa"},
          "fields": [
              {"name": "numero", "type": "string", "required": True, "description": "Número da conta."},
+             # O valor da e-Financeira: vírgula decimal, sem milhar, duas casas exatas e
+             # o sinal admitido (o saldo do último dia pode ser negativo).
              {"name": "saldo", "type": "decimal", "required": True,
-              "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
+              "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ",", "groupSeparator": "",
+                         "pattern": "-?[0-9]{1,19},[0-9]{2}"},
               "description": "Saldo."},
              # Lidos só pela regra de manter linhas: quem é o titular, o tipo dele, quem
              # representa a conta e quando ela foi encerrada.

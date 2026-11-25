@@ -783,6 +783,12 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
             raw_from = None
 
         source = (raw_from or {}).get("query")
+        if source is not None and not isinstance(source, str):
+            fail(
+                f"{doc_dir.relative_to(ROOT)}: conjunto '{dataset}' vem da consulta "
+                f"{source!r}, que não é um nome"
+            )
+            source = None
         if source is not None and source not in queries:
             fail(
                 f"{doc_dir.relative_to(ROOT)}: conjunto '{dataset}' vem da consulta "
@@ -2482,7 +2488,7 @@ def _check_running(doc_dir: Path, contract: dict, binding: dict) -> None:
         measures = [m for m in aggregate.get("measures") or [] if isinstance(m, dict)] \
             if isinstance(aggregate.get("measures"), list) else []
         names = group + [m.get("as") for m in measures] + [t["as"] for t in totals]
-        sums = {m.get("as") for m in measures if m.get("fn") == "sum"}
+        sums = {m["as"] for m in measures if m.get("fn") == "sum" and isinstance(m.get("as"), str)}
 
         for total in totals:
             at = f"{where}.{total['as']}"
@@ -3196,9 +3202,15 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
             # derivado de um instante entra no groupBy sem vir da base.
             available = available | (_as_names(query.get("derive")) or set()) \
                 | (_as_names(query.get("compute")) or set())
-            aggregate = query.get("aggregate", {}) or {}
-            used = set(aggregate.get("groupBy", []) or [])
-            used |= {m["of"] for m in aggregate.get("measures", []) or [] if m.get("of")}
+            # Pela porta de _aggregation e _texts: um aggregate em lista ou uma medida
+            # que não é mapeamento é recusado em check_binding_queries, e aqui vira
+            # ausência em vez de estourar.
+            aggregate = _aggregation(query) or {}
+            group_by = aggregate.get("groupBy")
+            measures = aggregate.get("measures")
+            used = set(_texts(group_by)) if isinstance(group_by, list) else set()
+            used |= {m["of"] for m in (measures if isinstance(measures, list) else [])
+                     if isinstance(m, dict) and isinstance(m.get("of"), str) and m["of"]}
 
             for column in sorted(used - available):
                 fail(
@@ -3223,7 +3235,8 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
                     f"'{column}', que a própria consulta não entrega após agregar"
                 )
 
-    for name, entry in (binding.get("datasets") or {}).items():
+    datasets = binding.get("datasets")
+    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
         if not isinstance(entry, dict):
             continue
 
@@ -3232,7 +3245,7 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
             continue
 
         own = raw_from.get("query")
-        if own not in queries:
+        if not isinstance(own, str) or own not in queries:
             continue
 
         # CADA ORIGEM É CONFERIDA CONTRA A CONSULTA QUE ELA LÊ. Uma origem pode
@@ -3267,13 +3280,15 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
 
             used.add((str(spec["column"]), str(named or own)))
 
-        for f in (entry.get("fields") or {}).values():
+        fields = entry.get("fields")
+        for f in (fields if isinstance(fields, dict) else {}).values():
             if not isinstance(f, dict):
                 continue
 
             _read(f)
 
-            for case in f.get("byRowClass") or []:
+            cases = f.get("byRowClass")
+            for case in cases if isinstance(cases, list) else []:
                 if isinstance(case, dict):
                     _read(case)
 
@@ -3706,8 +3721,122 @@ def _check_field_shape(doc_dir: Path, dataset: str, field: dict) -> None:
             f"arquivo carrega, então está entre 0 e {MAX_SCALE} — acima disso é um "
             f"número que fonte nenhuma responde, e o motor a converte para int32"
         )
+        scale = None
 
-    _check_pattern(f"{where}.format.pattern", optional_at(f"{where}.format", fmt, "pattern"))
+    # espelha readScale: "exatamente quantas casas" sem dizer quantas. Lido ao pé da
+    # letra seria zero casas, e a outra leitura (as que o valor traz) é o que a
+    # ausência de scaleIsExact já faz; as duas diferem pelos centavos.
+    exact = optional_at(f"{where}.format", fmt, "scaleIsExact")
+    if exact is not None and not isinstance(exact, bool):
+        fail(f"{where}.format.scaleIsExact é {exact!r}; é true ou false")
+    elif exact is True and "scale" not in fmt:
+        fail(f"{where}.format.scaleIsExact é true e nenhuma scale é declarada; quantas casas o arquivo "
+             "carrega exatamente fica sem dizer")
+
+    pattern = optional_at(f"{where}.format", fmt, "pattern")
+    _check_pattern(f"{where}.format.pattern", pattern)
+    _check_format_pattern(where, fmt, ftype, scale, exact is True)
+
+
+# Os valores com que a conferência do formato escreve um decimal: o zero, um valor com
+# milhar e fração curta, e o mesmo negativo quando o pattern declara um sinal.
+FORMAT_PROBES = ("0", "1234.5")
+FORMAT_NEGATIVE_PROBE = "-1234.5"
+
+
+def _render_decimal(amount: str, scale: int | None, exact: bool, decimal_separator: str, group_separator: str) -> str:
+    """O texto que o motor escreve para um decimal (espelha writeFormatted e applySeparators).
+
+    Com scale e scaleIsExact, exatamente `scale` casas; com scale sem scaleIsExact,
+    arredondado a `scale` e sem os zeros à direita (o String do shopspring); sem scale,
+    as casas que o valor traz. Depois o sinal, o milhar agrupado de três em três e o
+    separador decimal (o ponto, quando nenhum é declarado).
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+
+    value = Decimal(amount)
+    if scale is not None:
+        value = value.quantize(Decimal(1).scaleb(-scale), rounding=ROUND_HALF_UP)
+        digits = f"{value:f}" if exact else f"{value.normalize():f}"
+    else:
+        digits = f"{value:f}"
+
+    sign = ""
+    if digits.startswith("-"):
+        sign, digits = "-", digits[1:]
+    whole, dot, fraction = digits.partition(".")
+    if group_separator and len(whole) > 3:
+        lead = len(whole) % 3 or 3
+        whole = whole[:lead] + "".join(group_separator + whole[i:i + 3] for i in range(lead, len(whole), 3))
+    if not dot:
+        return sign + whole
+    return sign + whole + (decimal_separator or ".") + fraction
+
+
+def _declares_a_sign(pattern: str) -> bool:
+    """Se o pattern escreve um hífen literal em algum lugar: o campo admite valor negativo.
+
+    Dentro de colchetes, um hífen entre dois caracteres é um intervalo (`0-9`), não um
+    sinal; escapado, no começo ou no fim dos colchetes, ou fora deles, é literal.
+    """
+    i, size = 0, len(pattern)
+    while i < size:
+        char = pattern[i]
+        if char == "\\":
+            if pattern[i + 1:i + 2] == "-":
+                return True
+            i += 2
+            continue
+        if char == "[":
+            j = i + 1
+            if pattern[j:j + 1] == "^":
+                j += 1
+            first = j
+            if pattern[j:j + 1] == "]":
+                j += 1
+            while j < size and pattern[j] != "]":
+                if pattern[j] == "\\":
+                    if pattern[j + 1:j + 2] == "-":
+                        return True
+                    j += 2
+                    continue
+                if pattern[j] == "-" and (j == first or pattern[j + 1:j + 2] == "]"):
+                    return True
+                j += 1
+            i = j + 1
+            continue
+        if char == "-":
+            return True
+        i += 1
+    return False
+
+
+def _check_format_pattern(where: str, fmt: dict, ftype: str | None, scale: int | None, exact: bool) -> None:
+    """O `format.pattern` de um decimal aceita o que o próprio formato escreve.
+
+    O motor escreve o valor (escala, separadores, milhar) e DEPOIS o confere contra o
+    `format.pattern`, valor a valor, na geração: um pattern que recusa o que o formato
+    escreve (`[0-9]+\\.[0-9]{2}` com o separador vírgula) recusa toda linha, e só na
+    primeira geração. Regra do catálogo — o motor recusa por valor, na hora de escrever —
+    que escreve o zero, `1234.5` e, quando o pattern declara um sinal, `-1234.5`.
+    """
+    pattern = fmt.get("pattern")
+    decimal_separator = fmt.get("decimalSeparator", "")
+    group_separator = fmt.get("groupSeparator", "")
+    if (ftype != "decimal" or not isinstance(pattern, str) or not pattern
+            or not isinstance(decimal_separator, str) or not isinstance(group_separator, str)):
+        return
+    try:
+        compiled = re.compile(f"(?:{pattern})")
+    except re.error:
+        return  # já recusado em _check_pattern
+
+    probes = FORMAT_PROBES + ((FORMAT_NEGATIVE_PROBE,) if _declares_a_sign(pattern) else ())
+    for amount in probes:
+        text = _render_decimal(amount, scale, exact, decimal_separator, group_separator)
+        if not compiled.fullmatch(text):
+            fail(f"{where}.format.pattern: o formato escreve '{text}' (o valor {amount}) e o pattern "
+                 f"{pattern!r} o recusa; toda linha com um valor assim seria recusada na geração")
 
 
 def _check_pattern(where: str, pattern) -> None:

@@ -2043,6 +2043,72 @@ MUTATIONS: list[Mutation] = [
         "hasRows é ''; hasRows nomeia um conjunto pendurado",
     ),
 
+    # ------------------------------------- o formato do valor e o pattern que o confere
+    Mutation(
+        "formato-pattern-com-ponto",
+        "o formato escreve vírgula, e um pattern com ponto recusaria toda linha na geração",
+        lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update(
+            {"pattern": "-?[0-9]{1,19}\\.[0-9]{2}"}),
+        "o formato escreve '0,00' (o valor 0) e o pattern",
+    ),
+    Mutation(
+        "formato-sinal-fora-do-lugar",
+        "o pattern declara um sinal, e o motor escreve o sinal na frente",
+        lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update(
+            {"pattern": "[0-9]{1,19},[0-9]{2}-?"}),
+        "o formato escreve '-1234,50' (o valor -1234.5) e o pattern",
+    ),
+    Mutation(
+        "formato-escala-maior-que-o-pattern",
+        "três casas onde o pattern pede duas",
+        lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update({"scale": 3}),
+        "o formato escreve '0,000' (o valor 0) e o pattern",
+    ),
+    Mutation(
+        "formato-escala-nao-exata",
+        "sem scaleIsExact o zero sai '0', sem as casas que o pattern pede",
+        lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].pop("scaleIsExact"),
+        "o formato escreve '0' (o valor 0) e o pattern",
+    ),
+    Mutation(
+        "formato-escala-exata-sem-escala",
+        "exatamente quantas casas, sem dizer quantas",
+        lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].pop("scale"),
+        "conta.saldo.format.scaleIsExact é true e nenhuma scale é declarada",
+    ),
+    Mutation(
+        "formato-escala-exata-nao-booleana",
+        "scaleIsExact é true ou false",
+        lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update({"scaleIsExact": "sim"}),
+        "conta.saldo.format.scaleIsExact é 'sim'; é true ou false",
+    ),
+
+    # ------------------------- forma errada no binding reprova, nunca estoura (sobrevivência)
+    Mutation(
+        "agregacao-em-lista-numa-composicao",
+        "uma agregação é um mapeamento; a conferência das colunas que sobrevivem estourava",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes").update({"aggregate": ["documento", "mes"]}),
+        "a agregação de 'creditos_mes' não é um mapa",
+    ),
+    Mutation(
+        "medida-nao-mapeamento-numa-composicao",
+        "uma medida é um mapeamento de as, fn e of; a conferência das colunas estourava",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["measures"].__setitem__(0, "creditos"),
+        "consulta 'creditos_mes': a medida #1 é 'creditos'",
+    ),
+    Mutation(
+        "origem-com-consulta-em-lista",
+        "a consulta de uma origem é um nome; a conferência das colunas estourava",
+        lambda b: b[SPLIT]["binding"]["datasets"]["conta"]["from"].update({"query": ["contas"]}),
+        "conjunto 'conta' vem da consulta ['contas'], que não é um nome",
+    ),
+    Mutation(
+        "medida-com-as-em-lista-num-total-corrido",
+        "o nome de uma medida é texto; a conferência do total corrido estourava",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["measures"][0].update({"as": ["creditos"]}),
+        "consulta 'creditos_mes': a medida #1 tem as ['creditos']",
+    ),
+
     # ------------------------------- a gramática de binding das Fases 1–2 (doc-split)
     Mutation(
         "periodo-de-granularidade-desconhecida",

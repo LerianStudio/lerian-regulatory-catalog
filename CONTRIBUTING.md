@@ -86,6 +86,100 @@ o formato do que o regulador devolve. `pattern` vale para qualquer parâmetro te
 casar com a expressão (RE2), e um default ou valor do `domain` que ela recusa é
 reprovado.
 
+## Uma entrega por linha (`filing.splitBy`)
+
+Alguns documentos são um evento por pessoa: cada declarado é uma entrega à parte, com
+o seu recibo, a sua substituição e a sua correção. `filing.splitBy` nomeia o conjunto
+cuja linha é uma entrega:
+
+```yaml
+filing:
+  period: [mes]
+  remittance: {parameter: tipoRemessa, original: "1", replacement: "2"}
+  splitBy: pessoa
+datasets:
+  - name: pessoa
+    grain: [tipo, documento]          # o que distingue uma entrega da outra
+  - name: conta
+    childOf: {dataset: pessoa}        # vai na entrega da pessoa de que pende
+  - name: limite                      # de topo, nenhuma entrega o leva: só uma regra o lê
+```
+
+Uma geração vira uma entrega por linha mantida do conjunto dividido, e o período de
+cada uma é o da geração mais o grão da linha (`mes=2026-09&@pessoa=1|12345678901`):
+toda regra de `filing` (uma original por período, a substituição, a correção) vale por
+pessoa. O conjunto dividido é aberto, de várias linhas, de topo, com `grain`, num
+documento com período: a conferência recusa um singleton, um conjunto fechado
+(`rowSet`), um conjunto pendurado em outro, um sem grão e `period: []`. Cada entrega
+leva a linha dela e o que pende dela, mais os singletons e os conjuntos fechados; um
+conjunto de topo que não é nenhum desses é evidência (o que uma regra `keepWhen` lê) e
+não vai a entrega nenhuma. Um campo gerado (`generate`) mora num singleton ou no
+conjunto dividido, um valor por entrega.
+
+## O id do evento na resposta do regulador (`filing.eventId`)
+
+Quando o regulador responde por evento, nomeando o evento pelo identificador que a
+entrega levou, e esse identificador é um campo que o motor gera, o contrato diz qual
+campo e como o regulador o escreve:
+
+```yaml
+filing:
+  eventId: {field: pessoa.eventId, prefix: "ID"}
+```
+
+`field` é `<conjunto>.<campo>`, um campo gerado do contrato; `prefix` é o texto que o
+documento escreve antes do valor e que a resposta repete (opcional, até 16 caracteres
+ASCII imprimíveis, sem espaço). É por ele que o resultado do regulador (recibo ou
+recusa) é casado com a entrega, venha da API, do arquivo de retorno ou de um CSV.
+
+## O que uma exclusão exclui (`filing.excludes`)
+
+Um regulador que só retira uma entrega aceita por outra entrega (uma exclusão, com o
+recibo do que exclui) tem um documento de exclusão. O contrato dele nomeia o parâmetro
+que carrega o recibo excluído e os documentos que ele pode excluir:
+
+```yaml
+filing:
+  period: [recibo]
+  excludes: {parameter: recibo, documents: [zz.fixture.split]}
+```
+
+O parâmetro é texto, faz parte de `filing.period` e não é a remessa nem a referência
+dela; `documents` lista ids do `catalog.yaml`, sem repetir e sem o próprio documento. Uma
+exclusão é uma entrega por recibo, então não é dividida (`splitBy`). Aceita a exclusão,
+o Reporter marca como excluída a entrega que ela nomeia, e só ela: o que o regulador
+exclui em cascata não é marcado, e o manual do documento diz isso.
+
+## Parâmetro derivado das entregas (`fromFilings`)
+
+Um parâmetro pode tomar o valor das entregas que o Reporter já fez de outro documento do
+mesmo declarante: se existe uma no período, ou um valor que a mais nova levou.
+
+```yaml
+parameters:
+  - name: movimento
+    type: string
+    required: true
+    domain: ["0", "1"]
+    fromFilings:
+      document: zz.fixture.split      # outro documento do catálogo
+      within: semestre                # as entregas cujo período cabe neste parâmetro
+      result: accepted                # accepted | approved
+      fallback: approved              # opcional, só com result: accepted
+      yields: {exists: "1", none: "0"}
+```
+
+`within` conta as entregas cujo período cabe no do parâmetro; `covering`, as cujo período
+contém o dele; sem nenhum dos dois, todo período. `result: accepted` conta as que o
+regulador aceitou; `approved`, as Finais não excluídas nem recusadas, e `fallback:
+approved` usa estas quando o resultado ainda não foi importado. `yields` responde
+`exists`/`none`, ou lê `field: <conjunto>.<campo>` de um singleton do documento alcançado
+na entrega mais nova, traduzido por `map`. Cada valor é conferido pelo tipo, `domain` e
+`pattern` do parâmetro. O valor é calculado no pedido, com a origem registrada, e quem
+gera pode trocá-lo; o período, a remessa e a referência nunca são derivados. A conferência
+recusa um `document` que não está no `catalog.yaml` e um `yields.field` que não é de um
+singleton do contrato dele.
+
 ## O que o cliente preenche no mapeamento de referência (`manual`)
 
 O que a fonte de referência (o Midaz) não tem vai no binding de referência como
@@ -151,6 +245,61 @@ entra em `select`, agrupamento nem filtros. O Reporter lê a versão à parte, c
 guarda o que a remessa leu e a marca quando a fonte passa a mostrar outra versão do mesmo período.
 Toda consulta que lê uma tabela versionada declara.
 
+## Ler em partes (`partition`, `narrowBy`)
+
+Um documento dividido com centenas de milhares de entregas não cabe numa leitura só. O
+binding pode ler o conjunto dividido em partes, e estreitar as consultas que pendem dele
+às linhas de cada parte:
+
+```yaml
+queries:
+  - name: pessoas
+    table: pessoa
+    select: [tipo, documento, nome]
+  - name: contas                      # só as contas das pessoas da parte
+    table: conta
+    narrowBy: {column: documento, query: pessoas, as: documento}
+datasets:
+  pessoa:
+    from: {query: pessoas}
+    partition: {column: documento}    # as chaves são cortadas em partes por esta coluna
+```
+
+`partition` vale só no conjunto dividido, em toda origem dele, numa coluna que a origem
+lê da própria tabela (não numa composição, nem numa origem que junta uma consulta).
+`narrowBy` pede um `partition` no binding, nomeia uma consulta que entrega `as`, e não vale
+numa composição, numa origem do conjunto dividido, nem numa coluna calculada, derivada,
+juntada ou somada. Toda outra leitura é feita inteira, uma vez. Uma leitura cortada não
+alimenta um conjunto lido para a geração inteira, nem um filtro de outra consulta pelos
+valores dela; a exceção é a evidência de uma regra `keepWhen`, que pode ler consultas
+estreitadas. Nesse caso o estreitamento tem de trazer todas as linhas de todo grupo que o
+`match` e o `groupBy` da regra alcançam: uma soma parcial descarta ou mantém a pessoa errada
+conforme a fronteira das partes. Sem `partition`, o binding lê tudo de uma vez, como antes.
+
+## Total acumulado (`running`)
+
+Um total que corre pelos meses de um semestre ou de um ano, numa composição:
+
+```yaml
+- name: creditos_mes
+  from: movimentos
+  aggregate:
+    groupBy: [documento, mes]
+    measures: [{as: creditos, fn: sum, of: creditos}]
+    running:
+      - as: acumulado
+        of: creditos                  # uma medida sum do mesmo aggregate
+        along: mes                    # a última coluna do groupBy
+        span: {parameter: mes, of: semester}
+        opening: {query: saldo_anterior, match: {documento: documento}, column: saldo}
+```
+
+Para cada mês do semestre (ou ano) que contém o parâmetro, até o mês dele, `acumulado` é a
+abertura mais a soma de `of` até aquele mês, inclusive; um mês sem movimento leva a soma
+anterior. `opening` lê o saldo de antes do período, que um filtro escreve como `lt {at:
+start, of: semester}`, pareando toda coluna da partição. Só numa composição (`from` outra
+consulta), nunca numa consulta lida de tabela.
+
 ## Campo gerado pelo motor (`generate`)
 
 Um campo que o documento exige único e que nenhuma fonte tem (o identificador do
@@ -166,7 +315,8 @@ evento, por exemplo) é gerado pelo motor a cada geração:
 
 `timeOrderedId` é um número ordenado no tempo e único entre os relatórios do tenant,
 escrito em exatamente `length` dígitos com zeros à esquerda; `length` vai de 18 a 64. O
-campo é texto, mora num conjunto `singleton` (um valor por entrega) e não declara
+campo é texto, mora num conjunto `singleton` ou no conjunto dividido (`filing.splitBy`) —
+um valor por entrega — e não declara
 `prefixOf`, `identifiesInstitution`, `expects`, `normalize`, `checkDigit`, `domain` nem
 `pattern`: só o motor o escreve. O binding não o mapeia, ele nunca é pendência, uma
 correção não o altera (RPT-0149) e cada nova geração tira um valor novo. O template o
@@ -216,6 +366,70 @@ um conjunto que precisa conter um valor não pode ser entregue vazio. Enquanto a
 estiver pendente, a conferência espera: a pendência bloqueia o rascunho, e a regra roda
 quando a lista for preenchida.
 
+## Manter linhas (`keepWhen`)
+
+Uma transformação `keepWhen` mantém uma linha do conjunto quando QUALQUER condição vale e
+descarta a linha, e tudo o que pende dela, quando nenhuma vale. As regras rodam na ordem
+em que o contrato as declara, antes de o motor gerar os valores (`generate`), então uma
+segunda regra lê o que a primeira deixou:
+
+```yaml
+rules:
+  - id: conta-reportavel
+    appliesTo: conta
+    transform:
+      keepWhen:
+        anyOf:
+          - parameter: {name: mes, part: month, in: ["12"]}
+          - field: {name: encerramento, present: true}
+          - exceeds:
+              set: limite                       # um conjunto do contrato, a evidência
+              match: {documento: titular}       # limite.documento == conta.titular
+              groupBy: [mes]                    # uma soma por mês
+              sum: creditos                     # campo decimal de limite
+              over: {table: limites, key: tipoTitular}   # maior que, estritamente
+  - id: pessoa-com-conta
+    appliesTo: pessoa
+    transform:
+      keepWhen:
+        anyOf:
+          - hasRows: conta                      # ainda tem conta depois da regra acima
+```
+
+`parameter` compara o valor de um parâmetro (ou o mês ou o ano de um `month`/`date`, com
+`part`) com `in`; `field` pergunta se um campo da linha está escrito (`present`) ou tem um
+dos valores (`in`), exatamente um dos dois; `exceeds` soma `sum` nas linhas de `set` que
+carregam, nos campos de `match`, os valores da linha, por grupo de `groupBy`, e mantém a
+linha quando alguma soma passa do limite que a tabela publica para o campo `over.key`;
+`hasRows` mantém a linha que tem linhas num conjunto pendurado diretamente nela. Uma regra
+`keepWhen` é uma transformação: não declara `severity` nem `where`, não vale num conjunto
+fechado (`rowSet`) e não lê um campo gerado. A tabela de limites dá um número em cada
+entrada.
+
+## Avisos (`warnWhen`)
+
+Um aviso nunca bloqueia a geração: diz a quem gera um fato sobre as outras entregas do
+declarante ou sobre linhas que a geração leu num conjunto à parte.
+
+```yaml
+warnWhen:
+  - id: sem-abertura
+    message: Não há abertura aprovada que cubra este mês.
+    noFiling: {document: zz.fixture.split, covering: mes, result: approved}
+  - id: apos-fechamento
+    message: O fechamento deste mês já foi aceito.
+    filing: {document: zz.fixture.split, covering: mes, result: accepted}
+  - id: conta-sem-titular
+    message: Contas sem titular ficaram fora da geração.
+    hasRows: {set: contaSemTitular, show: numero}
+```
+
+`noFiling` avisa quando nenhuma entrega alcançada conta, `filing` quando alguma conta; o
+alcance é o mesmo de `fromFilings` (`document`, `within`/`covering`, `result`, `fallback`).
+`hasRows` avisa quando um conjunto lido pela geração tem linhas, listando os valores de
+`show` (opcional); o conjunto não é fechado (`rowSet`). O documento nomeado é um id do
+`catalog.yaml`.
+
 ## Revisão
 
 Um PR que toque `contract.yaml` precisa de revisor que conheça o documento. A
@@ -228,6 +442,10 @@ versão anterior do contrato, que é como um erro se perpetua.
 - Campo novo, domínio novo, regra nova: minor.
 - Mudança que altera arquivos já gerados e aceitos: major, e explique na descrição
   da tag o que muda para quem já adotou.
+
+Os documentos da e-Financeira já saíram numa rc (`v1.1.0-rc.4`) e numa beta: a
+exceção de mudar um documento ainda sem versão fechada no lugar não vale mais para eles,
+e toda mudança sobe a versão (chave nova, minor).
 
 O `tools/validate.py` confere isso contra TODA release que publicou o documento, de
 qualquer canal (beta, rc e estável): se alguma delas o publicou com a `metadata.version` de
