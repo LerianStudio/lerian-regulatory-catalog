@@ -190,6 +190,9 @@ não retrodata traz data. As chaves, além das de um cenário comum:
   | `fee` | `POST /v2/transactions/direct` na rota do pacote `package` (`debit`/`credit` iguais aos dele); a tarifa sai como mais um par DEBIT/CREDIT | **não** |
   | `collect` | cobra a dívida de tarifa da conta `account` (`POST .../fee-debts/collect`, `maxAmount?`): operações `FEE_SETTLEMENT` | **não** |
 
+- Um lançamento com mais de uma perna num lado (cenário R) troca `debit`/`credit` por
+  `debits`/`credits`, cada um `[{account, amount}, ...]`, somando o `amount`; a rota de
+  transação leva a rota de cada perna, uma vez.
 - Uma conta sem vinculados não manda `relatedParties`: o Midaz v4.6.0 recusa a lista vazia
   como campo inesperado (`0053`).
 - `close`: `[alias, ...]`, depois dos lançamentos — `POST .../accounts/{id}/close`.

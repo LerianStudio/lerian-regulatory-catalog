@@ -723,6 +723,54 @@ class MovOpFinScenario(unittest.TestCase):
         self.assertIn("@ana -> @acme", self.refused(sc))
 
 
+class SplitLegs(unittest.TestCase):
+    """An entry with several legs on a side (scenario R): every leg posted, one route
+    per leg on the transaction route, and the legs must add up to the amount."""
+
+    class Midaz:
+        def __init__(self):
+            self.bodies = []
+
+        def items(self, path):
+            return []
+
+        def call(self, method, path, body=None, idempotency=None, ok=(200, 201)):
+            self.bodies.append((path, body))
+            return 201, {"id": "tr-%d" % len(self.bodies)}
+
+    def lg(self):
+        sc = crm_scenario()
+        sc["accounts"].append({"alias": "@bia", "type": "passivo", "code": "4111000005", "name": "Bia"})
+        lg = homologate.Ledger(self.Midaz(), sc, {})
+        lg.org, lg.ledger = ORG, LEDGER
+        lg.routes = {"@ana": "route-ana", "@acme": "route-acme", "@caixa": "route-caixa", "@bia": "route-bia"}
+        return lg
+
+    def test_both_credits_are_posted_on_one_route(self):
+        lg = self.lg()
+        t = {"key": "R6", "date": "2026-04-08T10:00:00-03:00", "amount": "200.00", "description": "x",
+             "debit": "@ana", "credits": [{"account": "@acme", "amount": "100.00"}, {"account": "@bia", "amount": "100.00"}]}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (route_path, route), (path, body) = lg.midaz.bodies
+        self.assertTrue(route_path.endswith("/transaction-routes"))
+        self.assertEqual(route["operationRoutes"], ["route-ana", "route-acme", "route-bia"])
+        self.assertTrue(path.endswith("/transactions/json"))
+        self.assertEqual([p["accountAlias"] for p in body["send"]["source"]["from"]], ["@ana"])
+        self.assertEqual([(p["accountAlias"], p["amount"]["value"], p["routeId"]) for p in body["send"]["distribute"]["to"]],
+                         [("@acme", "100.00", "route-acme"), ("@bia", "100.00", "route-bia")])
+        self.assertEqual(body["transactionDate"], t["date"])
+        self.assertEqual(lg.state["transactions"]["R6"]["id"], "tr-2")
+
+    def test_legs_that_do_not_add_up_stop(self):
+        t = {"key": "R9", "date": "2026-04-14T10:00:00-03:00", "amount": "100.00", "description": "x",
+             "debits": [{"account": "@ana", "amount": "60.00"}, {"account": "@acme", "amount": "30.00"}], "credit": "@bia"}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            self.lg().post_one(t)
+        self.assertIn("90.00", err.getvalue())
+
+
 class MovOpFinState(unittest.TestCase):
     """A state written against another organization or ledger is dropped by setup, refused otherwise."""
 

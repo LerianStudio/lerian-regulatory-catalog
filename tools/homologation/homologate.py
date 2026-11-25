@@ -387,6 +387,50 @@ class Ledger:
 
         return cache[title]
 
+    def split_body(self, t):
+        """An entry with more than one leg on a side: `debits`/`credits`, each a list of
+        `{account, amount}`, in place of `debit`/`credit` (a single leg keeps the plain
+        key). The legs of each side add up to `amount`."""
+        sides = []
+        for many, one in (("debits", "debit"), ("credits", "credit")):
+            legs = t.get(many) or [{"account": t.get(one), "amount": t["amount"]}]
+            if sum(Decimal(p["amount"]) for p in legs) != Decimal(t["amount"]):
+                fail("%s: as pernas de %s somam %s, e o lançamento é de %s"
+                     % (t["key"], many, sum(Decimal(p["amount"]) for p in legs), t["amount"]))
+            sides.append(legs)
+        keys = [[self.leg_route(p["account"]) for p in legs] for legs in sides]
+        leg = lambda p, k: {"accountAlias": p["account"], "chartOfAccounts": "",
+                            "amount": {"asset": "BRL", "value": p["amount"]}, "routeId": self.routes[k]}
+        return {
+            "description": t["description"],
+            "routeId": self.transaction_route_legs(*keys),
+            "metadata": {"homologacao": t["key"]},
+            "send": {
+                "asset": "BRL", "value": t["amount"],
+                "source": {"from": [leg(p, k) for p, k in zip(sides[0], keys[0])]},
+                "distribute": {"to": [leg(p, k) for p, k in zip(sides[1], keys[1])]},
+            },
+        }
+
+    def transaction_route_legs(self, debit_keys, credit_keys):
+        """The transaction route of an entry with several legs: every leg's operation
+        route, once each (Midaz counts the routes against the legs, 0116)."""
+        keys = debit_keys + credit_keys
+        if len(set(keys)) != len(keys):
+            fail("um lançamento de várias pernas com a mesma conta duas vezes: %s -> %s" % (debit_keys, credit_keys))
+        routes = [self.routes[k] for k in keys]
+        title = "%s -> %s [%s]" % (" + ".join(debit_keys), " + ".join(credit_keys), " ".join(r[-8:] for r in routes))
+        cache = self.state.setdefault("transactionRoutes", {})
+        if title not in cache:
+            found = [r for r in self.midaz.items(self.lp + "/transaction-routes") if r.get("title") == title]
+            if found:
+                cache[title] = found[0]["id"]
+            else:
+                _, created = self.midaz.call("POST", self.lp + "/transaction-routes",
+                                             {"title": title, "operationRoutes": routes})
+                cache[title] = created["id"]
+        return cache[title]
+
     def post_transactions(self):
         for t in self.sc["transactions"]:
             self.post_one(t)
@@ -413,7 +457,9 @@ class Ledger:
             print("lançamento   %s  estorno de %s -> %s" % (key, t["revert"], reverted["id"]))
             return
 
-        if "id" not in entry:
+        if "id" not in entry and ("debits" in t or "credits" in t):
+            body = self.split_body(t)
+        elif "id" not in entry:
             debit_alias, credit_alias = t["debit"], t["credit"]
             debit_key, credit_key = self.leg_route(debit_alias), self.leg_route(credit_alias)
             source = {"accountAlias": debit_alias, "chartOfAccounts": "",
@@ -436,6 +482,7 @@ class Ledger:
                     "distribute": {"to": [target]},
                 },
             }
+        if "id" not in entry:
             if t.get("pending"):
                 body["pending"] = True
             if not t.get("now"):
