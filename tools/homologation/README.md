@@ -85,10 +85,11 @@ S=tools/homologation/scenario/n-efinanceira-fechamento.json
 python3 tools/homologation/homologate.py setup   $S
 python3 tools/homologation/homologate.py reports $S --bindings .
 
-# O resultado da Receita, a retificação em lote e as exclusões (T), e o
-# fechamento derivado (U): organizações próprias, com titulares e contas
-for S in tools/homologation/scenario/t-efinanceira-resultados.json \
-         tools/homologation/scenario/u-efinanceira-fechamento-derivado.json; do
+# A MovOpFin (O a S), o resultado da Receita, a retificação em lote e as exclusões
+# (T), e o fechamento derivado (U): organizações próprias, com titulares e contas
+# (ver "MovOpFin de ponta a ponta" abaixo); o setup só monta o que falta
+for S in tools/homologation/scenario/[o-u]-efinanceira-*.json; do
+  case $S in *.state.json|*-envelope.json) continue;; esac
   python3 tools/homologation/homologate.py setup   $S
   python3 tools/homologation/homologate.py reports $S --bindings .
 done
@@ -513,6 +514,67 @@ este checkout) e são pulados, dizendo por quê, sem eles ou sem `xmllint`.
 a aprovação exige o token de uma **pessoa** (`RPT-0201` para um token de aplicação);
 a homologação roda contra um Reporter sem autenticação.
 
+## MovOpFin de ponta a ponta (cenários O a U)
+
+O evtMovOpFin (`br.rfb.efinanceira-mov-op-fin` 1.0.0) e o Fechamento 1.1 foram
+homologados contra o Midaz v4.6.0 local (legado, e envelope nas variantes) e o Reporter
+da branch da MovOpFin, com o catálogo montado deste checkout. O que cada peça prova:
+
+- **Gerações divididas.** Uma geração por mês (`anoMesCaixa`), um filho por declarado
+  (`tpNI|NI`); os cenários conferem `counts` (mantidos, descartados, pulados), os pulados
+  com o código, os avisos (`conta-sem-titular`, `vinculado-sem-cadastro`,
+  `estorno-de-mes-anterior`, `sem-abertura`, `apos-fechamento`) e cada filho contra o XSD e
+  o gabarito. O (janeiro a julho de 2026) prova o limite, o carregamento até junho e o
+  recomeço em julho; P, dezembro e o mês do encerramento; Q, as pessoas ligadas; R, a
+  mesma titularidade; S, as contas sem titular.
+- **Resultados da Receita (T).** Retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e
+  JSON; os recusados de volta como originais; a retificação em lote sem `nrRecibo`, cada
+  filho com o recibo da última entrega aceita (`RPT-0270`/`RPT-0277` nas que não têm); um
+  resultado importado para cada documento da e-Financeira (cadastro, abertura,
+  movimentação, fechamento e as duas exclusões).
+- **Exclusões (T).** O evtExclusao gerado do filho aceito (e do cadastro) marca o excluído
+  quando a aceitação é importada; o evtExclusaoeFinanceira marca só a abertura; as recusas
+  da rota (`RPT-0272`, `RPT-0273`, `RPT-0275`, `RPT-0277`).
+- **Parâmetros derivados (U, e N na 1.1.0).** `fechamentoMovOpFin` da movimentação aceita
+  (base `accepted`) ou só aprovada (base `approved`, com a nota), `contasAReportarCRS`/
+  `FATCA` do cadastro aceito, e o valor informado registrado como trocado (`overridden`)
+  só quando difere do derivado. Um opcional derivado não se apaga na geração: o
+  informado só pode escrever `0`.
+- **O mês da execução.** O Midaz grava no dia da chamada o hold, o commit, o cancel, o
+  estorno, a tarifa v2, a cobrança e o encerramento. As entradas que dependem deles usam
+  `{runMonth}`/`{runDay}` e, enquanto o mês não fecha em Brasília, esperam a recusa
+  `400 RPT-0140` `has not closed`; do primeiro dia do mês seguinte em diante são geradas e
+  julgadas sem mudar o gabarito. Nas execuções de 25/11/2026, as entradas de 2026-11 de P
+  (a conta encerrada no dia e as retenções confirmada e pendente) ficaram nessa recusa:
+  julgam-se a partir de 01/12/2026.
+- **Envelope (variantes de O e Q, ver "Modo envelope do CRM").** Os arquivos saem iguais
+  aos do legado, salvo o CNPJ e o id do evento, também com Q em cinco partes.
+- **Equivalência das partes (Q).** O mesmo mês com todas as chaves numa parte e com
+  `REGULATORY_SPLIT_PARTITION_SIZE=2` (cinco partes): os mesmos mantidos, descartados,
+  pulados e as mesmas chaves.
+
+**A rodada de volume (50 mil declarados).** Na organização do teste de carga do Reporter
+(100 mil titulares, sem endereço nem vinculados), com o `binding.example.yaml` deste
+checkout mais só o corte dos titulares pela metade e o endereço e o CRS como constantes:
+
+| Mês | Situação | Mantidos / criados / falhos | Partes | Tempo total | Parte mais lenta (média) | Pico do worker |
+|---|---|---|---|---|---|---|
+| 2026-10 | `Done` | 50 000 / 49 740 / 260 | 10 | 370 s | 49 s (36 s) | 594 MB de 1 GiB |
+| 2025-12 | `Done` | 50 000 / 49 740 / 260 | 10 | 320 s | 33 s (31 s) | 592 MB de 1 GiB |
+
+Nenhuma concessão perdida, nenhuma reentrega. Os 260 filhos falhos são contas do seed sem
+instrumento (sem `numConta`: `RPT-0138`), o desfecho que o manual descreve. Duas medidas
+ficaram como achado (abaixo): cada filho congela o binding inteiro, e a leitura inteira dos
+cadastros põe um piso de memória.
+
+**O leiaute particionado do Midaz v4.6.0.** Um segundo ledger v4.6.0 sobre bancos vazios
+(as migrações `000051`/`000052` particionam `transaction` e `operation` por `created_at`
+só num banco vazio, como o de todo tenant novo) rodou o cenário O inteiro: os mesmos
+desfechos e os mesmos arquivos do O principal (nenhuma diferença, 68 XMLs no XSD). O
+EXPLAIN das leituras de `operation` mostra a poda por `created_at` e o índice de conta de
+cada partição; as junções com `transaction` (o status e o estorno) não são podadas (achado
+abaixo). O mês de Brasília entra três horas na partição UTC do mês seguinte.
+
 ## Modo envelope do CRM (variantes de O e Q)
 
 No modo envelope o Midaz guarda cada campo cifrado do CRM (documento, nome, contato,
@@ -698,11 +760,14 @@ linhas e da norma, nunca copiado da saída do motor.
   A coleção `holders_<organização>` criada depois de o worker guardar o esquema do CRM no
   cache (10 minutos, em processo) não é achada: a geração termina `Failed` com
   `titulares: RPT-0069`. Sem nada mudar, passa depois do prazo (cenário P, 25/11).
+  Corrigido no Reporter: o worker relê o esquema guardado quando falta a tabela que a
+  leitura nomeia.
 - **Reporter: a prontidão do binding diz "não achada" em colunas que o CRM tem.** O esquema
   do CRM é a união de no máximo cinco coleções `holders_*`/`aliases_*`, as primeiras pelo
   nome, e não as da organização da instituição: `addresses.primary.*` e
   `regulatory_fields.account_type` saem `found: false` embora os arquivos dos cenários O e P
-  os tragam. Não bloqueia a geração.
+  os tragam. Não bloqueia a geração. Corrigido no Reporter: a prontidão amostra o CRM da
+  organização da instituição.
 - **Midaz v4.6.0: um documento, um titular (cenário R).** Dois cadastros vivos com o mesmo
   CPF ou CNPJ na organização são recusados (`409 CRM-0010`, índice único em
   `search.document`): o caso "mesmo CPF em dois cadastros" não se monta pela API.
@@ -717,6 +782,63 @@ linhas e da norma, nunca copiado da saída do motor.
   mês; com a correção no catálogo montado, toda assinatura NOVA da MovOpFin 1.0.0 é recusada
   (`400 RPT-0154`), e só as que já existiam seguem (o `--bindings` troca o binding delas). Uma
   organização nova precisa da cópia refeita ou de outra versão do documento.
+
+- **Midaz v4.6.0: a lista de vinculados vazia é recusada.** `relatedParties: []` no
+  instrumento responde `0053` (campo inesperado): a conta sem vinculados não manda a
+  chave.
+- **Reporter: o `parentMatch` por uma coluna que o filho guarda sob outro nome
+  esvaziava o arquivo.** O pareamento procurava a coluna da consulta, e não o campo do
+  filho que a lê: toda linha filha ficava sem pai, a regra de manter descartava todo
+  declarado, e o arquivo saía completo e vazio. Corrigido no Reporter: o `Build` recusa
+  um `parentMatch` que nenhum campo do filho lê, e o pareamento passa pelo campo (o
+  validador espelha a recusa).
+- **Reporter: o filtro sobre um dia guardado à meia-noite UTC.** As datas dos vinculados
+  (`related_parties.start_date`/`end_date`) são dias civis gravados à meia-noite UTC; o
+  corte do mês em Brasília deslocava o dia em três horas, e os vínculos que começam ou
+  terminam no dia 1º caíam do lado errado do mês (cenário Q, Hugo e Ivo). Corrigido no Reporter com `civilDate` no
+  filtro (o `civilDate` existia só para a saída) e, no binding, `civilDate: true` nas duas
+  datas; o validador espelha a chave.
+- **Reporter: um erro de SQL do binding era tratado como fonte fora do ar.** Uma consulta
+  que o banco recusa (classes 42 e 22 do Postgres, como `function sum(text)`) saía como
+  `RPT-0070` e era tentada de novo seis vezes. Corrigido: é defeito do binding, `RPT-0143`,
+  sem nova tentativa.
+- **Catálogo: contas de investimento ficam fora da MovOpFin.** O binding mapeava
+  `INVESTMENT` e `OTHER_FINANCIAL_INVESTMENTS` para o subtipo 105 (conta de pagamento
+  pré-paga); investimento é `tpConta` 3, fora da versão 1. Corrigido: essas contas não
+  entram nas leituras nem no limite (cenário O).
+- **Catálogo: soma de texto na fonte (cenário S).** O movimento da conta sem titular
+  somava, na consulta empurrada ao Postgres, uma coluna `compute` constante de texto: o
+  banco recusava (`sum(text)`). Corrigido no binding: a soma é feita em memória. O
+  `Build` do Reporter aceitou a soma; fica como achado de validação.
+
+**Achados em aberto (Fase 4, para depois):**
+
+- **Reporter: cada filho congela o binding inteiro.** Na rodada de 50 mil, cada filho
+  guarda uma cópia do binding (78,9 KB): o Mongo cresce cerca de 1,43 GB por 50 mil
+  filhos, sete vezes o portão da Fase 2. Proposta: congelar uma vez por geração e o
+  filho referenciar pela versão e pelo checksum do binding.
+- **Reporter e catálogo: piso de memória da leitura inteira dos cadastros.** A leitura
+  dos 100 mil titulares põe o worker em cerca de 434 MB antes de qualquer parte
+  (pico de 594 MB de 1 GiB). Proposta: estreitar `cadastros` pelas chaves da parte
+  (união e estreitamento no motor) e, até lá, o chart com mais de 256Mi para o worker.
+- **Reporter e catálogo: as junções com `transaction` não são podadas no leiaute
+  particionado.** No Midaz v4.6.0 de banco novo, as leituras de `operation` são podadas
+  por `created_at`, mas as junções do status (`j0`) e do estorno (`j1`) varrem toda
+  partição de `transaction`. Proposta: casar também `created_at` na junção do status,
+  depois de o time do Midaz confirmar que a transação e as operações dela nascem na mesma
+  partição.
+- **Reporter: o `plugin_crm` é uma fonte só por Reporter.** O CRM vem de um banco
+  configurado por ambiente; um segundo Midaz (o ledger novo do leiaute particionado)
+  teve de gravar o CRM no mesmo banco `crm`. Um tenant com dois bancos de CRM não se
+  atende sem outra fonte.
+- **Reporter: sem caminho de conserto para a cópia perdida de uma assinatura inativa.**
+  O `adopt` recusa a assinatura inativa, e a importação de resultados que casa um id
+  dela falha fechada até a assinatura ser removida (no stack local, removida à mão).
+- **Reporter: `RPT-0154` quando o binding de referência muda sob a mesma versão.** O
+  `binding.example.yaml` faz parte da cópia materializada: corrigi-lo sem subir a versão
+  do documento recusa toda assinatura nova daquela versão. No stack local, o marcador da
+  cópia foi apagado (com backup) a cada correção; numa release, todo conserto do binding
+  sobe a versão.
 
 ## Regras
 
