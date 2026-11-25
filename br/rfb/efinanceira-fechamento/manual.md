@@ -3,8 +3,15 @@
 Evento de Fechamento da e-Financeira, leiaute v1.5.0 (ADE Cofis 10/2026), em produção
 desde 01/09/2026.
 
+**Versão do documento:** 1.1.0. A 1.1 deriva os indicadores das entregas do próprio
+Reporter, importa o resultado da Receita pelo id do evento e toma o recibo guardado na
+retificação. Quem assinou a 1.0.0 adota a 1.1.0 quando quiser; o que foi preenchido no
+mapeamento (o `tpAmb`) é levado junto.
+
 **Versão mínima do Reporter:** a que traz os períodos de parâmetro (`span`, `within`,
-`notBefore`). Um Reporter anterior recusa este contrato ao assinar o documento.
+`notBefore`), o parâmetro derivado das entregas (`fromFilings`), o id do evento
+(`filing.eventId`) e o recibo guardado. Um Reporter anterior recusa este contrato ao
+assinar o documento.
 
 ## O que é
 
@@ -61,18 +68,59 @@ ainda não confere essa combinação: escolha a situação especial ao informar 
 
 ## Os indicadores
 
-São parâmetros da geração: você os escolhe a cada fechamento.
+Três dos quatro indicadores o Reporter **deriva das próprias entregas** ao gerar; a
+situação especial você escolhe.
 
-| Parâmetro | Elemento no arquivo | Valores | Quando |
+| Parâmetro | Elemento no arquivo | Valores | De onde vem |
 |---|---|---|---|
-| `sitEspecial` | `infoFechamento/sitEspecial` | `0` não se aplica (padrão), `1` extinção, `2` fusão, `3` incorporação/incorporada, `5` cisão total | Sempre sai. Diferente de `0` quando a instituição encerrou no semestre por uma dessas situações; então `dtFim` é a data dela. Não existe o `4`. |
-| `fechamentoMovOpFin` | `FechamentoMovOpFin/FechamentoMovOpFin` | `0` sem movimento, `1` com movimento — **obrigatório** | `1` se algum evento de movimento de operações financeiras foi enviado no semestre (MS1228); `0` se nenhum foi (MS1227). |
-| `contasAReportarCRS` | `FechamentoMovOpFin/ContasAReportarCRS` | `0`, ou em branco | Declarante do CRS (`inDeclaranteCRS` 1 no cadastro) que fez a diligência e não tem contas reportáveis no semestre. A Receita o exige nesse caso (MS1225). |
-| `contasAReportarFATCA` | `FechamentoMovOpFin/ContasAReportarFATCA` | `0`, ou em branco | Declarante do FATCA (`inDeclaranteFATCA` 1) sem contas reportáveis para os EUA no semestre. Pede o GIIN e a categoria no cadastro do declarante (MS1181, MS1170). Não vale para entidades patrocinadas. |
+| `sitEspecial` | `infoFechamento/sitEspecial` | `0` não se aplica (padrão), `1` extinção, `2` fusão, `3` incorporação/incorporada, `5` cisão total | Você escolhe. Sempre sai. Diferente de `0` quando a instituição encerrou no semestre por uma dessas situações; então `dtFim` é a data dela. Não existe o `4`. |
+| `fechamentoMovOpFin` | `FechamentoMovOpFin/FechamentoMovOpFin` | `0` sem movimento, `1` com movimento — **obrigatório** | Derivado das movimentações (`br.rfb.efinanceira-mov-op-fin`) do semestre: `1` se alguma conta, `0` se nenhuma. A Receita exige `1` quando algum evento de movimento foi enviado no semestre (MS1228) e `0` quando nenhum foi (MS1227). |
+| `contasAReportarCRS` | `FechamentoMovOpFin/ContasAReportarCRS` | `0`, ou em branco | Derivado do cadastro do declarante (`br.rfb.efinanceira-cad-declarante`) mais novo: `0` quando ele diz Declarante CRS (`inDeclaranteCRS` 1); em branco nos demais casos. A Receita exige o `0` quando o cadastro diz CRS e nenhuma conta reportável a outro país foi enviada (MS1225). |
+| `contasAReportarFATCA` | `FechamentoMovOpFin/ContasAReportarFATCA` | `0`, ou em branco | Derivado do mesmo cadastro: `0` quando ele diz Declarante FATCA (`inDeclaranteFATCA` 1). A Receita exige o `0` quando o cadastro diz FATCA e nenhuma conta reportável para os EUA foi enviada (MS1226), e pede o GIIN e a categoria no cadastro (MS1181, MS1170). Não vale para entidades patrocinadas. |
 
 O XSD diz o indicador `FechamentoMovOpFin` opcional, mas com a abertura de operações
 financeiras a Receita exige um valor certo (0 ou 1). O Reporter o pede sempre, e sem
-padrão: dizer se houve movimento é declarar o semestre.
+padrão: ele vem da derivação ou de você.
+
+### Como cada indicador é derivado
+
+**O movimento do semestre (`fechamentoMovOpFin`).** O Reporter conta as movimentações
+que ele entregou para a mesma declarante com o mês dentro do semestre:
+
+1. as **aceitas** pela Receita, isto é, com o resultado importado (ver "Resultado da
+   Receita"): alguma → `1`;
+2. se **nenhuma** movimentação do semestre tem resultado importado, contam as
+   **aprovadas** (Finais, não excluídas nem recusadas): alguma → `1`, e a origem do valor
+   diz que foram contadas as aprovadas porque nenhum resultado foi importado;
+3. nenhuma → `0`.
+
+Uma movimentação excluída, ou recusada pela Receita, não conta. Conta-se **entregas, não
+meses**: o original e a retificação de um mês contam duas, e cada declarado de uma
+geração do mês conta uma. A Receita também pede todos os meses com movimento no período
+(MS1105); o leiaute 1.5.0 do fechamento não tem lista de meses, e para ele a regra se
+resume a este indicador.
+
+**As contas CRS e FATCA (`contasAReportarCRS`, `contasAReportarFATCA`).** O Reporter lê o
+cadastro do declarante **mais novo** que ele entregou para a mesma declarante, aceito
+(ou, sem resultado importado, aprovado, com a nota). Com `inDeclaranteCRS` `1`, o
+`contasAReportarCRS` é `0`; com outro valor nada é derivado e o elemento não sai. O mesmo
+para o FATCA com `inDeclaranteFATCA`. O `0` vale porque a movimentação deste catálogo
+(1.0) só leva residentes no Brasil: nenhuma conta reportável a outro país ou aos EUA sai
+por ela. Se a instituição enviou contas CRS ou FATCA por outra ferramenta, deixe o
+indicador em branco ao gerar.
+
+### A origem fica no relatório, e você pode trocar o valor
+
+Cada indicador derivado sai com a sua **origem**: o valor derivado, o valor usado, se foi
+trocado, a base (aceitas ou aprovadas), quantas entregas contaram e, quando houver, o
+relatório de onde veio e uma nota. A pré-visualização mostra o mesmo antes de gerar, sem
+criar nada.
+
+Um valor que você informa na geração **prevalece** sobre o derivado e fica registrado
+como trocado. Troque quando o Reporter não viu tudo: movimentações ou um cadastro
+enviados por outra ferramenta, um resultado ainda não importado, uma exclusão feita fora
+dele. O `fechamentoMovOpFin` só é recusado (`400 RPT-0140`) quando você o deixa em branco
+e nada foi derivado.
 
 ### Nada a declarar não sai
 
@@ -85,17 +133,13 @@ a abertura não o levou (MS1049, p.48). Nenhum fechamento cumpre as quatro regra
 esta versão não oferece o indicador. Como a Receita se comporta de fato não foi
 conferido. Um semestre sem movimento se fecha com `fechamentoMovOpFin` `0`.
 
-### Limitação desta versão: os indicadores são declarados
+### O que o Reporter não vê
 
-Na Receita, os indicadores dependem do que foi **enviado** no semestre: os eventos de
-movimento, as contas reportáveis, os patrocinados. O Reporter não vê o que foi
-transmitido, então nesta versão você **declara** cada indicador, e o Reporter confere só
-que o valor é um dos que o XSD aceita. Se ele bate com o semestre, só a Receita
-confere — um `fechamentoMovOpFin` `0` num semestre com movimento enviado é recusado lá
-(MS1228).
-
-Uma versão futura vai derivar os indicadores das movimentações (`evtMovOpFin`) aprovadas
-no próprio Reporter no semestre. Ela espera o documento de movimentação.
+Na Receita, os indicadores dependem do que foi **enviado** no semestre. O Reporter vê só
+as entregas dele e o resultado que foi importado delas. Uma movimentação aprovada que a
+Receita vai recusar conta até a recusa ser importada; uma movimentação enviada por outra
+ferramenta não conta. Um `fechamentoMovOpFin` `0` num semestre com movimento enviado é
+recusado lá (MS1228): confira a origem antes de aprovar.
 
 ## Original e retificação
 
@@ -107,10 +151,18 @@ no próprio Reporter no semestre. Ela espera o documento de movimentação.
 O XSD do fechamento não aceita o `3` (retificação a pedido), embora a regra MS1119 do
 Anexo II o cite: vale o XSD, que é o que recusa o arquivo.
 
-Numa retificação, informe também `nrRecibo`: o recibo de entrega do **último** evento
-aceito daquele fechamento. A Receita devolve o recibo a quem transmitiu o arquivo; o
-Reporter não o vê, então você o digita ao gerar. O formato é conferido na hora
-(`999999999999999999-99-999-9999-999999999999999999`, de 15 a 49 posições).
+Numa retificação, o `nrRecibo` é o recibo de entrega do **último** evento aceito daquele
+fechamento. Você pode:
+
+- **deixá-lo em branco**: o Reporter toma o recibo do último fechamento aceito do
+  semestre, o do resultado importado, e registra no relatório de onde o tirou. Sem um
+  recibo para tomar, a geração é recusada (`409 RPT-0270`), dizendo por quê: nada
+  aceito, o resultado do último ainda não importado, ou o último excluído;
+- **digitá-lo**, quando o fechamento foi enviado por outra ferramenta ou o resultado não
+  foi importado. O formato é conferido na hora
+  (`999999999999999999-99-999-9999-999999999999999999`, de 15 a 49 posições).
+
+A retificação mantém o semestre do evento original (MS1194).
 
 Um original aprovado impede outro original **do mesmo semestre** (`409 RPT-0197`), mesmo
 com outras datas ou outros indicadores: a Receita aceita um fechamento original ativo
@@ -125,6 +177,19 @@ abertura tem. O que a Receita faz com isso não foi conferido.
 
 Cada geração tira um **id de evento novo** (`ID` + 18 dígitos, ordenado pelo instante da
 geração): uma retificação é um evento novo, ligado ao anterior pelo recibo, nunca pelo id.
+
+## Resultado da Receita
+
+A Receita responde por evento, pelo **id** que o arquivo levou (`ID` + 18 dígitos). O
+resultado é importado no Reporter pelo id, de três formas: pela API, pelo XML de retorno
+do lote da Receita ou por um CSV. O fechamento Final passa a mostrar:
+
+- **Aceito pela Receita**, com o recibo; é ele que a retificação toma;
+- **Recusado pela Receita**, com as ocorrências (código e mensagem). Um original recusado
+  libera o semestre: gere um novo original.
+
+Importar o mesmo resultado de novo não muda nada. Um aceite não é trocado por outro
+resultado: o evento aceito fica na base da Receita.
 
 ## Fechamento errado: retifique, não exclua
 
@@ -145,7 +210,7 @@ Fechado"):
    mudanças dos movimentos e devolve o semestre a "ativa".
 
 Nenhum relatório do Reporter precisa ser marcado como "excluído na Receita" nesse
-caminho: tudo é retificação, e o Reporter aceita uma retificação que informa o recibo.
+caminho: tudo é retificação, e cada retificação toma o recibo guardado (ou o digitado).
 
 ## O arquivo sai sem assinatura
 
@@ -165,13 +230,15 @@ você preenche **uma vez** no mapeamento. O resto são parâmetros da geração.
 | No arquivo | De onde vem |
 |---|---|
 | `id` | Gerado pelo motor a cada geração. |
-| `indRetificacao`, `nrRecibo` | Parâmetros da geração. |
+| `indRetificacao` | Parâmetro da geração. |
+| `nrRecibo` | Parâmetro da geração; em branco na retificação, o recibo do último fechamento aceito. |
 | `tpAmb` | Você preenche: `1` produção, `2` produção restrita (testes). |
 | `aplicEmi`, `verAplic` | Constantes: `1` (aplicativo da empresa) e `Lerian Reporter`. |
 | `cnpjDeclarante` | `organization.legal_document`, conferido contra o cadastro da instituição. |
 | `dtInicio`, `dtFim` | O primeiro e o último dia do `semestre`, ou os parâmetros `dtInicio` e `dtFim` quando informados. |
 | `sitEspecial` | Parâmetro da geração (`0` quando não informado). |
-| `FechamentoMovOpFin`, `ContasAReportarCRS`, `ContasAReportarFATCA` | Parâmetros da geração. |
+| `FechamentoMovOpFin` | Derivado das movimentações entregues no semestre; o valor informado prevalece. |
+| `ContasAReportarCRS`, `ContasAReportarFATCA` | Derivados do cadastro do declarante mais novo; o valor informado prevalece. |
 
 Enquanto o `tpAmb` estiver pendente, o rascunho sai com a pendência e não pode ser
 aprovado nem baixado.
@@ -180,10 +247,10 @@ aprovado nem baixado.
 
 - O `semestre` em junho ou dezembro; `dtInicio` e `dtFim` dentro dele, o fim não antes do
   início — ao gerar.
-- Cada indicador num dos valores do XSD, e o `fechamentoMovOpFin` sempre informado — ao
-  gerar.
-- O formato do recibo, exigido na retificação e recusado no original; original único por
-  semestre.
+- Cada indicador num dos valores do XSD, derivado ou informado, e o `fechamentoMovOpFin`
+  sempre presente — ao gerar.
+- O formato do recibo, recusado no original; na retificação, digitado ou tomado do último
+  fechamento aceito; original único por semestre.
 - O CNPJ da declarante: 14 posições, letras e dígitos, o da instituição da entrega.
 - A versão do aplicativo sem aspas (`"`), apóstrofo (`'`) e cerquilha (`#`), que a
   Receita proíbe no conteúdo.
@@ -193,8 +260,9 @@ aprovado nem baixado.
 - **Dígitos verificadores do CNPJ** (MS1002): o Reporter confia na origem do dado, o
   Midaz ou quem digita o valor; quem preenche responde por ele, e a Receita recusa um
   dígito errado.
-- **Os indicadores contra o que foi enviado** (MS1227, MS1228, MS1225): declarados por
-  você nesta versão.
+- **Os indicadores contra o que foi enviado** (MS1227, MS1228, MS1225, MS1226): o Reporter
+  os deriva das entregas dele; o que outra ferramenta enviou, ou um resultado não
+  importado, ele não vê.
 - **Abertura ativa do semestre** (MS1009, MS1049): envie a abertura antes, com a mesma
   data inicial.
 - **Original enviado por outra ferramenta** no mesmo semestre (MS1212): só a Receita vê.
@@ -206,7 +274,8 @@ aprovado nem baixado.
   MS1170).
 - **Entidades patrocinadas** (MS1189, MS1195, MS1229, MS1131): o grupo não sai.
 - **Retificação que muda as datas** (MS1006): o Anexo II não diz se a chave pode mudar.
-- **Recibo do último evento** (MS1004, MS1006): só o formato é conferido.
+- **Recibo do último evento** (MS1004, MS1006): o tomado é o do último fechamento aceito
+  no Reporter; um recibo digitado tem só o formato conferido.
 - **Ambiente de destino**: um `tpAmb` `2` enviado à produção é recusado (MS1163).
 - **Id único na base nacional** (MS1001): o Reporter não repete um id entre as gerações
   dele; um id já enviado por outra ferramenta, só a Receita vê.
@@ -225,4 +294,6 @@ aprovado nem baixado.
 - XSD oficial: `schema/evtFechamentoeFinanceira-v1_5_0.xsd`.
 - Manual de Orientação do Usuário da e-Financeira v2.1.2 (ADE Cofis 10/2026), p.23-25:
   reabertura de um semestre fechado e as restrições de exclusão.
-- Anexo VI — mensagens de retorno das validações (ADE Cofis 10/2026): MS1083.
+- Anexo VI — mensagens de retorno das validações (ADE Cofis 10/2026,
+  `br/rfb/e-financeira/schema/anexo-vi-regras-de-validacao.pdf`): MS1083, MS1105, MS1194,
+  MS1225, MS1226, MS1227, MS1228.

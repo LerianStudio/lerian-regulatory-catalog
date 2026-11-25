@@ -121,7 +121,7 @@ documents:
     document: evtFechamentoeFinanceira
     family: e-financeira
     title: e-Financeira — Fechamento
-    version: 1.0.0
+    version: 1.1.0
     status: draft
     periodicity: semiannual
     appliesTo:
@@ -129,8 +129,9 @@ documents:
     summary: >-
       Fechamento da e-Financeira de um semestre: as datas do período, a situação
       especial e os indicadores de movimento de operações financeiras e de inexistência de
-      contas CRS e FATCA, declarados a cada geração.
-      Um fechamento original por semestre; reenviado como retificação quando muda.
+      contas CRS e FATCA, derivados das movimentações e do cadastro do declarante
+      entregues pelo Reporter e editáveis na geração. Um fechamento original por
+      semestre; reenviado como retificação quando muda, com o recibo do último aceito.
 
   - id: br.rfb.efinanceira-exclusao
     path: br/rfb/efinanceira-exclusao

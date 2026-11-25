@@ -19,14 +19,16 @@
 # aberta ou encerrada DENTRO do semestre informa a data no lugar (dtInicio, dtFim),
 # que o motor confere dentro do semestre.
 #
-# OS INDICADORES SÃO DECLARADOS (v1): com ou sem movimento, situação especial e a
-# inexistência de contas CRS e FATCA são parâmetros da geração, que a pessoa
-# escolhe. O "nada a declarar" não sai na v1 (ver knownGaps, nada-a-declarar-fora).
-# Na Receita os indicadores dependem do que foi ENVIADO no semestre (eventos de
-# movimento, contas reportáveis, patrocinados), e o Reporter não vê o que foi
-# transmitido: as regras que cruzam eventos ficam em knownGaps.
-# Derivar os indicadores das movimentações aprovadas no próprio Reporter é a v2,
-# que espera a movimentação (evtMovOpFin).
+# OS INDICADORES SÃO DERIVADOS (1.1): o de movimento (fechamentoMovOpFin) sai das
+# movimentações (br.rfb.efinanceira-mov-op-fin) que o Reporter entregou no
+# semestre, e os de inexistência de contas CRS e FATCA, do cadastro do declarante
+# (br.rfb.efinanceira-cad-declarante) mais novo que ele entregou (`fromFilings`).
+# O valor é calculado ao gerar, com a origem registrada no relatório, e quem gera
+# pode trocá-lo: o valor informado vale e fica registrado como trocado. A situação
+# especial continua um parâmetro escolhido a cada geração. O "nada a declarar" não
+# sai (ver knownGaps, nada-a-declarar-fora). O Reporter vê só as SUAS entregas e o
+# resultado que foi importado delas: o que outra ferramenta enviou, só a Receita
+# vê (ver knownGaps, indicadores-derivados).
 #
 # FORA DO ESCOPO:
 #   - a Previdência Privada (o grupo FechamentoPP), como na abertura: IP, SCD e
@@ -52,9 +54,11 @@
 # e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo são da
 # borda que envia o arquivo à Receita, não do Reporter (ver knownGaps e o manual).
 #
-# PRECISA DO REPORTER COM PERÍODOS: `span`, `within`, `notBefore` e
-# `system.periods` nos parâmetros. Um Reporter anterior recusa o contrato (chave
-# desconhecida).
+# PRECISA DO REPORTER COM PERÍODOS, ENTREGAS E RESULTADOS: `span`, `within`,
+# `notBefore` e `system.periods` nos parâmetros, `fromFilings` (o parâmetro
+# derivado das entregas), `filing.eventId` (o resultado da Receita importado pelo
+# id do evento) e o recibo guardado na retificação. Um Reporter anterior recusa o
+# contrato (chave desconhecida).
 #
 # O motor confia neste contrato; não há validação XSD em runtime. A homologação do
 # catálogo (tools/homologation) é onde o arquivo gerado é validado contra o XSD.
@@ -70,8 +74,8 @@ metadata:
   family: e-financeira   # o agrupamento: os eventos da e-Financeira
   title: e-Financeira — Fechamento
   summary: >-
-    Fechamento da e-Financeira de um semestre: as datas do período, a situação especial e os indicadores de movimento de operações financeiras e de inexistência de contas CRS e FATCA, declarados a cada geração. Um fechamento original por semestre; reenviado como retificação quando muda.
-  version: 1.0.0
+    Fechamento da e-Financeira de um semestre: as datas do período, a situação especial e os indicadores de movimento de operações financeiras e de inexistência de contas CRS e FATCA, derivados das movimentações e do cadastro do declarante entregues pelo Reporter e editáveis na geração. Um fechamento original por semestre; reenviado como retificação quando muda, com o recibo do último aceito.
+  version: 1.1.0
   status: draft
   output: xml
   appliesTo:
@@ -130,14 +134,17 @@ parameters:
     description: 1 para o arquivo original, 2 para retificação espontânea.
 
   # O recibo do evento que a retificação substitui (A II p.35, campo 5). Quem
-  # transmite é a borda que envia o arquivo, então o Reporter nunca vê a resposta
-  # da Receita: a pessoa digita o recibo ao gerar a retificação. O formato é o do XSD
-  # (15 a 49 posições, que o próprio padrão garante).
+  # transmite é a borda que envia o arquivo; o Reporter conhece o recibo quando o
+  # resultado da Receita é importado (pelo id do evento, filing.eventId). Na
+  # retificação, a pessoa digita o recibo, ou o deixa em branco e o Reporter toma o
+  # da última entrega aceita do semestre (recusa com RPT-0270 quando não há: nada
+  # aceito, o resultado ainda não importado, ou a última excluída). O formato é o do
+  # XSD (15 a 49 posições, que o próprio padrão garante).
   - name: nrRecibo
     type: string
     required: false
     pattern: '[0-9]{1,18}-[0-9]{2}-[0-9]{3}-[0-9]{4}-[0-9]{1,18}'
-    description: Recibo de entrega do fechamento que esta retificação substitui.
+    description: Recibo de entrega do fechamento que esta retificação substitui; em branco, o da última entrega aceita do semestre.
 
   # A situação especial (A II p.37-38, campo 14): 0 não se aplica, 1 extinção, 2
   # fusão, 3 incorporação/incorporada, 5 cisão total — o 4 não existe, nem no XSD
@@ -155,38 +162,85 @@ parameters:
   # O indicador de fechamento das operações financeiras (A II p.39-40, campo 19): 0
   # sem movimento no semestre, 1 com movimento. Opcional no XSD (0..1), 1-1 no Anexo
   # II, e a Receita exige 0 quando a abertura levou operações financeiras e nenhum
-  # evento de movimento foi enviado (MS1227) e 1 quando foi (MS1228): com a abertura
-  # deste catálogo há sempre um valor certo. Por isso o contrato o PEDE, e sem
-  # padrão: escolher entre com e sem movimento é declarar o semestre, e um padrão
-  # esconderia a escolha. Se houve movimento, só a Receita confere (ver knownGaps).
+  # evento de movimento foi enviado no semestre (MS1227) e 1 quando foi (MS1228):
+  # com a abertura deste catálogo há sempre um valor certo. Por isso o contrato o
+  # PEDE (required), sem padrão: o valor vem da derivação ou de quem gera.
+  #
+  # DERIVADO das movimentações (evtMovOpFin, br.rfb.efinanceira-mov-op-fin) que o
+  # Reporter entregou para a mesma declarante com o mês dentro do semestre:
+  #   - alguma aceita pela Receita (resultado importado) → 1;
+  #   - nenhum resultado importado no semestre → contam as aprovadas (Finais, não
+  #     excluídas nem recusadas): alguma → 1, e a origem registra que contou as
+  #     aprovadas porque nenhum resultado foi importado;
+  #   - nenhuma → 0.
+  # Uma movimentação excluída, ou recusada pela Receita, não conta. O que se conta
+  # são entregas, não meses: o original e a retificação de um mês contam duas, e
+  # cada declarado de uma geração do mês conta uma. A MS1105 pede todos os meses com
+  # movimento no período; o leiaute 1.5.0 do fechamento não tem lista de meses, e
+  # para ele a regra se resume a este indicador. O valor informado na geração vale
+  # e fica registrado como trocado (o 1 de um semestre cujas movimentações foram
+  # enviadas por outra ferramenta, por exemplo). Ver knownGaps, indicadores-derivados.
   - name: fechamentoMovOpFin
     type: string
     required: true
     domain: ["0", "1"]
-    description: Movimento de operações financeiras no semestre — 0 sem movimento, 1 com movimento.
+    fromFilings:
+      document: br.rfb.efinanceira-mov-op-fin
+      within: semestre
+      result: accepted
+      fallback: approved
+      yields: {exists: "1", none: "0"}
+    description: Movimento de operações financeiras no semestre — 0 sem movimento, 1 com movimento. Derivado das movimentações entregues no semestre; o valor informado prevalece.
 
   # Inexistência de contas CRS (A II p.40, campo 21; no XSD, o primeiro depois do
   # indicador): 0, único valor, quando a declarante, Instituição Financeira Brasileira
   # Informante do CRS (inDeclaranteCRS 1 no cadastro), fez a diligência e não achou
   # contas reportáveis no semestre. Opcional: ausente, o elemento não sai. A
-  # Receita o exige quando o cadastro diz CRS e nenhuma conta reportável foi
-  # enviada (MS1225) — ver knownGaps.
+  # Receita o exige quando o cadastro diz CRS e nenhuma conta reportável para país
+  # diferente de BR e US foi enviada (MS1225).
+  #
+  # DERIVADO do cadastro do declarante (evtCadDeclarante,
+  # br.rfb.efinanceira-cad-declarante) mais novo que o Reporter entregou para a mesma
+  # declarante, aceito pela Receita (ou, sem resultado importado, aprovado, com a
+  # nota na origem): inDeclaranteCRS 1 → 0; qualquer outro valor não deriva nada, e
+  # o elemento não sai. O 0 vale porque a movimentação deste catálogo (1.0) não
+  # leva contas reportáveis a outro país (só residentes no Brasil): a declarante que
+  # enviou contas CRS por outra ferramenta deixa o parâmetro em branco ao gerar.
+  # Sem cadastro entregue pelo Reporter, nada é derivado. O valor informado vale e
+  # fica registrado como trocado. Ver knownGaps, contas-crs-enviadas.
   - name: contasAReportarCRS
     type: string
     required: false
     domain: ["0"]
-    description: 0 quando a declarante do CRS não tem contas reportáveis no semestre; em branco nos demais casos.
+    fromFilings:
+      document: br.rfb.efinanceira-cad-declarante
+      result: accepted
+      fallback: approved
+      yields: {field: declarante.inDeclaranteCRS, map: {"1": "0"}}
+    description: 0 quando a declarante do CRS não tem contas reportáveis no semestre; em branco nos demais casos. Derivado do cadastro do declarante; o valor informado prevalece.
 
   # Inexistência de contas FATCA (A II p.40-41, campo 20; no XSD, depois do CRS e
   # direto em FechamentoMovOpFin): 0, único valor, quando a declarante do FATCA
   # (inDeclaranteFATCA 1) não achou contas reportáveis para os EUA no semestre. Não
   # vale para as entidades patrocinadas. Opcional: ausente, o elemento não sai. A
-  # Receita exige GIIN e categoria no cadastro do declarante (MS1181, MS1170).
+  # Receita o exige quando o cadastro diz FATCA e nenhuma conta reportável para os
+  # EUA foi enviada (MS1226), e exige GIIN e categoria no cadastro do declarante
+  # (MS1181, MS1170).
+  #
+  # DERIVADO como o CRS, do inDeclaranteFATCA do cadastro mais novo: 1 → 0;
+  # qualquer outro valor não deriva nada. O 0 vale pela mesma razão (a movimentação
+  # 1.0 não leva contas reportáveis aos EUA). O valor informado vale e fica
+  # registrado como trocado.
   - name: contasAReportarFATCA
     type: string
     required: false
     domain: ["0"]
-    description: 0 quando a declarante do FATCA não tem contas reportáveis para os EUA no semestre; em branco nos demais casos.
+    fromFilings:
+      document: br.rfb.efinanceira-cad-declarante
+      result: accepted
+      fallback: approved
+      yields: {field: declarante.inDeclaranteFATCA, map: {"1": "0"}}
+    description: 0 quando a declarante do FATCA não tem contas reportáveis para os EUA no semestre; em branco nos demais casos. Derivado do cadastro do declarante; o valor informado prevalece.
 
 # ---------------------------------------------------------------------------
 # A entrega e a remessa.
@@ -201,6 +255,11 @@ parameters:
 # retificação, recusada no original (MS1005, MS1123). Com a referência, a
 # retificação não precisa de um original aprovado no Reporter — o original pode ter
 # sido enviado por outra ferramenta; é a Receita, que tem o recibo, quem o confere.
+# Deixada em branco, a retificação toma o recibo da última entrega aceita do
+# semestre (o resultado importado); a retificação mantém o semestre (MS1194).
+#
+# `eventId` — o id do evento é ID + o número gerado no declarante; o resultado da
+# Receita (recibo ou recusa) é importado por ele.
 # ---------------------------------------------------------------------------
 filing:
   period: [semestre]
@@ -209,6 +268,9 @@ filing:
     original: "1"
     replacement: ["2"]
     reference: nrRecibo
+  eventId:
+    field: declarante.eventId
+    prefix: "ID"
 
 datasets:
   - name: declarante
@@ -274,10 +336,10 @@ datasets:
 knownGaps:
   - id: assinatura-e-transmissao
     description: >-
-      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. Pela mesma razão o Reporter não vê o recibo que a Receita devolve — a pessoa o digita ao gerar uma retificação.
-  - id: indicadores-declarados
+      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. O recibo que a Receita devolve, o Reporter conhece quando o resultado é importado (pelo id do evento); sem a importação, a pessoa o digita ao gerar uma retificação.
+  - id: indicadores-derivados
     description: >-
-      Os indicadores do fechamento (FechamentoMovOpFin, sitEspecial, ContasAReportarCRS e ContasAReportarFATCA) são parâmetros que a pessoa escolhe ao gerar. Na Receita eles dependem do que foi enviado no semestre — eventos de movimento, contas reportáveis, patrocinados —, e o Reporter não vê o que foi transmitido. O contrato confere só o domínio de cada um (o do XSD); que o valor bate com o semestre, só a Receita sabe. Derivá-los das movimentações aprovadas no próprio Reporter espera a movimentação (evtMovOpFin).
+      FechamentoMovOpFin é derivado das movimentações (evtMovOpFin) que o Reporter entregou no semestre, e ContasAReportarCRS e ContasAReportarFATCA, do cadastro do declarante (evtCadDeclarante) mais novo que ele entregou; sitEspecial continua escolhido a cada geração. Contam as entregas aceitas pela Receita, cujo resultado foi importado; sem resultado importado, as aprovadas, com a nota na origem do valor. O Reporter vê só as suas entregas e o resultado que foi importado delas: uma movimentação ou um cadastro enviado por outra ferramenta, um resultado não importado, uma exclusão feita fora dele não entram na conta. A pessoa troca o valor ao gerar, e a troca fica registrada; que o valor bate com o que a Receita recebeu, só a Receita confere.
   - id: abertura-ativa-do-semestre
     description: >-
       O fechamento só é recebido se houver uma abertura ativa com a mesma data inicial (REGRA_VERIFICA_ABERTURA, A II p.45, MS1009), e o grupo de operações financeiras só se a abertura o levou (REGRA_VALIDA_FECHAMENTO_OP_FIN, A II p.48, MS1049). O Reporter não liga um documento a outro nem vê o que foi transmitido: envie antes a abertura do semestre, com a mesma data inicial, por este catálogo (br.rfb.efinanceira-abertura, que leva sempre as operações financeiras) ou por outra ferramenta.
@@ -292,10 +354,10 @@ knownGaps:
       O período informado tem de ser o semestre, salvo quando a instituição foi aberta ou encerrada dentro dele; então se informa a data de abertura ou de encerramento (REGRA_VALIDA_INI_MOVIMENTO, A II p.46, MS1008). O motor confere que dtInicio e dtFim caem dentro do semestre e que o fim não vem antes do início (MS1010); que a instituição de fato abriu ou encerrou naquelas datas, e que a data final não deixa de fora eventos já enviados (REGRA_VALIDA_FIM_MOVIMENTO, A II p.47, MS1011), só a Receita sabe.
   - id: movimento-enviado-no-semestre
     description: >-
-      O indicador FechamentoMovOpFin tem de ser 0 quando a abertura levou operações financeiras e nenhum evento de movimento foi enviado no semestre (MS1227), e 1 quando algum foi (MS1228) (REGRA_FECHAMENTO_MOV_OP_FIN, A II p.48). O Reporter não vê o que foi transmitido: o contrato pede o indicador e confere o domínio; qual é o certo, só a Receita sabe.
+      O indicador FechamentoMovOpFin tem de ser 0 quando a abertura levou operações financeiras e nenhum evento de movimento foi enviado no semestre (MS1227), e 1 quando algum foi (MS1228) (REGRA_FECHAMENTO_MOV_OP_FIN, A II p.48). O Reporter o deriva das movimentações que ele entregou no semestre: as aceitas, ou as aprovadas enquanto nenhum resultado foi importado. Uma movimentação aprovada que a Receita ainda vai recusar conta até a recusa ser importada; uma enviada por outra ferramenta não conta, e a pessoa informa 1 ao gerar.
   - id: contas-crs-enviadas
     description: >-
-      ContasAReportarCRS = 0 é obrigatório quando o cadastro do declarante diz que ele é Declarante CRS (inDeclaranteCRS 1) e nenhuma conta reportável para país diferente de BR e US foi enviada no semestre (REGRA_OBRIGATORIO_CONTAS_DECLARANTE_CRS, A II p.49, MS1225). O contrato o deixa opcional e confere só o domínio; o cadastro e as contas enviadas, só a Receita vê.
+      ContasAReportarCRS = 0 é obrigatório quando o cadastro do declarante diz que ele é Declarante CRS (inDeclaranteCRS 1) e nenhuma conta reportável para país diferente de BR e US foi enviada no semestre (REGRA_OBRIGATORIO_CONTAS_DECLARANTE_CRS, A II p.49, MS1225); o mesmo vale para o FATCA e os EUA (MS1226). O Reporter deriva o 0 do cadastro mais novo que ele entregou, sem olhar as contas: a movimentação deste catálogo não leva contas reportáveis a outro país. Um cadastro enviado por outra ferramenta não é visto (nada é derivado), e uma declarante que enviou contas CRS ou FATCA por outra ferramenta deixa o indicador em branco ao gerar.
   - id: contas-fatca-do-cadastro
     description: >-
       Com ContasAReportarFATCA informado, o cadastro do declarante tem de trazer o GIIN (REGRA_VALIDA_GIIN_DECLARANTE_FECHAMENTO, A II p.49, MS1181) e a categoria do declarante (REGRA_VALIDA_REPORTAVEL_CATEGORIA_DECLARANTE_FECHAMENTO, A II p.49, MS1170). O Reporter não liga o fechamento ao cadastro: preencha GIIN e categoria no evtCadDeclarante (br.rfb.efinanceira-cad-declarante) antes de informar o indicador.

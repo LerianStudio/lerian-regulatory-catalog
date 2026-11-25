@@ -9,14 +9,16 @@
 # O semestre, as datas de abertura ou encerramento no meio dele, a remessa (o
 # indicador de retificação e o recibo) e os indicadores do fechamento (situação
 # especial, movimento de operações financeiras, contas CRS e FATCA) não são
-# mapeados: são os parâmetros da geração, escolhidos a cada
-# fechamento.
+# mapeados: são os parâmetros da geração. O de movimento e os de contas CRS e
+# FATCA o Reporter deriva das próprias entregas (movimentações do semestre e
+# cadastro do declarante), e quem gera pode trocá-los; nada disso passa pelo
+# mapeamento.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-fechamento
-contractVersion: 1.0.0
+contractVersion: 1.1.0
 
 queries:
   - name: declarante
