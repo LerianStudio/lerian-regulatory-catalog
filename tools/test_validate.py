@@ -122,6 +122,18 @@ def with_reference(contract: dict) -> dict:
     return contract
 
 
+def having(bundle: dict) -> list:
+    """O having de `por_titular` (HIER), escrito quando a fixture não o traz.
+
+    O motor carrega um having e ainda não o executa (unsupportedIn), então o binding de
+    referência válido não o declara; as mutações que conferem a forma dele o escrevem aqui.
+    """
+    return query(bundle[HIER]["binding"], "por_titular").setdefault("having", [{"anyOf": [
+        {"field": "tipo", "operator": "eq", "values": ["PJ"]},
+        {"field": "total", "operator": "gte", "values": ["100.00"]},
+    ]}])
+
+
 def rule(contract: dict, rule_id: str) -> dict:
     return next(r for r in contract["rules"] if r["id"] == rule_id)
 
@@ -193,12 +205,37 @@ def set_unless(bundle: dict) -> dict:
     return rule(bundle[SPLIT]["contract"], "saldo-sem-limite")["transform"]["setUnless"]
 
 
+# Por que uma mutação é regra só do catálogo (`engine=False`): o motor não a recusa na
+# carga do contrato nem no plano do binding de referência, que é o que a prova pelo motor
+# (test_engine_parity.py) roda.
+CATALOG_ONLY_FORMAT = (
+    "o formato do valor (format.pattern contra escala e separadores) é regra do catálogo: o motor "
+    "confere cada valor escrito na geração, não o contrato na carga")
+CATALOG_ONLY_CROSS_DOCUMENT = (
+    "regra entre documentos, só do catálogo: o motor não tem o catálogo na carga e julga o "
+    "documento nomeado na requisição")
+CATALOG_ONLY_SELF_REFERENCE = (
+    "regra só do catálogo: o motor não recusa um documento que se nomeia; o catálogo recusa, "
+    "porque uma entrega não depende das suas próprias entregas")
+CATALOG_ONLY_AT_GENERATION = (
+    "o motor recusa só na geração (dataset.Spec.Validate, por AggregationSpec na extração), fora "
+    "da carga e do plano que a conformidade roda")
+
+
 class Mutation:
     """Uma quebra deliberada e a reprovação que ela deve provocar.
 
     `expect` é um fragmento da mensagem, porque a asserção é sobre o QUE a
     ferramenta diz: uma mensagem que não nomeia o problema não ajuda quem escreveu o
     contrato, e a conferência existe para ajudar.
+
+    `engine` diz se o MOTOR também recusa a quebra, e `test_engine_parity.py` o prova
+    rodando a conformidade do Reporter sobre o catálogo mutado:
+      * True — o motor recusa o documento mutado (na carga do contrato, na leitura e no
+        plano do binding de referência, ou no julgamento do leiaute);
+      * False — regra só do catálogo, e `catalog_only` diz por quê (o motor só a vê na
+        requisição, ou só na geração, ou não a tem);
+      * None — mutação de antes da prova pelo motor, ainda não conferida contra ele.
     """
 
     def __init__(
@@ -207,11 +244,15 @@ class Mutation:
         why: str,
         apply: Callable[[dict], object],
         expect: str,
+        engine: bool | None = None,
+        catalog_only: str = "",
     ) -> None:
         self.ident = ident
         self.why = why
         self.apply = apply
         self.expect = expect
+        self.engine = engine
+        self.catalog_only = catalog_only
 
     def __str__(self) -> str:
         return f"{self.ident}: {self.why}"
@@ -353,26 +394,315 @@ MUTATIONS: list[Mutation] = [
             {"dataset": "paiFantasma"}),
         "que não existe",
     ),
+    # Um campo declara só o que o motor lê dele (readField). refersTo, equalsSumOf,
+    # requiredWhen e forbiddenWhen são da gramática e o motor ainda não os executa num
+    # campo: recusa o contrato que os declara, e o catálogo também.
     Mutation(
-        "refersto-campo-inexistente",
-        "integridade referencial apontando para campo inexistente não confere nada",
-        lambda b: field(b[HIER]["contract"], "resumos", "codTitular")["refersTo"].update(
-            {"field": "campoErrado"}),
-        "campo que não existe",
+        "campo-chave-desconhecida",
+        "uma chave de campo que o motor não lê é um contrato que ele recusa na instalação",
+        lambda b: field(b[PLANO]["contract"], "saldos", "valor").update({"mask": "0,00"}),
+        "saldos.valor declara 'mask', que um campo não tem",
+        engine=True,
     ),
     Mutation(
-        "equalssumof-nao-filho",
-        "somar um conjunto que não é filho reconcilia coisa nenhuma",
-        lambda b: field(b[HIER]["contract"], "resumos", "total")["equalsSumOf"].update(
-            {"dataset": "titulares", "field": "codigo"}),
-        "não é childOf",
+        "campo-com-refersto",
+        "integridade referencial num campo é da gramática e o motor não a executa",
+        lambda b: field(b[HIER]["contract"], "resumos", "codTitular").update(
+            {"refersTo": {"dataset": "titulares", "field": "codigo"}}),
+        "declara 'refersTo', que um campo não tem — é da gramática, e o motor ainda não a executa",
+        engine=True,
     ),
     Mutation(
-        "requiredwhen-campo-fantasma",
-        "condicional sobre campo inexistente nunca dispara: o campo vira opcional de fato",
-        lambda b: field(b[HIER]["contract"], "titulares", "cnpj")["requiredWhen"].update(
-            {"field": "campoFantasma"}),
-        "campo que este conjunto não declara",
+        "campo-com-equalssumof",
+        "a reconciliação num campo é da gramática e o motor não a executa",
+        lambda b: field(b[HIER]["contract"], "resumos", "total").update(
+            {"equalsSumOf": {"dataset": "detalhes", "field": "valor"}}),
+        "declara 'equalsSumOf', que um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "campo-com-requiredwhen",
+        "o obrigatório condicional num campo é da gramática e o motor não o executa",
+        lambda b: field(b[HIER]["contract"], "titulares", "cnpj").update(
+            {"requiredWhen": {"field": "tipo", "equals": "PJ"}}),
+        "declara 'requiredWhen', que um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "campo-com-forbiddenwhen",
+        "o proibido condicional num campo é da gramática e o motor não o executa",
+        lambda b: field(b[HIER]["contract"], "titulares", "cnpj").update(
+            {"forbiddenWhen": {"field": "tipo", "equals": "PF"}}),
+        "declara 'forbiddenWhen', que um campo não tem",
+        engine=True,
+    ),
+
+    # -------------------------------------------- forma do binding: reprova, nunca estoura
+    Mutation(
+        "binding-datasets-em-lista",
+        "datasets é um mapa do nome de cada conjunto ao mapeamento dele",
+        lambda b: b[PLANO]["binding"].update({"datasets": ["saldos"]}),
+        "`datasets` do binding é ['saldos']",
+        engine=True,
+    ),
+    Mutation(
+        "binding-conjunto-nao-mapa",
+        "o mapeamento de um conjunto é um mapa",
+        lambda b: b[PLANO]["binding"]["datasets"].update({"saldos": ["x"]}),
+        "o conjunto 'saldos' do binding é ['x']",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fields-nao-mapa",
+        "os campos de um conjunto são um mapa do campo à origem",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"].update({"fields": ["valor"]}),
+        "os `fields` do conjunto 'saldos' são ['valor']",
+        engine=True,
+    ),
+    Mutation(
+        "binding-campo-nao-mapa",
+        "a origem de um campo é um mapa",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"]["fields"].update({"valor": ["saldo"]}),
+        "saldos.valor é ['saldo']; a origem de um campo é um mapa",
+        engine=True,
+    ),
+    Mutation(
+        "binding-campo-from-lista",
+        "a origem é uma palavra",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"]["fields"]["valor"].update({"from": ["query"]}),
+        "saldos.valor resolve por ['query']",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-nao-mapa",
+        "um caso de byRowClass é um mapa com when e from",
+        lambda b: b[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"].update({"byRowClass": ["x"]}),
+        "linhas.valor.byRowClass[0] é 'x'",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-from-lista",
+        "a origem de um caso é uma palavra",
+        lambda b: b[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][0].update(
+            {"from": ["query"]}),
+        "linhas.valor.byRowClass[0] resolve por ['query']",
+        engine=True,
+    ),
+    Mutation(
+        "manual-overrides-nao-lista",
+        "manualOverrides é uma lista",
+        lambda b: b[PLANO]["binding"].update({"manualOverrides": 7}),
+        "`manualOverrides` não é uma lista",
+        engine=True,
+    ),
+    Mutation(
+        "consulta-nome-em-lista",
+        "o nome de uma consulta é texto",
+        lambda b: b[HIER]["binding"]["queries"][0].update({"name": ["base_titulares"]}),
+        "tem name ['base_titulares']; o nome de uma consulta é texto",
+        engine=True,
+    ),
+    Mutation(
+        "consulta-from-em-lista",
+        "uma composição compõe sobre UMA consulta, pelo nome",
+        lambda b: query(b[HIER]["binding"], "por_titular").update({"from": ["movimento"]}),
+        "compõe sobre ['movimento'], que não é um nome",
+        engine=True,
+    ),
+    Mutation(
+        "junte-de-consulta-em-lista",
+        "um junte traz UMA consulta, pelo nome",
+        lambda b: query(b[HIER]["binding"], "movimento")["join"][0].update({"query": ["base_titulares"]}),
+        "junta com ['base_titulares'], que não é um nome",
+        engine=True,
+    ),
+    Mutation(
+        "medidas-que-nao-sao-lista",
+        "as medidas de uma agregação são uma lista",
+        lambda b: query(b[HIER]["binding"], "por_titular")["aggregate"].update({"measures": 7}),
+        "as medidas são 7",
+        engine=True,
+    ),
+    Mutation(
+        "parentmatch-que-nao-e-mapa",
+        "o pareamento com o pai é um mapa da chave do pai à coluna",
+        lambda b: b[HIER]["binding"]["datasets"]["detalhes"].update({"parentMatch": 7}),
+        "detalhes.parentMatch é 7",
+        engine=True,
+    ),
+
+    # -------------------------------------------- hierarquia de um conjunto aberto
+    # O código de cada linha se parte em níveis, e as contas-mãe são escritas pelo motor:
+    # com dígito verificador, ele precisa dos pesos (readHierarchy, readOpenHierarchy).
+    Mutation(
+        "hierarquia-digito-sem-pesos",
+        "as linhas de cima seriam códigos que ninguém escreveu",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"].pop("checkDigitWeights"),
+        "tem dígito verificador e nenhum checkDigitWeights",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-pesos-de-mais",
+        "um peso por posição: um a mais é uma posição que o código não tem",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"]["checkDigitWeights"].append(1),
+        "declara 10 checkDigitWeights para 9 posições",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-pesos-para-dois-digitos",
+        "a soma ponderada escreve um dígito só",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"].update({"checkDigit": 2}),
+        "declara checkDigitWeights para 2 dígitos verificadores",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-modulo-fora-da-faixa",
+        "o resto de um módulo 11 tem duas posições",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"].update({"checkDigitModulus": 11}),
+        "declara checkDigitModulus 11",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-nivel-de-largura-zero",
+        "um nível sem posição não é nível",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"].update({"levels": [1, 0, 1]}),
+        "cada nível tem ao menos uma posição",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-sem-niveis",
+        "uma hierarquia sem níveis não descreve código nenhum",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"].update({"levels": []}),
+        "saldos.hierarchy.levels é []",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-chave-desconhecida",
+        "uma chave que o motor não lê",
+        lambda b: dataset(b[PLANO]["contract"], "saldos")["hierarchy"].update({"separator": "."}),
+        "saldos.hierarchy declara 'separator', que uma hierarquia não tem",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-nao-mapeamento",
+        "uma hierarquia é um mapeamento",
+        lambda b: dataset(b[PLANO]["contract"], "saldos").update({"hierarchy": [1, 1, 1]}),
+        "uma hierarquia é um mapeamento",
+        engine=True,
+    ),
+    Mutation(
+        "hierarquia-em-singleton",
+        "a hierarquia descreve o código do grão, e um singleton não tem grão",
+        lambda b: dataset(b[PLANO]["contract"], "institution").update(
+            {"hierarchy": {"levels": [1, 1]}}),
+        "precisa de um grão de exatamente uma chave",
+        engine=True,
+    ),
+
+    # -------------------------------------------- calendário de dias úteis
+    Mutation(
+        "calendario-ausente",
+        "o corte por dia útil lê o calendário que o contrato publica",
+        lambda b: b[JANELAS]["contract"]["metadata"]["sourceOfTruth"].pop("calendar"),
+        "corta o parâmetro 'dataBase' por dias úteis, e o contrato não publica calendário",
+        engine=True,
+    ),
+    Mutation(
+        "calendario-arquivo-inexistente",
+        "o motor carrega o calendário com o contrato",
+        lambda b: b[JANELAS]["tabelas"].pop("dias-nao-uteis.yaml"),
+        "cita dias-nao-uteis.yaml, que não existe na pasta do documento",
+        engine=True,
+    ),
+    Mutation(
+        "calendario-de-outro-tipo",
+        "um arquivo que não é calendário não diz dia útil nenhum",
+        lambda b: b[JANELAS]["tabelas"]["dias-nao-uteis.yaml"].update({"kind": "DocumentRowSet"}),
+        "um calendário é 'BusinessCalendar'",
+        engine=True,
+    ),
+    Mutation(
+        "calendario-sem-covers",
+        "um calendário responde só pelos dias que cobre",
+        lambda b: b[JANELAS]["tabelas"]["dias-nao-uteis.yaml"].pop("covers"),
+        "cujo covers é None",
+        engine=True,
+    ),
+
+    # -------------------------------------------- junte de consulta
+    Mutation(
+        "junte-sem-select",
+        "a consulta que junta outra precisa saber o que as suas linhas carregam",
+        lambda b: query(b[HIER]["binding"], "movimento").pop("select"),
+        "consulta 'movimento'.join junta uma consulta mas nem seleciona nem agrupa",
+        engine=True,
+    ),
+    Mutation(
+        "junte-de-parceira-sem-select",
+        "o que a parceira traz tem de ser conhecido",
+        lambda b: query(b[HIER]["binding"], "base_titulares").pop("select"),
+        "traz 'base_titulares', que nem seleciona nem agrupa",
+        engine=True,
+    ),
+    Mutation(
+        "junte-nome-dos-dois-lados",
+        "um nome que os dois lados entregam seria lido do lado errado",
+        lambda b: query(b[HIER]["binding"], "movimento")["select"].append("titular"),
+        "traz 'titular' de 'base_titulares', que 'movimento' também entrega",
+        engine=True,
+    ),
+
+    # -------------------------------------------- pareamento com o pai
+    Mutation(
+        "parentmatch-sem-chave-do-grao",
+        "a linha do pai é identificada pelo grão inteiro",
+        lambda b: b[SPLIT]["binding"]["datasets"]["conta"]["parentMatch"].pop("tipo"),
+        "conta.parentMatch não diz que coluna carrega 'tipo'",
+        engine=True,
+    ),
+
+    # -------------------------------------------- o que o motor carrega e não executa
+    # O binding de referência é o que o cliente copia: numa consulta que um conjunto lê,
+    # ele usa só o que o motor executa (unsupportedIn).
+    Mutation(
+        "having-numa-consulta-lida",
+        "o motor ainda não executa a redução depois da agregação",
+        having,
+        "consulta 'por_titular' declara having, e o motor ainda não executa",
+        engine=True,
+    ),
+    Mutation(
+        "filtro-combinado-numa-consulta-lida",
+        "o motor ainda não executa um filtro que combina condições",
+        lambda b: query(b[HIER]["binding"], "detalhado").update({"filters": [{"anyOf": [
+            {"field": "titular", "operator": "eq", "values": ["A"]},
+            {"field": "titular", "operator": "eq", "values": ["B"]}]}]}),
+        "consulta 'detalhado' combina condições num filtro",
+        engine=True,
+    ),
+    Mutation(
+        "composicao-com-select",
+        "uma composição lê as linhas de outra consulta, e o select sobre elas não é executado",
+        lambda b: (b[HIER]["binding"]["queries"].append(
+                       {"name": "detalhado_sel", "from": "detalhado", "select": ["titular", "ident", "valor"]}),
+                   b[HIER]["binding"]["datasets"]["detalhes"]["from"].update({"query": "detalhado_sel"})),
+        "consulta 'detalhado_sel' compõe sobre 'detalhado' e junta uma tabela ou seleciona",
+        engine=True,
+    ),
+    Mutation(
+        "select-numa-consulta-que-agrega",
+        "o que uma consulta que agrega entrega são os grupos e as medidas",
+        lambda b: query(b[HIER]["binding"], "detalhado").update({"select": ["titular", "ident", "mes"]}),
+        "consulta 'detalhado' declara select e agrega",
+        engine=True,
+    ),
+    Mutation(
+        "composicao-com-junte-de-tabela",
+        "uma composição não tem tabela a juntar",
+        lambda b: query(b[HIER]["binding"], "detalhado").update({"join": [
+            {"table": "aliases", "match": {"holder_id": "titular"}, "columns": {"apelido": "alias"}}]}),
+        "consulta 'detalhado' compõe sobre 'movimento' e junta uma tabela ou seleciona",
+        engine=True,
     ),
 
     # -------------------------------------------- binding: origem dos campos
@@ -532,15 +862,14 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "having-coluna-descartada",
         "having sobre coluna que o groupBy descartou deixa o filtro sem discriminador",
-        lambda b: query(b[HIER]["binding"], "por_titular")["aggregate"].update(
-            {"groupBy": ["titular"]}),
+        lambda b: (having(b), query(b[HIER]["binding"], "por_titular")["aggregate"].update(
+            {"groupBy": ["titular"]})),
         "que a própria consulta não entrega",
     ),
     Mutation(
         "having-field-malformado",
         "field que não é nome de coluna deve reprovar, não estourar a ferramenta",
-        lambda b: query(b[HIER]["binding"], "por_titular")["having"][0]["anyOf"][0].update(
-            {"field": ["tipo"]}),
+        lambda b: having(b)[0]["anyOf"][0].update({"field": ["tipo"]}),
         "não é nome de coluna",
     ),
     Mutation(
@@ -1729,24 +2058,28 @@ MUTATIONS: list[Mutation] = [
         "splitBy escrito e vazio não é \"sem divisão\": o curador começou e não terminou",
         lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": ""}),
         "filing.splitBy não nomeia conjunto",
+        engine=True,
     ),
     Mutation(
         "split-nao-texto",
         "o conjunto dividido é nomeado por texto",
         lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": ["pessoa"]}),
         "filing.splitBy é ['pessoa']; é o nome, em texto",
+        engine=True,
     ),
     Mutation(
         "split-conjunto-inexistente",
         "um conjunto que o contrato não declara não tem linha para entregar",
         lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": "fantasma"}),
         "filing.splitBy nomeia 'fantasma', que não é conjunto deste contrato",
+        engine=True,
     ),
     Mutation(
         "split-sem-periodo",
         "com `period: []` toda geração é a mesma entrega, e a entrega dividida estende o período",
         lambda b: b[SPLIT]["contract"]["filing"].update({"period": []}),
         "filing.splitBy está num documento declarado com `period: []`",
+        engine=True,
     ),
     Mutation(
         "split-singleton",
@@ -1756,6 +2089,7 @@ MUTATIONS: list[Mutation] = [
              "fields": [{"name": "codigo", "type": "string", "required": True, "description": "Código."}]}),
             b[SPLIT]["contract"]["filing"].update({"splitBy": "cabecalho"})),
         "filing.splitBy nomeia 'cabecalho', um singleton",
+        engine=True,
     ),
     Mutation(
         "split-conjunto-fechado",
@@ -1763,18 +2097,21 @@ MUTATIONS: list[Mutation] = [
         lambda b: dataset(b[SPLIT]["contract"], "pessoa").update(
             {"rowSet": {"from": "contas.yaml", "key": "documento"}}),
         "filing.splitBy nomeia 'pessoa', um conjunto fechado",
+        engine=True,
     ),
     Mutation(
         "split-conjunto-filho",
         "um conjunto pendurado em outro é várias linhas por linha do pai, e uma entrega não pende de outra",
         lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": "conta"}),
         "filing.splitBy nomeia 'conta', que pende de 'pessoa'",
+        engine=True,
     ),
     Mutation(
         "split-sem-grao",
         "sem grão nada distingue uma entrega dividida da outra",
         lambda b: dataset(b[SPLIT]["contract"], "pessoa").pop("grain"),
         "filing.splitBy nomeia 'pessoa', que não declara grain",
+        engine=True,
     ),
     Mutation(
         "gerado-em-filho-do-split",
@@ -1783,14 +2120,18 @@ MUTATIONS: list[Mutation] = [
             {"name": "eventId", "type": "string", "length": 18, "required": True,
              "generate": "timeOrderedId", "description": "Número."}),
         "conta.eventId.generate está num conjunto que não é singleton nem o conjunto dividido",
+        engine=True,
     ),
     Mutation(
         "gerado-em-topo-nao-dividido",
         "um conjunto de topo que não é o dividido tem várias linhas por entrega",
-        lambda b: dataset(b[SPLIT]["contract"], "limite")["fields"].append(
-            {"name": "eventId", "type": "string", "length": 18, "required": True,
-             "generate": "timeOrderedId", "description": "Número."}),
+        lambda b: (dataset(b[SPLIT]["contract"], "limite")["fields"].append(
+                       {"name": "eventId", "type": "string", "length": 18, "required": True,
+                        "generate": "timeOrderedId", "description": "Número."}),
+                   dataset(b[SPLIT]["contract"], "limite")["consolidation"]["columns"].update(
+                       {"eventId": "first"})),
         "limite.eventId.generate está num conjunto que não é singleton nem o conjunto dividido",
+        engine=True,
     ),
 
     # ------------------------------------------- manter linhas (transform.keepWhen)
@@ -1799,12 +2140,14 @@ MUTATIONS: list[Mutation] = [
         "as condições já dizem quais linhas ficam; um where deixaria linhas que nada julga",
         lambda b: rule(b[SPLIT]["contract"], "conta-reportavel").update({"where": {"field": "titular", "equals": "x"}}),
         "declara where numa regra keepWhen",
+        engine=True,
     ),
     Mutation(
         "keep-com-severity",
         "manter linhas é uma transformação, e uma transformação não falha",
         lambda b: rule(b[SPLIT]["contract"], "conta-reportavel").update({"severity": "error"}),
         "regra 'conta-reportavel' é uma transformação e declara severity",
+        engine=True,
     ),
     Mutation(
         "keep-em-conjunto-fechado",
@@ -1812,12 +2155,14 @@ MUTATIONS: list[Mutation] = [
         lambda b: dataset(b[SPLIT]["contract"], "pessoa").update(
             {"rowSet": {"from": "contas.yaml", "key": "documento"}}),
         "mantém linhas de 'pessoa', um conjunto fechado",
+        engine=True,
     ),
     Mutation(
         "keep-nao-mapeamento",
         "keepWhen é um mapeamento com anyOf",
         lambda b: rule(b[SPLIT]["contract"], "pessoa-com-conta")["transform"].update({"keepWhen": ["conta"]}),
         "keepWhen é ['conta']; keepWhen é um mapeamento com anyOf",
+        engine=True,
     ),
     Mutation(
         "keep-chave-desconhecida",
@@ -1825,12 +2170,14 @@ MUTATIONS: list[Mutation] = [
         lambda b: rule(b[SPLIT]["contract"], "pessoa-com-conta")["transform"]["keepWhen"].update(
             {"allOf": [{"hasRows": "conta"}]}),
         "keepWhen declara ['allOf']; keepWhen é só anyOf",
+        engine=True,
     ),
     Mutation(
         "keep-sem-condicao",
         "uma regra sem condição descartaria toda linha",
         lambda b: keep(b, "pessoa-com-conta").clear(),
         "anyOf não lista condição nenhuma",
+        engine=True,
     ),
     Mutation(
         "keep-anyof-nao-lista",
@@ -1838,228 +2185,266 @@ MUTATIONS: list[Mutation] = [
         lambda b: rule(b[SPLIT]["contract"], "pessoa-com-conta")["transform"]["keepWhen"].update(
             {"anyOf": {"hasRows": "conta"}}),
         "anyOf lista as condições que mantêm uma linha",
+        engine=True,
     ),
     Mutation(
         "keep-condicao-nao-mapeamento",
         "uma condição é um mapeamento que nomeia o seu tipo",
         lambda b: keep(b, "pessoa-com-conta").__setitem__(0, "conta"),
         "anyOf[0] é 'conta'; uma condição é um mapeamento",
+        engine=True,
     ),
     Mutation(
         "keep-condicao-vazia",
         "uma condição sem tipo não diz nada",
         lambda b: keep(b, "pessoa-com-conta").__setitem__(0, {}),
         "nomeia 0 tipos de condição",
+        engine=True,
     ),
     Mutation(
         "keep-condicao-dupla",
         "uma condição é exatamente um tipo; dois seriam um E que a gramática não tem",
         lambda b: keep(b, "pessoa-com-conta")[0].update({"field": {"name": "nome", "present": True}}),
         "nomeia 2 tipos de condição",
+        engine=True,
     ),
     Mutation(
         "keep-condicao-desconhecida",
         "o motor executa parameter, field, exceeds e hasRows",
         lambda b: keep(b, "pessoa-com-conta").__setitem__(0, {"lacks": "conta"}),
         "é 'lacks'; uma condição é um de parameter, field, exceeds, hasRows",
+        engine=True,
     ),
     Mutation(
         "keep-parametro-desconhecido",
         "um parâmetro que o contrato não declara nunca tem valor",
         lambda b: keep(b)[0]["parameter"].update({"name": "competencia"}),
         "nomeia o parâmetro 'competencia', que o contrato não declara",
+        engine=True,
     ),
     Mutation(
         "keep-parametro-sem-nome",
         "a condição de parâmetro nomeia o parâmetro",
         lambda b: keep(b)[0]["parameter"].pop("name"),
         "parameter.name é None; parameter nomeia um parâmetro de geração",
+        engine=True,
     ),
     Mutation(
         "keep-parte-de-texto",
         "mês e ano se leem de um month ou de um date, não de um texto",
         lambda b: keep(b)[0]["parameter"].update({"name": "tipoRemessa"}),
         "lê o mês do parâmetro 'tipoRemessa'",
+        engine=True,
     ),
     Mutation(
         "keep-parte-desconhecida",
         "a parte é o mês ou o ano",
         lambda b: keep(b)[0]["parameter"].update({"part": "day"}),
         "part é 'day'; part é month ou year",
+        engine=True,
     ),
     Mutation(
         "keep-parametro-sem-valores",
         "uma comparação com nada nunca vale",
         lambda b: keep(b)[0]["parameter"].update({"in": []}),
         "parameter.in não lista valor nenhum",
+        engine=True,
     ),
     Mutation(
         "keep-parametro-valores-nao-lista",
         "in é a lista dos valores",
         lambda b: keep(b)[0]["parameter"].update({"in": "12"}),
         "parameter.in é '12'; in lista os valores",
+        engine=True,
     ),
     Mutation(
         "keep-parametro-chave-desconhecida",
         "a condição de parâmetro compara com in, e só",
         lambda b: keep(b)[0]["parameter"].update({"equals": "12"}),
         "parameter declara ['equals']; parameter é name, part e in",
+        engine=True,
     ),
     Mutation(
         "keep-campo-desconhecido",
         "um campo que o conjunto não declara nunca está escrito",
         lambda b: keep(b)[1]["field"].update({"name": "encerradaEm"}),
         "lê o campo 'encerradaEm', que 'conta' não declara",
+        engine=True,
     ),
     Mutation(
         "keep-campo-present-e-in",
         "present e in são duas perguntas; a condição faz uma",
         lambda b: keep(b)[1]["field"].update({"in": ["2026-01-01"]}),
         "field compara com present ou in, exatamente um dos dois",
+        engine=True,
     ),
     Mutation(
         "keep-campo-sem-comparacao",
         "um campo sem present nem in não pergunta nada",
         lambda b: keep(b)[1]["field"].pop("present"),
         "field compara com present ou in, exatamente um dos dois",
+        engine=True,
     ),
     Mutation(
         "keep-campo-present-nao-booleano",
         "present é true ou false",
         lambda b: keep(b)[1]["field"].update({"present": "sim"}),
         "field.present é 'sim'; present é true ou false",
+        engine=True,
     ),
     Mutation(
         "keep-campo-in-vazio",
         "uma comparação com nada nunca vale",
         lambda b: (keep(b)[1]["field"].pop("present"), keep(b)[1]["field"].update({"in": []})),
         "field.in não lista valor nenhum",
+        engine=True,
     ),
     Mutation(
         "keep-campo-chave-desconhecida",
         "a condição de campo é name, e present ou in",
         lambda b: keep(b)[1]["field"].update({"equals": "x"}),
         "field declara ['equals']; field é name, e present ou in",
+        engine=True,
     ),
     Mutation(
         "keep-campo-gerado",
         "a regra roda antes de o motor gerar o valor, e leria nada",
         lambda b: keep(b, "pessoa-com-conta").__setitem__(0, {"field": {"name": "eventId", "present": True}}),
         "regra 'pessoa-com-conta' é uma transformação que lê 'eventId'",
+        engine=True,
     ),
     Mutation(
         "keep-soma-conjunto-desconhecido",
         "um conjunto que o contrato não declara não tem o que somar",
         lambda b: exceeds(b).update({"set": "limites"}),
         "soma o conjunto 'limites', que o contrato não declara",
+        engine=True,
     ),
     Mutation(
         "keep-soma-sem-conjunto",
         "exceeds nomeia o conjunto somado",
         lambda b: exceeds(b).pop("set"),
         "exceeds.set é None; exceeds nomeia o conjunto",
+        engine=True,
     ),
     Mutation(
         "keep-match-vazio",
         "sem par, toda linha do conjunto somado seria de toda linha mantida",
         lambda b: exceeds(b).update({"match": {}}),
         "exceeds.match não pareia campo nenhum",
+        engine=True,
     ),
     Mutation(
         "keep-match-nao-mapeamento",
         "match pareia campo com campo",
         lambda b: exceeds(b).update({"match": ["documento"]}),
         "exceeds.match é ['documento']; match pareia campos",
+        engine=True,
     ),
     Mutation(
         "keep-match-campo-do-somado-desconhecido",
         "a chave de um par é um campo do conjunto somado",
         lambda b: exceeds(b).update({"match": {"titular": "titular"}}),
         "pareia 'limite.titular', um campo que esse conjunto não declara",
+        engine=True,
     ),
     Mutation(
         "keep-match-campo-do-mantido-desconhecido",
         "o valor de um par é um campo da linha mantida",
         lambda b: exceeds(b).update({"match": {"documento": "titularNI"}}),
         "lê o campo 'titularNI', que 'conta' não declara",
+        engine=True,
     ),
     Mutation(
         "keep-match-valor-nao-texto",
         "o valor de um par é o nome de um campo",
         lambda b: exceeds(b).update({"match": {"documento": ["titular"]}}),
         "exceeds.match.documento é ['titular']",
+        engine=True,
     ),
     Mutation(
         "keep-groupby-desconhecido",
         "uma soma por um campo que o conjunto não declara não agrupa nada",
         lambda b: exceeds(b).update({"groupBy": ["competencia"]}),
         "agrupa por 'limite.competencia', um campo que esse conjunto não declara",
+        engine=True,
     ),
     Mutation(
         "keep-groupby-nao-lista",
         "groupBy é a lista dos campos",
         lambda b: exceeds(b).update({"groupBy": "mes"}),
         "exceeds.groupBy é 'mes'; groupBy lista os campos",
+        engine=True,
     ),
     Mutation(
         "keep-soma-campo-desconhecido",
         "um campo que o conjunto não declara não tem o que somar",
         lambda b: exceeds(b).update({"sum": "debitos"}),
         "soma 'limite.debitos', um campo que esse conjunto não declara",
+        engine=True,
     ),
     Mutation(
         "keep-soma-nao-decimal",
         "a soma é de valores decimais",
         lambda b: exceeds(b).update({"sum": "mes"}),
         "soma 'limite.mes', um campo 'string'; uma soma lê um campo decimal",
+        engine=True,
     ),
     Mutation(
         "keep-soma-gerado",
         "a regra roda antes de o motor gerar o valor somado",
         lambda b: exceeds(b).update({"set": "pessoa", "groupBy": [], "sum": "eventId"}),
         "soma 'pessoa.eventId', que o motor gera depois das transformações",
+        engine=True,
     ),
     Mutation(
         "keep-exceeds-chave-desconhecida",
         "exceeds é set, match, groupBy, sum e over",
         lambda b: exceeds(b).update({"having": "x"}),
         "exceeds declara ['having']",
+        engine=True,
     ),
     Mutation(
         "keep-sem-over",
         "sem tabela não há limite a comparar",
         lambda b: exceeds(b).pop("over"),
         "exceeds.over é None; over nomeia a tabela",
+        engine=True,
     ),
     Mutation(
         "keep-over-chave-desconhecida",
         "over é table e key",
         lambda b: exceeds(b)["over"].update({"default": "2000.00"}),
         "over declara ['default']; over é table e key",
+        engine=True,
     ),
     Mutation(
         "keep-tabela-desconhecida",
         "uma tabela que o contrato não publica não dá limite",
         lambda b: exceeds(b)["over"].update({"table": "tetos"}),
         "consulta a tabela 'tetos', que o contrato não publica",
+        engine=True,
     ),
     Mutation(
         "keep-chave-do-limite-desconhecida",
         "o limite é procurado por um campo da linha mantida",
         lambda b: exceeds(b)["over"].update({"key": "tpNI2"}),
         "lê o campo 'tpNI2', que 'conta' não declara",
+        engine=True,
     ),
     Mutation(
         "keep-limite-nao-numero",
         "um limite que não é número recusaria a geração na primeira linha comparada",
         lambda b: b[SPLIT]["tabelas"]["limites.yaml"]["byPrefix"].update({"1": "dois mil"}),
         "a entrada '1' é 'dois mil'; um limite é um número",
+        engine=True,
     ),
     Mutation(
         "keep-hasrows-fora-da-arvore",
         "hasRows lê as linhas que a linha mantida tem num conjunto pendurado nela",
         lambda b: keep(b, "pessoa-com-conta")[0].update({"hasRows": "limite"}),
         "nomeia 'limite', que não é um conjunto pendurado diretamente em 'pessoa'",
+        engine=True,
     ),
     Mutation(
         "keep-hasrows-neto",
@@ -2069,12 +2454,14 @@ MUTATIONS: list[Mutation] = [
              "fields": [{"name": "seq", "type": "string", "required": True, "description": "Sequência."}]}),
             keep(b, "pessoa-com-conta")[0].update({"hasRows": "movimento"})),
         "nomeia 'movimento', que não é um conjunto pendurado diretamente em 'pessoa'",
+        engine=True,
     ),
     Mutation(
         "keep-hasrows-vazio",
         "hasRows nomeia um conjunto",
         lambda b: keep(b, "pessoa-com-conta")[0].update({"hasRows": ""}),
         "hasRows é ''; hasRows nomeia um conjunto pendurado",
+        engine=True,
     ),
 
     # ------------------------------------- o formato do valor e o pattern que o confere
@@ -2084,6 +2471,8 @@ MUTATIONS: list[Mutation] = [
         lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update(
             {"pattern": "-?[0-9]{1,19}\\.[0-9]{2}"}),
         "o formato escreve '0,00' (o valor 0) e o pattern",
+        engine=False,
+        catalog_only=CATALOG_ONLY_FORMAT,
     ),
     Mutation(
         "formato-sinal-fora-do-lugar",
@@ -2091,30 +2480,38 @@ MUTATIONS: list[Mutation] = [
         lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update(
             {"pattern": "[0-9]{1,19},[0-9]{2}-?"}),
         "o formato escreve '-1234,50' (o valor -1234.5) e o pattern",
+        engine=False,
+        catalog_only=CATALOG_ONLY_FORMAT,
     ),
     Mutation(
         "formato-escala-maior-que-o-pattern",
         "três casas onde o pattern pede duas",
         lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update({"scale": 3}),
         "o formato escreve '0,000' (o valor 0) e o pattern",
+        engine=False,
+        catalog_only=CATALOG_ONLY_FORMAT,
     ),
     Mutation(
         "formato-escala-nao-exata",
         "sem scaleIsExact o zero sai '0', sem as casas que o pattern pede",
         lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].pop("scaleIsExact"),
         "o formato escreve '0' (o valor 0) e o pattern",
+        engine=False,
+        catalog_only=CATALOG_ONLY_FORMAT,
     ),
     Mutation(
         "formato-escala-exata-sem-escala",
         "exatamente quantas casas, sem dizer quantas",
         lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].pop("scale"),
         "conta.saldo.format.scaleIsExact é true e nenhuma scale é declarada",
+        engine=True,
     ),
     Mutation(
         "formato-escala-exata-nao-booleana",
         "scaleIsExact é true ou false",
         lambda b: field(b[SPLIT]["contract"], "conta", "saldo")["format"].update({"scaleIsExact": "sim"}),
         "conta.saldo.format.scaleIsExact é 'sim'; é true ou false",
+        engine=True,
     ),
 
     # ------------------------- forma errada no binding reprova, nunca estoura (sobrevivência)
@@ -2123,24 +2520,28 @@ MUTATIONS: list[Mutation] = [
         "uma agregação é um mapeamento; a conferência das colunas que sobrevivem estourava",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes").update({"aggregate": ["documento", "mes"]}),
         "a agregação de 'creditos_mes' não é um mapa",
+        engine=True,
     ),
     Mutation(
         "medida-nao-mapeamento-numa-composicao",
         "uma medida é um mapeamento de as, fn e of; a conferência das colunas estourava",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["measures"].__setitem__(0, "creditos"),
         "consulta 'creditos_mes': a medida #1 é 'creditos'",
+        engine=True,
     ),
     Mutation(
         "origem-com-consulta-em-lista",
         "a consulta de uma origem é um nome; a conferência das colunas estourava",
         lambda b: b[SPLIT]["binding"]["datasets"]["conta"]["from"].update({"query": ["contas"]}),
         "conjunto 'conta' vem da consulta ['contas'], que não é um nome",
+        engine=True,
     ),
     Mutation(
         "medida-com-as-em-lista-num-total-corrido",
         "o nome de uma medida é texto; a conferência do total corrido estourava",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["measures"][0].update({"as": ["creditos"]}),
         "consulta 'creditos_mes': a medida #1 tem as ['creditos']",
+        engine=True,
     ),
 
     # ------------------------------- a gramática de binding das Fases 1–2 (doc-split)
@@ -2149,48 +2550,58 @@ MUTATIONS: list[Mutation] = [
         "um período é dia, mês, semestre ou ano; outra palavra não corta nada",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "quarter"}),
         "um período é day, month, semester ou year",
+        engine=True,
     ),
     Mutation(
         "inicio-do-periodo-com-gt",
         "o início do período é dentro dele (gte) ou o que vem antes dele (lt); gt perderia o primeiro instante",
         lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"}),
         "compara o start do período com 'gt'; use 'gte', ou 'lt' para o que vem antes dele",
+        engine=True,
     ),
     Mutation(
         "medida-de-funcao-desconhecida",
         "uma função que o motor não conhece seria ignorada, e sairia uma soma com outro nome",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"][1].update({"fn": "avg"}),
         "a medida 'tipo' tem fn 'avg'",
+        engine=False,
+        catalog_only=CATALOG_ONLY_AT_GENERATION,
     ),
     Mutation(
         "medida-com-chave-desconhecida",
         "o motor recusa a chave que não conhece numa medida",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"][0].update({"round": 2}),
         "a medida #1 declara ['round']",
+        engine=True,
     ),
     Mutation(
         "medida-repetida",
         "a segunda medida de mesmo nome substituiria a primeira",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"][1].update({"as": "creditos"}),
         "calcula a medida 'creditos' duas vezes",
+        engine=False,
+        catalog_only=CATALOG_ONLY_AT_GENERATION,
     ),
     Mutation(
         "derivada-que-o-motor-nao-executa",
         "o motor guarda e não executa outro apply; um binding de referência gera",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"][0].update({"apply": "date"}),
         "a derivada 'mes' aplica 'date'",
+        engine=True,
     ),
     Mutation(
         "derivada-com-chave-desconhecida",
         "o motor recusa a chave que não conhece numa derivada",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"][0].update({"format": "AAAA-MM"}),
         "a derivada #1 declara ['format']",
+        engine=True,
     ),
     Mutation(
         "derivada-nao-lista",
         "derive é a lista das colunas calculadas",
         lambda b: query(b[SPLIT]["binding"], "movimentos").update({"derive": {"as": "mes"}}),
         "derive é {'as': 'mes'}",
+        engine=True,
     ),
     Mutation(
         "corrido-em-leitura-de-tabela",
@@ -2199,18 +2610,21 @@ MUTATIONS: list[Mutation] = [
             {"running": [{"as": "acumulado", "of": "creditos", "along": "mes",
                           "span": {"parameter": "mes", "of": "semester"}}]}),
         "carrega um total corrido sobre uma consulta lida de tabela",
+        engine=True,
     ),
     Mutation(
         "corrido-com-nome-repetido",
         "o total corrido com o nome de uma medida a substituiria em silêncio",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"as": "creditos"}),
         "é um nome que a agregação já dá",
+        engine=True,
     ),
     Mutation(
         "corrido-sobre-medida-que-nao-e-soma",
         "só uma soma se carrega mês a mês",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"of": "tipo"}),
         "carrega 'tipo', que não é uma medida 'sum' desta agregação",
+        engine=True,
     ),
     Mutation(
         "corrido-ao-longo-de-outra-coluna",
@@ -2218,6 +2632,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update(
             {"along": "documento"}),
         "é carregado ao longo de 'documento'",
+        engine=True,
     ),
     Mutation(
         "corrido-de-parametro-inexistente",
@@ -2225,6 +2640,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
             {"parameter": "competencia"}),
         "percorre o período do parâmetro 'competencia', que o contrato não declara",
+        engine=True,
     ),
     Mutation(
         "corrido-de-parametro-que-nao-e-mes",
@@ -2232,6 +2648,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
             {"parameter": "tipoRemessa"}),
         "percorre o período do parâmetro 'tipoRemessa', do tipo 'string'",
+        engine=True,
     ),
     Mutation(
         "corrido-de-periodo-mensal",
@@ -2239,18 +2656,21 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
             {"of": "month"}),
         "abre o período com 'month'",
+        engine=True,
     ),
     Mutation(
         "corrido-sem-periodo",
         "sem span os meses ao longo dos quais o total anda não são conhecidos",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].pop("span"),
         "não nomeia span",
+        engine=True,
     ),
     Mutation(
         "corrido-com-chave-desconhecida",
         "o motor recusa a chave que não conhece num total corrido",
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"reset": "year"}),
         "declara ['reset'], que o motor não conhece; um total corrido é",
+        engine=True,
     ),
     Mutation(
         "corridos-de-periodos-diferentes",
@@ -2258,6 +2678,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"].append(
             {"as": "noAno", "of": "creditos", "along": "mes", "span": {"parameter": "mes", "of": "year"}}),
         "percorre outro período que o de 'acumulado'",
+        engine=True,
     ),
     Mutation(
         "abertura-de-consulta-inexistente",
@@ -2265,6 +2686,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
             {"query": "fantasma"}),
         "aponta para a consulta 'fantasma', que o binding não declara",
+        engine=True,
     ),
     Mutation(
         "abertura-da-propria-consulta",
@@ -2272,6 +2694,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
             {"query": "creditos_mes"}),
         "abre o total corrido da própria consulta",
+        engine=True,
     ),
     Mutation(
         "abertura-que-pareia-o-mes",
@@ -2279,6 +2702,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
             {"match": {"mes": "documento"}}),
         "pareia 'mes', que não é coluna de partição desta agregação",
+        engine=True,
     ),
     Mutation(
         "abertura-sem-parear-a-particao",
@@ -2286,6 +2710,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"].update(
             {"groupBy": ["documento", "tipo", "mes"]}),
         "não pareia a coluna de partição 'tipo'",
+        engine=True,
     ),
     Mutation(
         "abertura-de-coluna-que-a-consulta-nao-entrega",
@@ -2293,6 +2718,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
             {"column": "fantasma"}),
         "lê 'fantasma' da consulta 'saldo_anterior'",
+        engine=True,
     ),
     Mutation(
         "abertura-de-consulta-sem-forma-conhecida",
@@ -2302,36 +2728,42 @@ MUTATIONS: list[Mutation] = [
                    query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
                        {"query": "crua"})),
         "lê 'crua', que nem seleciona nem agrupa",
+        engine=True,
     ),
     Mutation(
         "particao-em-documento-nao-dividido",
         "só o conjunto dividido de um documento dividido é lido um grupo de chaves por vez",
         lambda b: b[PLANO]["binding"]["datasets"]["saldos"].update({"partition": {"column": "rota"}}),
         "está num conjunto de um documento entregue uma vez por período",
+        engine=True,
     ),
     Mutation(
         "particao-fora-do-conjunto-dividido",
         "um conjunto que não é o dividido não é cortado em partições",
         lambda b: b[SPLIT]["binding"]["datasets"]["limite"].update({"partition": {"column": "documento"}}),
         "está num conjunto que não é o conjunto dividido do contrato",
+        engine=True,
     ),
     Mutation(
         "particao-com-chave-desconhecida",
         "o motor recusa a chave que não conhece numa partição",
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["partition"].update({"size": 10}),
         "pessoa.partition declara ['size']",
+        engine=True,
     ),
     Mutation(
         "particao-sem-coluna",
         "a partição nomeia a coluna cujos valores cada partição lista",
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].update({"partition": {}}),
         "pessoa.partition.column é None",
+        engine=True,
     ),
     Mutation(
         "particao-de-fonte-sem-consulta",
         "uma partição lista valores de uma coluna que uma consulta lê",
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].pop("from"),
         "pessoa.partition está num conjunto dividido mapeado sem consulta",
+        engine=True,
     ),
     Mutation(
         "particao-de-consulta-lida-por-duas-fontes",
@@ -2341,6 +2773,7 @@ MUTATIONS: list[Mutation] = [
              "fields": {"tipo": {"from": "query", "column": "tipo"},
                         "documento": {"from": "query", "column": "documento"}}}]}),
         "outra fonte do conjunto dividido já lê",
+        engine=True,
     ),
     Mutation(
         "fonte-sem-particao-ao-lado-de-uma-com",
@@ -2352,6 +2785,7 @@ MUTATIONS: list[Mutation] = [
                         "fields": {"tipo": {"from": "query", "column": "tipo"},
                                    "documento": {"from": "query", "column": "documento"}}}]})),
         "pessoa.also[1] lê o conjunto dividido sem partition",
+        engine=True,
     ),
     Mutation(
         "particao-de-composicao",
@@ -2359,6 +2793,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: (b[SPLIT]["binding"]["queries"].append({"name": "pessoas_c", "from": "pessoas"}),
                    b[SPLIT]["binding"]["datasets"]["pessoa"].update({"from": {"query": "pessoas_c"}})),
         "compõe sobre 'pessoas'; uma partição estreita a leitura de uma tabela",
+        engine=True,
     ),
     Mutation(
         "particao-de-fonte-que-junta-consulta",
@@ -2366,6 +2801,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "pessoas").update(
             {"join": [{"query": "saldo_anterior", "match": {"documento": "documento"}}]}),
         "junta a consulta 'saldo_anterior'",
+        engine=True,
     ),
     Mutation(
         "particao-por-coluna-derivada",
@@ -2374,12 +2810,14 @@ MUTATIONS: list[Mutation] = [
                        {"derive": [{"as": "mesAbertura", "from": "aberta_em", "apply": "month"}]}),
                    b[SPLIT]["binding"]["datasets"]["pessoa"]["partition"].update({"column": "mesAbertura"})),
         "pessoa.partition.column nomeia 'mesAbertura', que a consulta 'pessoas' deriva",
+        engine=True,
     ),
     Mutation(
         "particao-por-coluna-nao-selecionada",
         "a passada de chaves lê o que a consulta entrega",
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["partition"].update({"column": "aberta_em"}),
         "pessoa.partition.column nomeia 'aberta_em', que a consulta 'pessoas' não seleciona",
+        engine=True,
     ),
     Mutation(
         "grao-do-dividido-de-constante",
@@ -2387,6 +2825,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["fields"].update(
             {"tipo": {"from": "constant", "value": "1"}}),
         "pessoa.fields.tipo é campo do grão do conjunto dividido e não é lido de uma coluna",
+        engine=True,
     ),
     Mutation(
         "grao-do-dividido-nao-selecionado",
@@ -2394,12 +2833,14 @@ MUTATIONS: list[Mutation] = [
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["fields"].update(
             {"tipo": {"from": "query", "column": "categoria"}}),
         "pessoa.fields.tipo é campo do grão do conjunto dividido lido de 'categoria', que a consulta 'pessoas' não seleciona",
+        engine=True,
     ),
     Mutation(
         "estreitamento-sem-particao",
         "um binding que lê tudo de uma vez não tem partição para estreitar",
         lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].pop("partition"),
         "está num binding cujo conjunto dividido não declara partition",
+        engine=True,
     ),
     Mutation(
         "estreitamento-de-composicao",
@@ -2407,55 +2848,64 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes").update(
             {"narrowBy": {"column": "documento", "query": "contas", "as": "documento"}}),
         "está numa consulta que compõe sobre 'movimentos'",
+        engine=True,
     ),
     Mutation(
         "estreitamento-de-fonte-do-dividido",
         "a leitura de uma fonte do conjunto dividido já é cortada pela partição",
         lambda b: query(b[SPLIT]["binding"], "pessoas").update(
-            {"narrowBy": {"column": "documento", "query": "contas", "as": "documento"}}),
+            {"narrowBy": {"column": "documento", "query": "saldo_anterior", "as": "documento"}}),
         "está numa consulta que é fonte do conjunto dividido particionado",
+        engine=True,
     ),
     Mutation(
         "estreitamento-por-consulta-inexistente",
         "o estreitamento lê as linhas de uma consulta que o binding declara",
         lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"query": "fantasma"}),
         "narrowBy.query aponta para a consulta 'fantasma'",
+        engine=True,
     ),
     Mutation(
         "estreitamento-pela-propria-consulta",
         "uma leitura é estreitada pelas linhas de outra",
         lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"query": "contas"}),
         "estreita a consulta pelas próprias linhas",
+        engine=True,
     ),
     Mutation(
         "estreitamento-em-anel",
         "num anel de estreitamentos nenhuma consulta é lida primeiro",
         lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"query": "movimentos"}),
         "depende de si mesma pelas consultas sobre que compõe, que junta e por que é estreitada",
+        engine=True,
     ),
     Mutation(
         "estreitamento-por-coluna-medida",
         "uma medida não é coluna da tabela",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["narrowBy"].update({"column": "creditos"}),
         "narrowBy.column nomeia 'creditos', que a consulta 'movimentos' produz como medida",
+        engine=True,
     ),
     Mutation(
         "estreitamento-por-coluna-que-a-outra-nao-produz",
         "o estreitamento lê uma coluna que a consulta nomeada produz",
         lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"as": "fantasma"}),
         "narrowBy.as nomeia 'fantasma', que a consulta 'pessoas' não produz",
+        engine=True,
     ),
     Mutation(
         "estreitamento-com-chave-desconhecida",
         "o motor recusa a chave que não conhece num estreitamento",
         lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"chunk": 100}),
         "narrowBy declara ['chunk']",
+        engine=True,
     ),
     Mutation(
         "estreitamento-incompleto",
         "um estreitamento sem column, query e as não diz nada que uma leitura execute",
         lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].pop("as"),
         "não nomeia column, query e as em texto",
+        engine=True,
     ),
     Mutation(
         "filtro-pelos-valores-de-leitura-cortada",
@@ -2463,6 +2913,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"].append(
             {"field": "documento", "operator": "in", "values": [{"query": "pessoas", "column": "documento"}]}),
         "filtra 'documento' pelos valores da consulta 'pessoas', que uma geração particionada lê uma partição",
+        engine=True,
     ),
     Mutation(
         "leitura-cortada-fora-da-familia-dividida",
@@ -2475,6 +2926,7 @@ MUTATIONS: list[Mutation] = [
                        {"cabecalho": {"from": {"query": "contas"},
                                       "fields": {"primeira": {"from": "query", "column": "numero"}}}})),
         "consulta 'contas'.narrowBy está numa consulta que o conjunto 'cabecalho' lê",
+        engine=True,
     ),
 
     # ------------------------------- o evento que a resposta nomeia (filing.eventId)
@@ -2483,66 +2935,77 @@ MUTATIONS: list[Mutation] = [
         "eventId é um mapeamento de field e prefix",
         lambda b: b[SPLIT]["contract"]["filing"].update({"eventId": "pessoa.eventId"}),
         "filing.eventId é 'pessoa.eventId'; eventId é um mapeamento de field e prefix",
+        engine=True,
     ),
     Mutation(
         "evento-chave-desconhecida",
         "o motor recusa chave que não conhece no bloco",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"kind": "x"}),
         "filing.eventId declara 'kind', que o motor não conhece",
+        engine=True,
     ),
     Mutation(
         "evento-sem-campo",
         "sem field não há campo gerado para a resposta casar",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].pop("field"),
         "filing.eventId.field é None",
+        engine=True,
     ),
     Mutation(
         "evento-sem-ponto",
         "o campo é nomeado por conjunto e campo, unidos por um ponto",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoaeventId"}),
         "filing.eventId.field é 'pessoaeventId', que não é <conjunto>.<campo>",
+        engine=True,
     ),
     Mutation(
         "evento-lado-vazio",
         "um lado vazio não nomeia conjunto",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": ".eventId"}),
         "filing.eventId.field é '.eventId', que não é <conjunto>.<campo>",
+        engine=True,
     ),
     Mutation(
         "evento-dois-pontos",
         "um nome de campo não tem ponto",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoa.eventId.x"}),
         "filing.eventId.field é 'pessoa.eventId.x', que não é <conjunto>.<campo>",
+        engine=True,
     ),
     Mutation(
         "evento-conjunto-inexistente",
         "um conjunto que o contrato não declara não tem campo gerado",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "fantasma.eventId"}),
         "filing.eventId.field nomeia 'fantasma.eventId', e 'fantasma' não é conjunto deste contrato",
+        engine=True,
     ),
     Mutation(
         "evento-campo-inexistente",
         "um campo que o conjunto não declara não é gerado",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoa.fantasma"}),
         "o conjunto 'pessoa' não declara o campo 'fantasma'",
+        engine=True,
     ),
     Mutation(
         "evento-campo-nao-gerado",
         "a resposta nomeia o evento pelo valor que o motor gerou; um campo do cliente nunca casaria",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoa.nome"}),
         "filing.eventId.field nomeia 'pessoa.nome', que o motor não gera",
+        engine=True,
     ),
     Mutation(
         "evento-prefixo-longo",
         "o prefixo são poucos caracteres antes do valor, não um valor",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"prefix": "A" * 17}),
         "filing.eventId.prefix tem 17 caracteres",
+        engine=True,
     ),
     Mutation(
         "evento-prefixo-com-espaco",
         "a resposta grafa prefixo e valor juntos; um espaço nunca casaria",
         lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"prefix": "I D"}),
         "ASCII imprimível sem espaço",
+        engine=True,
     ),
     Mutation(
         "digito-verificador-desconhecido",
@@ -2800,70 +3263,16 @@ MUTATIONS: list[Mutation] = [
     ),
 
 
-    # ------------- construção que aponta e não nomeia para onde
-    # Mapeamento VAZIO é falso em Python, então o chamador o lia como "não declarou"
-    # e pulava a conferência inteira: o curador escrevia a integridade referencial e
-    # ela não valia para nada. Vazio e incompleto passam pelo mesmo caminho.
-    Mutation(
-        "refers-to-vazio",
-        "refersTo sem nada dentro era lido como refersTo ausente",
-        lambda b: field(b[HIER]["contract"], "resumos", "codTitular").update({"refersTo": {}}),
-        "refersTo.dataset",
-    ),
-    Mutation(
-        "refers-to-sem-field",
-        "metade da referência é referência nenhuma",
-        lambda b: field(b[HIER]["contract"], "resumos", "codTitular").update(
-            {"refersTo": {"dataset": "titulares"}}),
-        "refersTo.field",
-    ),
-    Mutation(
-        "equals-sum-of-vazio",
-        "soma que não diz de onde reconcilia coisa nenhuma, e passava calada",
-        lambda b: field(b[HIER]["contract"], "resumos", "total").update({"equalsSumOf": {}}),
-        "equalsSumOf.dataset",
-    ),
-    Mutation(
-        "condicao-sem-field",
-        "condição que não nomeia o campo lido nunca dispara",
-        lambda b: field(b[HIER]["contract"], "resumos", "inscricao").update(
-            {"requiredWhen": {"equals": "PJ"}}),
-        "requiredWhen.field",
-    ),
 
 
     # ---------------- chave escrita e vazia, que não é chave ausente
-    # `refersTo:` sem nada embaixo é `null` em YAML, e `.get()` devolve isso idêntico
+    # `childOf:` sem nada embaixo é `null` em YAML, e `.get()` devolve isso idêntico
     # a ausente. As duas vêm de pessoas diferentes: ausente é "este documento não tem
     # isso"; escrita e vazia é alguém que começou a declarar e parou. Nenhum contrato
     # curado usa null explícito para dizer "nenhum".
     #
     # Uma por construção opcional, porque foi tapando uma de cada vez que esta classe
     # voltou quatro vezes.
-    Mutation(
-        "refers-to-escrito-vazio",
-        "integridade referencial declarada pela metade e ignorada",
-        lambda b: field(b[HIER]["contract"], "resumos", "codTitular").update({"refersTo": None}),
-        "refersTo foi escrita e está vazia",
-    ),
-    Mutation(
-        "equals-sum-of-escrito-vazio",
-        "reconciliação declarada pela metade e ignorada",
-        lambda b: field(b[HIER]["contract"], "resumos", "total").update({"equalsSumOf": None}),
-        "equalsSumOf foi escrita e está vazia",
-    ),
-    Mutation(
-        "required-when-escrito-vazio",
-        "condicional declarada pela metade: o campo vira opcional de fato",
-        lambda b: field(b[HIER]["contract"], "resumos", "inscricao").update({"requiredWhen": None}),
-        "requiredWhen foi escrita e está vazia",
-    ),
-    Mutation(
-        "forbidden-when-escrito-vazio",
-        "idem do outro lado",
-        lambda b: field(b[HIER]["contract"], "titulares", "cnpj").update({"forbiddenWhen": None}),
-        "forbiddenWhen foi escrita e está vazia",
-    ),
     Mutation(
         "child-of-escrito-vazio",
         "hierarquia declarada pela metade: a seção nunca é populada",
@@ -3165,14 +3574,14 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "having-na-ponta-de-um-span",
         "a recusa vale em having e dentro de anyOf, como no motor",
-        lambda b: query(b[HIER]["binding"], "por_titular")["having"][0]["anyOf"].append(
+        lambda b: having(b)[0]["anyOf"].append(
             {"field": "dia", "operator": "gte", "values": [{"parameter": "dataBase", "at": "start"}]}),
         "lê o start do parâmetro 'dataBase', que nomeia um período de 6 meses",
     ),
     Mutation(
         "having-na-ponta-de-um-span-em-allof",
         "a recusa vale dentro de allOf, como no motor",
-        lambda b: query(b[HIER]["binding"], "por_titular")["having"].append(
+        lambda b: having(b).append(
             {"allOf": [{"field": "dia", "operator": "lt", "values": [{"parameter": "dataBase", "at": "end"}]}]}),
         "lê o end do parâmetro 'dataBase', que nomeia um período de 6 meses",
     ),
@@ -3520,7 +3929,7 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "parametro-multiple-em-having-aninhado",
         "o mesmo uso em `having`, dentro de anyOf: o caminho gêmeo",
-        lambda b: query(b[HIER]["binding"], "por_titular")["having"][0]["anyOf"].append(
+        lambda b: having(b)[0]["anyOf"].append(
             {"allOf": [{"field": "titular", "operator": "gte", "values": [{"parameter": "titularesPedidos"}]}]}),
         "filtro 'titular' de 'por_titular': lê o parâmetro 'titularesPedidos', que é uma lista (multiple), com 'gte'",
     ),
@@ -3614,7 +4023,7 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "valor-de-consulta-em-having-aninhado",
         "o mesmo valor em `having`, dentro de allOf: o caminho gêmeo",
-        lambda b: query(b[HIER]["binding"], "por_titular")["having"][0]["anyOf"].append(
+        lambda b: having(b)[0]["anyOf"].append(
             {"allOf": [{"field": "titular", "operator": "in",
                         "values": [{"query": "sumida", "column": "titular"}]}]}),
         "filtro 'titular' de 'por_titular': lê os valores da consulta 'sumida' em having",
@@ -3630,7 +4039,8 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "valor-de-consulta-de-origem-aberta",
         "uma origem que não seleciona nem agrega não diz que colunas entrega; o motor pede o select",
-        lambda b: chained_filter(b, query="base_titulares", column="_id"),
+        lambda b: (query(b[HIER]["binding"], "base_titulares").pop("select"),
+                   chained_filter(b, query="base_titulares", column="_id")),
         "lê a coluna '_id' de 'base_titulares', que não seleciona nem agrega",
     ),
 
@@ -3640,66 +4050,77 @@ MUTATIONS: list[Mutation] = [
         "fromFilings diz de onde o parâmetro vem: documento, alcance, resultado e o que responde",
         lambda b: parameter(b[SEMESTRAL]["contract"], "movimento").update({"fromFilings": "zz.fixture.split"}),
         "fromFilings é 'zz.fixture.split'; fromFilings é um mapeamento",
+        engine=True,
     ),
     Mutation(
         "derivado-chave-desconhecida",
         "uma chave que o motor não conhece é recusada na carga",
         lambda b: derived(b).update({"desde": "semestre"}),
         "fromFilings declara ['desde'], que o motor não conhece",
+        engine=True,
     ),
     Mutation(
         "derivado-documento-em-branco",
         "sem o documento, não há entregas a contar",
         lambda b: derived(b).update({"document": " "}),
         "fromFilings.document está em branco",
+        engine=True,
     ),
     Mutation(
         "derivado-documento-lista",
         "o documento é um id, não uma lista deles",
         lambda b: derived(b).update({"document": ["zz.fixture.split"]}),
         "fromFilings.document é ['zz.fixture.split']; é o id do documento",
+        engine=True,
     ),
     Mutation(
         "derivado-within-e-covering",
         "as entregas cabem no período ou o contêm, não as duas coisas",
         lambda b: derived(b).update({"covering": "semestre"}),
         "fromFilings declara within e covering",
+        engine=True,
     ),
     Mutation(
         "derivado-result-desconhecido",
         "o que conta como entregue é accepted ou approved",
         lambda b: derived(b).update({"result": "final"}),
         "fromFilings.result é 'final'; é accepted",
+        engine=True,
     ),
     Mutation(
         "derivado-sem-result",
         "sem result, o motor não sabe o que conta como entregue",
         lambda b: derived(b).pop("result"),
         "fromFilings.result é ''; é accepted",
+        engine=True,
     ),
     Mutation(
         "derivado-fallback-desconhecido",
         "o único fallback é contar as aprovadas",
         lambda b: derived(b).update({"fallback": "accepted"}),
         "fromFilings.fallback é 'accepted'; o único fallback é approved",
+        engine=True,
     ),
     Mutation(
         "derivado-fallback-com-approved",
         "result approved já conta as aprovadas",
         lambda b: derived(b).update({"result": "approved"}),
         "fromFilings.fallback é declarado com result approved",
+        engine=True,
     ),
     Mutation(
         "derivado-within-nao-parametro",
         "o alcance é o período de um parâmetro deste contrato",
         lambda b: derived(b).update({"within": "ano"}),
         "fromFilings.within nomeia 'ano', que não é parâmetro deste contrato",
+        engine=True,
     ),
     Mutation(
         "derivado-within-nao-periodo",
         "um texto não tem período",
         lambda b: derived(b).update({"within": "mesmaRaiz"}),
         "fromFilings.within nomeia 'mesmaRaiz', do tipo 'string'",
+        engine=True,
     ),
     Mutation(
         "derivado-within-derivado",
@@ -3710,84 +4131,98 @@ MUTATIONS: list[Mutation] = [
                                         "yields": {"field": "institution.cnpj8"}}}),
                    derived(b).update({"within": "mesAnterior"})),
         "fromFilings.within nomeia 'mesAnterior', que também é derivado das entregas",
+        engine=True,
     ),
     Mutation(
         "derivado-yields-nao-mapeamento",
         "yields é exists/none ou field/map",
         lambda b: derived(b).update({"yields": "1"}),
         "fromFilings.yields é '1'; yields é um mapeamento",
+        engine=True,
     ),
     Mutation(
         "derivado-yields-chave-desconhecida",
         "um default dentro de yields não é da gramática",
         lambda b: derived(b)["yields"].update({"default": "0"}),
         "fromFilings.yields declara ['default'], que o motor não conhece",
+        engine=True,
     ),
     Mutation(
         "derivado-sem-yields",
         "sem yields, a derivação não responde valor nenhum",
         lambda b: derived(b).pop("yields"),
         "fromFilings.yields não declara exists/none nem field",
+        engine=True,
     ),
     Mutation(
         "derivado-exists-e-field",
         "responde por haver entrega ou por um campo dela, não pelos dois",
         lambda b: derived(b)["yields"].update({"field": "institution.cnpj8"}),
         "fromFilings.yields declara exists/none e field",
+        engine=True,
     ),
     Mutation(
         "derivado-map-sem-field",
         "map traduz o valor de um campo",
         lambda b: derived(b, "mesmaRaiz")["yields"].pop("field"),
         "fromFilings.yields declara map sem field",
+        engine=True,
     ),
     Mutation(
         "derivado-map-com-exists",
         "exists e none já são os valores; não há campo a traduzir",
         lambda b: derived(b)["yields"].update({"map": {"1": "1"}}),
         "fromFilings.yields declara map ao lado de exists/none",
+        engine=True,
     ),
     Mutation(
         "derivado-map-vazio",
         "um map sem par não traduz nada",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"map": {}}),
         "fromFilings.yields.map não pareia valor nenhum",
+        engine=True,
     ),
     Mutation(
         "derivado-map-nao-mapeamento",
         "map pareia cada valor do campo com o valor do parâmetro",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"map": ["1"]}),
         "fromFilings.yields.map é ['1']; map é um mapeamento",
+        engine=True,
     ),
     Mutation(
         "derivado-field-sem-ponto",
         "o campo é nomeado pelo conjunto e pelo campo",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "cnpj8"}),
         "fromFilings.yields.field é 'cnpj8', que não é <conjunto>.<campo>",
+        engine=True,
     ),
     Mutation(
         "derivado-field-dois-pontos",
         "um ponto só separa o conjunto do campo",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "institution.cnpj8.x"}),
         "fromFilings.yields.field é 'institution.cnpj8.x', que não é <conjunto>.<campo>",
+        engine=True,
     ),
     Mutation(
         "derivado-exists-lista",
         "exists é o valor que o parâmetro toma, um só",
         lambda b: derived(b)["yields"].update({"exists": ["1"]}),
         "fromFilings.yields.exists é ['1']; exists é o valor que o parâmetro toma",
+        engine=True,
     ),
     Mutation(
         "derivado-exists-fora-do-dominio",
         "um valor que o próprio parâmetro recusa nunca seria aceito",
         lambda b: derived(b)["yields"].update({"exists": "2"}),
         "fromFilings.yields.exists é '2', que o próprio parâmetro recusa: está fora do domain",
+        engine=True,
     ),
     Mutation(
         "derivado-map-fora-do-dominio",
         "o valor traduzido é julgado pelo parâmetro como um digitado",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"map": {"12345678": "2"}}),
         "fromFilings.yields.map pareia '12345678' com '2', que o próprio parâmetro recusa",
+        engine=True,
     ),
     Mutation(
         "derivado-valor-pelo-tipo",
@@ -3795,6 +4230,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: (parameter(b[SEMESTRAL]["contract"], "movimento").pop("domain"),
                    parameter(b[SEMESTRAL]["contract"], "movimento").update({"type": "month"})),
         "fromFilings.yields.exists é '1', que o próprio parâmetro recusa: não é um mês AAAA-MM",
+        engine=True,
     ),
     Mutation(
         "derivado-valor-pelo-pattern",
@@ -3802,6 +4238,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: (parameter(b[SEMESTRAL]["contract"], "movimento").pop("domain"),
                    parameter(b[SEMESTRAL]["contract"], "movimento").update({"pattern": "[01]{2}"})),
         "fromFilings.yields.none é '0', que o próprio parâmetro recusa: o pattern '[01]{2}'",
+        engine=True,
     ),
     Mutation(
         "derivado-valor-pelos-meses",
@@ -3811,18 +4248,21 @@ MUTATIONS: list[Mutation] = [
                        {"type": "month", "allowedMonths": ["06"]}),
                    derived(b)["yields"].update({"exists": "2026-12", "none": "2026-06"})),
         "fromFilings.yields.exists é '2026-12', que o próprio parâmetro recusa: não é um mês dos allowedMonths",
+        engine=True,
     ),
     Mutation(
         "derivado-com-default",
         "o que as entregas dão é o default; um segundo o contradiria",
         lambda b: parameter(b[SEMESTRAL]["contract"], "movimento").update({"default": "0"}),
         "fromFilings é declarado ao lado de um default '0'",
+        engine=True,
     ),
     Mutation(
         "derivado-multiplo",
         "a derivação dá um valor, e um parâmetro multiple é respondido por uma lista",
         lambda b: parameter(b[SEMESTRAL]["contract"], "movimento").update({"multiple": True}),
         "fromFilings é declarado num parâmetro multiple",
+        engine=True,
     ),
     Mutation(
         "derivado-no-periodo",
@@ -3830,12 +4270,14 @@ MUTATIONS: list[Mutation] = [
         lambda b: parameter(b[SEMESTRAL]["contract"], "semestre").update(
             {"fromFilings": {"document": "zz.fixture.split", "result": "accepted", "yields": {"exists": "2026-06"}}}),
         "parâmetro 'semestre' fromFilings é declarado em 'semestre', que faz o período da entrega",
+        engine=True,
     ),
     Mutation(
         "derivado-com-periodo-omitido",
         "sem filing.period, todo parâmetro menos a remessa faz o período",
         lambda b: b[SEMESTRAL]["contract"]["filing"].pop("period"),
         "parâmetro 'movimento' fromFilings é declarado em 'movimento', e filing.period está omitido",
+        engine=True,
     ),
     Mutation(
         "derivado-na-remessa",
@@ -3843,6 +4285,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: b[SEMESTRAL]["contract"]["filing"].update(
             {"remittance": {"parameter": "movimento", "original": "0", "replacement": "1"}}),
         "é declarado em 'movimento', o parâmetro da remessa",
+        engine=True,
     ),
     Mutation(
         "derivado-na-referencia",
@@ -3852,8 +4295,11 @@ MUTATIONS: list[Mutation] = [
                         "description": "Remessa."}),
                    b[SEMESTRAL]["contract"]["filing"].update(
                        {"remittance": {"parameter": "tipo", "original": "1", "replacement": "2",
-                                       "reference": "mesmaRaiz"}})),
+                                       "reference": "mesmaRaiz"}}),
+                   # A referência tem pattern, para o motor chegar à derivação.
+                   parameter(b[SEMESTRAL]["contract"], "mesmaRaiz").update({"pattern": "[01]"})),
         "é declarado em 'mesmaRaiz', a referência da remessa",
+        engine=True,
     ),
     # Regras só do catálogo: o motor julga o documento alcançado no pedido.
     Mutation(
@@ -3861,30 +4307,40 @@ MUTATIONS: list[Mutation] = [
         "um id que o catálogo não tem nunca terá entrega",
         lambda b: derived(b).update({"document": "zz.fixture.inexistente"}),
         "fromFilings.document é 'zz.fixture.inexistente', que não é id de documento do catalog.yaml",
+        engine=False,
+        catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
         "derivado-do-proprio-documento",
         "o alcance lê as entregas de outro documento",
         lambda b: derived(b).update({"document": "zz.fixture.semestral"}),
         "fromFilings.document é o próprio documento ('zz.fixture.semestral')",
+        engine=False,
+        catalog_only=CATALOG_ONLY_SELF_REFERENCE,
     ),
     Mutation(
         "derivado-field-de-varias-linhas",
         "um conjunto de várias linhas não tem um valor só a dar",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "saldos.codigo"}),
         "'saldos' de 'zz.fixture.plano' é um conjunto de várias linhas",
+        engine=False,
+        catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
         "derivado-field-conjunto-desconhecido",
         "o conjunto é do contrato do documento alcançado",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "declarante.cnpj8"}),
         "o contrato de 'zz.fixture.plano' não declara o conjunto 'declarante'",
+        engine=False,
+        catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
         "derivado-field-campo-desconhecido",
         "o campo é do conjunto do documento alcançado",
         lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "institution.raiz"}),
         "'institution' de 'zz.fixture.plano' não declara o campo 'raiz'",
+        engine=False,
+        catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
 
     # --------------------------------------------------------------- avisos (warnWhen)
@@ -3893,150 +4349,177 @@ MUTATIONS: list[Mutation] = [
         "warnWhen é a lista dos avisos",
         lambda b: b[SPLIT]["contract"].update({"warnWhen": {"id": "x"}}),
         "warnWhen é {'id': 'x'}; warnWhen é a lista",
+        engine=True,
     ),
     Mutation(
         "aviso-nao-mapeamento",
         "um aviso é id, message e uma condição",
         lambda b: b[SPLIT]["contract"]["warnWhen"].__setitem__(0, "sem-semestral"),
         "warnWhen[0] é 'sem-semestral'; um aviso é um mapeamento",
+        engine=True,
     ),
     Mutation(
         "aviso-chave-desconhecida",
         "um aviso nunca bloqueia: severity não é da gramática",
         lambda b: warning(b, 0).update({"severity": "warning"}),
         "warnWhen[0] declara ['severity'], que o motor não conhece",
+        engine=True,
     ),
     Mutation(
         "aviso-sem-id",
         "o aviso é reportado pelo id",
         lambda b: warning(b, 0).pop("id"),
         "warnWhen[0].id está em branco",
+        engine=True,
     ),
     Mutation(
         "aviso-id-fora-da-grafia",
         "o id tem letras minúsculas, dígitos e hífens",
         lambda b: warning(b, 0).update({"id": "Sem_Semestral"}),
         "warnWhen[0].id é 'Sem_Semestral'; um id de aviso tem letras minúsculas",
+        engine=True,
     ),
     Mutation(
         "aviso-id-repetido",
         "dois avisos com um id não se distinguem",
         lambda b: warning(b, 1).update({"id": "sem-semestral"}),
         "warnWhen[1].id é 'sem-semestral', que um aviso anterior já é",
+        engine=True,
     ),
     Mutation(
         "aviso-sem-mensagem",
         "a mensagem é a frase que a pessoa lê",
         lambda b: warning(b, 0).update({"message": "  "}),
         "warnWhen[0].message está em branco",
+        engine=True,
     ),
     Mutation(
         "aviso-mensagem-de-duas-linhas",
         "a mensagem é uma linha, mostrada ao lado da geração",
         lambda b: warning(b, 0).update({"message": "Uma linha.\nOutra linha."}),
         "warnWhen[0].message tem mais de uma linha",
+        engine=True,
     ),
     Mutation(
         "aviso-mensagem-longa",
         "a mensagem tem no máximo 300 caracteres",
         lambda b: warning(b, 0).update({"message": "x" * 301}),
         "warnWhen[0].message tem 301 caracteres",
+        engine=True,
     ),
     Mutation(
         "aviso-sem-condicao",
         "um aviso sem condição não diz quando sai",
         lambda b: warning(b, 0).pop("noFiling"),
         "warnWhen[0] declara 0 de noFiling, filing e hasRows",
+        engine=True,
     ),
     Mutation(
         "aviso-duas-condicoes",
         "um aviso declara exatamente uma condição",
         lambda b: warning(b, 0).update({"hasRows": {"set": "contaSemTitular"}}),
         "warnWhen[0] declara 2 de noFiling, filing e hasRows",
+        engine=True,
     ),
     Mutation(
         "aviso-condicao-nao-mapeamento",
         "o alcance é um mapeamento de documento, período e resultado",
         lambda b: warning(b, 0).update({"noFiling": "zz.fixture.semestral"}),
         "warnWhen[0].noFiling é 'zz.fixture.semestral'; noFiling é um mapeamento",
+        engine=True,
     ),
     Mutation(
         "aviso-alcance-com-yields",
         "um aviso não deriva valor: yields não é do alcance dele",
         lambda b: warning(b, 0)["noFiling"].update({"yields": {"exists": "1"}}),
         "warnWhen[0].noFiling declara ['yields'], que o motor não conhece",
+        engine=True,
     ),
     Mutation(
         "aviso-alcance-result-desconhecido",
         "o alcance do aviso é julgado pelo conferidor do parâmetro derivado",
         lambda b: warning(b, 1)["filing"].update({"result": "final"}),
         "warnWhen[1].filing.result é 'final'; é accepted",
+        engine=True,
     ),
     Mutation(
         "aviso-alcance-fallback-com-approved",
         "result approved já conta as aprovadas",
         lambda b: warning(b, 1)["filing"].update({"result": "approved"}),
         "warnWhen[1].filing.fallback é declarado com result approved",
+        engine=True,
     ),
     Mutation(
         "aviso-alcance-covering-nao-periodo",
         "a remessa não tem período",
         lambda b: warning(b, 0)["noFiling"].update({"covering": "tipoRemessa"}),
         "warnWhen[0].noFiling.covering nomeia 'tipoRemessa', do tipo 'string'",
+        engine=True,
     ),
     Mutation(
         "aviso-alcance-covering-nao-parametro",
         "o período é de um parâmetro deste contrato",
         lambda b: warning(b, 0)["noFiling"].update({"covering": "semestre"}),
         "warnWhen[0].noFiling.covering nomeia 'semestre', que não é parâmetro deste contrato",
+        engine=True,
     ),
     Mutation(
         "aviso-documento-desconhecido",
         "um id que o catálogo não tem nunca terá entrega",
         lambda b: warning(b, 0)["noFiling"].update({"document": "zz.fixture.abertura"}),
         "warnWhen[0].noFiling.document é 'zz.fixture.abertura', que não é id de documento do catalog.yaml",
+        engine=False,
+        catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
         "aviso-do-proprio-documento",
         "o alcance lê as entregas de outro documento",
         lambda b: warning(b, 1)["filing"].update({"document": "zz.fixture.split"}),
         "warnWhen[1].filing.document é o próprio documento ('zz.fixture.split')",
+        engine=False,
+        catalog_only=CATALOG_ONLY_SELF_REFERENCE,
     ),
     Mutation(
         "aviso-linhas-conjunto-desconhecido",
         "o aviso é sobre as linhas de um conjunto declarado",
         lambda b: warning(b, 2)["hasRows"].update({"set": "semTitular"}),
         "warnWhen[2].hasRows.set nomeia 'semTitular', que não é conjunto deste contrato",
+        engine=True,
     ),
     Mutation(
         "aviso-linhas-sem-grao",
         "o aviso conta as linhas pelo grão",
         lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular").pop("grain"),
         "warnWhen[2].hasRows.set nomeia 'contaSemTitular', que não declara grain",
+        engine=True,
     ),
     Mutation(
         "aviso-linhas-do-conjunto-dividido",
         "as linhas do dividido são de cada entrega filha, não da geração",
         lambda b: warning(b, 2)["hasRows"].update({"set": "pessoa", "show": "nome"}),
         "warnWhen[2].hasRows.set nomeia 'pessoa', o conjunto dividido",
+        engine=True,
     ),
     Mutation(
         "aviso-linhas-pendurado-no-dividido",
         "as linhas de um conjunto pendurado no dividido são cortadas com as dele",
         lambda b: warning(b, 2)["hasRows"].update({"set": "conta", "show": "numero"}),
         "warnWhen[2].hasRows.set nomeia 'conta', que pende do conjunto dividido 'pessoa'",
+        engine=True,
     ),
     Mutation(
         "aviso-linhas-show-desconhecido",
         "o aviso lista os valores de um campo do conjunto",
         lambda b: warning(b, 2)["hasRows"].update({"show": "alias"}),
         "warnWhen[2].hasRows.show nomeia 'alias', que não é campo de 'contaSemTitular'",
+        engine=True,
     ),
     Mutation(
         "aviso-linhas-chave-desconhecida",
         "hasRows é set e show",
         lambda b: warning(b, 2)["hasRows"].update({"where": {"field": "numero"}}),
         "warnWhen[2].hasRows declara ['where'], que o motor não conhece",
+        engine=True,
     ),
     # ------------------------------------------- o que uma exclusão exclui (filing.excludes)
     Mutation(
@@ -4044,48 +4527,57 @@ MUTATIONS: list[Mutation] = [
         "excludes é um mapeamento de parameter e documents",
         lambda b: b[EXCLUSAO]["contract"]["filing"].update({"excludes": "zz.fixture.split"}),
         "filing.excludes é 'zz.fixture.split'; excludes é um mapeamento de parameter e documents",
+        engine=True,
     ),
     Mutation(
         "exclui-chave-desconhecida",
         "excludes é parameter e documents",
         lambda b: excludes(b).update({"reason": "x"}),
         "filing.excludes declara 'reason', que o motor não conhece",
+        engine=True,
     ),
     Mutation(
         "exclui-sem-parametro",
         "sem o parâmetro, o recibo da entrega excluída não vai a lugar nenhum",
         lambda b: excludes(b).pop("parameter"),
         "filing.excludes.parameter é None; parameter nomeia o parâmetro que carrega o recibo",
+        engine=True,
     ),
     Mutation(
         "exclui-parametro-desconhecido",
         "um parâmetro que o contrato não declara nunca tem valor",
         lambda b: excludes(b).update({"parameter": "numeroRecibo"}),
         "filing.excludes.parameter nomeia 'numeroRecibo', que não é parâmetro deste contrato",
+        engine=True,
     ),
     Mutation(
         "exclui-parametro-nao-texto",
         "o recibo é um texto; num inteiro os zeros à esquerda se perderiam",
-        lambda b: parameter(b[EXCLUSAO]["contract"], "recibo").update({"type": "integer"}),
+        lambda b: (parameter(b[EXCLUSAO]["contract"], "recibo").update({"type": "integer"}),
+                   parameter(b[EXCLUSAO]["contract"], "recibo").pop("pattern")),
         "filing.excludes.parameter nomeia 'recibo', do tipo 'integer'",
+        engine=True,
     ),
     Mutation(
         "exclui-parametro-da-remessa",
         "a remessa diz qual entrega do período esta é, não o recibo excluído",
         lambda b: with_remittance(b) and excludes(b).update({"parameter": "tipo"}),
         "filing.excludes.parameter nomeia 'tipo', o parâmetro da remessa",
+        engine=True,
     ),
     Mutation(
         "exclui-parametro-da-referencia",
         "a referência carrega o que uma substituição substitui, não o que a exclusão exclui",
         lambda b: with_remittance(b, reference="anterior") and excludes(b).update({"parameter": "anterior"}),
         "filing.excludes.parameter nomeia 'anterior', a referência da remessa",
+        engine=True,
     ),
     Mutation(
         "exclui-sem-periodo",
         "o recibo faz o período: sem período, toda exclusão seria a mesma entrega",
         lambda b: b[EXCLUSAO]["contract"]["filing"].update({"period": []}),
         "filing.excludes.parameter nomeia 'recibo', e filing.period é []",
+        engine=True,
     ),
     Mutation(
         "exclui-parametro-fora-do-periodo",
@@ -4094,55 +4586,69 @@ MUTATIONS: list[Mutation] = [
             {"name": "mes", "type": "month", "required": True, "description": "Mês."})
         or b[EXCLUSAO]["contract"]["filing"].update({"period": ["mes"]}),
         "filing.excludes.parameter nomeia 'recibo', que filing.period deixa de fora",
+        engine=True,
     ),
     Mutation(
         "exclui-sem-documentos",
         "uma exclusão nomeia os documentos cujas entregas ela pode excluir",
         lambda b: excludes(b).pop("documents"),
         "filing.excludes.documents não nomeia documento nenhum",
+        engine=True,
     ),
     Mutation(
         "exclui-documentos-vazio",
         "uma lista vazia é o mesmo que nenhum documento",
         lambda b: excludes(b).update({"documents": []}),
         "filing.excludes.documents não nomeia documento nenhum",
+        engine=True,
     ),
     Mutation(
         "exclui-documentos-nao-lista",
         "documents é a lista dos documentos",
         lambda b: excludes(b).update({"documents": {"id": "zz.fixture.split"}}),
         "documents é a lista dos documentos cujas entregas este documento pode excluir",
+        engine=True,
     ),
     Mutation(
         "exclui-documento-em-branco",
         "um nome vazio não é documento nenhum",
         lambda b: excludes(b)["documents"].append(""),
         "filing.excludes.documents lista um nome vazio",
+        engine=True,
     ),
     Mutation(
         "exclui-documento-repetido",
         "o mesmo documento duas vezes é um descuido",
         lambda b: excludes(b)["documents"].append("zz.fixture.split"),
         "filing.excludes.documents nomeia 'zz.fixture.split' duas vezes",
+        engine=True,
     ),
     Mutation(
         "exclui-o-proprio-documento",
         "uma exclusão exclui as entregas de OUTRO documento",
         lambda b: excludes(b)["documents"].append("zz.fixture.exclusao"),
         "nomeia 'zz.fixture.exclusao', o documento deste próprio contrato",
+        engine=True,
     ),
     Mutation(
         "exclui-documento-desconhecido",
         "regra do catálogo: o id nomeado existe no catalog.yaml",
         lambda b: excludes(b).update({"documents": ["zz.fixture.mensal"]}),
         "filing.excludes.documents nomeia 'zz.fixture.mensal', que não é id de documento do catalog.yaml",
+        engine=False,
+        catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
         "exclui-documento-dividido",
         "uma exclusão é uma entrega por recibo excluído, então é entregue inteira",
-        lambda b: b[SPLIT]["contract"]["filing"].update(
-            {"excludes": {"parameter": "mes", "documents": ["zz.fixture.plano"]}}),
+        lambda b: (b[SPLIT]["contract"]["parameters"].append(
+                       {"name": "recibo", "type": "string", "required": False, "pattern": "[0-9]{3}",
+                        "description": "Recibo excluído."}),
+                   b[SPLIT]["contract"]["filing"].update(
+                       {"period": ["mes", "recibo"],
+                        "excludes": {"parameter": "recibo", "documents": ["zz.fixture.plano"]}})),
         "filing.excludes está num documento dividido por 'pessoa'",
+        engine=True,
     ),
     # ------------------------------------------- escrever valores (transform.setUnless)
     Mutation(
@@ -4150,12 +4656,14 @@ MUTATIONS: list[Mutation] = [
         "as condições já dizem em quais linhas os campos são escritos",
         lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"where": {"field": "titular", "equals": "x"}}),
         "declara where numa regra setUnless",
+        engine=True,
     ),
     Mutation(
         "setunless-com-severity",
         "escrever valores é uma transformação, e uma transformação não falha",
         lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"severity": "error"}),
         "regra 'saldo-sem-limite' é uma transformação e declara severity",
+        engine=True,
     ),
     Mutation(
         "setunless-em-conjunto-fechado",
@@ -4163,30 +4671,35 @@ MUTATIONS: list[Mutation] = [
         lambda b: dataset(b[SPLIT]["contract"], "conta").update(
             {"rowSet": {"from": "contas.yaml", "key": "numero"}}),
         "escreve campos de 'conta', um conjunto fechado",
+        engine=True,
     ),
     Mutation(
         "setunless-nao-mapeamento",
         "setUnless é um mapeamento com set e anyOf",
         lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite")["transform"].update({"setUnless": ["saldo"]}),
         "setUnless é ['saldo']; setUnless é um mapeamento com set",
+        engine=True,
     ),
     Mutation(
         "setunless-chave-desconhecida",
         "allOf não é da gramática: uma linha é poupada quando QUALQUER condição vale",
         lambda b: set_unless(b).update({"allOf": []}),
         "setUnless declara ['allOf']; setUnless é set e anyOf",
+        engine=True,
     ),
     Mutation(
         "setunless-sem-condicao",
         "uma regra sem condição escreveria os campos em toda linha",
         lambda b: set_unless(b)["anyOf"].clear(),
         "setUnless.anyOf não lista condição nenhuma; os campos são escritos",
+        engine=True,
     ),
     Mutation(
         "setunless-anyof-nao-lista",
         "anyOf é a lista das condições",
         lambda b: set_unless(b).update({"anyOf": {"field": {"name": "encerramento", "present": True}}}),
         "anyOf lista as condições que poupam uma linha",
+        engine=True,
     ),
     Mutation(
         "setunless-has-rows",
@@ -4194,54 +4707,63 @@ MUTATIONS: list[Mutation] = [
         lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"appliesTo": "pessoa"})
         or set_unless(b).update({"set": {"nome": "x"}, "anyOf": [{"hasRows": "conta"}]}),
         "setUnless.anyOf[0] é hasRows, que lê linhas que uma regra seguinte ainda pode descartar",
+        engine=True,
     ),
     Mutation(
         "setunless-condicao-de-keep",
         "as condições são conferidas como as de keepWhen",
         lambda b: set_unless(b)["anyOf"][0]["parameter"].update({"name": "competencia"}),
         "setUnless.anyOf[0].parameter nomeia o parâmetro 'competencia', que o contrato não declara",
+        engine=True,
     ),
     Mutation(
         "setunless-condicao-le-campo-desconhecido",
         "um campo que o conjunto não declara nunca está escrito",
         lambda b: set_unless(b)["anyOf"][1]["field"].update({"name": "fechamento"}),
         "regra 'saldo-sem-limite' lê o campo 'fechamento', que 'conta' não declara",
+        engine=True,
     ),
     Mutation(
         "setunless-sem-set",
         "uma regra que não escreve campo nenhum não faz nada",
         lambda b: set_unless(b).pop("set"),
         "setUnless.set não escreve campo nenhum",
+        engine=True,
     ),
     Mutation(
         "setunless-set-vazio",
         "um set vazio é o mesmo que nenhum",
         lambda b: set_unless(b).update({"set": {}}),
         "setUnless.set não escreve campo nenhum",
+        engine=True,
     ),
     Mutation(
         "setunless-set-nao-mapeamento",
         "set liga cada campo ao seu valor",
         lambda b: set_unless(b).update({"set": ["saldo"]}),
         "setUnless.set é ['saldo']; set é um mapeamento de cada campo ao valor",
+        engine=True,
     ),
     Mutation(
         "setunless-valor-ausente",
         "um campo sem valor não diz o que escrever; o branco se escreve \"\"",
         lambda b: set_unless(b)["set"].update({"saldo": None}),
         "setUnless.set.saldo não escreve valor",
+        engine=True,
     ),
     Mutation(
         "setunless-valor-nao-escalar",
         "um valor é um texto, não uma lista",
         lambda b: set_unless(b)["set"].update({"saldo": ["0"]}),
         "setUnless.set.saldo não é um valor só",
+        engine=True,
     ),
     Mutation(
         "setunless-campo-desconhecido",
         "um campo que o conjunto não declara não vai a lugar nenhum",
         lambda b: set_unless(b)["set"].update({"saldoFinal": "0"}),
         "escreve 'conta.saldoFinal', um campo que o conjunto não declara",
+        engine=True,
     ),
     Mutation(
         "setunless-campo-gerado",
@@ -4250,6 +4772,7 @@ MUTATIONS: list[Mutation] = [
         or set_unless(b).update({"set": {"eventId": "0"},
                                   "anyOf": [{"parameter": {"name": "mes", "part": "month", "in": ["12"]}}]}),
         "escreve 'pessoa.eventId', que o motor gera depois das transformações",
+        engine=True,
     ),
     Mutation(
         "setunless-campo-derivado",
@@ -4259,36 +4782,42 @@ MUTATIONS: list[Mutation] = [
              "description": "Raiz do número."})
         or set_unless(b)["set"].update({"raiz": "000"}),
         "escreve 'conta.raiz', que o motor corta de 'numero'",
+        engine=True,
     ),
     Mutation(
         "setunless-campo-do-grao",
         "um valor só em muitas linhas faria das linhas que o grão distingue uma linha só",
         lambda b: set_unless(b)["set"].update({"numero": "0"}),
         "escreve 'conta.numero', um campo do grão do conjunto",
+        engine=True,
     ),
     Mutation(
         "setunless-obrigatorio-em-branco",
         "um campo obrigatório nunca é escrito em branco",
         lambda b: set_unless(b)["set"].update({"saldo": ""}),
         "escreve 'conta.saldo' em branco, e o campo é obrigatório",
+        engine=True,
     ),
     Mutation(
         "setunless-valor-fora-do-tipo",
         "um decimal escreve um número",
         lambda b: set_unless(b)["set"].update({"saldo": "zero"}),
         "escreve 'zero', que o campo 'conta.saldo' recusa: é decimal",
+        engine=True,
     ),
     Mutation(
         "setunless-valor-fora-do-domain",
         "o domain do campo recusaria o valor em toda linha escrita",
         lambda b: set_unless(b)["set"].update({"tipoTitular": "3"}),
         "escreve '3', que o campo 'conta.tipoTitular' recusa: permite só",
+        engine=True,
     ),
     Mutation(
         "setunless-valor-fora-do-formato",
         "o format.pattern recusaria o texto escrito em toda linha",
         lambda b: set_unless(b)["set"].update({"saldo": "12345678901234567890"}),
         "que o campo 'conta.saldo' recusa: o format.pattern",
+        engine=True,
     ),
 ]
 
@@ -4317,6 +4846,8 @@ _NOT_CONTRACT_KEYS = {
     "byPrefix", "sha256",
     # a grafia antiga do parâmetro múltiplo: lida só para ser recusada, nomeando `multiple`
     "list",
+    # o calendário de dias úteis que o contrato anuncia (metadata.sourceOfTruth.calendar)
+    "covers", "until",
     # tools/release-guard-exemptions.yaml — as isenções da guarda de versão (ReleasedVersions)
     "exemptions", "tags", "contentSha256",
 }
@@ -4865,6 +5396,20 @@ class ValidatorSuite(unittest.TestCase):
                     f"{mutation.ident}: reprovou, mas sem nomear o problema.\n"
                     f"esperado conter: {mutation.expect!r}\nsaiu:\n{out}")
 
+    def test_every_catalog_only_mutation_says_why(self) -> None:
+        """Uma regra só do catálogo diz por que o motor não a recusa; as outras não dizem nada.
+
+        É o que test_engine_parity.py lista ao lado do que o motor fez de cada uma. Uma
+        marca sem motivo seria uma divergência com o motor que ninguém sabe justificar.
+        """
+        for mutation in MUTATIONS:
+            with self.subTest(mutation=mutation.ident):
+                self.assertIn(mutation.engine, (True, False, None))
+                if mutation.engine is False:
+                    self.assertTrue(mutation.catalog_only.strip(), "engine=False sem catalog_only")
+                else:
+                    self.assertFalse(mutation.catalog_only, "catalog_only numa mutação que o motor recusa")
+
     def test_no_shape_of_any_value_makes_the_tool_crash(self) -> None:
         """VARREDURA: troca cada valor do contrato por formas erradas e exige que
         nenhuma estoure.
@@ -4929,6 +5474,58 @@ class ValidatorSuite(unittest.TestCase):
         self.assertEqual(
             [], crashes,
             "a ferramenta ESTOUROU em vez de reprovar para estes valores:\n  "
+            + "\n  ".join(crashes))
+
+    def test_no_shape_of_any_binding_value_makes_the_tool_crash(self) -> None:
+        """VARREDURA do binding: a mesma propriedade da varredura do contrato, no outro arquivo.
+
+        Cada valor de cada binding de fixture é trocado por cada forma errada, e a leitura
+        do binding tem de reprovar em vez de estourar. Roda só check_binding_example, a
+        porta por onde o binding entra, sobre o documento mutado: o validador inteiro por
+        combinação levava minutos, e a suíte que ninguém espera é a que ninguém roda.
+        """
+        shapes = {
+            "lista": ["x"],
+            "texto": "x",
+            "inteiro": 7,
+            "mapa": {"k": "v"},
+            "nulo": None,
+            "lista vazia": [],
+        }
+
+        crashes: list[str] = []
+        root = self._write(fixtures.bundle())
+        previous = validate.ROOT
+        validate.ROOT = root
+
+        try:
+            for doc in fixtures.DOCS:
+                contract = fixtures.bundle()[doc]["contract"]
+                example = root / doc / "binding.example.yaml"
+
+                for path in sorted(_value_paths(fixtures.bundle()[doc]["binding"])):
+                    for name, shape in shapes.items():
+                        data = fixtures.bundle()
+                        if not _set_at(data[doc]["binding"], path, copy.deepcopy(shape)):
+                            continue
+                        example.write_text(yaml.safe_dump(data[doc]["binding"], sort_keys=False,
+                                                          allow_unicode=True), encoding="utf-8")
+                        try:
+                            with contextlib.redirect_stdout(io.StringIO()):
+                                validate.check_binding_example(root / doc, contract)
+                        except Exception as exc:  # noqa: BLE001 — apanhar QUALQUER estouro é o objetivo
+                            crashes.append(f"{doc} :: {path} = {name} -> {type(exc).__name__}: {exc}")
+
+                example.write_text(yaml.safe_dump(fixtures.bundle()[doc]["binding"], sort_keys=False,
+                                                  allow_unicode=True), encoding="utf-8")
+        finally:
+            validate.ROOT = previous
+            validate.FAILURES.clear()
+            validate.WARNINGS.clear()
+
+        self.assertEqual(
+            [], crashes,
+            "a ferramenta ESTOUROU em vez de reprovar para estes valores do binding:\n  "
             + "\n  ".join(crashes))
 
     def test_fixtures_exercise_every_contract_construct_the_tool_reads(self) -> None:

@@ -658,6 +658,17 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     binding = load(example)
     if binding is None:
         return
+    if not isinstance(binding, dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: binding.example não é um mapeamento")
+        return
+
+    # A forma de `datasets` antes de qualquer leitor: um mapa do nome do conjunto ao
+    # mapeamento dele. Normalizada aqui, para os leitores abaixo não estourarem.
+    if binding.get("datasets") is not None and not isinstance(binding.get("datasets"), dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: `datasets` do binding é {binding.get('datasets')!r}; "
+             f"é um mapa do nome de cada conjunto ao mapeamento dele")
+    if not isinstance(binding.get("datasets"), dict):
+        binding["datasets"] = {}
 
     if binding.get("contract") != contract.get("metadata", {}).get("id"):
         fail(
@@ -668,6 +679,8 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     multiple = multiple_parameters(contract)
 
     check_binding_queries(doc_dir, binding)
+    _check_query_joins(doc_dir, binding)
+    _check_unexecuted_constructs(doc_dir, binding)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
@@ -679,7 +692,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
         _check_partitioned_reads(doc_dir, contract, binding)
     raw_rows = _raw_rows(example)
 
-    queries = {q.get("name") for q in query_list(binding)}
+    queries = {q.get("name") for q in query_list(binding) if isinstance(q.get("name"), str)}
     declared, _ = declared_names(contract)
     bound = binding.get("datasets", {})
 
@@ -704,7 +717,11 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     # de manual pendente fechou, uma camada abaixo: o campo saía de `blocking` e o
     # arquivo seguia sem o dado obrigatório.
     overrides: set[str] = set()
-    for i, override in enumerate(binding.get("manualOverrides") or []):
+    raw_overrides = binding.get("manualOverrides") or []
+    if not isinstance(raw_overrides, list):
+        fail(f"{doc_dir.relative_to(ROOT)}: `manualOverrides` não é uma lista")
+        raw_overrides = []
+    for i, override in enumerate(raw_overrides):
         if not isinstance(override, dict):
             fail(f"{doc_dir.relative_to(ROOT)}: manualOverrides[{i}] não é um mapa")
             continue
@@ -757,6 +774,10 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
         if entry is None:
             fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o conjunto '{dataset}'")
             continue
+        if not isinstance(entry, dict):
+            fail(f"{doc_dir.relative_to(ROOT)}: o conjunto '{dataset}' do binding é {entry!r}; "
+                 f"é um mapa de onde vêm as linhas e os campos")
+            continue
 
         # `emptyReason`: o conjunto não tem linha, de propósito, e o texto diz por
         # quê — o NIF no exterior de uma declarante que não o tem. Só num conjunto
@@ -800,7 +821,12 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 f"'{source}', que não está declarada em queries"
             )
 
-        resolved = entry.get("fields", {})
+        resolved = entry.get("fields")
+        if resolved is not None and not isinstance(resolved, dict):
+            fail(f"{doc_dir.relative_to(ROOT)}: os `fields` do conjunto '{dataset}' são {resolved!r}; "
+                 f"são um mapa de cada campo à origem dele")
+        if not isinstance(resolved, dict):
+            resolved = {}
         derived = derived_fields(contract)
         generated = generated_fields(contract)
         for field in sorted(fields):
@@ -838,6 +864,11 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
 
             valid = {"query", "constant", "parameter", "manual", "rowSet"}
 
+            if not isinstance(spec, dict):
+                fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é {spec!r}; a origem de um campo é um "
+                     f"mapa com `from` (ou `byRowClass`)")
+                continue
+
             # byRowClass: um campo cuja origem depende da CLASSE da linha (no 4111, o
             # saldoDia vem da consulta para estoque e é manual para fluxo). Cada caso
             # é uma origem própria, e todo caso precisa declarar `when` e um `from`
@@ -848,9 +879,13 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 if not cases:
                     fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass está vazio")
                 for i, case in enumerate(cases):
+                    if not isinstance(case, dict):
+                        fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] é {case!r}; "
+                             f"um caso é um mapa com `when` e `from`")
+                        continue
                     if not case.get("when"):
                         fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] sem `when`")
-                    if case.get("from") not in valid:
+                    if not (isinstance(case.get("from"), str) and case.get("from") in valid):
                         fail(
                             f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
                             f"resolve por {case.get('from')!r}; use {', '.join(sorted(valid))}"
@@ -890,7 +925,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
             # rowSet: o valor da linha vem do conjunto fechado que o catálogo
             # declara (contas.yaml), não da consulta — é a origem própria de um
             # documento cujo conjunto de linhas é do catálogo e não do cliente.
-            if how not in valid:
+            if not (isinstance(how, str) and how in valid):
                 fail(
                     f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} resolve por "
                     f"{how!r}; use query, constant, parameter, manual, rowSet ou byRowClass"
@@ -1505,148 +1540,20 @@ def _verdict_on_pending(doc_dir: Path, generatable, declared_incomplete, overrid
         )
 
 
-CONDITION_OPS = {"equals", "in", "notIn", "is"}
-
-
-# O que cada construção que aponta para outro lugar TEM de nomear. `via` é opcional
-# em toda condição e por isso não está aqui.
-REFERENCE_MEMBERS = {
-    "refersTo": ("dataset", "field"),
-    "equalsSumOf": ("dataset", "field"),
-    "requiredWhen": ("field",),
-    "forbiddenWhen": ("field",),
-}
-
-
-def reference_at(doc_dir: Path, where: str, field: dict, key: str) -> dict | None:
-    """Lê uma construção que aponta para outro lugar: refersTo, equalsSumOf, uma
-    condição.
-
-    Todas são mapeamentos e todas eram lidas com `.get()` direto. Ausente responde
-    None, que é "não declarou"; presente e malformado é RECUSA, porque o curador
-    escreveu a construção e engoli-la é a seção sumir do arquivo sem nada acusar.
-    """
-    declared = optional_at(f"{doc_dir.relative_to(ROOT)}: {where}", field, key)
-    if declared is None:
-        return None
-
-    at = f"{doc_dir.relative_to(ROOT)}: {where}.{key}"
-
-    reference = mapping_at(at, declared, f"{key} é um mapeamento")
-    if reference is None:
-        return None
-
-    # O MIOLO também, e aqui e não em cada uso: `dataset`, `field` e `via` são
-    # nomes, e cada um vira busca em conjunto ou chave de dicionário logo adiante.
-    # Conferir no uso seria a mesma conferência escrita seis vezes.
-    #
-    # Os OBRIGATÓRIOS são exigidos, e não apenas conferidos quando presentes. Um
-    # `refersTo: {}` respondia mapeamento vazio, que é falso em Python, e o chamador
-    # lia isso como "não declarou" e pulava a conferência inteira — o curador escreveu
-    # a integridade referencial e ela não valia para nada.
-    for inner in REFERENCE_MEMBERS[key]:
-        if required_text(f"{at}.{inner}", reference.get(inner),
-                         "aponta para um nome, escrito como texto") is None:
-            return None
-
-    for inner in ("via",):
-        if inner in reference and required_text(f"{at}.{inner}", reference.get(inner),
-                                                "aponta para um nome, escrito como texto") is None:
-            return None
-
-    return reference
-
-
 def check_structure(doc_dir: Path, contract: dict) -> None:
-    """As construções estruturais do contrato apontam para coisas que existem.
+    """Todo `childOf` pende de um conjunto que existe.
 
-    Cada uma nasceu de uma exigência real e cada referência quebrada tem um modo de
-    falha silencioso próprio: um childOf para pai errado é uma seção que o render
-    nunca popula; um refersTo para campo inexistente é integridade referencial que
-    ninguém confere; um equalsSumOf órfão é uma reconciliação que diz sempre sim; e
-    um requiredWhen sobre campo fantasma é uma condicional que nunca dispara — o
-    campo vira opcional de fato num arquivo em que era obrigatório.
+    Um childOf para pai errado é uma seção que o render nunca popula. As outras
+    construções que apontavam para outro lugar (`refersTo`, `equalsSumOf`,
+    `requiredWhen`, `forbiddenWhen` num campo) saíram daqui: o motor recusa o campo
+    que as declara (readField), e _check_field_shape também.
     """
     datasets, _ = declared_names(contract)
-    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
 
     for ds in datasets_of(contract):
-        name = ds["name"]
-
         parent = child_parent(ds)
         if parent is not None and parent not in datasets:
-            fail(f"{doc_dir.relative_to(ROOT)}: {name} é childOf de '{parent}', que não existe")
-
-        for field in fields_of(ds):
-            fname = field["name"]
-
-            ref = reference_at(doc_dir, f"{name}.{fname}", field, "refersTo")
-            if ref:
-                target = ref.get("dataset")
-                if target not in datasets:
-                    fail(f"{doc_dir.relative_to(ROOT)}: {name}.{fname} refersTo conjunto '{target}', que não existe")
-                elif ref.get("field") not in datasets[target]:
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {name}.{fname} refersTo "
-                        f"{target}.{ref.get('field')}, campo que não existe"
-                    )
-
-            sum_of = reference_at(doc_dir, f"{name}.{fname}", field, "equalsSumOf")
-            if sum_of:
-                target = sum_of.get("dataset")
-                target_ds = by_name.get(target)
-                if target_ds is None:
-                    fail(f"{doc_dir.relative_to(ROOT)}: {name}.{fname} equalsSumOf conjunto '{target}', que não existe")
-                else:
-                    if child_parent(target_ds) != name:
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} equalsSumOf "
-                            f"'{target}', que não é childOf de {name} — uma soma de "
-                            f"não-filhos reconcilia coisa nenhuma"
-                        )
-                    if sum_of.get("field") not in datasets.get(target, set()):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} equalsSumOf "
-                            f"{target}.{sum_of.get('field')}, campo que não existe"
-                        )
-
-            for kind in ("requiredWhen", "forbiddenWhen"):
-                cond = reference_at(doc_dir, f"{name}.{fname}", field, kind)
-                if not cond:
-                    continue
-
-                ops = set(cond) & CONDITION_OPS
-                if len(ops) != 1:
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} precisa de "
-                        f"exatamente uma condição dentre {sorted(CONDITION_OPS)}"
-                    )
-
-                via = cond.get("via")
-                if via is not None:
-                    via_field = next((f for f in fields_of(ds) if f["name"] == via), None)
-                    # Pela mesma porta que as outras duas leituras de refersTo. Esta
-                    # ficou de fora quando a porta foi criada, e a varredura não a
-                    # denunciou porque fixture nenhuma usava `via` — o ramo inteiro
-                    # nunca era executado por ela. A cobertura da varredura é a
-                    # cobertura das fixturas.
-                    ref = reference_at(doc_dir, f"{name}.{via}", via_field or {}, "refersTo")
-                    if ref is None:
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} usa "
-                            f"via '{via}', que não é um campo com refersTo deste conjunto"
-                        )
-                    elif cond.get("field") not in datasets.get(ref.get("dataset"), set()):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} via "
-                            f"{via} aponta para {ref.get('dataset')}.{cond.get('field')}, "
-                            f"campo que não existe"
-                        )
-                elif cond.get("field") not in datasets[name]:
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} condiciona "
-                        f"em '{cond.get('field')}', campo que este conjunto não declara"
-                    )
+            fail(f"{doc_dir.relative_to(ROOT)}: {ds['name']} é childOf de '{parent}', que não existe")
 
 
 REMOVED_QUERY_KEYS = {
@@ -1678,7 +1585,8 @@ def _check_removed_grammar(doc_dir: Path, qname: str, query: dict) -> None:
         if key in aggregate or key in query:
             fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' usa `{key}`, que o motor não tem mais; {instead}")
 
-    for measure in aggregate.get("measures") or []:
+    measures = aggregate.get("measures")
+    for measure in measures if isinstance(measures, list) else []:
         if not isinstance(measure, dict):
             continue
         for key, instead in REMOVED_MEASURE_KEYS.items():
@@ -1817,6 +1725,7 @@ def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:
     de anyOf e allOf.
     """
     spans = span_parameters(contract)
+    calendar = source_of_truth(contract, "calendar")
 
     def walk(qname: str, conditions: object) -> None:
         if not isinstance(conditions, list):
@@ -1828,7 +1737,17 @@ def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:
             walk(qname, condition.get("allOf"))
             values = condition.get("values")
             for value in values if isinstance(values, list) else []:
-                if not isinstance(value, dict) or not value.get("at"):
+                if not isinstance(value, dict):
+                    continue
+                # espelha refuseUnresolvableIn: o corte por dia útil lê o calendário que o
+                # contrato publica, e sem ele não há dia útil a cortar.
+                if value.get("calendar") == "business" and calendar is None:
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}' "
+                        f"corta o parâmetro '{value.get('parameter')}' por dias úteis, e o contrato não "
+                        f"publica calendário (metadata.sourceOfTruth.calendar)"
+                    )
+                if not value.get("at"):
                     continue
                 name = value.get("parameter")
                 span = spans.get(name) if isinstance(name, str) else None
@@ -2001,8 +1920,11 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
             continue
         if not query.get("name"):
             fail(f"{doc_dir.relative_to(ROOT)}: consulta #{index + 1} não declara name")
+        elif not isinstance(query.get("name"), str):
+            fail(f"{doc_dir.relative_to(ROOT)}: consulta #{index + 1} tem name {query.get('name')!r}; "
+                 f"o nome de uma consulta é texto")
 
-    names = [q["name"] for q in query_list(binding) if q.get("name")]
+    names = [q["name"] for q in query_list(binding) if isinstance(q.get("name"), str) and q.get("name")]
 
     for duplicate in {n for n in names if names.count(n) > 1}:
         fail(f"{doc_dir.relative_to(ROOT)}: consulta '{duplicate}' declarada duas vezes")
@@ -2013,7 +1935,7 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
     # esconderia um binding quebrado atrás de uma conferência que se cala. Uma
     # varredura só, FORA do laço: dentro dele o mapa era reconstruído por consulta e
     # um ciclo de k consultas saía reportado k vezes, uma por rotação da cadeia.
-    by_name = {q["name"]: q for q in query_list(binding) if q.get("name")}
+    by_name = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str) and q.get("name")}
     reported: set[frozenset[str]] = set()
 
     for start in by_name:
@@ -2033,6 +1955,8 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
 
             chain.append(cursor)
             cursor = by_name[cursor].get("from")
+            if not isinstance(cursor, str):
+                break
 
     # Este laço lê a lista CRUA de propósito: query_list() já exclui a consulta com
     # join malformado, e quem tem de DENUNCIAR essa forma não pode recebê-la
@@ -2044,7 +1968,9 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
         qname = query.get("name", "<sem nome>")
 
         base = query.get("from")
-        if base is not None and base not in known:
+        if base is not None and not isinstance(base, str):
+            fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' compõe sobre {base!r}, que não é um nome")
+        elif base is not None and base not in known:
             fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' compõe sobre '{base}', que não existe")
 
         # Toda consulta precisa de ANCORAGEM: ou uma fonte de dados própria, ou outra
@@ -2062,6 +1988,12 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
                 f"{doc_dir.relative_to(ROOT)}: a agregação de '{qname}' não é um mapa: "
                 f"{aggregate!r}"
             )
+
+        # espelha readSelect: o resultado de uma consulta que agrega são os grupos e as medidas,
+        # e um select ao lado seria uma segunda resposta à mesma pergunta.
+        if query.get("select") is not None and aggregate is not None:
+            fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' declara select e agrega; o que ela "
+                 f"entrega são os grupos e as medidas, e nada além")
 
         _check_removed_grammar(doc_dir, qname, query)
         _check_computes(doc_dir, qname, query)
@@ -2084,6 +2016,9 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
                 continue
 
             target_query = join.get("query")
+            if target_query is not None and not isinstance(target_query, str):
+                fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' junta com {target_query!r}, que não é um nome")
+                continue
             if target_query is not None and target_query not in known:
                 fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' junta com '{target_query}', que não existe")
 
@@ -2269,9 +2204,9 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
             continue
 
         name = ds["name"]
-        entry = bound.get(name)
-        if entry is None:
-            continue
+        entry = bound.get(name) if isinstance(bound, dict) else None
+        if not isinstance(entry, dict):
+            continue  # a forma do conjunto é recusada em check_binding_example
 
         parent_match = entry.get("parentMatch")
         # Como no motor: só um filho que LÊ consulta precisa dizer com que coluna se
@@ -2288,12 +2223,183 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
             )
             continue
 
+        if not isinstance(parent_match, dict):
+            fail(f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch é {parent_match!r}; é um mapa de cada "
+                 f"chave do pai à coluna que a carrega")
+            continue
+
         for parent_field in parent_match:
             if parent_field not in declared.get(parent, set()):
                 fail(
                     f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch aninha por "
                     f"'{parent_field}', que o conjunto pai {parent} não declara"
                 )
+
+        # espelha o laço sobre parent.Grain.Keys em plan.go (checkParentMatch): a linha do pai é
+        # identificada pelo grão INTEIRO, e um pareamento que omite uma chave pendura as linhas
+        # filhas num pai que ninguém escolheu.
+        parent_ds = next((d for d in datasets_of(contract) if d.get("name") == parent), None)
+        grain = parent_ds.get("grain") if isinstance(parent_ds, dict) else None
+        if isinstance(parent_match, dict) and isinstance(grain, list):
+            for key in grain:
+                if isinstance(key, str) and not parent_match.get(key):
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch não diz que coluna carrega "
+                        f"'{key}', e uma linha de {parent} é identificada por {', '.join(map(str, grain))}, "
+                        f"todas; um pareamento sem uma das chaves pendura as linhas num pai que ninguém escolheu"
+                    )
+
+
+def _check_query_joins(doc_dir: Path, binding: dict) -> None:
+    """Um junte de consulta lê o que os dois lados entregam, e nenhum nome sai dos dois.
+
+    espelha refuseUnjoinableQueries e claimBroughtNames: a consulta que junta tem de
+    saber o que as suas linhas carregam (seleciona, agrupa, ou compõe sobre uma que o
+    faz), a parceira também, e um nome que a parceira traz e a consulta já entrega,
+    sem ser o par do junte, seria lido do lado errado.
+    """
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+
+    for qname, query in queries.items():
+        joins = [j for j in query.get("join") or [] if isinstance(j, dict) and isinstance(j.get("query"), str)] \
+            if isinstance(query.get("join"), list) else []
+        if not joins:
+            continue
+        at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'.join"
+
+        base = query.get("from")
+        if base is None:
+            own = own_columns(query, queries)
+        else:
+            own = _readable_columns(base, queries) if isinstance(base, str) else None
+            if own is not None:
+                own = own | (_as_names(query.get("compute")) or set()) | (_as_names(query.get("derive")) or set())
+        if own is None:
+            if base is not None:
+                fail(f"{at} junta uma consulta, e o que a consulta sobre a qual ela compõe entrega não é "
+                     f"conhecido; acrescente um select a '{base}'")
+            else:
+                fail(f"{at} junta uma consulta mas nem seleciona nem agrupa, então o que ela entrega não é "
+                     f"conhecido; acrescente um select a '{qname}'")
+            continue
+
+        # O que o motor devolve com ou sem select: as colunas dos juntes de tabela e os computes.
+        engine_names = set(own) | (_as_names(query.get("compute")) or set())
+        for join in query.get("join"):
+            if isinstance(join, dict) and isinstance(join.get("columns"), dict):
+                engine_names |= {c for c in join["columns"] if isinstance(c, str)}
+
+        brought: dict[str, str] = {}
+        for join in joins:
+            partner = join["query"]
+            if partner == qname or partner not in queries:
+                continue  # o auto-junte e a parceira inexistente já são recusados em check_binding_queries
+            theirs = _readable_columns(partner, queries)
+            if theirs is None:
+                fail(f"{at} traz '{partner}', que nem seleciona nem agrupa, então o que ela traz não é "
+                     "conhecido; acrescente um select a ela")
+                continue
+            match = join.get("match") if isinstance(join.get("match"), dict) else {}
+            for name in sorted(theirs):
+                if name in brought:
+                    fail(f"{at} traz '{name}' de '{brought[name]}' e de '{partner}'; um nome, um valor")
+                    continue
+                brought[name] = partner
+                if name in engine_names and match.get(name) != name:
+                    fail(f"{at} traz '{name}' de '{partner}', que '{qname}' também entrega; um nome, um valor")
+
+
+def _queries_read_by_sets(binding: dict) -> set[str]:
+    """Toda consulta cujas linhas algum conjunto usa (espelha queriesReadBySets).
+
+    A de cada fonte e as que os campos leem; depois, pelas que essas leem, toda consulta
+    sobre a qual uma compõe, que junta, que abre um total corrido, que a estreita, ou
+    de cujos valores um filtro lê, a qualquer profundidade.
+    """
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    bound = binding.get("datasets")
+    pending: list[str] = []
+    read: set[str] = set()
+
+    def mark(name: object) -> None:
+        if isinstance(name, str) and name and name not in read:
+            read.add(name)
+            pending.append(name)
+
+    for entry in bound.values() if isinstance(bound, dict) else []:
+        for source in _sources(entry):
+            mark(_source_query(source))
+            fields = source.get("fields")
+            for spec in fields.values() if isinstance(fields, dict) else []:
+                if not isinstance(spec, dict):
+                    continue
+                classes = spec.get("byRowClass")
+                for item in [spec] + (classes if isinstance(classes, list) else []):
+                    if isinstance(item, dict) and item.get("from") == "query":
+                        mark(item.get("query"))
+
+    def upstreams(conditions: object) -> None:
+        for condition in conditions if isinstance(conditions, list) else []:
+            if not isinstance(condition, dict):
+                continue
+            upstreams(condition.get("anyOf"))
+            upstreams(condition.get("allOf"))
+            values = condition.get("values")
+            for value in values if isinstance(values, list) else []:
+                if isinstance(value, dict) and "query" in value:
+                    mark(value.get("query"))
+
+    while pending:
+        query = queries.get(pending.pop())
+        if query is None:
+            continue
+        mark(query.get("from"))
+        for join in query.get("join") if isinstance(query.get("join"), list) else []:
+            if isinstance(join, dict):
+                mark(join.get("query"))
+        aggregate = _aggregation(query)
+        running = aggregate.get("running") if aggregate else None
+        for total in running if isinstance(running, list) else []:
+            opening = total.get("opening") if isinstance(total, dict) else None
+            if isinstance(opening, dict):
+                mark(opening.get("query"))
+        narrow = query.get("narrowBy")
+        if isinstance(narrow, dict):
+            mark(narrow.get("query"))
+        upstreams(query.get("filters"))
+
+    return read
+
+
+def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
+    """Um binding de referência usa só o que o motor executa (espelha unsupportedIn).
+
+    O motor carrega e guarda o que ainda não executa, e o diz no plano; numa consulta
+    que um conjunto lê, a geração para nele. O binding de referência é o que o cliente
+    copia, então ele não pode ensinar o que não roda: o motor de conformidade o recusa.
+    Uma consulta que nenhum conjunto lê não é extraída, e o que só ela usa não para nada.
+    """
+    read = _queries_read_by_sets(binding)
+
+    for query in query_list(binding):
+        qname = query.get("name")
+        if not isinstance(qname, str) or qname not in read:
+            continue
+        at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+        if query.get("having"):
+            fail(f"{at} declara having, e o motor ainda não executa a redução depois da agregação; "
+                 "um conjunto lê esta consulta, e a geração pararia nela")
+        filters = query.get("filters")
+        if isinstance(filters, list) and any(
+                isinstance(c, dict) and ("anyOf" in c or "allOf" in c) for c in filters):
+            fail(f"{at} combina condições num filtro (anyOf/allOf), e o motor ainda não executa um filtro "
+                 "combinado; escreva cada condição à parte")
+        if query.get("from") is not None:
+            joins = query.get("join") if isinstance(query.get("join"), list) else []
+            if any(isinstance(j, dict) and j.get("table") for j in joins) or query.get("select"):
+                fail(f"{at} compõe sobre '{query.get('from')}' e junta uma tabela ou seleciona; uma composição "
+                     "lê as linhas de outra consulta, não tem tabela a juntar, e o select sobre elas o motor "
+                     "ainda não executa")
 
 
 def _aggregation(query: object) -> dict | None:
@@ -2363,10 +2469,12 @@ def _check_measure_fns(doc_dir: Path, qname: str, query: dict) -> None:
     """
     aggregate = _aggregation(query)
     measures = aggregate.get("measures") if aggregate else None
+    where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+    if measures is not None and not isinstance(measures, list):
+        fail(f"{where}: as medidas são {measures!r}; aggregate.measures é a lista das medidas")
     if not isinstance(measures, list):
         return
 
-    where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
     seen: set[str] = set()
     for index, measure in enumerate(measures):
         if not isinstance(measure, dict):
@@ -3192,13 +3300,13 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
     # Mesma guarda de forma de check_binding_queries: esta função lê as MESMAS
     # estruturas, e blindar um leitor e não o outro é o caminho gêmeo esquecido —
     # o padrão que mais me pegou neste validador.
-    queries = {q["name"]: q for q in query_list(binding) if q.get("name")}
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str) and q.get("name")}
 
     for name, query in queries.items():
         base_name = query.get("from")
         available = (
             produced_columns(queries[base_name], queries)
-            if base_name in queries
+            if isinstance(base_name, str) and base_name in queries
             else None
         )
 
@@ -3567,8 +3675,11 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
         for field in fields_of(ds):
             _check_field_shape(doc_dir, name, field)
         _check_derivations(doc_dir, name, ds)
+        _check_hierarchy(doc_dir, name, ds)
         _check_generated_set(doc_dir, name, ds, split_set_name(contract))
         _check_not_after(doc_dir, name, ds)
+
+    _check_calendar(doc_dir, contract)
 
     # Uma entrega é declarada por uma instituição: dois campos marcados poderiam
     # ser conferidos e ainda assim nomear duas.
@@ -3581,6 +3692,127 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
     if len(marked) > 1:
         fail(f"{doc_dir.relative_to(ROOT)}: identifiesInstitution em {', '.join(marked)}; "
              f"uma entrega é declarada por uma instituição, então um campo carrega a identidade dela")
+
+
+def _check_calendar(doc_dir: Path, contract: dict) -> None:
+    """O calendário que o contrato anuncia é um arquivo publicado, e é um calendário.
+
+    espelha Contract.CatalogFiles e LoadCalendar: o motor carrega o arquivo com o
+    contrato, e um que falta ou que não é calendário recusa o documento inteiro.
+    """
+    metadata = contract.get("metadata")
+    declared = metadata.get("sourceOfTruth") if isinstance(metadata, dict) else None
+    if not isinstance(declared, dict) or "calendar" not in declared:
+        return
+    at = f"{doc_dir.relative_to(ROOT)}: metadata.sourceOfTruth.calendar"
+    name = source_of_truth(contract, "calendar")
+    if name is None or "/" in name or name.startswith("."):
+        fail(f"{at} é {declared.get('calendar')!r}; é o nome do arquivo de calendário, na pasta do documento")
+        return
+    path = doc_dir / name
+    if not path.is_file():
+        fail(f"{at} cita {name}, que não existe na pasta do documento")
+        return
+    loaded = load(path)
+    if loaded is None:
+        return
+    if not isinstance(loaded, dict) or loaded.get("kind") != "BusinessCalendar":
+        kind = loaded.get("kind") if isinstance(loaded, dict) else loaded
+        fail(f"{at} cita {name}, que declara kind {kind!r}; um calendário é 'BusinessCalendar'")
+        return
+    covers = loaded.get("covers")
+    if not isinstance(covers, dict) or not all(
+            isinstance(covers.get(edge), str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", covers[edge])
+            for edge in ("from", "until")):
+        fail(f"{at} cita {name}, cujo covers é {covers!r}; um calendário diz os dias por que responde, "
+             "com from e until escritos AAAA-MM-DD")
+
+
+HIERARCHY_KEYS = {"levels", "checkDigit", "checkDigitWeights", "checkDigitModulus"}
+
+
+def _whole(value: object) -> int | None:
+    """Um número inteiro como o motor o lê (strconv.Atoi sobre o escalar); None se não é."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value):
+        return int(value)
+    return None
+
+
+def _check_hierarchy(doc_dir: Path, dataset: str, ds: dict) -> None:
+    """A hierarquia de um conjunto aberto descreve um código que o motor sabe soletrar.
+
+    espelha readHierarchy, Hierarchy.Validate e readOpenHierarchy: as larguras dos
+    níveis, o dígito verificador e, quando há dígito, os pesos que o calculam. Sem os
+    pesos as linhas de cima (as contas-mãe) seriam códigos que ninguém escreveu, e o
+    motor recusa o contrato na carga.
+    """
+    if "hierarchy" not in ds:
+        return
+    at = f"{doc_dir.relative_to(ROOT)}: {dataset}.hierarchy"
+    block = ds.get("hierarchy")
+    if not isinstance(block, dict):
+        fail(f"{at} é {block!r}; uma hierarquia é um mapeamento das larguras dos níveis e do dígito verificador")
+        return
+    for key in sorted(str(k) for k in block if k not in HIERARCHY_KEYS):
+        fail(f"{at} declara '{key}', que uma hierarquia não tem; ela declara {', '.join(sorted(HIERARCHY_KEYS))}")
+
+    levels = block.get("levels")
+    if not isinstance(levels, list) or not levels:
+        fail(f"{at}.levels é {levels!r}; é a lista da largura de cada nível, do mais externo ao mais interno")
+        return
+    widths = [_whole(level) for level in levels]
+    if any(width is None or width <= 0 for width in widths):
+        fail(f"{at}.levels é {levels!r}; cada nível tem ao menos uma posição, escrita como número inteiro")
+        return
+
+    check_digit = 0
+    if block.get("checkDigit") is not None:
+        check_digit = _whole(block.get("checkDigit"))
+        if check_digit is None or check_digit < 0:
+            fail(f"{at}.checkDigit é {block.get('checkDigit')!r}; é quantos caracteres finais não são posição, um inteiro de 0 para cima")
+            return
+
+    raw_weights = block.get("checkDigitWeights")
+    weights: list[int | None] = []
+    if raw_weights is not None:
+        if not isinstance(raw_weights, list):
+            fail(f"{at}.checkDigitWeights é {raw_weights!r}; é a lista de um peso por posição, do nível mais externo ao mais interno")
+            return
+        weights = [_whole(weight) for weight in raw_weights]
+        if any(weight is None for weight in weights):
+            fail(f"{at}.checkDigitWeights é {raw_weights!r}; cada peso é um número inteiro")
+            return
+
+    modulus = 10
+    if block.get("checkDigitModulus") is not None:
+        modulus = _whole(block.get("checkDigitModulus"))
+        if modulus is None:
+            fail(f"{at}.checkDigitModulus é {block.get('checkDigitModulus')!r}; o módulo é um número inteiro")
+            return
+
+    if weights:
+        positions = sum(widths)
+        if check_digit != 1:
+            fail(f"{at} declara checkDigitWeights para {check_digit} dígitos verificadores; a soma ponderada escreve exatamente um")
+        elif len(weights) != positions:
+            fail(f"{at} declara {len(weights)} checkDigitWeights para {positions} posições; é um peso por posição")
+        elif not 2 <= modulus <= 10:
+            fail(f"{at} declara checkDigitModulus {modulus}; o módulo fica entre 2 e 10, e o resto é um dígito só")
+
+    # readOpenHierarchy: a hierarquia de um conjunto aberto.
+    if "rowSet" in ds:
+        fail(f"{at} está ao lado de um rowSet; um conjunto fechado declara a hierarquia no rowSet, cujas linhas ela descreve")
+    grain = ds.get("grain")
+    keys = len(grain) if isinstance(grain, list) else 0
+    if "rowSet" not in ds and keys != 1:
+        fail(f"{at} precisa de um grão de exatamente uma chave, o código que ela descreve, e o grão deste conjunto tem {keys}")
+    if check_digit > 0 and not weights:
+        fail(f"{at} tem dígito verificador e nenhum checkDigitWeights; as linhas de cima seriam códigos que "
+             "ninguém escreveu, e o motor tem de soletrá-los")
 
 
 def _check_derivations(doc_dir: Path, dataset: str, ds: dict) -> None:
@@ -3667,8 +3899,24 @@ def _check_not_after(doc_dir: Path, dataset: str, ds: dict) -> None:
             fail(f"{where} compara '{name}' com '{other}'; os dois são datas")
 
 
+# O bloco de um campo é fechado (espelha readField, pkg/reporter/contract/load.go).
+FIELD_KEYS = {"name", "type", "required", "length", "pattern", "format", "domain", "normalize",
+              "checkDigit", "prefixOf", "notAfter", "identifiesInstitution", "generate",
+              "description", "means", "expects"}
+# Da gramática e ainda não executados num campo: o motor recusa o campo que os declara.
+NOT_EXECUTED_FIELD_KEYS = {"refersTo", "equalsSumOf", "requiredWhen", "forbiddenWhen"}
+
+
 def _check_field_shape(doc_dir: Path, dataset: str, field: dict) -> None:
     where = f"{doc_dir.relative_to(ROOT)}: {dataset}.{field.get('name', '<sem nome>')}"
+
+    # espelha readField (RefuseUnknownKeys): uma chave que o motor não lê é recusada na
+    # carga, e aceitá-la aqui era um contrato que passava no CI e parava na instalação.
+    for key in sorted((str(k) for k in field if k not in FIELD_KEYS), key=str):
+        why = (" — é da gramática, e o motor ainda não a executa num campo"
+               if key in NOT_EXECUTED_FIELD_KEYS else "")
+        fail(f"{where} declara '{key}', que um campo não tem{why}; um campo declara "
+             f"{', '.join(sorted(FIELD_KEYS))}")
 
     ftype = required_text(f"{where} type", field.get("type"),
                           f"o tipo de um campo é uma palavra: {sorted(FIELD_TYPES)}")

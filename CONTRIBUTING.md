@@ -564,6 +564,25 @@ Ao acrescentar uma construção ao formato, ela nasce com três coisas:
 3. a **forma do valor** conferida antes do uso — YAML malformado deve reprovar, nunca
    estourar a ferramenta.
 
+### A prova pelo motor
+
+O validador é a segunda leitura da gramática; a primeira é o motor do Reporter.
+`tools/test_engine_parity.py` roda o teste de conformidade do Reporter
+(`TestCatalogConformance`, em `pkg/reporter/binding`) sobre o catálogo de fixtures, que o
+motor tem de carregar inteiro, e sobre cada mutação marcada `engine=True`, que o motor tem
+de recusar nomeando o documento mutado. As marcadas `engine=False` são regras só do
+catálogo (nomes de outros documentos, o formato do valor contra o `pattern`, o que o motor
+só recusa na geração), e cada uma diz por quê em `catalog_only`; a prova as lista com o que
+o motor fez delas. Precisa de um checkout do Reporter e de Go no PATH, e sem eles é pulada:
+
+    REPORTER_CHECKOUT=~/caminho/do/reporter python3 tools/test_engine_parity.py -v
+
+Leva poucos segundos e roda em Python 3.9 ou mais novo. Toda mutação nova é marcada: o
+motor também a recusa (`engine=True`), ou é regra só do catálogo (`engine=False` e o
+motivo). Uma mutação `engine=True` que o motor aceita é uma regra do validador a justificar
+ou a tirar; um catálogo que o validador aceita e o motor recusa é uma conferência que falta
+aqui.
+
 ## Publicar uma release
 
 O Reporter não lê este repositório. Ele busca a release **mais recente do seu

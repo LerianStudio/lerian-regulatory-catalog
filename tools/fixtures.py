@@ -14,8 +14,8 @@ Sete documentos, porque as construções são mutuamente exclusivas num só:
                  natureza pela tabela de prefixo. É a forma do 4010/4016.
   doc-fechado    conjunto FECHADO (o 4111): rowSet vindo do catálogo, byRowClass com
                  pendência declarada, generatable: false.
-  doc-hierarquia hierarquia e reconciliação (o DIMP): childOf, parentMatch,
-                 refersTo, equalsSumOf, having, consulta composta, derive.
+  doc-hierarquia hierarquia (o DIMP): childOf, parentMatch, consulta composta,
+                 junte de consulta, derive.
   doc-janelas    conjunto fechado cujas classes leem consultas diferentes.
   doc-split      uma entrega por linha do conjunto dividido (filing.splitBy), com o
                  identificador do evento gerado nela (filing.eventId), as regras que
@@ -86,7 +86,10 @@ PLANO_CONTRACT = {
                      "description": "Abertura."},
                     {"name": "primeiraConta", "type": "date", "required": False, "description": "Primeira conta."}]},
         {"name": "saldos", "description": "Saldo por rubrica.", "grain": ["codigo"], "nonEmpty": True,
-         "hierarchy": {"levels": [1, 1, 1, 2, 2, 2], "checkDigit": 1},
+         # O dígito verificador das contas-mãe é calculado pelos pesos: sem eles o motor
+         # não soletra as linhas de cima (readOpenHierarchy).
+         "hierarchy": {"levels": [1, 1, 1, 2, 2, 2], "checkDigit": 1,
+                       "checkDigitWeights": [9, 3, 7, 9, 3, 7, 9, 3, 7], "checkDigitModulus": 10},
          "consolidation": {"key": ["codigo"], "whenKeyRepeats": "combine",
                            "columns": {"valor": "sum", "naturezaRegistrada": "equal"}},
          "fields": [
@@ -308,25 +311,16 @@ HIER_CONTRACT = {
          "fields": [
              {"name": "codigo", "type": "string", "required": True, "description": "Código do titular."},
              {"name": "tipo", "type": "string", "required": True, "domain": ["PF", "PJ"], "description": "Tipo."},
-             {"name": "cnpj", "type": "string", "length": 14,
-              "requiredWhen": {"field": "tipo", "equals": "PJ"},
-              "forbiddenWhen": {"field": "tipo", "equals": "PF"}},
+             {"name": "cnpj", "type": "string", "length": 14, "description": "CNPJ do titular PJ."},
          ]},
         {"name": "resumos", "description": "Resumo por titular.", "grain": ["codTitular"],
          "consolidation": {"key": ["codTitular"], "columns": {"total": "sum", "inscricao": "first"}},
          "fields": [
-             {"name": "codTitular", "type": "string", "required": True,
-              "refersTo": {"dataset": "titulares", "field": "codigo"}},
+             {"name": "codTitular", "type": "string", "required": True, "description": "Titular."},
              {"name": "total", "type": "decimal", "required": True,
               "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
-              "equalsSumOf": {"dataset": "detalhes", "field": "valor"}},
-             # `via`: a condição lê um campo do conjunto REFERENCIADO por codTitular,
-             # e não do próprio. Está aqui porque nenhuma fixture o usava — e a
-             # varredura só alcança construção que alguma fixture declare, então o
-             # ramo do `via` no validador nunca era executado por ela.
-             {"name": "inscricao", "type": "string",
-              "requiredWhen": {"via": "codTitular", "field": "tipo", "equals": "PJ"},
-              "description": "Inscrição, exigida quando o titular referido é PJ."},
+              "description": "Total do titular."},
+             {"name": "inscricao", "type": "string", "description": "Inscrição do titular."},
          ]},
         {"name": "detalhes", "description": "Detalhe do resumo.",
          "childOf": {"dataset": "resumos"}, "grain": ["id"],
@@ -363,20 +357,20 @@ HIER_BINDING = {
     "contract": "zz.fixture.hierarquia",
     "contractVersion": "1.0.0",
     "queries": [
+        # Um junte de consulta lê o que as duas entregam: cada lado seleciona
+        # (refuseUnjoinableQueries), e nenhum nome sai dos dois.
         {"name": "base_titulares", "dataSource": "crm", "table": "holders",
+         "select": ["_id", "tipo_pessoa", "documento", "conta", "titular", "tipo", "inscricao"],
          "filters": [{"field": "_id", "operator": "in", "values": [{"parameter": "titularesPedidos"}]}],
          "join": [{"table": "aliases", "match": {"holder_id": "_id"}, "columns": {"apelido": "alias"}}]},
         {"name": "movimento", "dataSource": "fonte_x", "table": "lancamento",
+         "select": ["conta", "ident", "montante", "criado_em"],
          "sourceVersion": {"column": "versao"},
          "join": [{"query": "base_titulares", "match": {"conta": "conta"}}],
          "derive": [{"as": "mes", "from": "criado_em", "apply": "month"}]},
         {"name": "por_titular", "from": "movimento",
          "aggregate": {"groupBy": ["titular", "tipo", "inscricao"],
-                       "measures": [{"as": "total", "fn": "sum", "of": "montante"}]},
-         "having": [{"anyOf": [
-             {"field": "tipo", "operator": "eq", "values": ["PJ"]},
-             {"field": "total", "operator": "gte", "values": ["100.00"]},
-         ]}]},
+                       "measures": [{"as": "total", "fn": "sum", "of": "montante"}]}},
         {"name": "detalhado", "from": "movimento",
          "aggregate": {"groupBy": ["titular", "ident", "mes"],
                        "measures": [{"as": "valor", "fn": "sum", "of": "montante"}]}},
@@ -409,8 +403,9 @@ HIER_BINDING = {
 JANELAS_CONTRACT = {
     "apiVersion": APIV,
     "kind": "DocumentContract",
+    # O corte por dia útil lê o calendário que o contrato publica.
     "metadata": _meta("zz.fixture.janelas", "JANELAS", periodicity="daily",
-                      sourceOfTruth={"accountSet": "contas.yaml"}),
+                      sourceOfTruth={"accountSet": "contas.yaml", "calendar": "dias-nao-uteis.yaml"}),
     "parameters": [
         {"name": "dataBase", "type": "date", "required": True, "description": "Dia."},
     ],
@@ -440,6 +435,14 @@ JANELAS_CONTAS = {
         {"codigo": "1100000002", "masked": "1.1.0.00.00.00-2", "measure": "stock", "description": "Estoque A"},
         {"codigo": "3097010000", "masked": "3.0.9.70.10.00-0", "measure": "flow", "description": "Fluxo A"},
     ]
+}
+
+JANELAS_CALENDARIO = {
+    "apiVersion": APIV,
+    "kind": "BusinessCalendar",
+    "weekends": True,
+    "covers": {"from": "2025-01-01", "until": "2027-12-31"},
+    "nonBusinessDays": [{"date": "2026-11-02", "description": "Feriado de fixture."}],
 }
 
 JANELAS_TEMPLATE = """{# Fixture JANELAS — duas janelas sobre o mesmo conjunto. #}
@@ -667,7 +670,8 @@ SPLIT_BINDING = {
                               "documento": {"from": "query", "column": "documento"},
                               "nome": {"from": "query", "column": "nome"}}},
         "conta": {"from": {"query": "contas"},
-                  "parentMatch": {"documento": "documento"},
+                  # A pessoa é identificada pelo grão inteiro: tipo e documento.
+                  "parentMatch": {"tipo": "tipo_titular", "documento": "documento"},
                   "fields": {"numero": {"from": "query", "column": "numero"},
                              "saldo": {"from": "query", "column": "saldo"},
                              "titular": {"from": "query", "column": "documento"},
@@ -807,7 +811,8 @@ PLANO_NATUREZA = {
 NATUREZAS = {"zz/fixture/plano": PLANO_NATUREZA}
 
 # Tabelas que não são de natureza, por documento: nome do arquivo → conteúdo.
-TABELAS = {"zz/fixture/split": {"limites.yaml": SPLIT_LIMITES}}
+TABELAS = {"zz/fixture/split": {"limites.yaml": SPLIT_LIMITES},
+           "zz/fixture/janelas": {"dias-nao-uteis.yaml": JANELAS_CALENDARIO}}
 
 DOCS = {
     "zz/fixture/plano": (PLANO_CONTRACT, PLANO_TEMPLATE, PLANO_BINDING, None),
