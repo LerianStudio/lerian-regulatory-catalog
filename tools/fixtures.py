@@ -650,7 +650,9 @@ SPLIT_BINDING = {
         {"name": "contas_sem_titular", "dataSource": "fonte_x", "table": "conta",
          "select": ["numero", "apelido"],
          "filters": [{"field": "documento", "operator": "isNull"},
-                     {"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
+                     # A abertura é um dia guardado à meia-noite UTC: comparada por esse dia.
+                     {"field": "aberta_em", "operator": "lt", "civilDate": True,
+                      "values": [{"parameter": "mes", "at": "end"}]}]},
         # O saldo de antes do semestre, que abre o total corrido.
         {"name": "saldo_anterior", "dataSource": "fonte_x", "table": "movimento",
          "filters": [{"field": "data_mov", "operator": "lt",

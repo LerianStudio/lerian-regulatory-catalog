@@ -134,6 +134,13 @@ def having(bundle: dict) -> list:
     ]}])
 
 
+def civil_leaf(bundle: dict) -> dict:
+    """A folha de SPLIT marcada `civilDate` (a abertura em `contas_sem_titular`)."""
+    leaf = query(bundle[SPLIT]["binding"], "contas_sem_titular")["filters"][1]
+    assert leaf.get("civilDate") is True, "a fixture perdeu a folha civilDate"
+    return leaf
+
+
 def rule(contract: dict, rule_id: str) -> dict:
     return next(r for r in contract["rules"] if r["id"] == rule_id)
 
@@ -4028,6 +4035,75 @@ MUTATIONS: list[Mutation] = [
                    chained_filter(b, query="filtrado", column="nao_existe")),
         "lê a coluna 'nao_existe' de 'filtrado', que ela não entrega antes do junte",
     ),
+    # ------------------------------------------------- civilDate (dia à meia-noite UTC)
+    Mutation(
+        "civil-date-nao-booleano",
+        "a marca é um booleano: 'sim' não é true",
+        lambda b: civil_leaf(b).update({"civilDate": "sim"}),
+        "civilDate é 'sim'; é true ou false",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-em-combinador",
+        "um combinador não lê coluna: a marca vai em cada teste",
+        lambda b: query(b[SPLIT]["binding"], "contas_sem_titular")["filters"].append(
+            {"civilDate": True, "anyOf": [{"field": "aberta_em", "operator": "lt", "values": ["2026-01-01"]},
+                                          {"field": "aberta_em", "operator": "gte", "values": ["2026-02-01"]}]}),
+        "um combinador de 'contas_sem_titular' marca civilDate",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-dentro-de-anyof",
+        "o motor não executa anyOf: a marca estreitaria uma leitura que não existe",
+        lambda b: query(b[SPLIT]["binding"], "contas_sem_titular")["filters"].append(
+            {"anyOf": [{"field": "aberta_em", "operator": "lt", "civilDate": True, "values": ["2026-01-01"]},
+                       {"field": "aberta_em", "operator": "gte", "values": ["2026-02-01"]}]}),
+        "compara um dia civil dentro de anyOf ou allOf",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-em-having",
+        "having testa grupos depois da leitura: não há limite de leitura a mover",
+        lambda b: having(b).append({"field": "total", "operator": "gte", "civilDate": True,
+                                    "values": ["2026-01-01"]}),
+        "compara um dia civil em having",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-operador-de-prefixo",
+        "startsWith não compara dias",
+        lambda b: civil_leaf(b).update({"operator": "startsWith", "values": ["2026"]}),
+        "compara 'aberta_em' como dia civil com 'startsWith'",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-com-isnull",
+        "isNull não compara valor nenhum",
+        lambda b: (civil_leaf(b).update({"operator": "isNull"}), civil_leaf(b).pop("values")),
+        "compara 'aberta_em' como dia civil com 'isNull'",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-valor-que-nao-e-dia",
+        "um mês escrito não é um dia",
+        lambda b: civil_leaf(b).update({"values": ["2026-05"]}),
+        "um dia civil se compara com um dia, escrito AAAA-MM-DD",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-valor-de-consulta",
+        "os valores de outra consulta chegam como ela os lê, não como dias",
+        lambda b: civil_leaf(b).update({"operator": "in", "values": [{"query": "pessoas", "column": "tipo"}]}),
+        "como dia civil com os valores da consulta 'pessoas'",
+        engine=True,
+    ),
+    Mutation(
+        "civil-date-parametro-inteiro-que-nao-e-data",
+        "o mês lido inteiro não é um dia; a ponta dele (at) é",
+        lambda b: civil_leaf(b).update({"values": [{"parameter": "mes"}]}),
+        "compara um dia civil com o parâmetro 'mes', um month",
+        engine=True,
+    ),
     Mutation(
         "valor-de-consulta-em-having-aninhado",
         "o mesmo valor em `having`, dentro de allOf: o caminho gêmeo",
@@ -4840,7 +4916,7 @@ _NOT_CONTRACT_KEYS = {
     "manualOverrides", "columns", "aggregation", "aggregate", "dataSource", "column",
     "table", "source", "filters", "select", "groupBy", "lookup", "of", "as", "on",
     "accumulate", "rowKey", "compute", "case", "otherwise", "at", "calendar", "operator",
-    "values", "parameter", "anyOf", "allOf", "sourceVersion", "digest",
+    "values", "parameter", "anyOf", "allOf", "sourceVersion", "digest", "civilDate",
     # a gramática de binding das Fases 1–2: total corrido, medida, derivada, partição e estreitamento
     "running", "along", "span", "opening", "apply", "partition", "narrowBy", "fn", "also",
     # o texto livre que saiu da gramática: lido só para ser recusado

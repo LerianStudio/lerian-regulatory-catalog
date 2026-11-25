@@ -285,6 +285,11 @@ queries:
   # do início. Lidas inteiras: servem ao número de titulares, às contas da pessoa
   # ligada (que pode ser de um titular de outra parte) e ao aviso das pessoas sem
   # cadastro. Cada linha leva o instrumento dela (número, abertura e tipo da conta).
+  # As datas do vínculo (start_date, end_date) são DIAS que o CRM guarda à meia-noite
+  # UTC: `civilDate: true` as compara por esse dia, e não pelo primeiro instante do dia
+  # em America/Sao_Paulo (03:00 UTC), que leria um fim no dia 1º como terminado na
+  # véspera e um início no dia 1º do mês seguinte como começado neste. As datas que
+  # são instantes de verdade (created_at, closed_at) ficam sem a marca.
   # ---------------------------------------------------------------------------
   - name: partesDasContas
     description: As partes relacionadas de todos os instrumentos, iniciadas até o fim do mês, com o instrumento delas.
@@ -293,7 +298,7 @@ queries:
     expand: related_parties
     filters:
       - {field: deleted_at, operator: isNull}
-      - {field: related_parties.start_date, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+      - {field: related_parties.start_date, operator: lt, civilDate: true, values: [{parameter: anoMesCaixa, at: end}]}
     select:
       - account_id
       - document
@@ -311,7 +316,7 @@ queries:
     expand: related_parties
     filters:
       - {field: deleted_at, operator: isNull}
-      - {field: related_parties.end_date, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: related_parties.end_date, operator: lt, civilDate: true, values: [{parameter: anoMesCaixa, at: start}]}
     select: [related_parties._id, related_parties.role]
 
   - name: vinculoEncerrado

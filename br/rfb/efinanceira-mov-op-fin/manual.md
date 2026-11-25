@@ -121,7 +121,9 @@ Algumas regras de como as pessoas ligadas entram:
   de um papel na mesma conta, fica um, na ordem `1` > `2` > `3`. A parte relacionada que é
   o próprio titular da conta não é contada de novo.
 - **Só o vínculo vigente no mês:** começou até o fim do mês e não terminou antes do início
-  dele.
+  dele. As datas do vínculo são dias (o CRM as guarda à meia-noite UTC) e são comparadas
+  como dias: o vínculo que termina no dia 1º vale naquele mês, e o que começa no dia 1º
+  do mês seguinte não vale neste.
 - **O número de titulares** (`NoTitulares`) é o titular mais os cotitulares vigentes, cada
   documento uma vez, o mesmo nas duas entregas. Acima de 99 a geração é recusada.
 - **A pessoa ligada precisa de um cadastro de titular no CRM** com o mesmo CPF ou CNPJ. É

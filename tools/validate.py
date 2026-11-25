@@ -685,6 +685,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
+    _check_civil_dates(doc_dir, contract, binding)
     _check_running(doc_dir, contract, binding)
     partitioned = _check_partition(doc_dir, contract, binding)
     _check_narrow_by(doc_dir, contract, binding, partitioned)
@@ -1865,6 +1866,98 @@ def _check_filter_values(doc_dir: Path, contract: dict, binding: dict) -> None:
         walk(qname, query.get("having"), having=True)
 
     _check_query_value_cycles(doc_dir, queries, reads)
+
+
+# espelha civilDateOperators: as comparações que um dia tem, ordem e igualdade.
+CIVIL_DATE_OPERATORS = ("eq", "gt", "gte", "lt", "lte", "between", "in", "nin")
+
+
+def _is_civil_day(value: object) -> bool:
+    """Um dia escrito AAAA-MM-DD, como binding.CivilDay o lê (yaml.safe_load já o traz
+    como data quando não vem entre aspas)."""
+    if isinstance(value, datetime.datetime):
+        return False
+    if isinstance(value, datetime.date):
+        return True
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.date.fromisoformat(value.strip())
+    except ValueError:
+        return False
+    return len(value.strip()) == 10
+
+
+def _check_civil_dates(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """`civilDate: true` numa folha de filtro: a coluna guarda um dia à meia-noite UTC.
+
+    Espelha refuseMisplacedCivilDate e refuseCivilDatesOutsideFilters (na carga) e
+    refuseUnresolvableIn (no plano): a marca é um booleano, vai numa folha do nível de
+    cima de filters, com um operador que compara dias, e compara um dia escrito
+    (AAAA-MM-DD), um parâmetro `date` lido inteiro, ou a ponta (`at`) de um período.
+    Nunca num combinador, em having, dentro de anyOf/allOf, nem ao lado dos valores de
+    outra consulta, que chegam como ela os lê.
+    """
+    types = {p["name"]: p.get("type") for p in parameters_of(contract)
+             if isinstance(p, dict) and isinstance(p.get("name"), str)}
+
+    def walk(qname: str, conditions: object, place: str | None) -> None:
+        if not isinstance(conditions, list):
+            return
+        for condition in conditions:
+            if not isinstance(condition, dict):
+                continue
+            nested = "anyOf" in condition or "allOf" in condition
+            walk(qname, condition.get("anyOf"), place or "nested")
+            walk(qname, condition.get("allOf"), place or "nested")
+            if "civilDate" not in condition:
+                continue
+            field = condition.get("field")
+            where = f"{doc_dir.relative_to(ROOT)}: filtro '{field}' de '{qname}'"
+            marked = condition["civilDate"]
+            if not isinstance(marked, bool):
+                fail(f"{where}: civilDate é {marked!r}; é true ou false")
+                continue
+            if not marked:
+                continue
+            if nested:
+                fail(f"{doc_dir.relative_to(ROOT)}: um combinador de '{qname}' marca civilDate; civilDate diz "
+                     f"o que guarda a coluna que um teste lê, então vai em cada teste que lê uma")
+                continue
+            if place == "having":
+                fail(f"{where}: compara um dia civil em having; civilDate estreita as linhas lidas, antes de "
+                     f"agrupar, e vai em filters")
+                continue
+            if place == "nested":
+                fail(f"{where}: compara um dia civil dentro de anyOf ou allOf, que o motor não executa; "
+                     f"escreva-o como uma condição própria em filters")
+                continue
+            operator = condition.get("operator")
+            if operator not in CIVIL_DATE_OPERATORS:
+                fail(f"{where}: compara '{field}' como dia civil com {operator!r}; um dia se compara com "
+                     f"{', '.join(CIVIL_DATE_OPERATORS)}")
+                continue
+            values = condition.get("values")
+            for value in values if isinstance(values, list) else []:
+                if is_query_value(value):
+                    fail(f"{where}: compara '{field}' como dia civil com os valores da consulta "
+                         f"'{value.get(QUERY_VALUE_KEYS[0])}'; eles chegam como ela os lê, e civilDate "
+                         f"compara um dia escrito ou o dia de um parâmetro")
+                elif isinstance(value, dict):
+                    name = value.get("parameter")
+                    if not value.get("at") and isinstance(name, str) and name in types \
+                            and types[name] != "date":
+                        fail(f"{where}: compara um dia civil com o parâmetro '{name}', um {types[name]}; "
+                             f"um dia civil se compara com um parâmetro date, ou com o início ou o fim "
+                             f"de um mês ou de uma data (at)")
+                elif not _is_civil_day(value):
+                    fail(f"{where}: compara '{field}' como dia civil com {value!r}; um dia civil se compara "
+                         f"com um dia, escrito AAAA-MM-DD")
+
+    for query in query_list(binding):
+        qname = query.get("name", "<sem nome>")
+        walk(qname, query.get("filters"), None)
+        walk(qname, query.get("having"), "having")
 
 
 def _check_query_value_cycles(doc_dir: Path, queries: dict[str, dict], reads: dict[str, set[str]]) -> None:
