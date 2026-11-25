@@ -8,7 +8,7 @@ Constrói, num diretório temporário, um catálogo MÍNIMO E VÁLIDO que exerci
 as construções do formato. Cada prova de mutação parte daqui, quebra uma coisa e
 espera a reprovação correspondente.
 
-Seis documentos, porque as construções são mutuamente exclusivas num só:
+Sete documentos, porque as construções são mutuamente exclusivas num só:
 
   doc-plano      conjunto ABERTO de linhas (o balancete): grain, consulta agregada,
                  natureza pela tabela de prefixo. É a forma do 4010/4016.
@@ -22,6 +22,7 @@ Seis documentos, porque as construções são mutuamente exclusivas num só:
                  (warnWhen) nas três formas.
   doc-semestral  parâmetros derivados das entregas de outros documentos (fromFilings):
                  por haver entrega no semestre, e pelo campo de um singleton.
+  doc-exclusao   a entrega que exclui outra (filing.excludes), pelo recibo dela.
 
 São fixtures, não documentos reais: os nomes e códigos são inventados de propósito,
 para ninguém confundir com contrato curado nem copiar daqui para o catálogo.
@@ -733,6 +734,55 @@ SEMESTRAL_BINDING = {
 }
 
 
+
+# ---------------------------------------------------------------------------
+# doc-exclusao — a entrega que exclui outra (filing.excludes)
+#
+# A forma de uma exclusão de evento: sem dado do evento excluído, só o recibo dele,
+# que faz o período (uma exclusão por recibo), e o identificador do evento gerado no
+# singleton para a resposta do regulador nomeá-lo.
+# ---------------------------------------------------------------------------
+
+EXCLUSAO_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.exclusao", "EXCLUSAO", periodicity="eventual"),
+    "parameters": [
+        {"name": "recibo", "type": "string", "required": True, "pattern": "[0-9]{3}",
+         "description": "Recibo da entrega excluída."},
+    ],
+    "filing": {"period": ["recibo"],
+               "excludes": {"parameter": "recibo", "documents": ["zz.fixture.split"]},
+               "eventId": {"field": "exclusao.eventId", "prefix": "ID"}},
+    "datasets": [
+        {"name": "exclusao", "description": "A exclusão.", "grain": "singleton",
+         "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
+                     "pattern": "^[A-Za-z0-9]{8}$", "description": "Raiz do CNPJ."},
+                    {"name": "eventId", "type": "string", "length": 18, "required": True,
+                     "generate": "timeOrderedId", "description": "Identificador do evento."}]},
+    ],
+}
+
+EXCLUSAO_TEMPLATE = """{# Fixture EXCLUSAO — a exclusão de uma entrega pelo recibo dela. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<documento codigoDocumento="EXCLUSAO" id="ID{{ exclusao.eventId }}" cnpj="{{ exclusao.cnpj8 }}" recibo="{{ system.recibo }}" />
+"""
+
+EXCLUSAO_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.exclusao",
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "declarante", "dataSource": "fonte_cadastro", "table": "organizacao"},
+    ],
+    "datasets": {
+        "exclusao": {"from": {"query": "declarante"},
+                     "fields": {"cnpj8": {"from": "query", "column": "raiz"}}},
+    },
+    "manualOverrides": [],
+}
+
 # A tabela de naturezas do doc-plano (forma do natureza.yaml do 4010), amarrada
 # pelo sha256 ao "elenco" que a fixture publica em zz/fixture/cosif/.
 ELENCO_PATH = "zz/fixture/cosif/elenco.pdf"
@@ -756,6 +806,7 @@ DOCS = {
     "zz/fixture/janelas": (JANELAS_CONTRACT, JANELAS_TEMPLATE, JANELAS_BINDING, JANELAS_CONTAS),
     "zz/fixture/split": (SPLIT_CONTRACT, SPLIT_TEMPLATE, SPLIT_BINDING, None),
     "zz/fixture/semestral": (SEMESTRAL_CONTRACT, SEMESTRAL_TEMPLATE, SEMESTRAL_BINDING, None),
+    "zz/fixture/exclusao": (EXCLUSAO_CONTRACT, EXCLUSAO_TEMPLATE, EXCLUSAO_BINDING, None),
 }
 
 

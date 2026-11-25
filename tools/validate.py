@@ -4110,6 +4110,7 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
 
     _check_split(where, filing, contract)
     _check_event_id(where, filing, contract)
+    _check_excludes(where, filing, contract)
 
     params = {}
     for param in parameters_of(contract):
@@ -4339,6 +4340,115 @@ def _check_event_id(where: str, filing: dict, contract: dict) -> None:
     elif declared[field_name].get("generate") is None:
         fail(f"{at}.field nomeia '{written}', que o motor não gera; a resposta do regulador nomeia um evento "
              "pelo valor que o motor gerou para ele, então o campo declara `generate:`")
+
+
+EXCLUDES_KEYS = {"parameter", "documents"}
+
+
+def _check_excludes(where: str, filing: dict, contract: dict) -> None:
+    """`filing.excludes` diz o que a entrega deste documento exclui.
+
+    Há regulador que só retira uma entrega aceita por meio de outra entrega: a
+    exclusão, um documento à parte que leva o recibo da entrega excluída. O contrato
+    da exclusão nomeia o parâmetro que carrega o recibo e os documentos cujas
+    entregas ele pode excluir; o motor não sabe qual documento exclui qual. Uma
+    exclusão é uma entrega por recibo excluído, então nunca se divide, e o recibo faz
+    o período dela. O motor recusa o mesmo na carga (readExcludes); que cada
+    documento nomeado exista no catálogo é conferido em _check_named_documents.
+    """
+    if "excludes" not in filing:
+        return
+
+    at = f"{where}.excludes"
+    # espelha readExcludes
+    block = mapping_at(at, filing.get("excludes"),
+                       "excludes é um mapeamento de parameter e documents: o que a entrega deste documento exclui")
+    if block is None:
+        return
+
+    for key in sorted(set(block) - EXCLUDES_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; excludes aceita {sorted(EXCLUDES_KEYS)}")
+
+    name = required_text(f"{at}.parameter", block.get("parameter"),
+                         "parameter nomeia o parâmetro que carrega o recibo da entrega excluída")
+    if name is not None:
+        _check_excludes_parameter(f"{at}.parameter", name, filing, contract)
+
+    _check_excluded_documents(f"{at}.documents", block, contract)
+
+    # espelha a última recusa de readExcludes
+    split = filing.get("splitBy")
+    if isinstance(split, str) and split:
+        fail(f"{at} está num documento dividido por '{split}'; uma exclusão é uma entrega por recibo excluído, "
+             "então é entregue inteira")
+
+
+def _check_excludes_parameter(at: str, name: str, filing: dict, contract: dict) -> None:
+    """espelha refuseExcludesParameter e refuseExcludesOutsidePeriod."""
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    if name not in params:
+        fail(f"{at} nomeia '{name}', que não é parâmetro deste contrato")
+        return
+    if params[name].get("type") != "string":
+        fail(f"{at} nomeia '{name}', do tipo {params[name].get('type')!r}; ele carrega o recibo da entrega "
+             "excluída, que é um string")
+        return
+
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    if name == remittance.get("parameter"):
+        fail(f"{at} nomeia '{name}', o parâmetro da remessa; o recibo da entrega excluída é um valor à parte, "
+             "não qual entrega do período esta é")
+        return
+    if name == remittance.get("reference"):
+        fail(f"{at} nomeia '{name}', a referência da remessa; a referência carrega o que uma substituição "
+             "substitui, e o recibo da entrega excluída é um parâmetro à parte")
+        return
+
+    if "period" in filing and filing.get("period") == []:
+        fail(f"{at} nomeia '{name}', e filing.period é []; uma exclusão é uma entrega por recibo excluído, então o "
+             f"recibo faz o período da entrega: nomeie '{name}' em filing.period")
+    elif name not in _period_parameters(contract, params):
+        fail(f"{at} nomeia '{name}', que filing.period deixa de fora; uma exclusão é uma entrega por recibo "
+             f"excluído, então o recibo faz o período da entrega: nomeie '{name}' em filing.period")
+
+
+def _check_excluded_documents(at: str, block: dict, contract: dict) -> None:
+    """espelha readExcludedDocuments: ao menos um, nenhum em branco, nenhum duas vezes, nunca o próprio."""
+    documents = block.get("documents")
+    if documents is not None and not isinstance(documents, list):
+        fail(f"{at} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode excluir")
+        return
+    names = [_scalar_text(d) for d in documents or []]
+    if any(n is None for n in names):
+        fail(f"{at} lista {documents!r}; cada item é o id de um documento cujas entregas este documento pode excluir")
+        return
+    if not names:
+        fail(f"{at} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode excluir")
+        return
+
+    metadata = contract.get("metadata")
+    own = metadata.get("id") if isinstance(metadata, dict) else None
+    for index, name in enumerate(names):
+        if name == "":
+            fail(f"{at} lista um nome vazio; cada item é o id de um documento cujas entregas este documento pode "
+                 "excluir")
+            return
+        if name in names[:index]:
+            fail(f"{at} nomeia '{name}' duas vezes")
+            return
+        if name == own:
+            fail(f"{at} nomeia '{name}', o documento deste próprio contrato; uma exclusão exclui as entregas de "
+                 "outro documento")
+            return
+
+
+def excluded_documents(contract: dict) -> list[str]:
+    """Os documentos que `filing.excludes.documents` nomeia, em texto; nenhum quando a forma é outra."""
+    filing = contract.get("filing")
+    block = filing.get("excludes") if isinstance(filing, dict) else None
+    documents = block.get("documents") if isinstance(block, dict) else None
+    return [d for d in documents if isinstance(d, str)] if isinstance(documents, list) else []
 
 
 def _replacement_values(where: str, raw) -> list:
@@ -5275,6 +5385,16 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
             elif field_name not in {f["name"] for f in fields_of(ds)}:
                 fail(f"{where}.yields.field nomeia '{field}', e '{set_name}' de '{document}' não declara o campo "
                      f"'{field_name}'")
+
+    # O que uma exclusão exclui. O motor recusa na carga o nome vazio, o repetido e o
+    # do próprio documento (_check_excluded_documents); que o id exista é só daqui. Um
+    # documento nomeado sem remessa nem eventId é aceito: o Reporter exclui qualquer
+    # entrega final com resultado aceito.
+    for doc_id, contract in contracts.items():
+        where = f"{doc_id}: filing.excludes.documents"
+        for document in excluded_documents(contract):
+            if document and document != doc_id and document not in indexed:
+                fail(f"{where} nomeia '{document}', que não é id de documento do catalog.yaml")
 
 
 RULE_KEYS = {"id", "severity", "appliesTo", "message", "where", "transform", "check"}

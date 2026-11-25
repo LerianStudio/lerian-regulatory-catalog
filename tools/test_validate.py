@@ -79,6 +79,7 @@ HIER = "zz/fixture/hierarquia"
 JANELAS = "zz/fixture/janelas"
 SPLIT = "zz/fixture/split"
 SEMESTRAL = "zz/fixture/semestral"
+EXCLUSAO = "zz/fixture/exclusao"
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +168,23 @@ def chained_filter(bundle: dict, **value) -> dict:
     source = {"query": "por_titular", "column": "titular", **value}
     query(bundle[HIER]["binding"], "detalhado")["filters"] = [
         {"field": "titular", "operator": "in", "values": [source]}]
+    return bundle
+
+
+def excludes(bundle: dict) -> dict:
+    """O bloco `filing.excludes` de EXCLUSAO, para a mutação editar no lugar."""
+    return bundle[EXCLUSAO]["contract"]["filing"]["excludes"]
+
+
+def with_remittance(bundle: dict, **remittance) -> dict:
+    """EXCLUSAO com remessa (`tipo`, I ou S) e o parâmetro `anterior`, que a mutação pode nomear referência."""
+    contract = bundle[EXCLUSAO]["contract"]
+    contract["parameters"] += [
+        {"name": "tipo", "type": "string", "required": True, "domain": ["I", "S"], "description": "Remessa."},
+        {"name": "anterior", "type": "string", "required": False, "pattern": "[0-9]{3}",
+         "description": "Recibo da entrega substituída."},
+    ]
+    contract["filing"]["remittance"] = {"parameter": "tipo", "original": "I", "replacement": "S", **remittance}
     return bundle
 
 
@@ -4015,6 +4033,112 @@ MUTATIONS: list[Mutation] = [
         lambda b: warning(b, 2)["hasRows"].update({"where": {"field": "numero"}}),
         "warnWhen[2].hasRows declara ['where'], que o motor não conhece",
     ),
+    # ------------------------------------------- o que uma exclusão exclui (filing.excludes)
+    Mutation(
+        "exclui-nao-mapeamento",
+        "excludes é um mapeamento de parameter e documents",
+        lambda b: b[EXCLUSAO]["contract"]["filing"].update({"excludes": "zz.fixture.split"}),
+        "filing.excludes é 'zz.fixture.split'; excludes é um mapeamento de parameter e documents",
+    ),
+    Mutation(
+        "exclui-chave-desconhecida",
+        "excludes é parameter e documents",
+        lambda b: excludes(b).update({"reason": "x"}),
+        "filing.excludes declara 'reason', que o motor não conhece",
+    ),
+    Mutation(
+        "exclui-sem-parametro",
+        "sem o parâmetro, o recibo da entrega excluída não vai a lugar nenhum",
+        lambda b: excludes(b).pop("parameter"),
+        "filing.excludes.parameter é None; parameter nomeia o parâmetro que carrega o recibo",
+    ),
+    Mutation(
+        "exclui-parametro-desconhecido",
+        "um parâmetro que o contrato não declara nunca tem valor",
+        lambda b: excludes(b).update({"parameter": "numeroRecibo"}),
+        "filing.excludes.parameter nomeia 'numeroRecibo', que não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "exclui-parametro-nao-texto",
+        "o recibo é um texto; num inteiro os zeros à esquerda se perderiam",
+        lambda b: parameter(b[EXCLUSAO]["contract"], "recibo").update({"type": "integer"}),
+        "filing.excludes.parameter nomeia 'recibo', do tipo 'integer'",
+    ),
+    Mutation(
+        "exclui-parametro-da-remessa",
+        "a remessa diz qual entrega do período esta é, não o recibo excluído",
+        lambda b: with_remittance(b) and excludes(b).update({"parameter": "tipo"}),
+        "filing.excludes.parameter nomeia 'tipo', o parâmetro da remessa",
+    ),
+    Mutation(
+        "exclui-parametro-da-referencia",
+        "a referência carrega o que uma substituição substitui, não o que a exclusão exclui",
+        lambda b: with_remittance(b, reference="anterior") and excludes(b).update({"parameter": "anterior"}),
+        "filing.excludes.parameter nomeia 'anterior', a referência da remessa",
+    ),
+    Mutation(
+        "exclui-sem-periodo",
+        "o recibo faz o período: sem período, toda exclusão seria a mesma entrega",
+        lambda b: b[EXCLUSAO]["contract"]["filing"].update({"period": []}),
+        "filing.excludes.parameter nomeia 'recibo', e filing.period é []",
+    ),
+    Mutation(
+        "exclui-parametro-fora-do-periodo",
+        "com o recibo fora do período, a segunda exclusão substituiria a primeira",
+        lambda b: b[EXCLUSAO]["contract"]["parameters"].append(
+            {"name": "mes", "type": "month", "required": True, "description": "Mês."})
+        or b[EXCLUSAO]["contract"]["filing"].update({"period": ["mes"]}),
+        "filing.excludes.parameter nomeia 'recibo', que filing.period deixa de fora",
+    ),
+    Mutation(
+        "exclui-sem-documentos",
+        "uma exclusão nomeia os documentos cujas entregas ela pode excluir",
+        lambda b: excludes(b).pop("documents"),
+        "filing.excludes.documents não nomeia documento nenhum",
+    ),
+    Mutation(
+        "exclui-documentos-vazio",
+        "uma lista vazia é o mesmo que nenhum documento",
+        lambda b: excludes(b).update({"documents": []}),
+        "filing.excludes.documents não nomeia documento nenhum",
+    ),
+    Mutation(
+        "exclui-documentos-nao-lista",
+        "documents é a lista dos documentos",
+        lambda b: excludes(b).update({"documents": {"id": "zz.fixture.split"}}),
+        "documents é a lista dos documentos cujas entregas este documento pode excluir",
+    ),
+    Mutation(
+        "exclui-documento-em-branco",
+        "um nome vazio não é documento nenhum",
+        lambda b: excludes(b)["documents"].append(""),
+        "filing.excludes.documents lista um nome vazio",
+    ),
+    Mutation(
+        "exclui-documento-repetido",
+        "o mesmo documento duas vezes é um descuido",
+        lambda b: excludes(b)["documents"].append("zz.fixture.split"),
+        "filing.excludes.documents nomeia 'zz.fixture.split' duas vezes",
+    ),
+    Mutation(
+        "exclui-o-proprio-documento",
+        "uma exclusão exclui as entregas de OUTRO documento",
+        lambda b: excludes(b)["documents"].append("zz.fixture.exclusao"),
+        "nomeia 'zz.fixture.exclusao', o documento deste próprio contrato",
+    ),
+    Mutation(
+        "exclui-documento-desconhecido",
+        "regra do catálogo: o id nomeado existe no catalog.yaml",
+        lambda b: excludes(b).update({"documents": ["zz.fixture.mensal"]}),
+        "filing.excludes.documents nomeia 'zz.fixture.mensal', que não é id de documento do catalog.yaml",
+    ),
+    Mutation(
+        "exclui-documento-dividido",
+        "uma exclusão é uma entrega por recibo excluído, então é entregue inteira",
+        lambda b: b[SPLIT]["contract"]["filing"].update(
+            {"excludes": {"parameter": "mes", "documents": ["zz.fixture.plano"]}}),
+        "filing.excludes está num documento dividido por 'pessoa'",
+    ),
 ]
 
 
@@ -4604,7 +4728,7 @@ class ValidatorSuite(unittest.TestCase):
 
         crashes: list[str] = []
 
-        for doc in (PLANO, FECHADO, HIER, JANELAS, SPLIT, SEMESTRAL):
+        for doc in (PLANO, FECHADO, HIER, JANELAS, SPLIT, SEMESTRAL, EXCLUSAO):
             # A árvore é escrita UMA vez e só o contrato mutado (e o índice, que
             # deriva dele) é reescrito por combinação. Escrever as cinco fixturas
             # inteiras mil e seiscentas vezes levava a suíte a mais de um minuto, e
