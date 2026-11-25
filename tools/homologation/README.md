@@ -28,7 +28,7 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `k-efinanceira-sem-original` | **Sintético, declarado como tal** | o declarante cujo original foi enviado por outra ferramenta: a primeira geração no Reporter é uma retificação com recibo, aceita sem original (`filing.remittance.reference`), julgada e aprovada; depois dela, um original é recusado com `409 RPT-0203` |
 | `l-efinanceira-exclusoes` | **Sintético, declarado como tal** | as duas exclusões da e-Financeira (`br.rfb.efinanceira-exclusao` e `br.rfb.efinanceira-exclusao-efinanceira`) sobre a organização do cenário J: um evtExclusao e um evtExclusaoeFinanceira julgados elemento a elemento (este com o recibo de 49 posições, o maior do formato), um evtExclusao com o recibo de 15 posições, o menor, um recibo fora do formato recusado na geração em cada documento (`400 RPT-0140`), e o mesmo recibo gerado duas vezes — dois rascunhos aceitos, o anterior `supersededBy` o mais novo, porque sem remessa não há regra de original |
 | `m-efinanceira-abertura` | **Sintético, declarado como tal** | a abertura da e-Financeira (`br.rfb.efinanceira-abertura`) sobre a organização do cenário J: o original de 2026-06 com as datas do semestre, o responsável pela RMF digitado com pontuação (sai só com os algarismos), três responsáveis pela e-Financeira escritos à mão (`rows`) fora da ordem dos CPFs e o representante legal, julgado e só então aprovado; uma retificação sem o representante legal; as duas datas no último dia do semestre (bordas aceitas); uma abertura no meio de 2026-12 (`dtInicio`) e um encerramento no meio (`dtFim`); o CNPJ do responsável pela RMF e dois CPFs com o dígito verificador errado, gerados e escritos como digitados (o Reporter confia na origem do dado; quem confere os dígitos é a Receita); as recusas na geração — data fora do semestre e fim antes do início (`400 RPT-0140` com as datas do semestre), semestre em setembro, `indRetificacao` 3, retificação sem recibo — e a segunda original do semestre, com outra data inicial (`409 RPT-0197`) |
-| `n-efinanceira-fechamento` | **Sintético, declarado como tal** | o fechamento da e-Financeira (`br.rfb.efinanceira-fechamento`) sobre a organização do cenário J, com os indicadores declarados a cada geração: o original de 2026-06 com movimento (`FechamentoMovOpFin` 1) e `sitEspecial` 0 pelo padrão, julgado e só então aprovado; uma retificação com recibo que acrescenta `ContasAReportarCRS` e `ContasAReportarFATCA` 0 (na ordem do XSD); o original de 2026-12 sem movimento (0); uma retificação de 2026-12 com encerramento no meio (`dtFim` 2026-11-30) e `sitEspecial` 1 (extinção); as recusas na geração (`400 RPT-0140`) — `sitEspecial` 4, `contasAReportarCRS` 1, `fechamentoMovOpFin` 2 e ausente, `dtFim` fora do semestre, `indRetificacao` 3 — e a segunda original de 2026-06 (`409 RPT-0197`) |
+| `n-efinanceira-fechamento` | **Sintético, declarado como tal** | o fechamento da e-Financeira (`br.rfb.efinanceira-fechamento`) sobre a organização do cenário J, com os indicadores informados ou, na 1.1.0, derivados (`fromFilings`): o original de 2026-06 com movimento (`FechamentoMovOpFin` 1) e `sitEspecial` 0 pelo padrão, julgado e só então aprovado; uma retificação com recibo que acrescenta `ContasAReportarCRS` e `ContasAReportarFATCA` 0 (na ordem do XSD); o original de 2026-12 sem movimento (0), com CRS e FATCA 0 derivados do cadastro do J; uma retificação de 2026-12 com encerramento no meio (`dtFim` 2026-11-30) e `sitEspecial` 1 (extinção); o indicador de movimento ausente, derivado 0, e a prévia que confere a origem dos três; as recusas na geração (`400 RPT-0140`) — `sitEspecial` 4, `contasAReportarCRS` 1, `fechamentoMovOpFin` 2, `dtFim` fora do semestre, `indRetificacao` 3 — e a segunda original de 2026-06 (`409 RPT-0197`) |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -338,12 +338,16 @@ abertura (`filing.period: [semestre]`) e, em `EVENT_DOCUMENTS`, o mesmo `period:
 ("semestre",)` — o teste confere que `original` e `period` de cada evento são os do
 `filing` do contrato. Os indicadores (`sitEspecial`,
 `fechamentoMovOpFin`, `contasAReportarCRS`, `contasAReportarFATCA`) são parâmetros da
-geração, não do mapeamento: cada entrada do gabarito os traz em `parameters`, e o
-único `fills` é o `tpAmb`. Como há um original por semestre, as entradas originais
+geração, não do mapeamento, e o único `fills` é o `tpAmb`. No Fechamento 1.1.0 os três
+indicadores são derivados quando a entrada não os traz em `parameters`: o de movimento
+das movimentações entregues no semestre, CRS e FATCA do cadastro do declarante mais
+novo (o do J, com os dois em 1, deriva 0 e 0, e o 0 derivado não se tira). O N roda
+depois do J, na mesma organização. Como há um original por semestre, as entradas originais
 ficam em semestres diferentes: o de 2026-06 (com movimento) é o aprovado, e os de
 2026-12 (sem movimento) ficam em rascunho. As recusas
-de domínio e a do indicador de movimento ausente são de 2026-12, onde não há
-original aprovado.
+de domínio são de 2026-12, onde não há original aprovado. O original de 2026-06
+aprovado neste ambiente foi gerado sob a 1.0.0 e não traz CRS nem FATCA; num banco
+novo, gerado sob a 1.1.0 depois do J, ele os traz em 0 e o gabarito muda.
 
 ## O lado do Reporter: gerações divididas, resultados da Receita, exclusões e prévia
 
