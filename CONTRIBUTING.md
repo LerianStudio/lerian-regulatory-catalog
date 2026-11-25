@@ -167,6 +167,13 @@ parameters:
       result: accepted                # accepted | approved
       fallback: approved              # opcional, só com result: accepted
       yields: {exists: "1", none: "0"}
+  - name: mesmaRaiz
+    type: string
+    domain: ["0", "1"]
+    fromFilings:
+      document: zz.fixture.plano      # sem within nem covering: entregas de todo período
+      result: approved
+      yields: {field: institution.cnpj8, map: {"12345678": "1"}}
 ```
 
 `within` conta as entregas cujo período cabe no do parâmetro; `covering`, as cujo período
@@ -176,9 +183,12 @@ approved` usa estas quando o resultado ainda não foi importado. `yields` respon
 `exists`/`none`, ou lê `field: <conjunto>.<campo>` de um singleton do documento alcançado
 na entrega mais nova, traduzido por `map`. Cada valor é conferido pelo tipo, `domain` e
 `pattern` do parâmetro. O valor é calculado no pedido, com a origem registrada, e quem
-gera pode trocá-lo; o período, a remessa e a referência nunca são derivados. A conferência
-recusa um `document` que não está no `catalog.yaml` e um `yields.field` que não é de um
-singleton do contrato dele.
+gera pode trocá-lo; o período, a remessa e a referência nunca são derivados, e um
+parâmetro derivado não tem `default` nem é `multiple`. O período do alcance é um
+parâmetro `month` ou `date` deste contrato, que não é ele mesmo derivado. A conferência
+também recusa, antes do motor (que só julga o documento alcançado no pedido), um
+`document` que não está no `catalog.yaml`, o próprio documento e um `yields.field` que não
+é campo de um singleton do contrato dele.
 
 ## O que o cliente preenche no mapeamento de referência (`manual`)
 
@@ -413,22 +423,25 @@ declarante ou sobre linhas que a geração leu num conjunto à parte.
 
 ```yaml
 warnWhen:
-  - id: sem-abertura
-    message: Não há abertura aprovada que cubra este mês.
-    noFiling: {document: zz.fixture.split, covering: mes, result: approved}
-  - id: apos-fechamento
-    message: O fechamento deste mês já foi aceito.
-    filing: {document: zz.fixture.split, covering: mes, result: accepted}
+  - id: sem-semestral
+    message: Não há entrega semestral aprovada que cubra este mês.
+    noFiling: {document: zz.fixture.semestral, covering: mes, result: approved}
+  - id: apos-semestral
+    message: A entrega semestral deste mês já foi aceita.
+    filing: {document: zz.fixture.semestral, covering: mes, result: accepted, fallback: approved}
   - id: conta-sem-titular
     message: Contas sem titular ficaram fora da geração.
-    hasRows: {set: contaSemTitular, show: numero}
+    hasRows: {set: contaSemTitular, show: apelido}
 ```
 
 `noFiling` avisa quando nenhuma entrega alcançada conta, `filing` quando alguma conta; o
 alcance é o mesmo de `fromFilings` (`document`, `within`/`covering`, `result`, `fallback`).
 `hasRows` avisa quando um conjunto lido pela geração tem linhas, listando os valores de
-`show` (opcional); o conjunto não é fechado (`rowSet`). O documento nomeado é um id do
-`catalog.yaml`.
+`show` (opcional, um campo do conjunto). O conjunto tem `grain` (então não é fechado, `rowSet`)
+e não é o conjunto dividido nem um pendurado nele, cujas linhas são de cada entrega filha.
+Cada aviso declara exatamente uma condição, um `id` de letras minúsculas, dígitos e hífens
+(até 64, único no contrato) e uma `message` de uma linha, até 300 caracteres. O documento
+nomeado é um id do `catalog.yaml` e não o próprio documento.
 
 ## Revisão
 

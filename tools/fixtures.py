@@ -8,7 +8,7 @@ Constrói, num diretório temporário, um catálogo MÍNIMO E VÁLIDO que exerci
 as construções do formato. Cada prova de mutação parte daqui, quebra uma coisa e
 espera a reprovação correspondente.
 
-Cinco documentos, porque as construções são mutuamente exclusivas num só:
+Seis documentos, porque as construções são mutuamente exclusivas num só:
 
   doc-plano      conjunto ABERTO de linhas (o balancete): grain, consulta agregada,
                  natureza pela tabela de prefixo. É a forma do 4010/4016.
@@ -18,7 +18,10 @@ Cinco documentos, porque as construções são mutuamente exclusivas num só:
                  refersTo, equalsSumOf, having, consulta composta, derive.
   doc-janelas    conjunto fechado cujas classes leem consultas diferentes.
   doc-split      uma entrega por linha do conjunto dividido (filing.splitBy), com o
-                 identificador do evento gerado nela (filing.eventId).
+                 identificador do evento gerado nela (filing.eventId) e os avisos
+                 (warnWhen) nas três formas.
+  doc-semestral  parâmetros derivados das entregas de outros documentos (fromFilings):
+                 por haver entrega no semestre, e pelo campo de um singleton.
 
 São fixtures, não documentos reais: os nomes e códigos são inventados de propósito,
 para ninguém confundir com contrato curado nem copiar daqui para o catálogo.
@@ -545,6 +548,13 @@ SPLIT_CONTRACT = {
              {"name": "mes", "type": "string", "required": True, "description": "Mês."},
              {"name": "creditos", "type": "decimal", "required": True, "description": "Créditos do mês."},
          ]},
+        # Lido só por um aviso (hasRows): as contas que ficaram fora por não ter titular.
+        {"name": "contaSemTitular", "description": "Contas sem titular.", "grain": ["numero"],
+         "consolidation": {"key": ["numero"], "columns": {"apelido": "first"}},
+         "fields": [
+             {"name": "numero", "type": "string", "required": True, "description": "Número da conta."},
+             {"name": "apelido", "type": "string", "required": False, "description": "Apelido da conta."},
+         ]},
     ],
     "tables": [{"name": "limites", "from": "limites.yaml", "match": "longestPrefix"}],
     # As contas que vão à entrega: em dezembro todas; fora dele, a encerrada e a de
@@ -564,6 +574,17 @@ SPLIT_CONTRACT = {
          ]}}},
         {"id": "pessoa-com-conta", "appliesTo": "pessoa",
          "transform": {"keepWhen": {"anyOf": [{"hasRows": "conta"}]}}},
+    ],
+    # Avisos que não bloqueiam a geração, um por forma: sem a entrega semestral que
+    # cobre o mês, com ela já aceita, e contas que ficaram fora por não ter titular.
+    "warnWhen": [
+        {"id": "sem-semestral", "message": "Não há entrega semestral aprovada que cubra este mês.",
+         "noFiling": {"document": "zz.fixture.semestral", "covering": "mes", "result": "approved"}},
+        {"id": "apos-semestral", "message": "A entrega semestral deste mês já foi aceita.",
+         "filing": {"document": "zz.fixture.semestral", "covering": "mes", "result": "accepted",
+                    "fallback": "approved"}},
+        {"id": "conta-sem-titular", "message": "Contas sem titular ficaram fora da geração.",
+         "hasRows": {"set": "contaSemTitular", "show": "apelido"}},
     ],
 }
 
@@ -608,6 +629,11 @@ SPLIT_BINDING = {
          "aggregate": {"groupBy": ["documento", "mes"],
                        "measures": [{"as": "creditos", "fn": "sum", "of": "valor"},
                                     {"as": "tipo", "fn": "only", "of": "tipo_pessoa"}]}},
+        # As contas sem titular do mês, lidas inteiras para o aviso.
+        {"name": "contas_sem_titular", "dataSource": "fonte_x", "table": "conta",
+         "select": ["numero", "apelido"],
+         "filters": [{"field": "documento", "operator": "isNull"},
+                     {"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
         # O saldo de antes do semestre, que abre o total corrido.
         {"name": "saldo_anterior", "dataSource": "fonte_x", "table": "movimento",
          "filters": [{"field": "data_mov", "operator": "lt",
@@ -641,6 +667,67 @@ SPLIT_BINDING = {
                    "fields": {"documento": {"from": "query", "column": "documento"},
                               "mes": {"from": "query", "column": "mes"},
                               "creditos": {"from": "query", "column": "acumulado"}}},
+        "contaSemTitular": {"from": {"query": "contas_sem_titular"},
+                            "fields": {"numero": {"from": "query", "column": "numero"},
+                                       "apelido": {"from": "query", "column": "apelido"}}},
+    },
+    "manualOverrides": [],
+}
+
+
+# ---------------------------------------------------------------------------
+# doc-semestral — parâmetros derivados das entregas de outros documentos
+#
+# A forma de um fechamento semestral que diz se houve movimento no semestre: um
+# indicador derivado de haver entrega aceita do documento mensal dentro do
+# semestre (exists/none), e outro lido de um campo do singleton da entrega mais
+# nova de um terceiro documento, traduzido por map (field/map).
+# ---------------------------------------------------------------------------
+
+SEMESTRAL_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.semestral", "SEMESTRAL", periodicity="semiannual"),
+    "parameters": [
+        {"name": "semestre", "type": "month", "required": True, "allowedMonths": ["06", "12"], "span": 6,
+         "description": "Semestre, pelo último mês dele."},
+        # 1 quando o documento mensal tem entrega aceita no semestre, 0 quando não tem;
+        # sem resultado importado, contam as aprovadas.
+        {"name": "movimento", "type": "string", "required": True, "domain": ["0", "1"],
+         "fromFilings": {"document": "zz.fixture.split", "within": "semestre", "result": "accepted",
+                         "fallback": "approved", "yields": {"exists": "1", "none": "0"}},
+         "description": "Houve movimento no semestre."},
+        # A raiz do declarante na entrega aprovada mais nova do plano, de qualquer
+        # período: "1" quando é a raiz da fixture; outra raiz não deriva nada.
+        {"name": "mesmaRaiz", "type": "string", "required": False, "domain": ["0", "1"],
+         "fromFilings": {"document": "zz.fixture.plano", "result": "approved",
+                         "yields": {"field": "institution.cnpj8", "map": {"12345678": "1"}}},
+         "description": "O plano foi entregue pela mesma raiz."},
+    ],
+    "filing": {"period": ["semestre"]},
+    "datasets": [
+        {"name": "declarante", "description": "Declarante.", "grain": "singleton",
+         "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
+                     "pattern": "^[A-Za-z0-9]{8}$", "description": "Raiz do CNPJ."}]},
+    ],
+}
+
+SEMESTRAL_TEMPLATE = """{# Fixture SEMESTRAL — indicadores derivados das entregas. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<documento codigoDocumento="SEMESTRAL" cnpj="{{ declarante.cnpj8 }}" semestre="{{ system.semestre }}" movimento="{{ system.movimento }}" mesmaRaiz="{{ system.mesmaRaiz }}" />
+"""
+
+SEMESTRAL_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.semestral",
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "declarante", "dataSource": "fonte_cadastro", "table": "organizacao"},
+    ],
+    "datasets": {
+        "declarante": {"from": {"query": "declarante"},
+                       "fields": {"cnpj8": {"from": "query", "column": "raiz"}}},
     },
     "manualOverrides": [],
 }
@@ -668,6 +755,7 @@ DOCS = {
     "zz/fixture/hierarquia": (HIER_CONTRACT, HIER_TEMPLATE, HIER_BINDING, None),
     "zz/fixture/janelas": (JANELAS_CONTRACT, JANELAS_TEMPLATE, JANELAS_BINDING, JANELAS_CONTAS),
     "zz/fixture/split": (SPLIT_CONTRACT, SPLIT_TEMPLATE, SPLIT_BINDING, None),
+    "zz/fixture/semestral": (SEMESTRAL_CONTRACT, SEMESTRAL_TEMPLATE, SEMESTRAL_BINDING, None),
 }
 
 

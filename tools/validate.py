@@ -16,6 +16,7 @@ substitui.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import os
 import re
@@ -560,6 +561,10 @@ def check_template(doc_dir: Path, contract: dict) -> None:
 
     # Um campo que existe para uma regra conferir não vai ao arquivo.
     for dataset, field in fields_read_by_rules(contract):
+        placed.add((dataset, field))
+
+    # Nem o de um conjunto que só um aviso lê: o grão conta as linhas, e o `show` as lista.
+    for dataset, field in fields_read_by_warnings(contract):
         placed.add((dataset, field))
 
     for dataset, fields in datasets.items():
@@ -4797,6 +4802,481 @@ def _check_parameter_relations(doc_dir: Path, contract: dict) -> None:
             cursor = params[cursor].get("notBefore")
 
 
+# ---------------------------------------------------------------------------
+# O que vem das outras entregas: o parâmetro derivado (`fromFilings`) e os avisos
+# (`warnWhen`). Os dois leem o MESMO alcance (documento, período, resultado), com o
+# mesmo conferidor, como o motor (readFilingReach e Contract.resolveFilingReach).
+# ---------------------------------------------------------------------------
+
+FILING_REACH_KEYS = ("document", "within", "covering", "result", "fallback")
+FROM_FILINGS_KEYS = FILING_REACH_KEYS + ("yields",)
+FILING_YIELD_KEYS = ("exists", "none", "field", "map")
+FILING_RESULTS = ("accepted", "approved")
+FILING_RELATIONS = ("within", "covering")
+WARNING_KEYS = ("id", "message", "noFiling", "filing", "hasRows")
+WARNING_CONDITIONS = ("noFiling", "filing", "hasRows")
+ROWS_REACH_KEYS = ("set", "show")
+WARNING_ID = re.compile(r"[a-z0-9-]{1,64}")
+MAX_WARNING_MESSAGE = 300
+# O que strconv.ParseBool lê como booleano.
+GO_BOOLEANS = {"1", "t", "T", "TRUE", "true", "True", "0", "f", "F", "FALSE", "false", "False"}
+MONTH_TEXT = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def _scalar_text(value: object) -> str | None:
+    """O texto de um valor escalar como o leitor do motor o vê, ou None para lista, mapa ou nulo.
+
+    O motor lê o valor escrito no YAML; um `true` sai "true", e não o "True" do Python.
+    """
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    return None
+
+
+def _written(block: dict, key: str) -> bool:
+    """A chave está escrita com valor: nulo é ausente para o motor (Mapping.Child)."""
+    return block.get(key) is not None
+
+
+def _reach_text(where: str, block: dict, key: str, requirement: str) -> str:
+    """Um texto opcional do alcance: "" quando ausente; lista ou mapa é recusa (Mapping.OptionalString)."""
+    if not _written(block, key):
+        return ""
+    text = _scalar_text(block[key])
+    if text is None:
+        fail(f"{where}.{key} é {block[key]!r}; {requirement}")
+        return ""
+    return text
+
+
+def _unknown_keys(where: str, block: dict, known: tuple[str, ...]) -> None:
+    """Uma chave fora da gramática é recusada (refuseUnknownKeys)."""
+    unknown = sorted(str(k) for k in block if k not in known)
+    if unknown:
+        fail(f"{where} declara {unknown}, que o motor não conhece; aceita {list(known)}")
+
+
+def _parameter_value_requirement(param: dict, value: str) -> str | None:
+    """Por que o parâmetro recusa um valor, ou None (espelha Parameter.yieldRequirement).
+
+    O domain, o tipo, os meses aceitos e o pattern, nesta ordem, como na requisição.
+    """
+    domain = param.get("domain")
+    if isinstance(domain, list) and domain:
+        accepted = [_scalar_text(d) for d in domain]
+        if value not in accepted:
+            return f"está fora do domain {accepted}"
+
+    ptype = param.get("type")
+    if ptype == "integer" and not re.fullmatch(r"[+-]?[0-9]+", value):
+        return "não é um número inteiro, e o parâmetro é integer"
+    if ptype == "decimal" and not DECIMAL_TEXT.fullmatch(value):
+        return "não é um número com ponto decimal, e o parâmetro é decimal"
+    if ptype == "boolean" and value not in GO_BOOLEANS:
+        return "não é true nem false, e o parâmetro é boolean"
+    if ptype == "date":
+        try:
+            datetime.date.fromisoformat(value)
+            ok = re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is not None
+        except ValueError:
+            ok = False
+        if not ok:
+            return "não é uma data AAAA-MM-DD que existe, e o parâmetro é date"
+    if ptype == "month" and not MONTH_TEXT.fullmatch(value):
+        return "não é um mês AAAA-MM, e o parâmetro é month"
+
+    months = param.get("allowedMonths")
+    if isinstance(months, list) and months and (len(value) < 7 or value[5:7] not in months):
+        return f"não é um mês dos allowedMonths {months}"
+
+    pattern = param.get("pattern")
+    if isinstance(pattern, str):
+        try:
+            whole = re.compile(f"(?:{pattern})")
+        except re.error:
+            whole = None  # check_parameters já reprovou o pattern
+        if whole is not None and not whole.fullmatch(value):
+            return f"o pattern {pattern!r} do parâmetro o recusa"
+
+    return None
+
+
+def _check_filing_reach(where: str, block: dict, params: dict[str, dict]) -> dict:
+    """O alcance de entregas que um parâmetro derivado e um aviso leem.
+
+    Espelha readFilingReach (o documento, within ou covering, o resultado, o
+    fallback) e Contract.resolveFilingReach (o período é um parâmetro month ou date
+    deste contrato, respondido pela requisição e não derivado). Devolve o que leu,
+    para a conferência entre documentos (_check_named_documents).
+    """
+    document = _reach_text(where, block, "document", "é o id do documento cujas entregas contam")
+    if not document.strip():
+        fail(f"{where}.document está em branco; é o id do documento cujas entregas contam, do mesmo declarante")
+
+    within = _reach_text(where, block, "within", "within nomeia o parâmetro em cujo período as entregas cabem")
+    covering = _reach_text(where, block, "covering", "covering nomeia o parâmetro cujo período as entregas contêm")
+    if within and covering:
+        fail(f"{where} declara within e covering; as entregas alcançadas cabem no período de um parâmetro "
+             "ou o contêm, não as duas coisas")
+
+    result = _reach_text(where, block, "result", "result é accepted ou approved")
+    if result not in FILING_RESULTS:
+        fail(f"{where}.result é {result!r}; é accepted (as entregas que o regulador aceitou) ou approved "
+             "(as Finais nem excluídas nem recusadas)")
+
+    fallback = _reach_text(where, block, "fallback", "fallback é approved")
+    if fallback and fallback != "approved":
+        fail(f"{where}.fallback é {fallback!r}; o único fallback é approved: as entregas aprovadas contam "
+             "quando nenhuma alcançada tem resultado do regulador")
+    elif fallback and result == "approved":
+        fail(f"{where}.fallback é declarado com result approved, que já conta as aprovadas; "
+             "o fallback é para result accepted")
+
+    relation, name = ("within", within) if within else ("covering", covering) if covering else (None, "")
+    if relation is not None and not (within and covering):
+        reached = params.get(name)
+        if reached is None:
+            fail(f"{where}.{relation} nomeia '{name}', que não é parâmetro deste contrato")
+        elif reached.get("type") not in ("month", "date"):
+            fail(f"{where}.{relation} nomeia '{name}', do tipo {reached.get('type')!r}; o alcance é o período "
+                 "de um parâmetro month ou date")
+        elif reached.get("fromFilings") is not None:
+            fail(f"{where}.{relation} nomeia '{name}', que também é derivado das entregas; o alcance é o período "
+                 "que a requisição responde, e um derivado não é conhecido quando a derivação o lê")
+
+    return {"where": where, "document": document}
+
+
+def _period_parameters(contract: dict, params: dict[str, dict]) -> list[str]:
+    """Os parâmetros que fazem o período da entrega (espelha Contract.PeriodParameters)."""
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else None
+    period = filing.get("period") if filing is not None else None
+    if isinstance(period, list):
+        if not period:
+            return []
+        return [name for name in period if isinstance(name, str)]
+
+    remittance = filing.get("remittance") if filing is not None else None
+    remittance = remittance if isinstance(remittance, dict) else {}
+    return [name for name in params if name != remittance.get("parameter") and name != remittance.get("reference")]
+
+
+def _check_filing_yield(where: str, block: dict) -> tuple[list[tuple[str, str | None, str]], str]:
+    """`yields`: exists e none, ou field com map opcional (espelha readFilingYield).
+
+    Devolve os valores que a derivação pode dar — (caminho, chave do map ou None,
+    valor) — e o `field` lido, para a conferência entre documentos.
+    """
+    where = f"{where}.yields"
+    yields = block.get("yields")
+    if yields is not None and not isinstance(yields, dict):
+        fail(f"{where} é {yields!r}; yields é um mapeamento: exists e none, ou field e map")
+        return [], ""
+    yields = yields or {}
+    _unknown_keys(where, yields, FILING_YIELD_KEYS)
+
+    values: list[tuple[str, str | None, str]] = []
+    for key in ("exists", "none"):
+        if not _written(yields, key):
+            continue
+        text = _scalar_text(yields[key])
+        if text is None:
+            fail(f"{where}.{key} é {yields[key]!r}; {key} é o valor que o parâmetro toma")
+            continue
+        values.append((f"{where}.{key}", None, text))
+
+    field = _reach_text(where, yields, "field", "field nomeia um campo da entrega mais nova, como <conjunto>.<campo>")
+    if field:
+        set_name, dot, field_name = field.partition(".")
+        if not dot or not set_name or not field_name or "." in field_name:
+            fail(f"{where}.field é {field!r}, que não é <conjunto>.<campo>; nomeia um campo de um conjunto de uma "
+                 "linha do documento alcançado, pelo conjunto e pelo campo, unidos por um ponto")
+            field = ""
+
+    if _written(yields, "map"):
+        pairs = yields["map"]
+        if not isinstance(pairs, dict):
+            fail(f"{where}.map é {pairs!r}; map é um mapeamento dos valores do campo para os valores do parâmetro")
+        elif not pairs:
+            fail(f"{where}.map não pareia valor nenhum; map lista os valores do campo e o valor do parâmetro "
+                 "para cada um")
+        else:
+            for key, value in pairs.items():
+                text = _scalar_text(value)
+                if text is None:
+                    fail(f"{where}.map.{key} é {value!r}; um valor de map é o valor que o parâmetro toma")
+                    continue
+                values.append((f"{where}.map", _scalar_text(key) or str(key), text))
+
+    by_existence = _written(yields, "exists") or _written(yields, "none")
+    by_field = _written(yields, "field")
+    mapped = _written(yields, "map")
+    if by_existence and by_field:
+        fail(f"{where} declara exists/none e field; um parâmetro derivado responde por haver entrega que conte, "
+             "ou por um campo da mais nova, não pelos dois")
+    elif not by_existence and not by_field and mapped:
+        fail(f"{where} declara map sem field; map traduz o valor do campo que a entrega mais nova leva")
+    elif by_existence and mapped:
+        fail(f"{where} declara map ao lado de exists/none; map traduz o valor de um campo, e exists e none "
+             "já são os valores")
+    elif not by_existence and not by_field:
+        fail(f"{where} não declara exists/none nem field; um parâmetro derivado responde por haver entrega que "
+             "conte (exists, none) ou por um campo da mais nova (field, com map opcional)")
+
+    return values, field
+
+
+def _check_from_filings(doc_dir: Path, contract: dict) -> list[dict]:
+    """Um parâmetro derivado das entregas é um que o motor deriva (espelha readFromFilings,
+    refuseFromFilingsDeclaration e Contract.resolveFromFilings).
+
+    Sem esta conferência, um `fromFilings` passava sem ser lido, o que é pior que
+    recusá-lo: o motor do Reporter o recusa na carga, e o catálogo publicaria um
+    contrato que nenhum Reporter abre.
+    """
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"]}
+    period = _period_parameters(contract, params)
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else None
+    remittance = filing.get("remittance") if filing is not None else None
+    remittance = remittance if isinstance(remittance, dict) else {}
+    reaches: list[dict] = []
+
+    for name, param in params.items():
+        if not _written(param, "fromFilings"):
+            continue
+
+        where = f"{doc_dir.relative_to(ROOT)}: parâmetro '{name}' fromFilings"
+        block = param["fromFilings"]
+        if not isinstance(block, dict):
+            fail(f"{where} é {block!r}; fromFilings é um mapeamento de document, alcance, result e yields: "
+                 "de onde o parâmetro é derivado")
+            continue
+
+        _unknown_keys(where, block, FROM_FILINGS_KEYS)
+        reach = _check_filing_reach(where, block, params)
+        values, field = _check_filing_yield(where, block)
+        reach["field"] = field
+        reaches.append(reach)
+
+        # A derivação é o default do parâmetro; um segundo a contradiria.
+        if _written(param, "default"):
+            fail(f"{where} é declarado ao lado de um default {param['default']!r}; o que as entregas dão é o "
+                 "default do parâmetro, e um segundo o contradiria")
+        if param.get("multiple") is True:
+            fail(f"{where} é declarado num parâmetro multiple; a derivação dá um valor, e um parâmetro "
+                 "multiple é respondido por uma lista")
+
+        for path, key, value in values:
+            requirement = _parameter_value_requirement(param, value)
+            if requirement is None:
+                continue
+            if key is None:
+                fail(f"{path} é {value!r}, que o próprio parâmetro recusa: {requirement}")
+            else:
+                fail(f"{path} pareia {key!r} com {value!r}, que o próprio parâmetro recusa: {requirement}")
+
+        # Um valor derivado nunca move a entrega: o período, a remessa e a referência
+        # são da requisição (refuseDerivedFiling).
+        if name == remittance.get("parameter"):
+            fail(f"{where} é declarado em '{name}', o parâmetro da remessa; original ou substituição é a "
+                 "requisição que responde, e um valor derivado não pode mover a entrega")
+        elif name == remittance.get("reference"):
+            fail(f"{where} é declarado em '{name}', a referência da remessa; o que a substituição substitui é a "
+                 "requisição que responde, e um valor derivado não pode mover a entrega")
+        elif name in period:
+            if filing is not None and isinstance(filing.get("period"), list) and filing["period"]:
+                fail(f"{where} é declarado em '{name}', que faz o período da entrega; o período é a requisição "
+                     "que responde, e um valor derivado não pode mover a entrega")
+            else:
+                fail(f"{where} é declarado em '{name}', e filing.period está omitido, então todo parâmetro menos "
+                     "a remessa e a referência faz o período; declare filing.period nomeando os parâmetros que "
+                     "a requisição responde")
+
+    return reaches
+
+
+def _dataset_by_name(contract: dict) -> dict[str, dict]:
+    return {ds["name"]: ds for ds in datasets_of(contract)}
+
+
+def _check_rows_reach(where: str, block: dict, contract: dict) -> None:
+    """`hasRows`: um conjunto aberto, com grão, que a geração lê (espelha readRowsReach e refuseRowsSet)."""
+    _unknown_keys(where, block, ROWS_REACH_KEYS)
+    set_name = _reach_text(where, block, "set", "set nomeia o conjunto cujas linhas avisam")
+    show = _reach_text(where, block, "show", "show nomeia um campo do conjunto cujos valores o aviso lista")
+
+    by_name = _dataset_by_name(contract)
+    ds = by_name.get(set_name)
+    if ds is None:
+        fail(f"{where}.set nomeia {set_name!r}, que não é conjunto deste contrato; um aviso de linhas é sobre "
+             "as linhas de um conjunto declarado")
+        return
+
+    grain = ds.get("grain")
+    if not (grain == "singleton" or (isinstance(grain, list) and grain)):
+        fail(f"{where}.set nomeia '{set_name}', que não declara grain; o aviso conta as linhas pelo grão, então "
+             "o conjunto declara os campos que distinguem uma linha da outra")
+        return
+
+    split = split_set_name(contract)
+    if split is not None:
+        top, seen = set_name, set()
+        while top not in seen and child_parent(by_name.get(top, {})) in by_name:
+            seen.add(top)
+            top = child_parent(by_name[top])
+        if set_name == split:
+            fail(f"{where}.set nomeia '{set_name}', o conjunto dividido; cada linha dele é uma entrega à parte, "
+                 "então as linhas são de cada entrega filha, e não da geração")
+            return
+        if top == split:
+            fail(f"{where}.set nomeia '{set_name}', que pende do conjunto dividido '{split}'; as linhas dele são "
+                 "cortadas com as do dividido, então são de cada entrega filha, e não da geração")
+            return
+
+    if show and show not in {f["name"] for f in fields_of(ds)}:
+        fail(f"{where}.show nomeia {show!r}, que não é campo de '{set_name}'; o aviso lista os valores de um "
+             "campo do conjunto")
+
+
+def check_warn_when(doc_dir: Path, contract: dict) -> list[dict]:
+    """Os avisos que uma geração dá sem ser recusada (espelha readWarnWhen).
+
+    Um aviso nunca bloqueia: diz a quem gera um fato sobre as outras entregas do
+    declarante (`noFiling`, `filing`) ou sobre linhas lidas num conjunto à parte
+    (`hasRows`). Devolve os alcances de entregas, para a conferência entre documentos.
+    """
+    if not _written(contract, "warnWhen"):
+        return []
+
+    here = f"{doc_dir.relative_to(ROOT)}: warnWhen"
+    items = contract["warnWhen"]
+    if not isinstance(items, list):
+        fail(f"{here} é {items!r}; warnWhen é a lista dos avisos que uma geração pode dar sem ser recusada")
+        return []
+
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"]}
+    reaches: list[dict] = []
+    seen: set[str] = set()
+
+    for index, item in enumerate(items):
+        where = f"{here}[{index}]"
+        if not isinstance(item, dict):
+            fail(f"{where} é {item!r}; um aviso é um mapeamento de id, message e uma condição: noFiling, "
+                 "filing ou hasRows")
+            continue
+
+        _unknown_keys(where, item, WARNING_KEYS)
+
+        ident = _reach_text(where, item, "id", "um id nomeia o aviso")
+        if not ident.strip():
+            fail(f"{where}.id está em branco; um aviso é nomeado por um id de letras minúsculas, dígitos e "
+                 "hífens, de 1 a 64")
+        elif not WARNING_ID.fullmatch(ident):
+            fail(f"{where}.id é {ident!r}; um id de aviso tem letras minúsculas, dígitos e hífens, de 1 a 64")
+        elif ident in seen:
+            fail(f"{where}.id é {ident!r}, que um aviso anterior já é; um aviso é reportado pelo id, e dois com "
+                 "o mesmo id não se distinguem")
+        seen.add(ident)
+
+        message = _reach_text(where, item, "message", "a mensagem é a frase que a pessoa lê")
+        if not message.strip():
+            fail(f"{where}.message está em branco; é a frase que a pessoa lê quando o aviso sai")
+        elif "\r" in message or "\n" in message:
+            fail(f"{where}.message tem mais de uma linha; a mensagem de um aviso é uma linha, mostrada ao lado "
+                 "da geração")
+        elif len(message) > MAX_WARNING_MESSAGE:
+            fail(f"{where}.message tem {len(message)} caracteres, e a mensagem de um aviso tem no máximo "
+                 f"{MAX_WARNING_MESSAGE}")
+
+        declared = [key for key in WARNING_CONDITIONS if _written(item, key)]
+        if len(declared) != 1:
+            fail(f"{where} declara {len(declared)} de noFiling, filing e hasRows, e um aviso declara exatamente "
+                 "um: nenhuma entrega alcançada, uma entrega alcançada, ou linhas num conjunto")
+            continue
+
+        kind = declared[0]
+        block = item[kind]
+        if not isinstance(block, dict):
+            fail(f"{where}.{kind} é {block!r}; {kind} é um mapeamento")
+            continue
+
+        if kind == "hasRows":
+            _check_rows_reach(f"{where}.hasRows", block, contract)
+            continue
+
+        _unknown_keys(f"{where}.{kind}", block, FILING_REACH_KEYS)
+        reaches.append(_check_filing_reach(f"{where}.{kind}", block, params))
+
+    return reaches
+
+
+def fields_read_by_warnings(contract: dict) -> set[tuple[str, str]]:
+    """Os campos que um aviso de linhas lê: o grão, que conta as linhas, e o `show`, que ele lista."""
+    read: set[tuple[str, str]] = set()
+    items = contract.get("warnWhen")
+    by_name = _dataset_by_name(contract)
+    for item in items if isinstance(items, list) else []:
+        block = item.get("hasRows") if isinstance(item, dict) else None
+        if not isinstance(block, dict) or not isinstance(block.get("set"), str):
+            continue
+        ds = by_name.get(block["set"])
+        if ds is None:
+            continue
+        grain = ds.get("grain")
+        for name in (grain if isinstance(grain, list) else []) + [block.get("show")]:
+            if isinstance(name, str) and name:
+                read.add((block["set"], name))
+    return read
+
+
+def _check_named_documents(catalog: dict, contracts: dict[str, dict],
+                           reaches: dict[str, list[dict]]) -> None:
+    """Os documentos que um contrato nomeia existem no catálogo.
+
+    Regra só do catálogo: o motor não sabe, na carga, que documentos existem — ele
+    julga o documento alcançado no pedido, e o `yields.field` contra o contrato a que
+    a entrega lida foi fixada (Parameter.ResolveYieldField). Aqui, com a árvore
+    inteira à mão, um id errado ou um campo que não existe aparece antes de qualquer
+    cliente gerar.
+    """
+    documents = catalog.get("documents") if isinstance(catalog, dict) else None
+    indexed = {e["id"] for e in documents if isinstance(e, dict) and isinstance(e.get("id"), str)} \
+        if isinstance(documents, list) else set()
+
+    for doc_id, found in reaches.items():
+        for reach in found:
+            where, document = reach["where"], reach["document"]
+            if not document.strip():
+                continue  # já reprovado como em branco
+            if document == doc_id:
+                fail(f"{where}.document é o próprio documento ('{doc_id}'); o alcance lê as entregas de OUTRO "
+                     "documento do mesmo declarante")
+                continue
+            if document not in indexed:
+                fail(f"{where}.document é '{document}', que não é id de documento do catalog.yaml")
+                continue
+
+            field = reach.get("field") or ""
+            reached = contracts.get(document)
+            if not field or reached is None:
+                continue
+            set_name, _, field_name = field.partition(".")
+            ds = _dataset_by_name(reached).get(set_name)
+            if ds is None:
+                fail(f"{where}.yields.field nomeia '{field}', e o contrato de '{document}' não declara o conjunto "
+                     f"'{set_name}'; o campo é lido de um conjunto de uma linha do documento alcançado")
+            elif ds.get("grain") != "singleton":
+                fail(f"{where}.yields.field nomeia '{field}', e '{set_name}' de '{document}' é um conjunto de "
+                     "várias linhas; o campo é lido de um conjunto de uma linha, que tem um valor só a dar")
+            elif field_name not in {f["name"] for f in fields_of(ds)}:
+                fail(f"{where}.yields.field nomeia '{field}', e '{set_name}' de '{document}' não declara o campo "
+                     f"'{field_name}'")
+
+
 RULE_KEYS = {"id", "severity", "appliesTo", "message", "where", "transform", "check"}
 TRANSFORM_KINDS = {"negateWhen", "keepWhen"}
 CHECK_KINDS = {"unique", "notStartsWith", "existsIn", "equalsLookup", "contains"}
@@ -5516,6 +5996,7 @@ def main() -> int:
 
     contracts: dict[str, dict] = {}
     dirs: dict[str, Path] = {}
+    reaches: dict[str, list[dict]] = {}
 
     for path in contract_paths(ROOT):
         contract = load(path)
@@ -5550,6 +6031,7 @@ def main() -> int:
         check_engine_parity(doc_dir, contract)
         check_parameters(doc_dir, contract)
         check_filing(doc_dir, contract)
+        reaches[doc_id] = _check_from_filings(doc_dir, contract) + check_warn_when(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
         check_consolidation(doc_dir, contract)
         check_structure(doc_dir, contract)
@@ -5563,6 +6045,7 @@ def main() -> int:
 
     check_nature_copies()
     check_index(catalog, contracts)
+    _check_named_documents(catalog, contracts, reaches)
     check_released_versions(contracts, dirs)
 
     for warning in WARNINGS:

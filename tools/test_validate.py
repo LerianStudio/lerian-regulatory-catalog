@@ -78,6 +78,7 @@ FECHADO = "zz/fixture/fechado"
 HIER = "zz/fixture/hierarquia"
 JANELAS = "zz/fixture/janelas"
 SPLIT = "zz/fixture/split"
+SEMESTRAL = "zz/fixture/semestral"
 
 
 # ---------------------------------------------------------------------------
@@ -98,6 +99,16 @@ def query(binding: dict, name: str) -> dict:
 
 def parameter(contract: dict, name: str) -> dict:
     return next(p for p in contract["parameters"] if p["name"] == name)
+
+
+def derived(bundle: dict, name: str = "movimento") -> dict:
+    """O bloco `fromFilings` de um parâmetro de SEMESTRAL, para a mutação editar no lugar."""
+    return parameter(bundle[SEMESTRAL]["contract"], name)["fromFilings"]
+
+
+def warning(bundle: dict, index: int) -> dict:
+    """Um aviso (`warnWhen`) de SPLIT: 0 noFiling, 1 filing, 2 hasRows."""
+    return bundle[SPLIT]["contract"]["warnWhen"][index]
 
 
 def with_reference(contract: dict) -> dict:
@@ -3599,6 +3610,411 @@ MUTATIONS: list[Mutation] = [
         lambda b: chained_filter(b, query="base_titulares", column="_id"),
         "lê a coluna '_id' de 'base_titulares', que não seleciona nem agrega",
     ),
+
+    # ------------------------------- parâmetro derivado das entregas (fromFilings)
+    Mutation(
+        "derivado-nao-mapeamento",
+        "fromFilings diz de onde o parâmetro vem: documento, alcance, resultado e o que responde",
+        lambda b: parameter(b[SEMESTRAL]["contract"], "movimento").update({"fromFilings": "zz.fixture.split"}),
+        "fromFilings é 'zz.fixture.split'; fromFilings é um mapeamento",
+    ),
+    Mutation(
+        "derivado-chave-desconhecida",
+        "uma chave que o motor não conhece é recusada na carga",
+        lambda b: derived(b).update({"desde": "semestre"}),
+        "fromFilings declara ['desde'], que o motor não conhece",
+    ),
+    Mutation(
+        "derivado-documento-em-branco",
+        "sem o documento, não há entregas a contar",
+        lambda b: derived(b).update({"document": " "}),
+        "fromFilings.document está em branco",
+    ),
+    Mutation(
+        "derivado-documento-lista",
+        "o documento é um id, não uma lista deles",
+        lambda b: derived(b).update({"document": ["zz.fixture.split"]}),
+        "fromFilings.document é ['zz.fixture.split']; é o id do documento",
+    ),
+    Mutation(
+        "derivado-within-e-covering",
+        "as entregas cabem no período ou o contêm, não as duas coisas",
+        lambda b: derived(b).update({"covering": "semestre"}),
+        "fromFilings declara within e covering",
+    ),
+    Mutation(
+        "derivado-result-desconhecido",
+        "o que conta como entregue é accepted ou approved",
+        lambda b: derived(b).update({"result": "final"}),
+        "fromFilings.result é 'final'; é accepted",
+    ),
+    Mutation(
+        "derivado-sem-result",
+        "sem result, o motor não sabe o que conta como entregue",
+        lambda b: derived(b).pop("result"),
+        "fromFilings.result é ''; é accepted",
+    ),
+    Mutation(
+        "derivado-fallback-desconhecido",
+        "o único fallback é contar as aprovadas",
+        lambda b: derived(b).update({"fallback": "accepted"}),
+        "fromFilings.fallback é 'accepted'; o único fallback é approved",
+    ),
+    Mutation(
+        "derivado-fallback-com-approved",
+        "result approved já conta as aprovadas",
+        lambda b: derived(b).update({"result": "approved"}),
+        "fromFilings.fallback é declarado com result approved",
+    ),
+    Mutation(
+        "derivado-within-nao-parametro",
+        "o alcance é o período de um parâmetro deste contrato",
+        lambda b: derived(b).update({"within": "ano"}),
+        "fromFilings.within nomeia 'ano', que não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "derivado-within-nao-periodo",
+        "um texto não tem período",
+        lambda b: derived(b).update({"within": "mesmaRaiz"}),
+        "fromFilings.within nomeia 'mesmaRaiz', do tipo 'string'",
+    ),
+    Mutation(
+        "derivado-within-derivado",
+        "o período do alcance é o da requisição; um derivado não é conhecido quando a derivação o lê",
+        lambda b: (b[SEMESTRAL]["contract"]["parameters"].append(
+                       {"name": "mesAnterior", "type": "month", "required": False, "description": "Mês.",
+                        "fromFilings": {"document": "zz.fixture.plano", "result": "approved",
+                                        "yields": {"field": "institution.cnpj8"}}}),
+                   derived(b).update({"within": "mesAnterior"})),
+        "fromFilings.within nomeia 'mesAnterior', que também é derivado das entregas",
+    ),
+    Mutation(
+        "derivado-yields-nao-mapeamento",
+        "yields é exists/none ou field/map",
+        lambda b: derived(b).update({"yields": "1"}),
+        "fromFilings.yields é '1'; yields é um mapeamento",
+    ),
+    Mutation(
+        "derivado-yields-chave-desconhecida",
+        "um default dentro de yields não é da gramática",
+        lambda b: derived(b)["yields"].update({"default": "0"}),
+        "fromFilings.yields declara ['default'], que o motor não conhece",
+    ),
+    Mutation(
+        "derivado-sem-yields",
+        "sem yields, a derivação não responde valor nenhum",
+        lambda b: derived(b).pop("yields"),
+        "fromFilings.yields não declara exists/none nem field",
+    ),
+    Mutation(
+        "derivado-exists-e-field",
+        "responde por haver entrega ou por um campo dela, não pelos dois",
+        lambda b: derived(b)["yields"].update({"field": "institution.cnpj8"}),
+        "fromFilings.yields declara exists/none e field",
+    ),
+    Mutation(
+        "derivado-map-sem-field",
+        "map traduz o valor de um campo",
+        lambda b: derived(b, "mesmaRaiz")["yields"].pop("field"),
+        "fromFilings.yields declara map sem field",
+    ),
+    Mutation(
+        "derivado-map-com-exists",
+        "exists e none já são os valores; não há campo a traduzir",
+        lambda b: derived(b)["yields"].update({"map": {"1": "1"}}),
+        "fromFilings.yields declara map ao lado de exists/none",
+    ),
+    Mutation(
+        "derivado-map-vazio",
+        "um map sem par não traduz nada",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"map": {}}),
+        "fromFilings.yields.map não pareia valor nenhum",
+    ),
+    Mutation(
+        "derivado-map-nao-mapeamento",
+        "map pareia cada valor do campo com o valor do parâmetro",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"map": ["1"]}),
+        "fromFilings.yields.map é ['1']; map é um mapeamento",
+    ),
+    Mutation(
+        "derivado-field-sem-ponto",
+        "o campo é nomeado pelo conjunto e pelo campo",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "cnpj8"}),
+        "fromFilings.yields.field é 'cnpj8', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "derivado-field-dois-pontos",
+        "um ponto só separa o conjunto do campo",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "institution.cnpj8.x"}),
+        "fromFilings.yields.field é 'institution.cnpj8.x', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "derivado-exists-lista",
+        "exists é o valor que o parâmetro toma, um só",
+        lambda b: derived(b)["yields"].update({"exists": ["1"]}),
+        "fromFilings.yields.exists é ['1']; exists é o valor que o parâmetro toma",
+    ),
+    Mutation(
+        "derivado-exists-fora-do-dominio",
+        "um valor que o próprio parâmetro recusa nunca seria aceito",
+        lambda b: derived(b)["yields"].update({"exists": "2"}),
+        "fromFilings.yields.exists é '2', que o próprio parâmetro recusa: está fora do domain",
+    ),
+    Mutation(
+        "derivado-map-fora-do-dominio",
+        "o valor traduzido é julgado pelo parâmetro como um digitado",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"map": {"12345678": "2"}}),
+        "fromFilings.yields.map pareia '12345678' com '2', que o próprio parâmetro recusa",
+    ),
+    Mutation(
+        "derivado-valor-pelo-tipo",
+        "um mês é AAAA-MM",
+        lambda b: (parameter(b[SEMESTRAL]["contract"], "movimento").pop("domain"),
+                   parameter(b[SEMESTRAL]["contract"], "movimento").update({"type": "month"})),
+        "fromFilings.yields.exists é '1', que o próprio parâmetro recusa: não é um mês AAAA-MM",
+    ),
+    Mutation(
+        "derivado-valor-pelo-pattern",
+        "o pattern do parâmetro vale para o valor derivado",
+        lambda b: (parameter(b[SEMESTRAL]["contract"], "movimento").pop("domain"),
+                   parameter(b[SEMESTRAL]["contract"], "movimento").update({"pattern": "[01]{2}"})),
+        "fromFilings.yields.none é '0', que o próprio parâmetro recusa: o pattern '[01]{2}'",
+    ),
+    Mutation(
+        "derivado-valor-pelos-meses",
+        "um mês fora dos allowedMonths nunca seria aceito",
+        lambda b: (parameter(b[SEMESTRAL]["contract"], "movimento").pop("domain"),
+                   parameter(b[SEMESTRAL]["contract"], "movimento").update(
+                       {"type": "month", "allowedMonths": ["06"]}),
+                   derived(b)["yields"].update({"exists": "2026-12", "none": "2026-06"})),
+        "fromFilings.yields.exists é '2026-12', que o próprio parâmetro recusa: não é um mês dos allowedMonths",
+    ),
+    Mutation(
+        "derivado-com-default",
+        "o que as entregas dão é o default; um segundo o contradiria",
+        lambda b: parameter(b[SEMESTRAL]["contract"], "movimento").update({"default": "0"}),
+        "fromFilings é declarado ao lado de um default '0'",
+    ),
+    Mutation(
+        "derivado-multiplo",
+        "a derivação dá um valor, e um parâmetro multiple é respondido por uma lista",
+        lambda b: parameter(b[SEMESTRAL]["contract"], "movimento").update({"multiple": True}),
+        "fromFilings é declarado num parâmetro multiple",
+    ),
+    Mutation(
+        "derivado-no-periodo",
+        "o período é a requisição que responde; um valor derivado não move a entrega",
+        lambda b: parameter(b[SEMESTRAL]["contract"], "semestre").update(
+            {"fromFilings": {"document": "zz.fixture.split", "result": "accepted", "yields": {"exists": "2026-06"}}}),
+        "parâmetro 'semestre' fromFilings é declarado em 'semestre', que faz o período da entrega",
+    ),
+    Mutation(
+        "derivado-com-periodo-omitido",
+        "sem filing.period, todo parâmetro menos a remessa faz o período",
+        lambda b: b[SEMESTRAL]["contract"]["filing"].pop("period"),
+        "parâmetro 'movimento' fromFilings é declarado em 'movimento', e filing.period está omitido",
+    ),
+    Mutation(
+        "derivado-na-remessa",
+        "original ou substituição é a requisição que responde",
+        lambda b: b[SEMESTRAL]["contract"]["filing"].update(
+            {"remittance": {"parameter": "movimento", "original": "0", "replacement": "1"}}),
+        "é declarado em 'movimento', o parâmetro da remessa",
+    ),
+    Mutation(
+        "derivado-na-referencia",
+        "o que a substituição substitui é a requisição que responde",
+        lambda b: (b[SEMESTRAL]["contract"]["parameters"].append(
+                       {"name": "tipo", "type": "string", "required": True, "default": "1", "domain": ["1", "2"],
+                        "description": "Remessa."}),
+                   b[SEMESTRAL]["contract"]["filing"].update(
+                       {"remittance": {"parameter": "tipo", "original": "1", "replacement": "2",
+                                       "reference": "mesmaRaiz"}})),
+        "é declarado em 'mesmaRaiz', a referência da remessa",
+    ),
+    # Regras só do catálogo: o motor julga o documento alcançado no pedido.
+    Mutation(
+        "derivado-documento-desconhecido",
+        "um id que o catálogo não tem nunca terá entrega",
+        lambda b: derived(b).update({"document": "zz.fixture.inexistente"}),
+        "fromFilings.document é 'zz.fixture.inexistente', que não é id de documento do catalog.yaml",
+    ),
+    Mutation(
+        "derivado-do-proprio-documento",
+        "o alcance lê as entregas de outro documento",
+        lambda b: derived(b).update({"document": "zz.fixture.semestral"}),
+        "fromFilings.document é o próprio documento ('zz.fixture.semestral')",
+    ),
+    Mutation(
+        "derivado-field-de-varias-linhas",
+        "um conjunto de várias linhas não tem um valor só a dar",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "saldos.codigo"}),
+        "'saldos' de 'zz.fixture.plano' é um conjunto de várias linhas",
+    ),
+    Mutation(
+        "derivado-field-conjunto-desconhecido",
+        "o conjunto é do contrato do documento alcançado",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "declarante.cnpj8"}),
+        "o contrato de 'zz.fixture.plano' não declara o conjunto 'declarante'",
+    ),
+    Mutation(
+        "derivado-field-campo-desconhecido",
+        "o campo é do conjunto do documento alcançado",
+        lambda b: derived(b, "mesmaRaiz")["yields"].update({"field": "institution.raiz"}),
+        "'institution' de 'zz.fixture.plano' não declara o campo 'raiz'",
+    ),
+
+    # --------------------------------------------------------------- avisos (warnWhen)
+    Mutation(
+        "aviso-nao-lista",
+        "warnWhen é a lista dos avisos",
+        lambda b: b[SPLIT]["contract"].update({"warnWhen": {"id": "x"}}),
+        "warnWhen é {'id': 'x'}; warnWhen é a lista",
+    ),
+    Mutation(
+        "aviso-nao-mapeamento",
+        "um aviso é id, message e uma condição",
+        lambda b: b[SPLIT]["contract"]["warnWhen"].__setitem__(0, "sem-semestral"),
+        "warnWhen[0] é 'sem-semestral'; um aviso é um mapeamento",
+    ),
+    Mutation(
+        "aviso-chave-desconhecida",
+        "um aviso nunca bloqueia: severity não é da gramática",
+        lambda b: warning(b, 0).update({"severity": "warning"}),
+        "warnWhen[0] declara ['severity'], que o motor não conhece",
+    ),
+    Mutation(
+        "aviso-sem-id",
+        "o aviso é reportado pelo id",
+        lambda b: warning(b, 0).pop("id"),
+        "warnWhen[0].id está em branco",
+    ),
+    Mutation(
+        "aviso-id-fora-da-grafia",
+        "o id tem letras minúsculas, dígitos e hífens",
+        lambda b: warning(b, 0).update({"id": "Sem_Semestral"}),
+        "warnWhen[0].id é 'Sem_Semestral'; um id de aviso tem letras minúsculas",
+    ),
+    Mutation(
+        "aviso-id-repetido",
+        "dois avisos com um id não se distinguem",
+        lambda b: warning(b, 1).update({"id": "sem-semestral"}),
+        "warnWhen[1].id é 'sem-semestral', que um aviso anterior já é",
+    ),
+    Mutation(
+        "aviso-sem-mensagem",
+        "a mensagem é a frase que a pessoa lê",
+        lambda b: warning(b, 0).update({"message": "  "}),
+        "warnWhen[0].message está em branco",
+    ),
+    Mutation(
+        "aviso-mensagem-de-duas-linhas",
+        "a mensagem é uma linha, mostrada ao lado da geração",
+        lambda b: warning(b, 0).update({"message": "Uma linha.\nOutra linha."}),
+        "warnWhen[0].message tem mais de uma linha",
+    ),
+    Mutation(
+        "aviso-mensagem-longa",
+        "a mensagem tem no máximo 300 caracteres",
+        lambda b: warning(b, 0).update({"message": "x" * 301}),
+        "warnWhen[0].message tem 301 caracteres",
+    ),
+    Mutation(
+        "aviso-sem-condicao",
+        "um aviso sem condição não diz quando sai",
+        lambda b: warning(b, 0).pop("noFiling"),
+        "warnWhen[0] declara 0 de noFiling, filing e hasRows",
+    ),
+    Mutation(
+        "aviso-duas-condicoes",
+        "um aviso declara exatamente uma condição",
+        lambda b: warning(b, 0).update({"hasRows": {"set": "contaSemTitular"}}),
+        "warnWhen[0] declara 2 de noFiling, filing e hasRows",
+    ),
+    Mutation(
+        "aviso-condicao-nao-mapeamento",
+        "o alcance é um mapeamento de documento, período e resultado",
+        lambda b: warning(b, 0).update({"noFiling": "zz.fixture.semestral"}),
+        "warnWhen[0].noFiling é 'zz.fixture.semestral'; noFiling é um mapeamento",
+    ),
+    Mutation(
+        "aviso-alcance-com-yields",
+        "um aviso não deriva valor: yields não é do alcance dele",
+        lambda b: warning(b, 0)["noFiling"].update({"yields": {"exists": "1"}}),
+        "warnWhen[0].noFiling declara ['yields'], que o motor não conhece",
+    ),
+    Mutation(
+        "aviso-alcance-result-desconhecido",
+        "o alcance do aviso é julgado pelo conferidor do parâmetro derivado",
+        lambda b: warning(b, 1)["filing"].update({"result": "final"}),
+        "warnWhen[1].filing.result é 'final'; é accepted",
+    ),
+    Mutation(
+        "aviso-alcance-fallback-com-approved",
+        "result approved já conta as aprovadas",
+        lambda b: warning(b, 1)["filing"].update({"result": "approved"}),
+        "warnWhen[1].filing.fallback é declarado com result approved",
+    ),
+    Mutation(
+        "aviso-alcance-covering-nao-periodo",
+        "a remessa não tem período",
+        lambda b: warning(b, 0)["noFiling"].update({"covering": "tipoRemessa"}),
+        "warnWhen[0].noFiling.covering nomeia 'tipoRemessa', do tipo 'string'",
+    ),
+    Mutation(
+        "aviso-alcance-covering-nao-parametro",
+        "o período é de um parâmetro deste contrato",
+        lambda b: warning(b, 0)["noFiling"].update({"covering": "semestre"}),
+        "warnWhen[0].noFiling.covering nomeia 'semestre', que não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "aviso-documento-desconhecido",
+        "um id que o catálogo não tem nunca terá entrega",
+        lambda b: warning(b, 0)["noFiling"].update({"document": "zz.fixture.abertura"}),
+        "warnWhen[0].noFiling.document é 'zz.fixture.abertura', que não é id de documento do catalog.yaml",
+    ),
+    Mutation(
+        "aviso-do-proprio-documento",
+        "o alcance lê as entregas de outro documento",
+        lambda b: warning(b, 1)["filing"].update({"document": "zz.fixture.split"}),
+        "warnWhen[1].filing.document é o próprio documento ('zz.fixture.split')",
+    ),
+    Mutation(
+        "aviso-linhas-conjunto-desconhecido",
+        "o aviso é sobre as linhas de um conjunto declarado",
+        lambda b: warning(b, 2)["hasRows"].update({"set": "semTitular"}),
+        "warnWhen[2].hasRows.set nomeia 'semTitular', que não é conjunto deste contrato",
+    ),
+    Mutation(
+        "aviso-linhas-sem-grao",
+        "o aviso conta as linhas pelo grão",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular").pop("grain"),
+        "warnWhen[2].hasRows.set nomeia 'contaSemTitular', que não declara grain",
+    ),
+    Mutation(
+        "aviso-linhas-do-conjunto-dividido",
+        "as linhas do dividido são de cada entrega filha, não da geração",
+        lambda b: warning(b, 2)["hasRows"].update({"set": "pessoa", "show": "nome"}),
+        "warnWhen[2].hasRows.set nomeia 'pessoa', o conjunto dividido",
+    ),
+    Mutation(
+        "aviso-linhas-pendurado-no-dividido",
+        "as linhas de um conjunto pendurado no dividido são cortadas com as dele",
+        lambda b: warning(b, 2)["hasRows"].update({"set": "conta", "show": "numero"}),
+        "warnWhen[2].hasRows.set nomeia 'conta', que pende do conjunto dividido 'pessoa'",
+    ),
+    Mutation(
+        "aviso-linhas-show-desconhecido",
+        "o aviso lista os valores de um campo do conjunto",
+        lambda b: warning(b, 2)["hasRows"].update({"show": "alias"}),
+        "warnWhen[2].hasRows.show nomeia 'alias', que não é campo de 'contaSemTitular'",
+    ),
+    Mutation(
+        "aviso-linhas-chave-desconhecida",
+        "hasRows é set e show",
+        lambda b: warning(b, 2)["hasRows"].update({"where": {"field": "numero"}}),
+        "warnWhen[2].hasRows declara ['where'], que o motor não conhece",
+    ),
 ]
 
 
@@ -4188,7 +4604,7 @@ class ValidatorSuite(unittest.TestCase):
 
         crashes: list[str] = []
 
-        for doc in (PLANO, FECHADO, HIER, JANELAS, SPLIT):
+        for doc in (PLANO, FECHADO, HIER, JANELAS, SPLIT, SEMESTRAL):
             # A árvore é escrita UMA vez e só o contrato mutado (e o índice, que
             # deriva dele) é reescrito por combinação. Escrever as cinco fixturas
             # inteiras mil e seiscentas vezes levava a suíte a mais de um minuto, e
