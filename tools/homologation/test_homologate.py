@@ -244,6 +244,16 @@ class ApprovedOriginal(unittest.TestCase):
         reports = [self.report("old", "2026-06", excludedAt="2026-11-12T00:00:00Z"), self.report("new", "2026-06")]
         self.assertEqual(self.lookup(ABERTURA, {"indRetificacao": "1", "semestre": "2026-06"}, reports)["id"], "new")
 
+    def test_an_entry_excluded_later_judges_the_original_an_earlier_run_left_excluded(self):
+        reports = [self.report("new"), self.report("old", excludedAt="2026-11-12T00:00:00Z")]
+        rep = mock.Mock()
+        rep.items.return_value = reports
+        got = homologate.approved_event_original(rep, DOCUMENT, "EF9J2K7A000114", {"indRetificacao": "1"}, excluded=True)
+        self.assertEqual(got["id"], "old")
+        rep.items.return_value = [self.report("only")]
+        got = homologate.approved_event_original(rep, DOCUMENT, "EF9J2K7A000114", {"indRetificacao": "1"}, excluded=True)
+        self.assertEqual(got["id"], "only", "not excluded yet: the standing one")
+
     def test_the_registration_has_one_original_per_declarant(self):
         reports = [self.report("cad")]
         self.assertEqual(self.lookup(DOCUMENT, {"indRetificacao": "1"}, reports)["id"], "cad")
@@ -320,6 +330,27 @@ class EventRun(unittest.TestCase):
             lookup.assert_not_called()
             request.assert_called_once()
             approve.assert_called_once()
+
+    def test_an_exclusion_marked_once_judges_the_approved_one_in_place(self):
+        doc = {"documentId": EXCLUSIONS[0], "label": "digitada", "approve": True, "once": True,
+               "parameters": {"nrReciboEvento": "1-01-001-2026-1"}, "elements": {}}
+        with mock.patch.object(homologate, "approved_event_filing", return_value={"id": "old", "status": "Final"}) as found:
+            failures, lookup, request, approve, _ = self.run_entry(EXCLUSIONS[0], doc)
+        self.assertEqual(failures, 0, self.stdout)
+        found.assert_called_once()
+        lookup.assert_not_called()
+        request.assert_not_called()
+        approve.assert_not_called()
+
+    def test_the_approved_typed_exclusion_is_found_by_its_parameters_not_one_filed_from_a_report(self):
+        rep = mock.Mock()
+        base = {"status": "Final", "documentId": EXCLUSIONS[0], "institution": {"cnpj": "EF9J2K7A000114"},
+                "parameters": {"nrReciboEvento": "1-01-001-2026-1"}}
+        rep.items.return_value = [dict(base, id="from-report", excludes={"reportId": "x"}),
+                                  dict(base, id="refused", regulatorResult={"status": "refused"}),
+                                  dict(base, id="typed")]
+        got = homologate.approved_event_filing(rep, EXCLUSIONS[0], "EF9J2K7A000114", {"nrReciboEvento": "1-01-001-2026-1"})
+        self.assertEqual(got["id"], "typed")
 
     def test_the_registration_original_still_judges_the_approved_one(self):
         doc = {"documentId": DOCUMENT, "label": "original", "approve": True,
@@ -414,6 +445,16 @@ class EventEntries(unittest.TestCase):
         self.assertIn("repete o label 'a'", err.getvalue())
         for called in (reporter, institution, event, generate):
             called.assert_not_called()
+
+    def test_excluded_by_must_name_a_later_exclusion_of_the_entry(self):
+        original = {"documentId": DOCUMENT, "label": "cad", "parameters": {"indRetificacao": "1"}, "approve": True,
+                    "excludedBy": "exc"}
+        exclusion = {"action": "exclusion", "documentId": EXCLUSIONS[0], "label": "exc", "of": "cad"}
+        homologate.check_event_entries([original, exclusion])
+        for documents in ([original], [exclusion, original],
+                          [original, dict(exclusion, of="outra")]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                homologate.check_event_entries(documents)
 
     def test_supersedes_within_the_same_document_passes(self):
         homologate.check_event_entries([self.entry(EXCLUSIONS[0], "a"), {"document": "4111"},
@@ -1243,6 +1284,17 @@ class MovOpFinReporter(unittest.TestCase):
         self.assertTrue(any("status=final" in c[1] for c in self.rep.calls))
         self.assertEqual(self.run_state["ids"], [], "an earlier run's ids are not this run's")
 
+    def test_an_approved_replacement_marked_once_is_judged_in_place(self):
+        params = {"anoMesCaixa": "2026-06", "indRetificacao": "2"}
+        self.rep.add_generation("sub-fin", params, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.assertEqual(self.entry(self.generation(parameters=dict(params), once=True)), 0, self.stdout)
+        self.assertEqual(self.rep.posts("/v1/regulatory/subscriptions/"), [])
+        self.assertIn("(a aprovada antes)", self.stdout)
+        # Without once, a replacement is generated again.
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        self.assertEqual(self.entry(self.generation(parameters=dict(params))), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/sub-fin/generations")), 1)
+
     def test_a_narrowed_generation_is_not_reused_for_the_whole_month(self):
         self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a"}, status="Final",
                                 only=[["1", "11111111111"]])
@@ -1441,6 +1493,45 @@ class MovOpFinReporter(unittest.TestCase):
                "elements": {"v": "exclusao"}, "result": {"form": "json", "receipt": "2-01-001-2026-2"}}
         self.assertEqual(self.entry(doc), 1)
         self.assertIn("não ficou marcado", self.stdout)
+
+    def test_marks_check_the_filing_an_accepted_typed_exclusion_names(self):
+        target = self.cad_original(regulatorResult={"status": "accepted", "receipt": "1-01-001-2026-1"})
+        exclusion = self.rep.add_report(EXCLUSAO)
+        self.run_state["labels"]["digitada"] = {"document": EXCLUSAO, "report": exclusion}
+        self.run_state["subscriptions"][EXCLUSAO] = "sub-exclusao"
+        doc = {"action": "results", "label": "aceite", "form": "json", "counts": {"accepted": 1},
+               "events": [{"of": "digitada", "status": "accepted", "receipt": "2-01-001-2026-2"}],
+               "marks": [{"of": "original", "by": "digitada"}]}
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("devia ficar marcado excluído por digitada", self.stdout)
+        self.assertNotIn("counts.", self.stdout)
+        self.rep.reports[target].update(excludedAt="2026-11-25T00:00:00Z", excludedByReportId=exclusion)
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+
+    def test_untouched_fails_when_a_filing_the_exclusion_does_not_name_is_marked(self):
+        rid = self.cad_original(regulatorResult={"status": "accepted", "receipt": "1-01-001-2026-1", "source": "api"})
+        other = self.rep.add_report(CAD, excludedAt="2026-11-25T00:00:00Z", excludedByReportId="x")
+        self.run_state["labels"]["depois"] = {"document": CAD, "report": other}
+        doc = {"action": "exclusion", "documentId": EXCLUSAO, "label": "exclui", "of": "original", "approve": True,
+               "elements": {"v": "exclusao"}, "result": {"form": "json", "receipt": "2-01-001-2026-2"},
+               "untouched": [{"of": "depois"}]}
+        self.assertEqual(self.entry(doc), 1)
+        self.assertIn("ficou marcado excluído", self.stdout)
+        self.rep.reports[other].pop("excludedAt")
+        self.rep.reports[other].pop("excludedByReportId")
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        self.assertTrue(self.rep.reports[rid].get("excludedAt"))
+
+    def test_from_report_of_names_the_report_of_this_run(self):
+        rid = self.cad_original()
+        self.rep.preview = {"derivedParameters": [{"name": "contasAReportarCRS", "derived": "0", "used": "0",
+                                                   "fromReportId": rid}], "warnings": []}
+        doc = {"action": "preview", "documentId": "br.rfb.efinanceira-fechamento", "label": "previa",
+               "parameters": {"semestre": "2026-06"},
+               "derivedParameters": [{"name": "contasAReportarCRS", "derived": "0", "fromReportOf": "original"}]}
+        self.assertEqual(self.entry(doc), 0, self.stdout)
+        self.rep.preview["derivedParameters"][0]["fromReportId"] = "another"
+        self.assertEqual(self.entry(doc), 1)
 
     # -- preview -----------------------------------------------------------
     def test_the_preview_is_judged_by_name_value_basis_count_and_note(self):

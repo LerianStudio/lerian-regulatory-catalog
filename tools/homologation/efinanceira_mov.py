@@ -558,9 +558,11 @@ def check_entries(documents):
                     h.fail("%r: a chave %r não é tpNI|NI" % (label, key))
             if doc.get("rerun") not in (None, "skipped"):
                 h.fail("%r: rerun %r; o gabarito conhece só \"skipped\"" % (label, doc.get("rerun")))
+        if doc.get("once") and not doc.get("approve"):
+            h.fail("%r: once sem approve: só uma entrega aprovada é julgada no lugar" % label)
         targets = []
         if action == "exclusion":
-            targets = [doc]
+            targets = [doc] + list(doc.get("untouched") or [])
         elif action == "results":
             if doc.get("form") not in RESULT_FORMS:
                 h.fail("%r: form %r; o gabarito conhece %s" % (label, doc.get("form"), ", ".join(RESULT_FORMS)))
@@ -579,7 +581,11 @@ def check_entries(documents):
             declared = {k: v for k, v in (doc.get("counts") or {}).items() if v}
             if doc.get("counts") is not None and declared != {k: v for k, v in tally.items() if v}:
                 h.fail("%r: counts %s não é a soma dos desfechos dos eventos %s" % (label, doc["counts"], tally))
-            targets = [e for e in doc["events"] if "of" in e]
+            targets = [e for e in doc["events"] if "of" in e] + list(doc.get("marks") or [])
+            for m in doc.get("marks") or []:
+                by = by_label.get(m.get("by"))
+                if by is None or by.get("documentId") not in h.EVENT_DOCUMENTS or by.get("refused") or by.get("errored"):
+                    h.fail("%r: marks diz by %r, que não é uma entrada gerada listada antes" % (label, m.get("by")))
         for t in targets:
             earlier = by_label.get(t.get("of"))
             if earlier is None:
@@ -882,8 +888,12 @@ def generation_entry(rep, lg, args, doc, institution, run):
         pending = dict(doc, refused={"status": 400, "code": "RPT-0140", "detailContains": ["has not closed"]})
         return h.expect_generation_refusal(rep, subscription, pending, name, path, body)
 
+    # An approved original is judged in place in a later run (a second one would
+    # skip every key with RPT-0197). So is a replacement marked `once`: a second
+    # one would find the first one's children in flight and skip every key with
+    # RPT-0270, so its children and the receipts they took are judged in place.
     reused = None
-    if doc.get("approve") and h.is_event_original(document_id, doc["parameters"]):
+    if doc.get("approve") and (h.is_event_original(document_id, doc["parameters"]) or doc.get("once")):
         reused = approved_generation(rep, subscription, doc)
     if reused:
         gen = reused
@@ -1253,9 +1263,45 @@ def results_entry(rep, lg, args, doc, run):
     except Unresolved as err:
         return say([str(err)], "resultado", label, "nada importado")
     problems, answer = import_and_check(rep, args, lg, doc, events, form, label, doc.get("lot", "v1_1_0"))
+    problems += marks_problems(rep, run, doc.get("marks") or [])
     counts = ", ".join("%s %d" % (k, v) for k, v in answer["counts"].items() if v)
     return say(problems, "resultado", label, "%s%s: %s" % (
         form, " " + doc.get("lot", "v1_1_0") if form == "return-xml" else "", counts or "nada"))
+
+
+def marks_problems(rep, run, marks):
+    """Each filing a `marks` item names (`of`, and `child`) is marked excluded by the
+    report of the entry `by`: an accepted exclusion marks what it names, also one
+    typed by hand, found by the receipt it carries."""
+    problems = []
+    for m in marks:
+        try:
+            target_id, target, _ = resolve_target(rep, run, m)
+        except Unresolved as err:
+            problems.append(str(err))
+            continue
+        by = ((run.get("labels") or {}).get(m["by"]) or {}).get("report")
+        if not target.get("excludedAt") or target.get("excludedByReportId") != by:
+            problems.append("%s%s (%s): devia ficar marcado excluído por %s (%s); excludedAt %s, excludedByReportId %s"
+                            % (m["of"], " " + m["child"] if m.get("child") else "", target_id, m["by"], by,
+                               target.get("excludedAt"), target.get("excludedByReportId")))
+    return problems
+
+
+def untouched_problems(rep, run, refs):
+    """Each filing an `untouched` item names is NOT marked excluded: the Reporter marks
+    only the filing an exclusion names, never the events after it."""
+    problems = []
+    for ref in refs:
+        try:
+            target_id, target, _ = resolve_target(rep, run, ref)
+        except Unresolved as err:
+            problems.append(str(err))
+            continue
+        if target.get("excludedAt") or target.get("excludedByReportId"):
+            problems.append("%s (%s) ficou marcado excluído (excludedAt %s, excludedByReportId %s), e a exclusão não o nomeia"
+                            % (ref["of"], target_id, target.get("excludedAt"), target.get("excludedByReportId")))
+    return problems
 
 
 # ---------------------------------------------------------------------------
@@ -1348,6 +1394,7 @@ def exclusion_entry(rep, lg, args, doc, institution, run):
             if not marked.get("excludedAt") or marked.get("excludedByReportId") != report:
                 problems.append("o relatório excluído %s não ficou marcado por %s (excludedAt %s, excludedByReportId %s)"
                                 % (target_id, report, marked.get("excludedAt"), marked.get("excludedByReportId")))
+            problems += untouched_problems(rep, run, doc.get("untouched") or [])
     return say(problems, name, label, "binding %-10s %-6s report %s exclui %s%s" % (
         how, status, report, target_id, " (a aprovada antes)" if standing else ""))
 
@@ -1357,6 +1404,19 @@ def exclusion_entry(rep, lg, args, doc, institution, run):
 # ---------------------------------------------------------------------------
 
 DERIVED_FIELDS = ("derived", "used", "basis", "counted", "overridden", "fromReportId")
+
+
+def resolve_derived(want, run):
+    """The gabarito's derived parameters with `fromReportOf` (the label of an entry
+    of this run) turned into the `fromReportId` it names: the id is the run's."""
+    out = []
+    for d in want:
+        d = dict(d)
+        if "fromReportOf" in d:
+            entry = (run.get("labels") or {}).get(d.pop("fromReportOf")) or {}
+            d["fromReportId"] = entry.get("report") or "(entrada não gerada nesta execução)"
+        out.append(d)
+    return out
 
 
 def derived_problems(got, want):
@@ -1387,7 +1447,7 @@ def preview_entry(rep, lg, args, doc, institution, run):
         return h.expect_generation_refusal(rep, subscription, doc, name, path, body)
     _, answer = rep.call("POST", path, body, ok=(200,))
     answer = answer or {}
-    problems = derived_problems(answer.get("derivedParameters"), doc.get("derivedParameters") or [])
+    problems = derived_problems(answer.get("derivedParameters"), resolve_derived(doc.get("derivedParameters") or [], run))
     if "warnings" in doc:
         problems += warning_problems(answer.get("warnings"), doc["warnings"])
     shown = ", ".join("%s=%s (%s, %s)" % (d.get("name"), d.get("used"), d.get("basis") or "-", d.get("counted"))
