@@ -56,17 +56,33 @@ A Receita responde por evento, pelo **id** que o arquivo levou (`ID` + 18 dígit
 resultado é importado no Reporter pelo id, de três formas: pela API, pelo XML de retorno
 do lote da Receita ou por um CSV. O cadastro Final passa a mostrar:
 
-- **Aceito pela Receita**, com o recibo; é ele que a retificação toma;
+- **Aceito pela Receita**, com o recibo; é ele que a retificação e a exclusão tomam;
 - **Recusado pela Receita**, com as ocorrências (código e mensagem). Um original recusado
   libera a instituição: gere um novo original.
 
 Importar o mesmo resultado de novo não muda nada. Um aceite não é trocado por outro
-resultado: o evento aceito fica na base da Receita.
+resultado: o evento aceito fica na base da Receita até uma exclusão o tirar.
 
 O fechamento do semestre (`br.rfb.efinanceira-fechamento` 1.1) lê do cadastro mais novo,
 aceito ou, sem resultado importado, aprovado, a situação no CRS e no FATCA
 (`inDeclaranteCRS`, `inDeclaranteFATCA`) para derivar os indicadores de inexistência de
 contas.
+
+## Excluir o cadastro
+
+A Receita só exclui o cadastro **enquanto nenhum outro evento da instituição foi
+enviado** (MS1081, Anexo VI): na prática, antes da primeira abertura. Depois, o cadastro
+não se exclui; ele se corrige pela **retificação**.
+
+A exclusão é a **Exclusão de Evento** (`br.rfb.efinanceira-exclusao` 1.1), gerada **a
+partir do cadastro aceito**: o Reporter preenche o recibo dele, e um cadastro sem aceite
+importado não tem exclusão (`409 RPT-0272`). Com uma exclusão dele aprovada e não
+recusada, a retificação que tomaria o recibo é recusada (`409 RPT-0277`). Quando o
+**aceite** da exclusão é importado, o cadastro é marcado como **"excluída na Receita"**
+sozinho, e um novo original da instituição volta a ser aceito. Excluída uma retificação,
+só ela é marcada: o original e as retificações anteriores, marque-os você se a Receita
+também os tirou. Uma exclusão enviada por outra ferramenta, você marca à mão. O Reporter
+não confere se outros eventos já foram enviados: a Receita recusa a exclusão (MS1081).
 
 ## O arquivo sai sem assinatura
 
@@ -151,3 +167,6 @@ correção; o hífen duplo o Reporter não confere (ver abaixo).
   (ADE Cofis 10/2026): `schema/anexo-ii-leiautes-gerais-v1-5-0.pdf`.
 - XSD oficial: `schema/evtCadDeclarante-v1_5_0.xsd`.
 - Tabelas de códigos da Receita: `br/rfb/e-financeira/tabelas/`.
+- Anexo VI — mensagens de retorno das validações (ADE Cofis 10/2026,
+  `br/rfb/e-financeira/schema/anexo-vi-regras-de-validacao.pdf`): MS1081, a exclusão do
+  cadastro.
