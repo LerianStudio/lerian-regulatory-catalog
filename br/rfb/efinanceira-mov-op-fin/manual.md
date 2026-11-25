@@ -136,9 +136,14 @@ ele é pessoa ligada.
 ## Quais contas entram
 
 O mapeamento de referência lê só **contas de cliente**: com titular (`account.holder_id`),
-em BRL, não apagadas, criadas até o fim do mês, abertas no fim dele ou encerradas dentro
-dele. A conta encerrada num mês anterior não volta. A conta interna e a `@external` não têm
+em BRL, não apagadas, existentes no mês, abertas no fim dele ou encerradas dentro dele. A
+conta encerrada num mês anterior não volta. A conta interna e a `@external` não têm
 titular e não entram.
+
+Existia no mês a conta criada no Midaz até o fim dele, ou criada depois com movimento
+datado até ali: um histórico carregado no Midaz com data retroativa (uma migração) entra
+nos meses em que tem movimento, como já entra no limite. A conta criada depois do mês e sem
+movimento até ele não entra, nem em dezembro.
 
 A conta de cliente **sem titular** não entra em nenhuma entrega, porque não há a quem
 declarar, e a geração avisa (`conta-sem-titular`), com o apelido de cada uma.

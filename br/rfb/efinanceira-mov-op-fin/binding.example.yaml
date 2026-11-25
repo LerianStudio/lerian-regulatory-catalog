@@ -13,8 +13,10 @@
 # (logradouro, complemento, CEP, cidade, UF), que o template junta.
 #
 # AS CONTAS DO TITULAR (`contaTitular`). Só contas de cliente: com titular
-# (account.holder_id), em BRL, não apagadas, criadas até o fim do mês e abertas no fim
-# dele ou encerradas dentro dele (`contas`, menos as de `encerradaAntes`). A conta
+# (account.holder_id), em BRL, não apagadas, existentes no mês e abertas no fim dele
+# ou encerradas dentro dele (`contaAberta`: `contas` menos as de `encerradaAntes`).
+# Existia no mês a conta criada no Midaz até o fim dele, ou criada depois com movimento
+# datado até ali (um histórico carregado com data retroativa, que o limite soma). A conta
 # interna e a @external não têm titular e não entram. A conta de cliente sem titular
 # fica fora de toda entrega e a geração avisa (`contaSemTitular`). O número, o tipo e
 # a data de abertura vêm do instrumento da conta no CRM (aliases: banking_details e
@@ -179,7 +181,21 @@ queries:
   # As contas dos titulares da parte.
   # ---------------------------------------------------------------------------
   - name: contas
-    description: As contas de cliente em BRL dos titulares da parte, criadas até o fim do mês.
+    description: As contas de cliente em BRL dos titulares da parte.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+    select: [id, holder_id, alias, asset_code, closed_at]
+
+  # As criadas no Midaz até o fim do mês. A criada depois só existia no mês se tem
+  # movimento datado até o fim dele (um histórico carregado com data retroativa, que o
+  # limite já soma): `contaAberta` a mantém por esse movimento (`contaMovidaAteOMes`)
+  # e tira a que não tem nenhum.
+  - name: contasCriadasAteOMes
+    description: As contas dos titulares da parte criadas no Midaz até o fim do mês.
     dataSource: midaz_onboarding
     table: account
     narrowBy: {column: holder_id, query: titulares, as: _id}
@@ -187,7 +203,19 @@ queries:
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: deleted_at, operator: isNull}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
-    select: [id, holder_id, alias, asset_code, closed_at]
+    select: [id, asset_code]
+
+  - name: criadaAteOMes
+    from: contasCriadasAteOMes
+    compute:
+      - as: contaCriadaAteOMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaCriadaAteOMes]
+      measures:
+        - {as: criadaNoMidazAteOMes, fn: sum, of: marca}
 
   # As encerradas antes do mês: saem (uma conta encerrada não volta à entrega).
   - name: contasEncerradasAntes
@@ -396,18 +424,32 @@ queries:
   # ---------------------------------------------------------------------------
   # A conta na entrega do titular.
   # ---------------------------------------------------------------------------
-  # As contas que o mês lê: as da parte menos as encerradas antes do mês e as de
-  # investimento (tpConta 3, fora da v1).
-  - name: contaAberta
+  # As contas que o mês lê: as da parte que existiam no mês, menos as encerradas antes
+  # dele e as de investimento (tpConta 3, fora da v1). Existia no mês a conta criada no
+  # Midaz até o fim dele, ou criada depois com movimento datado até ele: o mesmo
+  # movimento que o limite soma (`fluxoMes` não corta pela criação da conta), para que
+  # ninguém seja declarado por uma conta que a entrega não mostra.
+  - name: contaLida
     from: contas
     join:
       - query: encerradaAntes
         match: {id: contaEncerradaAntes}
       - query: contaDeInvestimento
         match: {id: contaInvestimento}
+      - query: criadaAteOMes
+        match: {id: contaCriadaAteOMes}
+      - query: contaMovidaAteOMes
+        match: {id: contaMovida}
+
+  - name: contaAberta
+    from: contaLida
+    compute:
+      - as: existeNoMes
+        case: {column: criadaNoMidazAteOMes, when: {"1": {constant: "1"}}, otherwise: {column: movidaAteOMes}}
     filters:
       - {field: encerradaAntesDoMes, operator: isNull}
       - {field: investimento, operator: isNull}
+      - {field: existeNoMes, operator: notNull}
 
   - name: contaTitularBase
     from: contaAberta
@@ -558,10 +600,20 @@ queries:
         type: inner
 
   # As contas que o casamento achou, com os mesmos cortes da conta do titular: de
-  # cliente, em BRL, não apagadas, criadas até o fim do mês, menos as encerradas antes
-  # dele e as de investimento; as encerradas dentro dele levam a data.
+  # cliente, em BRL, não apagadas, existentes no mês, menos as encerradas antes dele e
+  # as de investimento; as encerradas dentro dele levam a data.
   - name: contasVinculadas
-    description: As contas de que um declarado da parte é pessoa ligada, em BRL, criadas até o fim do mês.
+    description: As contas de que um declarado da parte é pessoa ligada, em BRL.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: isNull}
+    select: [id, holder_id, asset_code, closed_at]
+
+  - name: contasVinculadasCriadasAteOMes
+    description: As contas de que um declarado da parte é pessoa ligada, criadas no Midaz até o fim do mês.
     dataSource: midaz_onboarding
     table: account
     narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
@@ -569,7 +621,19 @@ queries:
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: deleted_at, operator: isNull}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
-    select: [id, holder_id, asset_code, closed_at]
+    select: [id, asset_code]
+
+  - name: vinculadaCriadaAteOMes
+    from: contasVinculadasCriadasAteOMes
+    compute:
+      - as: contaCriadaAteOMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaCriadaAteOMes]
+      measures:
+        - {as: criadaNoMidazAteOMes, fn: sum, of: marca}
 
   - name: contasVinculadasEncerradasAntes
     description: As contas de que um declarado da parte é pessoa ligada, encerradas antes do mês.
@@ -618,16 +682,28 @@ queries:
       measures:
         - {as: encerradaNoMes, fn: sum, of: marca}
 
-  - name: contaVinculadaAberta
+  # Com o mesmo corte da conta do titular: existia no mês (`contaAberta`).
+  - name: contaVinculadaLida
     from: contasVinculadas
     join:
       - query: vinculadaEncerradaAntes
         match: {id: contaEncerradaAntes}
       - query: contaDeInvestimento
         match: {id: contaInvestimento}
+      - query: vinculadaCriadaAteOMes
+        match: {id: contaCriadaAteOMes}
+      - query: contaMovidaAteOMes
+        match: {id: contaMovida}
+
+  - name: contaVinculadaAberta
+    from: contaVinculadaLida
+    compute:
+      - as: existeNoMes
+        case: {column: criadaNoMidazAteOMes, when: {"1": {constant: "1"}}, otherwise: {column: movidaAteOMes}}
     filters:
       - {field: encerradaAntesDoMes, operator: isNull}
       - {field: investimento, operator: isNull}
+      - {field: existeNoMes, operator: notNull}
 
   # O titular de cada conta, pelo cadastro: o NI e o tipo decidem o limite (D5).
   - name: titularDaConta
@@ -1163,6 +1239,18 @@ queries:
   # ---------------------------------------------------------------------------
   # O limite (D2): por titular e mês do semestre até o informado.
   # ---------------------------------------------------------------------------
+  # As contas com alguma operação que mexeu no saldo até o fim do mês: a conta criada
+  # no Midaz depois do mês existia nele quando tem movimento datado até ali.
+  - name: contaMovidaAteOMes
+    from: saldoConta
+    compute:
+      - as: contaMovida
+        case: {column: marcaSaldo, when: {"1": {column: contaSaldo}}, otherwise: {column: contaSaldo}}
+    aggregate:
+      groupBy: [contaMovida]
+      measures:
+        - {as: movidaAteOMes, fn: sum, of: marcaSaldo}
+
   - name: fluxoMes
     description: Os créditos, os débitos e o líquido de cada conta dos titulares em cada mês do semestre.
     dataSource: midaz_transaction
