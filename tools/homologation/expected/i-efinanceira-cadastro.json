@@ -106,12 +106,14 @@
         "indRetificacao": "2"
       },
       "refused": {
-        "status": 400,
-        "code": "RPT-0140",
+        "status": 409,
+        "code": "RPT-0270",
         "detailContains": [
-          "nrRecibo"
+          "nrRecibo is left blank",
+          "has no regulator result imported yet"
         ]
-      }
+      },
+      "_note": "Retificação com o nrRecibo em branco: o Reporter preenche o recibo do último evento aprovado do declarante (a cabeça da entrega), e só quando a Receita o aceitou com recibo e ele foi importado. Aqui nenhum resultado foi importado: recusada na hora com 409 RPT-0270, dizendo que a cabeça ainda não tem resultado. O recibo fora do formato continua sendo 400 RPT-0140 (recibo-fora-do-formato, abaixo). Este cenário NÃO importa resultado: importar um aceito mudaria esta entrada para uma retificação gerada com o recibo preenchido."
     },
     {
       "documentId": "br.rfb.efinanceira-cad-declarante",
