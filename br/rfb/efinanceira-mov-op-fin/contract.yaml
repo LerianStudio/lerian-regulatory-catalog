@@ -88,6 +88,11 @@ metadata:
     institutionTypes: [IP, SCD, SCFI]
   # Um por mês, por declarado.
   periodicity: monthly
+  # O dia civil de um instante que alimenta um campo date: o fuso das datas
+  # brasileiras. A data de encerramento vem de account.closed_at, um instante; sem o
+  # fuso o Reporter a recusa, e em UTC um encerramento às 23h30 do último dia do mês
+  # cairia no mês seguinte.
+  timezone: America/Sao_Paulo
   layout:
     version: "1.5.0"
     mandatoryFrom: "2026-09-01"
