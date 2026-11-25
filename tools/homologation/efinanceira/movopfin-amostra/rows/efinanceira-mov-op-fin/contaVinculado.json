@@ -1,0 +1,23 @@
+[
+  {
+    "tpNI": "1",
+    "NI": "12345678909",
+    "titularNI": "27182818000129",
+    "titularTpNI": "2",
+    "tpConta": "1",
+    "subTpConta": "107",
+    "tpNumConta": "OECD606",
+    "numConta": "0009876-0",
+    "dtAberturaConta": "2025-07-01",
+    "formaAberturaConta": "1",
+    "celularAberturaConta": "11987654321",
+    "tpRelacaoDeclarado": "3",
+    "noTitulares": 1,
+    "dtEncerramentoConta": "2026-12-18",
+    "totCreditos": 0,
+    "totDebitos": 0,
+    "totCreditosMesmaTitularidade": 0,
+    "totDebitosMesmaTitularidade": 0,
+    "vlrUltDia": 320.5
+  }
+]

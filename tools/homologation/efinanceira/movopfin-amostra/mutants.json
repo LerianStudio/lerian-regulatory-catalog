@@ -26,11 +26,50 @@
     }
   },
   {
+    "name": "complemento do endereço omitido",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "{% if d.complemento %}",
+    "new": "{% if false %}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 21,
+      "field": 1
+    }
+  },
+  {
+    "name": "bairro do endereço omitido",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "{% if d.bairro %}",
+    "new": "{% if false %}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 21,
+      "field": 1
+    }
+  },
+  {
+    "name": "CEP e cidade trocados no endereço",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "/{{ d.cep }}/{{ d.cidade }}/",
+    "new": "/{{ d.cidade }}/{{ d.cep }}/",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 21,
+      "field": 1
+    }
+  },
+  {
     "name": "totCreditos com os créditos de mesma titularidade",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "<totCreditos>{{ c.totCreditos }}",
-    "new": "<totCreditos>{{ c.totCreditosMesmaTitularidade }}",
+    "old": "<totCreditos>{{ ct.totCreditos }}",
+    "new": "<totCreditos>{{ ct.totCreditosMesmaTitularidade }}",
     "count": 1,
     "expect": {
       "document": "br/rfb/efinanceira-mov-op-fin",
@@ -42,8 +81,8 @@
     "name": "totDebitos com os créditos",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "<totDebitos>{{ c.totDebitos }}",
-    "new": "<totDebitos>{{ c.totCreditos }}",
+    "old": "<totDebitos>{{ ct.totDebitos }}",
+    "new": "<totDebitos>{{ ct.totCreditos }}",
     "count": 1,
     "expect": {
       "document": "br/rfb/efinanceira-mov-op-fin",
@@ -55,8 +94,8 @@
     "name": "créditos de mesma titularidade com os débitos",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "<totCreditosMesmaTitularidade>{{ c.totCreditosMesmaTitularidade }}",
-    "new": "<totCreditosMesmaTitularidade>{{ c.totDebitosMesmaTitularidade }}",
+    "old": "<totCreditosMesmaTitularidade>{{ ct.totCreditosMesmaTitularidade }}",
+    "new": "<totCreditosMesmaTitularidade>{{ ct.totDebitosMesmaTitularidade }}",
     "count": 1,
     "expect": {
       "document": "br/rfb/efinanceira-mov-op-fin",
@@ -68,8 +107,8 @@
     "name": "débitos de mesma titularidade com os créditos",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "<totDebitosMesmaTitularidade>{{ c.totDebitosMesmaTitularidade }}",
-    "new": "<totDebitosMesmaTitularidade>{{ c.totCreditosMesmaTitularidade }}",
+    "old": "<totDebitosMesmaTitularidade>{{ ct.totDebitosMesmaTitularidade }}",
+    "new": "<totDebitosMesmaTitularidade>{{ ct.totCreditosMesmaTitularidade }}",
     "count": 1,
     "expect": {
       "document": "br/rfb/efinanceira-mov-op-fin",
@@ -81,8 +120,8 @@
     "name": "saldo negativo sem o sinal",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "<vlrUltDia>{{ c.vlrUltDia }}",
-    "new": "<vlrUltDia>{{ c.vlrUltDia|cut:\"-\" }}",
+    "old": "<vlrUltDia>{{ ct.vlrUltDia }}",
+    "new": "<vlrUltDia>{{ ct.vlrUltDia|cut:\"-\" }}",
     "count": 1,
     "expect": {
       "document": "br/rfb/efinanceira-mov-op-fin",
@@ -91,10 +130,23 @@
     }
   },
   {
+    "name": "conta da pessoa ligada com a relação de titular",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<tpRelacaoDeclarado>{{ cv.tpRelacaoDeclarado }}",
+    "new": "<tpRelacaoDeclarado>1",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 66,
+      "field": 1
+    }
+  },
+  {
     "name": "celular da abertura omitido",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "{%- if c.celularAberturaConta %}",
+    "old": "{%- if cv.celularAberturaConta %}",
     "new": "{%- if false %}",
     "count": 1,
     "expect": {
@@ -107,12 +159,38 @@
     "name": "data de encerramento omitida",
     "document": "br/rfb/efinanceira-mov-op-fin",
     "file": "template.tpl",
-    "old": "{%- if c.dtEncerramentoConta %}",
+    "old": "{%- if cv.dtEncerramentoConta %}",
     "new": "{%- if false %}",
     "count": 1,
     "expect": {
       "document": "br/rfb/efinanceira-mov-op-fin",
       "line": 68,
+      "field": 1
+    }
+  },
+  {
+    "name": "número de titulares da conta da pessoa ligada lido da conta do titular",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<NoTitulares>{{ cv.noTitulares }}",
+    "new": "<NoTitulares>{{ ct.noTitulares }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 67,
+      "field": 1
+    }
+  },
+  {
+    "name": "pagamento acumulado da conta da pessoa ligada lido do conjunto do titular",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<tpPgto>{{ pv.tpPgto }}",
+    "new": "<tpPgto>{{ pt.tpPgto }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 77,
       "field": 1
     }
   }

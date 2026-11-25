@@ -11,7 +11,13 @@
     "nome": "Maria da Conceição Souza",
     "dataNasc": "1985-04-12",
     "tpEndereco": "OECD302",
-    "enderecoLivre": "Rua das Flores, 100, apto 12/01310100/São Paulo/SP",
+    "logradouro": "Rua das Flores",
+    "numero": "100",
+    "complemento": "apto 12",
+    "bairro": "Jardim Paulista",
+    "cep": "01310100",
+    "cidade": "São Paulo",
+    "uf": "SP",
     "paisEndereco": "BR"
   }
 ]

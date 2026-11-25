@@ -18,7 +18,7 @@
       <DataNasc>1985-04-12</DataNasc>
       <Endereco>
         <tpEndereco>OECD302</tpEndereco>
-        <EnderecoLivre>Rua das Flores, 100, apto 12/01310100/São Paulo/SP</EnderecoLivre>
+        <EnderecoLivre>Rua das Flores, 100, apto 12, Jardim Paulista/01310100/São Paulo/SP</EnderecoLivre>
         <Pais>BR</Pais>
       </Endereco>
     </ideDeclarado>
