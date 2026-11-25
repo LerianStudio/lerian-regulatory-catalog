@@ -60,7 +60,8 @@ CNPJ) no mês (art. 7º; art. 5º, §§ 12 e 14). O contrato aplica a regra assi
 - **Três medidas, cada uma sozinha:** os créditos do mês, os débitos do mês ou o saldo no
   fim do mês. Qualquer uma acima do limite basta.
 - **Somadas em todas as contas do titular** na instituição, abertas ou encerradas, em
-  todos os ledgers da organização.
+  todos os ledgers da organização, menos as de investimento, que esta versão não declara
+  (ver "Quais contas entram").
 - **A comparação é estrita:** exatamente R$ 2.000,00 (ou R$ 6.000,00) não obriga a
   declarar. Os limites estão em `limites.yaml`.
 - **Passou uma vez, vale o semestre:** o titular que passou do limite em algum mês do
@@ -141,6 +142,14 @@ titular e não entram.
 
 A conta de cliente **sem titular** não entra em nenhuma entrega, porque não há a quem
 declarar, e a geração avisa (`conta-sem-titular`), com o apelido de cada uma.
+
+A **conta de investimento** não entra: a conta cujo instrumento tem
+`regulatory_fields.account_type` `INVESTMENT` ou `OTHER_FINANCIAL_INVESTMENTS` é de outro
+tipo (`tpConta` 3), que esta versão não declara. Ela sai das contas do titular, das da
+pessoa ligada e do limite: o limite soma só as contas que a entrega declara, para que
+ninguém seja declarado por um movimento que a entrega não mostra. A transferência entre a
+conta de pagamento e a de investimento do mesmo titular continua contando como mesma
+titularidade. Um instrumento sem tipo entra, como conta de depósito ou de pagamento.
 
 O número da conta, a data de abertura e o tipo vêm do **instrumento** da conta no CRM
 (`banking_details.account`, `banking_details.opening_date`,
@@ -236,9 +245,10 @@ com a pendência e não pode ser aprovado nem baixado.
 | `inDeclaracaoPropriaCRS` | Se as pessoas declaradas têm declaração própria do CRS: `CRS901` tem, `CRS902` não tem. Sem padrão: escolher é declarar. |
 | `formaAberturaConta` | `1` presencial, `2` virtual. A sugestão para IP, SCD e SCFI é `2`. Um valor vale para todas as contas; dê o mesmo nos dois conjuntos de contas (`contaTitular` e `contaVinculado`). |
 
-**O subtipo da conta.** O mapeamento de referência declara **toda conta de cliente como
-`105`**, conta de pagamento pré-paga, com o tipo do número `OECD602`, seja qual for o
-`regulatory_fields.account_type` do instrumento. Troque o código do tipo que, na sua
+**O subtipo da conta.** O mapeamento de referência declara **toda conta de cliente que
+entra como `105`**, conta de pagamento pré-paga, com o tipo do número `OECD602`, seja qual
+for o `regulatory_fields.account_type` do instrumento (`DEPOSIT`, `SAVINGS`, `PAYMENT`,
+`NON_RESIDENT` ou nenhum). Troque o código do tipo que, na sua
 instituição, for outro, na tabela de `contaTitular` e na de `contaVinculado`:
 
 - `107` (conta em moeda eletrônica) leva o tipo do número `OECD606`; o contrato recusa
@@ -248,9 +258,11 @@ instituição, for outro, na tabela de `contaTitular` e na de `contaVinculado`:
 - `101` (conta corrente) e `102` (poupança) não são aceitos nesta versão: o número dessas
   contas tem a máscara `agência|operação|conta` (MS1040), que o contrato não confere;
 - a conta de investimento é de outro tipo (`tpConta` 3), que esta versão não declara: o
-  `tpConta` é sempre `1`, conta de depósito. Se a sua base tem instrumentos `INVESTMENT` ou
-  `OTHER_FINANCIAL_INVESTMENTS`, eles saem como `105` pelo padrão; tire essas contas da
-  leitura ou declare-as por outra ferramenta.
+  `tpConta` é sempre `1`, conta de depósito. O mapeamento de referência tira da leitura as
+  contas de instrumento `INVESTMENT` ou `OTHER_FINANCIAL_INVESTMENTS`
+  (`instrumentosDeInvestimento`), e elas não chegam à tabela do subtipo. Se a sua
+  instituição marca investimento com outro tipo, acrescente-o ao filtro dessa leitura; não
+  o mapeie para um subtipo de conta de depósito.
 
 **O celular e o MAC address da abertura.** A partir de 01/01/2027, a conta aberta de forma
 virtual tem de trazer um dos dois (MS1222). O Midaz não guarda nenhum, e o mapeamento de
@@ -458,6 +470,9 @@ de conta em moeda estrangeira (MS1154).
   tabelas da Receita chega com uma nova versão do documento.
 - **Mesma titularidade com outra instituição**: não entra nos totais (ver "Mesma
   titularidade").
+- **O tipo do instrumento**: o contrato não vê o `regulatory_fields.account_type`. Quem tira
+  as contas de investimento é o mapeamento (ver "Quais contas entram"); um mapeamento seu
+  que não as tire as declara como conta de depósito.
 - **Retificação e exclusão do mesmo evento no mesmo lote** (Manual de Orientação do Usuário
   v2.1.2, p.62): montar os lotes é da etapa que transmite.
 - **Assinatura e transmissão**: da etapa que envia o arquivo.

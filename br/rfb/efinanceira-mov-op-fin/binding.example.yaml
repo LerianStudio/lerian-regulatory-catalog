@@ -23,6 +23,15 @@
 # obrigatório, nomeando-o: o Midaz não tem o dado, e inventá-lo seria declarar
 # (knownGap conta-sem-instrumento do contrato).
 #
+# AS CONTAS DE INVESTIMENTO. A conta cujo instrumento é INVESTMENT ou
+# OTHER_FINANCIAL_INVESTMENTS é tpConta 3, que a v1 não declara (D6, D7; knownGap
+# contas-de-investimento-fora do contrato). Ela sai das contas do titular, das da
+# pessoa ligada e do limite (`instrumentosDeInvestimento`, `contaDeInvestimento`),
+# para o limite somar só o que a entrega declara. Um instrumento sem tipo fica. A
+# transferência entre a conta de pagamento e a de investimento do mesmo titular
+# continua de mesma titularidade: o outro lado da transação é lido por conta, de
+# qualquer tipo.
+#
 # AS CONTAS DA PESSOA LIGADA (`contaVinculado`, D5). Cada parte relacionada de um
 # instrumento (cotitular, procurador, representante legal) com cadastro de titular no
 # CRM é declarada, e a conta vai à entrega dela com os valores inteiros. As partes de
@@ -100,21 +109,22 @@
 #
 # O LIMITE (D2, `limiteMensal`). Por titular (CPF ou CNPJ) e mês do semestre até o
 # informado: os créditos, os débitos e o saldo do fim do mês, somados em TODAS as
-# contas do titular, com os cortes dos totais (`fluxoMes`). O saldo do fim de cada mês
-# é o estoque de antes do semestre (`estoqueConta`) mais o corrido dos meses
-# (`running` com `opening`), sem os estornos e o que eles estornaram. O semestre
-# recomeça em janeiro e em julho (`of: semester`).
+# contas do titular que a v1 declara (as de investimento ficam fora), com os cortes
+# dos totais (`fluxoMes`). O saldo do fim de cada mês é o estoque de antes do
+# semestre (`estoqueConta`) mais o corrido dos meses (`running` com `opening`), sem
+# os estornos e o que eles estornaram. O semestre recomeça em janeiro e em julho
+# (`of: semester`).
 #
 # QUAIS CONTAS CADA PARTE LÊ. As operações de cada parte são lidas pelas contas de
-# todo titular que a parte alcança (`contasDosTitulares`): os titulares da parte e os
-# titulares das contas em que um declarado da parte é pessoa ligada
-# (`titularNoEscopo`). Assim o limite de cada titular soma todas as contas dele, em
+# todo titular que a parte alcança (`contasDosTitulares`, sem as de investimento): os
+# titulares da parte e os titulares das contas em que um declarado da parte é pessoa
+# ligada (`titularNoEscopo`). Assim o limite de cada titular soma todas as contas dele, em
 # qualquer parte que elas caiam (o fechamento de docs/engine-boundary.md), e os totais
 # das contas das duas entregas, a do titular e a da pessoa ligada, saem das mesmas
 # leituras. A prontidão lista como aviso (NarrowedEvidenceNote) as leituras
 # estreitadas que os conjuntos de fora da entrega leem — as do limite e as dos avisos
-# (contas, contasEncerradasAntes, contasDosTitulares, fluxoMes, estoqueConta,
-# estornosDoMes, originaisAnteriores): é o esperado.
+# (contas, contasEncerradasAntes, instrumentosDeInvestimento, todasContasDosTitulares,
+# fluxoMes, estoqueConta, estornosDoMes, originaisAnteriores): é o esperado.
 #
 # O LEDGER. Toda leitura de `operation` filtra `ledger_id` pelos ledgers não apagados
 # da organização (`livros`, lida inteira uma vez) e `deleted_at` nulo: os índices de
@@ -386,14 +396,18 @@ queries:
   # ---------------------------------------------------------------------------
   # A conta na entrega do titular.
   # ---------------------------------------------------------------------------
-  # As contas que o mês lê: as da parte menos as encerradas antes do mês.
+  # As contas que o mês lê: as da parte menos as encerradas antes do mês e as de
+  # investimento (tpConta 3, fora da v1).
   - name: contaAberta
     from: contas
     join:
       - query: encerradaAntes
         match: {id: contaEncerradaAntes}
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
     filters:
       - {field: encerradaAntesDoMes, operator: isNull}
+      - {field: investimento, operator: isNull}
 
   - name: contaTitularBase
     from: contaAberta
@@ -422,7 +436,9 @@ queries:
       # instrumento no Midaz. Padrão da Lerian (D6): toda conta de cliente é 105,
       # conta de pagamento pré-paga. Troque o código do tipo que, na sua instituição,
       # for outro: 107 para moeda eletrônica (e então o tpNumConta abaixo é OECD606),
-      # 106 para pós-paga. 101 (corrente) e 102 (poupança) a v1 não aceita. A mesma
+      # 106 para pós-paga. 101 (corrente) e 102 (poupança) a v1 não aceita. INVESTMENT
+      # e OTHER_FINANCIAL_INVESTMENTS não chegam aqui: a conta de investimento é
+      # tpConta 3, fora da v1, e sai da leitura (`contaDeInvestimento`). A mesma
       # tabela está em `contaVinculado`: troque nas duas.
       - as: subTpConta
         case:
@@ -431,8 +447,6 @@ queries:
             PAYMENT: {constant: "105"}
             DEPOSIT: {constant: "105"}
             SAVINGS: {constant: "105"}
-            INVESTMENT: {constant: "105"}
-            OTHER_FINANCIAL_INVESTMENTS: {constant: "105"}
             NON_RESIDENT: {constant: "105"}
           otherwise: {constant: "105"}
       # O tipo do número da conta pelo mesmo tipo do instrumento: OECD602 em todo
@@ -445,8 +459,6 @@ queries:
             PAYMENT: {constant: OECD602}
             DEPOSIT: {constant: OECD602}
             SAVINGS: {constant: OECD602}
-            INVESTMENT: {constant: OECD602}
-            OTHER_FINANCIAL_INVESTMENTS: {constant: OECD602}
             NON_RESIDENT: {constant: OECD602}
           otherwise: {constant: OECD602}
       # A data de encerramento só na conta encerrada dentro do mês.
@@ -547,7 +559,7 @@ queries:
 
   # As contas que o casamento achou, com os mesmos cortes da conta do titular: de
   # cliente, em BRL, não apagadas, criadas até o fim do mês, menos as encerradas antes
-  # dele; as encerradas dentro dele levam a data.
+  # dele e as de investimento; as encerradas dentro dele levam a data.
   - name: contasVinculadas
     description: As contas de que um declarado da parte é pessoa ligada, em BRL, criadas até o fim do mês.
     dataSource: midaz_onboarding
@@ -611,8 +623,11 @@ queries:
     join:
       - query: vinculadaEncerradaAntes
         match: {id: contaEncerradaAntes}
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
     filters:
       - {field: encerradaAntesDoMes, operator: isNull}
+      - {field: investimento, operator: isNull}
 
   # O titular de cada conta, pelo cadastro: o NI e o tipo decidem o limite (D5).
   - name: titularDaConta
@@ -669,8 +684,6 @@ queries:
             PAYMENT: {constant: "105"}
             DEPOSIT: {constant: "105"}
             SAVINGS: {constant: "105"}
-            INVESTMENT: {constant: "105"}
-            OTHER_FINANCIAL_INVESTMENTS: {constant: "105"}
             NON_RESIDENT: {constant: "105"}
           otherwise: {constant: "105"}
       - as: tpNumConta
@@ -680,8 +693,6 @@ queries:
             PAYMENT: {constant: OECD602}
             DEPOSIT: {constant: OECD602}
             SAVINGS: {constant: OECD602}
-            INVESTMENT: {constant: OECD602}
-            OTHER_FINANCIAL_INVESTMENTS: {constant: OECD602}
             NON_RESIDENT: {constant: OECD602}
           otherwise: {constant: OECD602}
       - as: dtEncerramento
@@ -843,9 +854,39 @@ queries:
     filters:
       - {field: noEscopo, operator: notNull}
 
-  # Todas as contas desses titulares, abertas ou não: o limite soma todas (D2).
-  - name: contasDosTitulares
-    description: As contas em BRL de todo titular que a parte alcança — as operações da parte são lidas por elas.
+  # Os instrumentos de investimento (INVESTMENT, OTHER_FINANCIAL_INVESTMENTS) desses
+  # titulares. A conta de investimento é tpConta 3, que a v1 não declara (D6, D7): ela
+  # sai das contas do titular, das da pessoa ligada e do limite. Um instrumento sem
+  # tipo fica: é conta de depósito ou de pagamento até o cliente dizer outra coisa.
+  # Se a sua instituição tem outro tipo de investimento, acrescente-o aqui.
+  - name: instrumentosDeInvestimento
+    description: Os instrumentos de investimento dos titulares que a parte alcança — as contas deles ficam fora da entrega e do limite.
+    dataSource: plugin_crm
+    table: aliases
+    narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: regulatory_fields.account_type, operator: in, values: [INVESTMENT, OTHER_FINANCIAL_INVESTMENTS]}
+    select: [account_id, regulatory_fields.account_type]
+
+  # A marca de cada conta de investimento, com o nome da conta trocado para a junção
+  # não repetir `account_id`.
+  - name: contaDeInvestimento
+    from: instrumentosDeInvestimento
+    compute:
+      - as: contaInvestimento
+        case: {column: regulatory_fields.account_type, when: {INVESTMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {INVESTMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaInvestimento]
+      measures:
+        - {as: investimento, fn: sum, of: marca}
+
+  # Todas as contas desses titulares, abertas ou não: o limite soma todas as que a v1
+  # declara (D2), sem as de investimento.
+  - name: todasContasDosTitulares
+    description: As contas em BRL de todo titular que a parte alcança, de qualquer tipo.
     dataSource: midaz_onboarding
     table: account
     narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
@@ -853,6 +894,15 @@ queries:
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: deleted_at, operator: isNull}
     select: [id, holder_id]
+
+  # As que a v1 declara: as operações da parte são lidas por elas.
+  - name: contasDosTitulares
+    from: todasContasDosTitulares
+    join:
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
+    filters:
+      - {field: investimento, operator: isNull}
 
   # Cada uma com o CPF ou CNPJ e o tipo do titular, pelo cadastro.
   - name: contaTitularNI

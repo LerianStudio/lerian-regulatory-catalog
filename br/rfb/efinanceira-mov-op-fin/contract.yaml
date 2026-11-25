@@ -1148,6 +1148,9 @@ knownGaps:
   - id: data-de-nascimento
     description: >-
       A data de nascimento tem de ser depois de 01/01/1900 e antes da data atual (REGRA_VALIDA_DATANASC, MS1178). O contrato confere o limite de baixo pela forma da data; o de cima, a data de hoje, não, porque o motor não compara um campo com o dia da geração.
+  - id: contas-de-investimento-fora
+    description: >-
+      A conta de investimento é de outro tipo (tpConta 3), que esta versão não declara: o tpConta é sempre 1, conta de depósito. O mapeamento de referência tira da leitura a conta cujo instrumento no CRM é INVESTMENT ou OTHER_FINANCIAL_INVESTMENTS (regulatory_fields.account_type): ela não vai à entrega do titular nem à da pessoa ligada, e o movimento e o saldo dela não entram no limite (D2), que soma só as contas que a entrega declara. O contrato não vê o tipo do instrumento: um mapeamento que não tire essas contas as declara como conta de depósito. Uma instituição que mantém investimentos precisa de outra ferramenta para declará-los nesta versão.
   - id: conta-corrente-e-poupanca-fora
     description: >-
       Os subtipos 101 (conta corrente) e 102 (poupança) não são aceitos nesta versão: o número dessas contas tem a máscara agência|operação|conta (REGRA_VALIDA_FORMATO_NUM_CONTA, MS1040), que o contrato não confere por subtipo. IP, SCD e SCFI não mantêm essas contas.
