@@ -18,7 +18,8 @@ Sete documentos, porque as construções são mutuamente exclusivas num só:
                  refersTo, equalsSumOf, having, consulta composta, derive.
   doc-janelas    conjunto fechado cujas classes leem consultas diferentes.
   doc-split      uma entrega por linha do conjunto dividido (filing.splitBy), com o
-                 identificador do evento gerado nela (filing.eventId) e os avisos
+                 identificador do evento gerado nela (filing.eventId), as regras que
+                 escrevem valores (setUnless) e mantêm linhas (keepWhen), e os avisos
                  (warnWhen) nas três formas.
   doc-semestral  parâmetros derivados das entregas de outros documentos (fromFilings):
                  por haver entrega no semestre, e pelo campo de um singleton.
@@ -562,6 +563,15 @@ SPLIT_CONTRACT = {
     # quem passou do limite (num mês, pelo representante, ou no semestre). Depois, a
     # pessoa que ficou sem conta sai também. Na ordem: a segunda lê a primeira.
     "rules": [
+        # O saldo vai zerado na conta de quem não passou do limite no mês, exceto em
+        # dezembro e na encerrada; a regra seguinte decide quais contas vão.
+        {"id": "saldo-sem-limite", "appliesTo": "conta",
+         "transform": {"setUnless": {"set": {"saldo": "0"}, "anyOf": [
+             {"parameter": {"name": "mes", "part": "month", "in": ["12"]}},
+             {"field": {"name": "encerramento", "present": True}},
+             {"exceeds": {"set": "limite", "match": {"documento": "titular"}, "groupBy": ["mes"],
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+         ]}}},
         {"id": "conta-reportavel", "appliesTo": "conta",
          "transform": {"keepWhen": {"anyOf": [
              {"parameter": {"name": "mes", "part": "month", "in": ["12"]}},

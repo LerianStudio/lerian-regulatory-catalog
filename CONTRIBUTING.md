@@ -416,6 +416,39 @@ linha quando alguma soma passa do limite que a tabela publica para o campo `over
 fechado (`rowSet`) e não lê um campo gerado. A tabela de limites dá um número em cada
 entrada.
 
+## Escrever valores (`setUnless`)
+
+Uma transformação `setUnless` escreve cada campo de `set` com o valor dele em toda linha
+do conjunto para a qual NENHUMA condição de `anyOf` vale, e deixa como estão as outras
+linhas e os outros campos. Serve para zerar ou apagar o que um documento só leva em certas
+linhas. As regras rodam na ordem do contrato, então a regra que escreve vem antes da que
+mantém as linhas:
+
+```yaml
+rules:
+  - id: saldo-sem-limite
+    appliesTo: conta
+    transform:
+      setUnless:
+        set: {saldo: "0"}                       # "" escreve o campo em branco
+        anyOf:
+          - parameter: {name: mes, part: month, in: ["12"]}
+          - field: {name: encerramento, present: true}
+          - exceeds: {set: limite, match: {documento: titular}, groupBy: [mes], sum: creditos,
+                      over: {table: limites, key: tipoTitular}}
+  - id: conta-reportavel                        # a regra keepWhen da seção acima
+    appliesTo: conta
+    ...
+```
+
+As condições são as de `keepWhen`, conferidas do mesmo jeito, menos `hasRows`: um valor
+escrito não pode depender de linhas que uma regra seguinte ainda pode descartar. `set`
+escreve ao menos um campo, cada um uma vez, com um valor só (`""` para o branco). O campo
+é declarado no conjunto, não é gerado (`generate`), nem cortado de outro (`prefixOf`), nem
+do grão; o valor passa pelo tipo, pelo formato, pelo `domain`, pelo `pattern` e pelo
+`length` do campo, e um campo obrigatório nunca é escrito em branco. Como toda
+transformação, não declara `severity` nem `where` e não vale num conjunto fechado.
+
 ## Avisos (`warnWhen`)
 
 Um aviso nunca bloqueia a geração: diz a quem gera um fato sobre as outras entregas do

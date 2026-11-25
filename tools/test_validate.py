@@ -188,6 +188,11 @@ def with_remittance(bundle: dict, **remittance) -> dict:
     return bundle
 
 
+def set_unless(bundle: dict) -> dict:
+    """O bloco `setUnless` da regra `saldo-sem-limite` de SPLIT, para a mutação editar no lugar."""
+    return rule(bundle[SPLIT]["contract"], "saldo-sem-limite")["transform"]["setUnless"]
+
+
 class Mutation:
     """Uma quebra deliberada e a reprovação que ela deve provocar.
 
@@ -4139,6 +4144,152 @@ MUTATIONS: list[Mutation] = [
             {"excludes": {"parameter": "mes", "documents": ["zz.fixture.plano"]}}),
         "filing.excludes está num documento dividido por 'pessoa'",
     ),
+    # ------------------------------------------- escrever valores (transform.setUnless)
+    Mutation(
+        "setunless-com-where",
+        "as condições já dizem em quais linhas os campos são escritos",
+        lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"where": {"field": "titular", "equals": "x"}}),
+        "declara where numa regra setUnless",
+    ),
+    Mutation(
+        "setunless-com-severity",
+        "escrever valores é uma transformação, e uma transformação não falha",
+        lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"severity": "error"}),
+        "regra 'saldo-sem-limite' é uma transformação e declara severity",
+    ),
+    Mutation(
+        "setunless-em-conjunto-fechado",
+        "as linhas de um conjunto fechado são do catálogo; nenhuma regra as escreve",
+        lambda b: dataset(b[SPLIT]["contract"], "conta").update(
+            {"rowSet": {"from": "contas.yaml", "key": "numero"}}),
+        "escreve campos de 'conta', um conjunto fechado",
+    ),
+    Mutation(
+        "setunless-nao-mapeamento",
+        "setUnless é um mapeamento com set e anyOf",
+        lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite")["transform"].update({"setUnless": ["saldo"]}),
+        "setUnless é ['saldo']; setUnless é um mapeamento com set",
+    ),
+    Mutation(
+        "setunless-chave-desconhecida",
+        "allOf não é da gramática: uma linha é poupada quando QUALQUER condição vale",
+        lambda b: set_unless(b).update({"allOf": []}),
+        "setUnless declara ['allOf']; setUnless é set e anyOf",
+    ),
+    Mutation(
+        "setunless-sem-condicao",
+        "uma regra sem condição escreveria os campos em toda linha",
+        lambda b: set_unless(b)["anyOf"].clear(),
+        "setUnless.anyOf não lista condição nenhuma; os campos são escritos",
+    ),
+    Mutation(
+        "setunless-anyof-nao-lista",
+        "anyOf é a lista das condições",
+        lambda b: set_unless(b).update({"anyOf": {"field": {"name": "encerramento", "present": True}}}),
+        "anyOf lista as condições que poupam uma linha",
+    ),
+    Mutation(
+        "setunless-has-rows",
+        "um valor escrito não depende de linhas que uma regra seguinte ainda pode descartar",
+        lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"appliesTo": "pessoa"})
+        or set_unless(b).update({"set": {"nome": "x"}, "anyOf": [{"hasRows": "conta"}]}),
+        "setUnless.anyOf[0] é hasRows, que lê linhas que uma regra seguinte ainda pode descartar",
+    ),
+    Mutation(
+        "setunless-condicao-de-keep",
+        "as condições são conferidas como as de keepWhen",
+        lambda b: set_unless(b)["anyOf"][0]["parameter"].update({"name": "competencia"}),
+        "setUnless.anyOf[0].parameter nomeia o parâmetro 'competencia', que o contrato não declara",
+    ),
+    Mutation(
+        "setunless-condicao-le-campo-desconhecido",
+        "um campo que o conjunto não declara nunca está escrito",
+        lambda b: set_unless(b)["anyOf"][1]["field"].update({"name": "fechamento"}),
+        "regra 'saldo-sem-limite' lê o campo 'fechamento', que 'conta' não declara",
+    ),
+    Mutation(
+        "setunless-sem-set",
+        "uma regra que não escreve campo nenhum não faz nada",
+        lambda b: set_unless(b).pop("set"),
+        "setUnless.set não escreve campo nenhum",
+    ),
+    Mutation(
+        "setunless-set-vazio",
+        "um set vazio é o mesmo que nenhum",
+        lambda b: set_unless(b).update({"set": {}}),
+        "setUnless.set não escreve campo nenhum",
+    ),
+    Mutation(
+        "setunless-set-nao-mapeamento",
+        "set liga cada campo ao seu valor",
+        lambda b: set_unless(b).update({"set": ["saldo"]}),
+        "setUnless.set é ['saldo']; set é um mapeamento de cada campo ao valor",
+    ),
+    Mutation(
+        "setunless-valor-ausente",
+        "um campo sem valor não diz o que escrever; o branco se escreve \"\"",
+        lambda b: set_unless(b)["set"].update({"saldo": None}),
+        "setUnless.set.saldo não escreve valor",
+    ),
+    Mutation(
+        "setunless-valor-nao-escalar",
+        "um valor é um texto, não uma lista",
+        lambda b: set_unless(b)["set"].update({"saldo": ["0"]}),
+        "setUnless.set.saldo não é um valor só",
+    ),
+    Mutation(
+        "setunless-campo-desconhecido",
+        "um campo que o conjunto não declara não vai a lugar nenhum",
+        lambda b: set_unless(b)["set"].update({"saldoFinal": "0"}),
+        "escreve 'conta.saldoFinal', um campo que o conjunto não declara",
+    ),
+    Mutation(
+        "setunless-campo-gerado",
+        "o motor gera o valor depois das transformações e o sobrescreveria",
+        lambda b: rule(b[SPLIT]["contract"], "saldo-sem-limite").update({"appliesTo": "pessoa"})
+        or set_unless(b).update({"set": {"eventId": "0"},
+                                  "anyOf": [{"parameter": {"name": "mes", "part": "month", "in": ["12"]}}]}),
+        "escreve 'pessoa.eventId', que o motor gera depois das transformações",
+    ),
+    Mutation(
+        "setunless-campo-derivado",
+        "o motor corta o campo de outro ao popular as linhas",
+        lambda b: dataset(b[SPLIT]["contract"], "conta")["fields"].append(
+            {"name": "raiz", "type": "string", "length": 3, "required": False, "prefixOf": "numero",
+             "description": "Raiz do número."})
+        or set_unless(b)["set"].update({"raiz": "000"}),
+        "escreve 'conta.raiz', que o motor corta de 'numero'",
+    ),
+    Mutation(
+        "setunless-campo-do-grao",
+        "um valor só em muitas linhas faria das linhas que o grão distingue uma linha só",
+        lambda b: set_unless(b)["set"].update({"numero": "0"}),
+        "escreve 'conta.numero', um campo do grão do conjunto",
+    ),
+    Mutation(
+        "setunless-obrigatorio-em-branco",
+        "um campo obrigatório nunca é escrito em branco",
+        lambda b: set_unless(b)["set"].update({"saldo": ""}),
+        "escreve 'conta.saldo' em branco, e o campo é obrigatório",
+    ),
+    Mutation(
+        "setunless-valor-fora-do-tipo",
+        "um decimal escreve um número",
+        lambda b: set_unless(b)["set"].update({"saldo": "zero"}),
+        "escreve 'zero', que o campo 'conta.saldo' recusa: é decimal",
+    ),
+    Mutation(
+        "setunless-valor-fora-do-domain",
+        "o domain do campo recusaria o valor em toda linha escrita",
+        lambda b: set_unless(b)["set"].update({"tipoTitular": "3"}),
+        "escreve '3', que o campo 'conta.tipoTitular' recusa: permite só",
+    ),
+    Mutation(
+        "setunless-valor-fora-do-formato",
+        "o format.pattern recusaria o texto escrito em toda linha",
+        lambda b: set_unless(b)["set"].update({"saldo": "12345678901234567890"}),
+        "que o campo 'conta.saldo' recusa: o format.pattern",
+    ),
 ]
 
 
@@ -4601,6 +4752,29 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(repeated))
         self.assertEqual(code, 1, f"123 e '123' são o mesmo texto e deveriam reprovar:\n{out}")
         self.assertIn("nifs.rows[1] traz o mesmo numero que rows[0] (123)", out)
+
+    def test_a_set_rule_may_write_an_optional_field_blank(self) -> None:
+        """`""` escreve o campo em branco; num campo opcional, é válido."""
+        data = fixtures.bundle()
+        set_unless(data)["set"]["representante"] = ""
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"o branco num campo opcional deveria passar:\n{out}")
+
+    def test_a_field_written_twice_in_a_set_rule_is_refused(self) -> None:
+        """O mesmo campo duas vezes em `set`: o dicionário guardaria o último, calado.
+
+        O motor recusa; aqui o `set` é lido do nó YAML para ver o que o dicionário apaga.
+        """
+        data = fixtures.bundle()
+        set_unless(data)["set"]["zzrepetido"] = "1"
+        root = self._write(data)
+        contract = root / SPLIT / "contract.yaml"
+        text = contract.read_text(encoding="utf-8")
+        self.assertEqual(1, text.count("zzrepetido:"))
+        contract.write_text(text.replace("zzrepetido:", "saldo:"), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"o campo repetido deveria reprovar:\n{out}")
+        self.assertIn("setUnless.set nomeia o campo 'saldo' duas vezes", out)
 
     def test_a_key_written_twice_in_a_row_is_refused(self) -> None:
         """A mesma chave duas vezes numa linha: o dicionário guardaria a última, calado.

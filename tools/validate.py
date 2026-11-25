@@ -5398,7 +5398,7 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
 
 
 RULE_KEYS = {"id", "severity", "appliesTo", "message", "where", "transform", "check"}
-TRANSFORM_KINDS = {"negateWhen", "keepWhen"}
+TRANSFORM_KINDS = {"negateWhen", "keepWhen", "setUnless"}
 CHECK_KINDS = {"unique", "notStartsWith", "existsIn", "equalsLookup", "contains"}
 # Definidos na gramática e ainda não executados pelo motor: um contrato que os use
 # é recusado lá, e aqui também, em vez de carregar uma regra que ninguém roda.
@@ -5425,7 +5425,7 @@ def check_rules(doc_dir: Path, contract: dict) -> None:
               if isinstance(t, dict) and isinstance(t.get("name"), str)}
     seen: set[str] = set()
 
-    for rule in rules_of(contract):
+    for index, rule in enumerate(rules_of(contract)):
         if mapping_at(f"{where}: uma regra", rule, "uma regra é um mapeamento de id, appliesTo e transform ou check") is None:
             continue
 
@@ -5493,6 +5493,15 @@ def check_rules(doc_dir: Path, contract: dict) -> None:
                 fail(f"{label} mantém linhas de '{target}', um conjunto fechado cujas linhas são do "
                      "catálogo; uma regra keepWhen descarta linhas de um conjunto aberto")
             named_fields, named_tables = _check_keep_when(label, contract, target, spec)
+        elif kind == "setUnless":
+            # espelha refuseWhereOnKeep e a primeira recusa de Contract.resolveSetUnless
+            if "where" in rule:
+                fail(f"{label} declara where numa regra setUnless; as condições dela já dizem em quais "
+                     "linhas os campos são escritos, então tire o where")
+            if target in row_sets:
+                fail(f"{label} escreve campos de '{target}', um conjunto fechado cujas linhas são do "
+                     "catálogo; uma regra setUnless escreve linhas de um conjunto aberto")
+            named_fields, named_tables = _check_set_unless(label, doc_dir, contract, target, spec, index)
         else:
             named_fields, named_tables = _rule_names(label, kind, spec, row_sets.get(target))
         where_clause = rule.get("where")
@@ -5560,28 +5569,40 @@ def _check_keep_when(label: str, contract: dict, target: str, spec: object) -> t
     para as conferências comuns a toda regra (campo declarado, campo gerado, tabela
     publicada). Os campos do conjunto somado são conferidos aqui.
     """
-    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
-    params = {p["name"]: p for p in parameters_of(contract)
-              if isinstance(p, dict) and isinstance(p.get("name"), str)}
-    own: set[str] = set()
-    tables: set[str] = set()
     at = f"{label}: keepWhen"
 
     if not isinstance(spec, dict):
         fail(f"{at} é {spec!r}; keepWhen é um mapeamento com anyOf, as condições que mantêm uma linha")
-        return own, tables
+        return set(), set()
 
     extra = set(spec) - {"anyOf"}
     if extra:
         fail(f"{at} declara {sorted(extra)}; keepWhen é só anyOf")
 
-    conditions = spec.get("anyOf")
+    return _check_conditions(at, contract, target, spec.get("anyOf"), KEEP_KINDS,
+                             "anyOf lista as condições que mantêm uma linha",
+                             "uma linha fica quando uma das condições vale, então uma regra sem nenhuma "
+                             "descartaria toda linha")
+
+
+def _check_conditions(at: str, contract: dict, target: str, conditions: object, kinds: tuple[str, ...],
+                      expected: str, none: str) -> tuple[set[str], set[str]]:
+    """O `anyOf` de uma regra que julga linhas por condições (espelha readKeepConditions e
+    Contract.resolveKeepConditions): keepWhen as lê todas; setUnless, todas menos hasRows.
+
+    Devolve os campos do PRÓPRIO conjunto que as condições leem e as tabelas que consultam.
+    """
+    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    own: set[str] = set()
+    tables: set[str] = set()
+
     if conditions is not None and not isinstance(conditions, list):
-        fail(f"{at}.anyOf é {conditions!r}; anyOf lista as condições que mantêm uma linha")
+        fail(f"{at}.anyOf é {conditions!r}; {expected}")
         return own, tables
     if not conditions:
-        fail(f"{at}.anyOf não lista condição nenhuma; uma linha fica quando uma das condições vale, "
-             "então uma regra sem nenhuma descartaria toda linha")
+        fail(f"{at}.anyOf não lista condição nenhuma; {none}")
         return own, tables
 
     for index, condition in enumerate(conditions):
@@ -5597,6 +5618,12 @@ def _check_keep_when(label: str, contract: dict, target: str, spec: object) -> t
         kind, body = next(iter(condition.items()))
         if kind not in KEEP_KINDS:
             fail(f"{where} é {kind!r}; uma condição é um de {', '.join(KEEP_KINDS)}")
+            continue
+        if kind not in kinds:
+            # espelha readSetUnless: um valor escrito não depende do que uma regra seguinte mantém
+            fail(f"{where} é {kind}, que lê linhas que uma regra seguinte ainda pode descartar; um valor "
+                 f"escrito não depende do que uma regra seguinte mantém. Uma condição de setUnless é um de "
+                 f"{', '.join(kinds)}")
             continue
 
         where = f"{where}.{kind}"
@@ -5757,6 +5784,183 @@ def _keep_exceeds(where: str, by_name: dict[str, dict], target: str, body: objec
     return own, tables
 
 
+SET_UNLESS_KINDS = ("parameter", "field", "exceeds")
+
+
+def _check_set_unless(label: str, doc_dir: Path, contract: dict, target: str, spec: object,
+                      index: int) -> tuple[set[str], set[str]]:
+    """Uma regra `setUnless` é uma que o motor executa (espelha readSetUnless e Contract.resolveSetUnless).
+
+    Escreve cada campo de `set` com o valor dele em toda linha do conjunto para a qual
+    NENHUMA condição de `anyOf` vale, e deixa como estão as outras linhas e os outros
+    campos. As condições são as de keepWhen, lidas pela mesma conferência, menos
+    `hasRows`: um valor escrito não pode depender de linhas que uma regra seguinte
+    ainda pode descartar.
+    """
+    at = f"{label}: setUnless"
+
+    if not isinstance(spec, dict):
+        fail(f"{at} é {spec!r}; setUnless é um mapeamento com set, os valores escritos, e anyOf, as condições "
+             "que poupam uma linha")
+        return set(), set()
+
+    extra = set(spec) - {"set", "anyOf"}
+    if extra:
+        fail(f"{at} declara {sorted(str(k) for k in extra)}; setUnless é set e anyOf")
+
+    ds = next((d for d in datasets_of(contract) if d.get("name") == target), {})
+    _check_set_values(f"{at}.set", doc_dir, target, ds, spec.get("set"), index)
+
+    return _check_conditions(at, contract, target, spec.get("anyOf"), SET_UNLESS_KINDS,
+                             "anyOf lista as condições que poupam uma linha",
+                             "os campos são escritos nas linhas para as quais nenhuma condição vale, então uma "
+                             "regra sem nenhuma os escreveria em toda linha")
+
+
+def _set_entries(doc_dir: Path, index: int, written: dict) -> list[tuple[str, str, str]]:
+    """Os pares de `set` como escritos: (campo, forma, texto), forma null, scalar ou other.
+
+    Lidos do NÓ YAML, como o motor os lê: o dicionário de yaml.safe_load guarda só a
+    última de uma chave repetida, e o texto do valor como escrito (`0.00` viraria o
+    número 0.0). Sem o nó (o YAML não compõe ou a forma não é a esperada), do dicionário.
+    """
+    try:
+        root = yaml.compose((doc_dir / "contract.yaml").read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, yaml.YAMLError):
+        root = None
+
+    rules = _node_child(root, "rules")
+    node = None
+    if isinstance(rules, yaml.SequenceNode) and index < len(rules.value):
+        node = _node_child(_node_child(_node_child(rules.value[index], "transform"), "setUnless"), "set")
+
+    if isinstance(node, yaml.MappingNode):
+        out = []
+        for key, value in node.value:
+            name = key.value if isinstance(key, yaml.ScalarNode) else str(key)
+            if isinstance(value, yaml.ScalarNode):
+                out.append((name, "null", "") if value.tag == YAML_NULL else (name, "scalar", value.value))
+            else:
+                out.append((name, "other", ""))
+        return out
+
+    out = []
+    for name, value in written.items():
+        text = _scalar_text(value)
+        out.append((str(name), "null" if value is None else "other" if text is None else "scalar", text or ""))
+    return out
+
+
+def _check_set_values(at: str, doc_dir: Path, target: str, ds: dict, written: object, index: int) -> None:
+    """espelha readSetValues e Contract.resolveSetValue."""
+    if written is not None and not isinstance(written, dict):
+        fail(f"{at} é {written!r}; set é um mapeamento de cada campo ao valor em que ele é escrito")
+        return
+    if not written:
+        fail(f"{at} não escreve campo nenhum; uma regra setUnless escreve ao menos um campo nas linhas para as "
+             "quais nenhuma condição vale")
+        return
+
+    fields = {f.get("name"): f for f in fields_of(ds) if isinstance(f, dict)}
+    grain = ds.get("grain") if isinstance(ds.get("grain"), list) else []
+    seen: set[str] = set()
+
+    for name, shape, text in _set_entries(doc_dir, index, written):
+        if name in seen:
+            fail(f"{at} nomeia o campo '{name}' duas vezes; um campo é escrito com um valor só")
+            continue
+        seen.add(name)
+        if shape == "null":
+            fail(f"{at}.{name} não escreve valor; escreva o valor, ou \"\" para escrever o campo em branco")
+            continue
+        if shape == "other":
+            fail(f"{at}.{name} não é um valor só; um valor é o texto em que o campo é escrito")
+            continue
+
+        field = fields.get(name)
+        if field is None:
+            fail(f"{at} escreve '{target}.{name}', um campo que o conjunto não declara")
+        elif field.get("generate") is not None:
+            fail(f"{at} escreve '{target}.{name}', que o motor gera depois das transformações")
+        elif field.get("prefixOf") is not None:
+            fail(f"{at} escreve '{target}.{name}', que o motor corta de '{field.get('prefixOf')}' ao popular as "
+                 "linhas")
+        elif name in grain:
+            fail(f"{at} escreve '{target}.{name}', um campo do grão do conjunto; um valor em muitas linhas faria "
+                 "das linhas que o grão distingue uma linha só")
+        elif not text.strip():
+            if field.get("required") is True:
+                fail(f"{at}.{name} escreve '{target}.{name}' em branco, e o campo é obrigatório; um campo "
+                     "obrigatório nunca é escrito em branco")
+        else:
+            refusal = _constant_refusal(field, text)
+            if refusal is not None:
+                fail(f"{at}.{name} escreve '{text}', que o campo '{target}.{name}' recusa: {refusal}")
+
+
+def _constant_refusal(field: dict, text: str) -> str | None:
+    """Por que um campo recusa um valor que o contrato escreve, ou None (espelha Contract.checkConstant).
+
+    Como o motor ao popular a linha: o tipo, o formato de um número, e então o domain,
+    o pattern, o format.pattern e o length sobre o texto escrito. Um campo com
+    `normalize` fica para o motor, como o dígito verificador e o declarante.
+    """
+    if field.get("normalize") is not None:
+        return None
+
+    ftype = field.get("type")
+    if ftype == "integer" and not re.fullmatch(r"[+-]?[0-9]+", text):
+        return "é integer, e o valor não é um número inteiro"
+    if ftype == "decimal" and not DECIMAL_TEXT.fullmatch(text):
+        return "é decimal, e o valor não é um número com ponto decimal"
+    if ftype == "boolean" and text not in GO_BOOLEANS:
+        return "é boolean, e o valor não é true nem false"
+    if ftype == "date":
+        try:
+            datetime.date.fromisoformat(text)
+            ok = re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text) is not None
+        except ValueError:
+            ok = False
+        if not ok:
+            return "é date, e o valor não é uma data AAAA-MM-DD que existe"
+    if ftype == "month" and not MONTH_TEXT.fullmatch(text):
+        return "é month, e o valor não é um mês AAAA-MM"
+
+    written = text
+    fmt = field.get("format") if isinstance(field.get("format"), dict) else None
+    if fmt is not None and ftype in ("decimal", "integer"):
+        scale = fmt.get("scale")
+        scale = scale if isinstance(scale, int) and not isinstance(scale, bool) and 0 <= scale <= MAX_SCALE else None
+        separators = (fmt.get("decimalSeparator", ""), fmt.get("groupSeparator", ""))
+        if not all(isinstance(sep, str) for sep in separators):
+            return None
+        try:
+            written = _render_decimal(text, scale, fmt.get("scaleIsExact") is True, *separators)
+        except (ArithmeticError, ValueError):
+            return None
+
+    domain = field.get("domain")
+    if isinstance(domain, list) and domain and written not in [_scalar_text(d) for d in domain]:
+        return f"permite só {[_scalar_text(d) for d in domain]}"
+
+    for pattern, what in ((field.get("pattern"), "o pattern"),
+                          (fmt.get("pattern") if fmt is not None else None, "o format.pattern")):
+        if not isinstance(pattern, str) or not pattern:
+            continue
+        try:
+            compiled = re.compile(f"(?:{pattern})")
+        except re.error:
+            continue  # já recusado em _check_pattern
+        if not compiled.fullmatch(written):
+            return f"{what} {pattern!r} recusa o texto escrito '{written}'"
+
+    length = field.get("length")
+    if isinstance(length, int) and not isinstance(length, bool) and len(written) != length:
+        return f"ocupa exatamente {length} posições, e o valor ocupa {len(written)}"
+
+    return None
+
+
 def tables_read_by_keep_limits(contract: dict) -> set[str]:
     """As tabelas de onde uma regra keepWhen lê limites (`exceeds.over.table`)."""
     out: set[str] = set()
@@ -5769,16 +5973,17 @@ def tables_read_by_keep_limits(contract: dict) -> set[str]:
 
 
 def _keep_conditions(contract: dict) -> Iterator[tuple[str, dict]]:
-    """Cada condição bem formada de toda regra keepWhen: (conjunto da regra, condição)."""
+    """Cada condição bem formada de toda regra keepWhen ou setUnless: (conjunto da regra, condição)."""
     for rule in rules_of(contract):
         if not isinstance(rule, dict) or not isinstance(rule.get("appliesTo"), str):
             continue
         transform = rule.get("transform")
-        spec = transform.get("keepWhen") if isinstance(transform, dict) else None
-        conditions = spec.get("anyOf") if isinstance(spec, dict) else None
-        for condition in conditions if isinstance(conditions, list) else []:
-            if isinstance(condition, dict):
-                yield rule["appliesTo"], condition
+        for kind in ("keepWhen", "setUnless"):
+            spec = transform.get(kind) if isinstance(transform, dict) else None
+            conditions = spec.get("anyOf") if isinstance(spec, dict) else None
+            for condition in conditions if isinstance(conditions, list) else []:
+                if isinstance(condition, dict):
+                    yield rule["appliesTo"], condition
 
 
 def _rule_names(label: str, kind: str, spec: object, row_set: str | None) -> tuple[set[str], set[str]]:
