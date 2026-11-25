@@ -641,6 +641,11 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
+    _check_running(doc_dir, contract, binding)
+    partitioned = _check_partition(doc_dir, contract, binding)
+    _check_narrow_by(doc_dir, contract, binding, partitioned)
+    if partitioned:
+        _check_partitioned_reads(doc_dir, contract, binding)
     raw_rows = _raw_rows(example)
 
     queries = {q.get("name") for q in query_list(binding)}
@@ -1752,10 +1757,15 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             continue
         if not isinstance(at, str) or at not in edges:
             fail(f"{where}: at é {at!r}; um período tem start e end")
-        elif condition.get("operator") != edges[at]:
-            fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}")
-        if reference.get("of") not in (None, "day", "month", "year"):
-            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month ou year")
+        # espelha refuseMisalignedEdge: o start também se compara com lt — tudo o que vem
+        # ANTES do período, o estoque de que um total corrido abre —, o complemento
+        # semiaberto de `gte start`.
+        elif condition.get("operator") != edges[at] and not (at == "start" and condition.get("operator") == "lt"):
+            fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}"
+                 + (", ou 'lt' para o que vem antes dele" if at == "start" else ""))
+        # espelha periodbound.Granularities
+        if reference.get("of") not in (None, "day", "month", "semester", "year"):
+            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, semester ou year")
         if reference.get("calendar") not in (None, "business"):
             fail(f"{where}: calendar é {reference.get('calendar')!r}; o calendário publicado é business")
 
@@ -2018,6 +2028,8 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
 
         _check_removed_grammar(doc_dir, qname, query)
         _check_computes(doc_dir, qname, query)
+        _check_measure_fns(doc_dir, qname, query)
+        _check_derive_apply(doc_dir, qname, query)
         _check_parameter_values(doc_dir, qname, query.get("filters"))
         _check_source_version(doc_dir, qname, query)
 
@@ -2285,6 +2297,673 @@ def _as_names(items: object) -> set[str] | None:
     return {i["as"] for i in items if isinstance(i, dict) and isinstance(i.get("as"), str) and i["as"]}
 
 
+MEASURE_KEYS = {"as", "fn", "of"}
+# As funções que o motor calcula numa medida (dataset.Measure.validate).
+MEASURE_FNS = ("sum", "only")
+DERIVE_KEYS = {"as", "from", "apply"}
+# A transformação que o motor EXECUTA numa derivada (binding.DeriveApplyMonth). O motor
+# guarda outra e a nomeia não suportada; o catálogo a recusa, porque um binding de
+# referência executa.
+DERIVE_APPLY = ("month",)
+RUNNING_KEYS = {"as", "of", "along", "span", "opening"}
+RUNNING_SPAN_KEYS = {"parameter", "of"}
+RUNNING_SPANS = ("semester", "year")
+OPENING_KEYS = {"query", "match", "column"}
+PARTITION_KEYS = {"column"}
+NARROW_BY_KEYS = {"column", "query", "as"}
+
+
+def _texts(items: object) -> list[str]:
+    """Os itens de texto de uma lista; nada quando não é lista."""
+    return [item for item in items if isinstance(item, str)] if isinstance(items, list) else []
+
+
+def _check_measure_fns(doc_dir: Path, qname: str, query: dict) -> None:
+    """Uma medida é as, fn e of, e fn é uma função que o motor calcula: `sum` ou `only`.
+
+    espelha readMeasure e dataset.Spec.Validate: uma função desconhecida seria
+    ignorada, e o arquivo levaria uma soma com o nome de outra coisa.
+    """
+    aggregate = _aggregation(query)
+    measures = aggregate.get("measures") if aggregate else None
+    if not isinstance(measures, list):
+        return
+
+    where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+    seen: set[str] = set()
+    for index, measure in enumerate(measures):
+        if not isinstance(measure, dict):
+            fail(f"{where}: a medida #{index + 1} é {measure!r}; uma medida é um mapeamento de as, fn e of")
+            continue
+        unknown = sorted(str(key) for key in set(measure) - MEASURE_KEYS - set(REMOVED_MEASURE_KEYS))
+        if unknown:
+            fail(f"{where}: a medida #{index + 1} declara {unknown}, que o motor não conhece; uma medida é as, fn e of")
+        name = measure.get("as")
+        if not isinstance(name, str) or not name:
+            fail(f"{where}: a medida #{index + 1} tem as {name!r}; o nome da medida é o que um campo lê")
+            name = f"#{index + 1}"
+        elif name in seen:
+            fail(f"{where}: calcula a medida '{name}' duas vezes; a segunda substituiria a primeira")
+        seen.add(name)
+        fn = measure.get("fn")
+        if not isinstance(fn, str) or fn not in MEASURE_FNS:
+            fail(f"{where}: a medida '{name}' tem fn {fn!r}; o motor calcula {list(MEASURE_FNS)}, e uma função "
+                 "que ele não conhece seria ignorada, saindo uma soma com o nome de outra coisa")
+        if not isinstance(measure.get("of"), str) or not measure.get("of"):
+            fail(f"{where}: a medida '{name}' tem of {measure.get('of')!r}; of é a coluna sobre que ela é calculada")
+
+
+def _check_derive_apply(doc_dir: Path, qname: str, query: dict) -> None:
+    """Uma derivada é as, from e apply, e apply é o que o motor executa: `month`.
+
+    espelha readDerives; o motor guarda outro `apply` e o nomeia não suportado, e o
+    catálogo o recusa de vez: um binding de referência é um que gera.
+    """
+    if "derive" not in query:
+        return
+
+    where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+    derives = query.get("derive")
+    if not isinstance(derives, list):
+        fail(f"{where}: derive é {derives!r}; derive é a lista das colunas calculadas de outras")
+        return
+
+    for index, derive in enumerate(derives):
+        if not isinstance(derive, dict):
+            fail(f"{where}: a derivada #{index + 1} é {derive!r}; uma derivada é um mapeamento de as, from e apply")
+            continue
+        unknown = sorted(str(key) for key in set(derive) - DERIVE_KEYS)
+        if unknown:
+            fail(f"{where}: a derivada #{index + 1} declara {unknown}, que o motor não conhece; uma derivada é "
+                 "as, from e apply")
+        for key in sorted(DERIVE_KEYS):
+            value = derive.get(key)
+            if not isinstance(value, str) or not value:
+                fail(f"{where}: a derivada #{index + 1} tem {key} {value!r}; as, from e apply são texto")
+        apply = derive.get("apply")
+        if isinstance(apply, str) and apply and apply not in DERIVE_APPLY:
+            fail(f"{where}: a derivada '{derive.get('as')}' aplica {apply!r}; o motor executa só "
+                 f"{list(DERIVE_APPLY)} (o mês de um instante), e um binding de referência gera")
+
+
+def _readable_columns(name: str, queries: dict[str, dict], walking: frozenset[str] = frozenset()) -> set[str] | None:
+    """O que as linhas finais de uma consulta carregam, quando ela seleciona ou agrupa
+    (ou compõe sobre uma que o faz), mais o que os juntes de consulta trazem; None
+    quando não se sabe.
+
+    espelha readableOutputs: um junte de consulta não soma nada a uma composição que
+    agrupa, porque ele acontece antes de agrupar.
+    """
+    query = queries.get(name)
+    if query is None or name in walking:
+        return None
+    walking = walking | {name}
+
+    columns = own_columns(query, queries)
+    if columns is None:
+        return None
+
+    if query.get("from") is None or _aggregation(query) is None:
+        joins = query.get("join") if isinstance(query.get("join"), list) else []
+        for join in joins:
+            partner = join.get("query") if isinstance(join, dict) else None
+            if isinstance(partner, str):
+                brought = _readable_columns(partner, queries, walking)
+                if brought is not None:
+                    columns = columns | brought
+
+    return columns
+
+
+def _check_running(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """Um total corrido (`aggregate.running`) é carregado como o motor o carrega.
+
+    O total corrido soma, mês a mês ao longo de um período (`span`), uma medida `sum`
+    da mesma agregação, ao longo da ÚLTIMA coluna do groupBy (a do mês), a partir de
+    um saldo de abertura opcional lido de outra consulta. O motor o carrega em
+    memória, então só numa composição. Cada recusa aqui é uma do motor: sem ela o
+    binding passaria no CI e pararia na primeira geração.
+    """
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str)}
+
+    for qname, query in queries.items():
+        aggregate = _aggregation(query)
+        if aggregate is None or "running" not in aggregate:
+            continue
+
+        where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}': aggregate.running"
+        running = aggregate.get("running")
+        if running is None:
+            continue
+        if not isinstance(running, list):
+            fail(f"{where} é {running!r}; running é a lista dos totais carregados ao longo dos meses de um período")
+            continue
+
+        # espelha readRunning: a forma de cada total, antes do que ele significa
+        totals = [total for index, total in enumerate(running) if _running_shape(f"{where}[{index}]", total)]
+        if len(totals) != len(running) or not totals:
+            continue
+
+        # espelha refuseUnrunnableTotals
+        if query.get("from") is None:
+            fail(f"{where} carrega um total corrido sobre uma consulta lida de tabela; calcule-o numa composição "
+                 "sobre ela, porque o motor carrega totais corridos em memória")
+            continue
+
+        group = _texts(aggregate.get("groupBy"))
+        measures = [m for m in aggregate.get("measures") or [] if isinstance(m, dict)] \
+            if isinstance(aggregate.get("measures"), list) else []
+        names = group + [m.get("as") for m in measures] + [t["as"] for t in totals]
+        sums = {m.get("as") for m in measures if m.get("fn") == "sum"}
+
+        for total in totals:
+            at = f"{where}.{total['as']}"
+            span = total["span"]
+            # espelha refuseRunningShape
+            if names.count(total["as"]) > 1:
+                fail(f"{at} é um nome que a agregação já dá; o segundo substituiria o primeiro em silêncio")
+            elif total["of"] not in sums:
+                fail(f"{at} carrega '{total['of']}', que não é uma medida 'sum' desta agregação")
+            elif not group or group[-1] != total["along"]:
+                fail(f"{at} é carregado ao longo de '{total['along']}', e um total corrido é carregado ao longo da "
+                     "ÚLTIMA coluna do groupBy, a que tem o mês")
+            elif span["parameter"] not in params:
+                fail(f"{at} percorre o período do parâmetro '{span['parameter']}', que o contrato não declara")
+            elif params[span["parameter"]].get("type") not in ("month", "date"):
+                fail(f"{at} percorre o período do parâmetro '{span['parameter']}', do tipo "
+                     f"{params[span['parameter']].get('type')!r}; só um month ou um date nomeia o mês em que o "
+                     "período fecha")
+            elif span["of"] not in RUNNING_SPANS:
+                fail(f"{at} abre o período com {span['of']!r}; um total corrido anda desde o início de "
+                     f"{' ou '.join(repr(s) for s in RUNNING_SPANS)}")
+            elif span != totals[0]["span"]:
+                fail(f"{at} percorre outro período que o de '{totals[0]['as']}'; os totais corridos de uma "
+                     "agregação preenchem um período só")
+            elif total.get("opening") is not None:
+                _check_opening(at, qname, group[:-1], total["opening"], queries)
+
+
+def _running_shape(at: str, total: object) -> bool:
+    """A forma de um total corrido, como o motor a lê; False quando foi recusada."""
+    if not isinstance(total, dict):
+        fail(f"{at} é {total!r}; um total corrido é um mapeamento de as, of, along, span e opening")
+        return False
+
+    ok = True
+    unknown = sorted(str(key) for key in set(total) - RUNNING_KEYS)
+    if unknown:
+        fail(f"{at} declara {unknown}, que o motor não conhece; um total corrido é as, of, along, span e opening")
+        ok = False
+    for key in ("as", "of", "along"):
+        if not isinstance(total.get(key), str) or not total.get(key):
+            fail(f"{at}.{key} é {total.get(key)!r}; as nomeia o total, of a medida 'sum' que ele carrega e along "
+                 "a coluna do mês")
+            ok = False
+
+    span = total.get("span")
+    if span is None:
+        fail(f"{at} não nomeia span, então os meses ao longo dos quais ele é carregado não são conhecidos")
+        ok = False
+    elif not isinstance(span, dict):
+        fail(f"{at}.span é {span!r}; span é um mapeamento de parameter e of")
+        ok = False
+    else:
+        unknown = sorted(str(key) for key in set(span) - RUNNING_SPAN_KEYS)
+        if unknown:
+            fail(f"{at}.span declara {unknown}, que o motor não conhece; span é parameter e of")
+            ok = False
+        for key in sorted(RUNNING_SPAN_KEYS):
+            if not isinstance(span.get(key), str) or not span.get(key):
+                fail(f"{at}.span.{key} é {span.get(key)!r}; o período fecha no mês de um parâmetro (parameter) e "
+                     "abre no início de um semestre ou ano (of)")
+                ok = False
+
+    if "opening" in total:
+        opening = total.get("opening")
+        if not isinstance(opening, dict):
+            fail(f"{at}.opening é {opening!r}; opening é um mapeamento de query, match e column")
+            return False
+        unknown = sorted(str(key) for key in set(opening) - OPENING_KEYS)
+        if unknown:
+            fail(f"{at}.opening declara {unknown}, que o motor não conhece; opening é query, match e column")
+            ok = False
+        for key in ("query", "column"):
+            if not isinstance(opening.get(key), str) or not opening.get(key):
+                fail(f"{at}.opening.{key} é {opening.get(key)!r}; a abertura nomeia a consulta e a coluna de que "
+                     "o valor é lido")
+                ok = False
+        match = opening.get("match")
+        if (not isinstance(match, dict) or not match
+                or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in match.items())):
+            fail(f"{at}.opening.match é {match!r}; match pareia cada coluna de partição desta agregação com a "
+                 "coluna da consulta de abertura")
+            ok = False
+
+    return ok
+
+
+def _check_opening(at: str, qname: str, partition: list[str], opening: dict, queries: dict[str, dict]) -> None:
+    """A abertura nomeia a partição e tem valor (espelha refuseUnpairableOpening)."""
+    at = f"{at}.opening"
+    source = opening["query"]
+    if source not in queries:
+        fail(f"{at} aponta para a consulta '{source}', que o binding não declara")
+        return
+    if source == qname:
+        fail(f"{at} abre o total corrido da própria consulta; ele abre das linhas de outra")
+        return
+
+    match = opening["match"]
+    for mine in match:
+        if mine not in partition:
+            fail(f"{at} pareia '{mine}', que não é coluna de partição desta agregação; ela pareia {partition}")
+            return
+    for column in partition:
+        if column not in match:
+            fail(f"{at} não pareia a coluna de partição '{column}', então uma linha de abertura não nomeia partição")
+            return
+
+    theirs = _readable_columns(source, queries)
+    if theirs is None:
+        fail(f"{at} lê '{source}', que nem seleciona nem agrupa, então o que ela entrega não é conhecido; "
+             "acrescente um select a ela")
+        return
+    for column in sorted(set(match.values())) + [opening["column"]]:
+        if column not in theirs:
+            fail(f"{at} lê '{column}' da consulta '{source}', que entrega {sorted(theirs)}")
+
+
+def _sources(entry: object) -> list[dict]:
+    """As fontes de um conjunto do binding: o próprio mapeamento e cada `also`."""
+    if not isinstance(entry, dict):
+        return []
+    also = entry.get("also")
+    return [entry] + ([source for source in also if isinstance(source, dict)] if isinstance(also, list) else [])
+
+
+def _source_query(source: dict) -> str | None:
+    raw = source.get("from")
+    name = raw.get("query") if isinstance(raw, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def _not_of_the_table(qname: str, query: dict, column: str, queries: dict[str, dict]) -> str | None:
+    """Por que uma coluna não é da tabela da consulta; None quando nada diz que não é.
+
+    espelha notOfTheTable: o que a consulta calcula, deriva, traz por um junte ou
+    produz como medida não existe na tabela, e um `in` empurrado a ela não casa nada.
+    """
+    if column in (_as_names(query.get("compute")) or set()):
+        return f"que a consulta '{qname}' calcula"
+    if column in (_as_names(query.get("derive")) or set()):
+        return f"que a consulta '{qname}' deriva"
+    joins = query.get("join") if isinstance(query.get("join"), list) else []
+    for join in joins:
+        if not isinstance(join, dict):
+            continue
+        brought = join.get("columns")
+        if isinstance(brought, dict) and column in brought:
+            return f"que a consulta '{qname}' traz por um junte da tabela '{join.get('table')}'"
+    if column in _query_joined_names(query, queries):
+        return f"que um junte de consulta traz à consulta '{qname}'"
+    aggregate = _aggregation(query)
+    if aggregate and column in (_as_names(aggregate.get("measures")) or set()):
+        return f"que a consulta '{qname}' produz como medida"
+    return None
+
+
+def _query_joined_names(query: dict, queries: dict[str, dict]) -> set[str]:
+    """O que os juntes de consulta trazem, além do que cada um pareia com o mesmo nome."""
+    names: set[str] = set()
+    joins = query.get("join") if isinstance(query.get("join"), list) else []
+    for join in joins:
+        partner = join.get("query") if isinstance(join, dict) else None
+        if not isinstance(partner, str):
+            continue
+        match = join.get("match") if isinstance(join.get("match"), dict) else {}
+        for name in _readable_columns(partner, queries) or set():
+            if match.get(name) != name:
+                names.add(name)
+    return names
+
+
+def _not_returned(qname: str, query: dict, column: str) -> str | None:
+    """Por que o resultado da leitura não carrega a coluna (espelha notReturned)."""
+    aggregate = _aggregation(query)
+    if aggregate is not None:
+        if column not in _texts(aggregate.get("groupBy")):
+            return f"pela qual a consulta '{qname}' não agrupa; uma leitura que agrega entrega os seus grupos"
+        return None
+    select = _texts(query.get("select"))
+    computed = (_as_names(query.get("compute")) or set()) | (_as_names(query.get("derive")) or set())
+    if select and column not in select and column not in computed:
+        return f"que a consulta '{qname}' não seleciona"
+    return None
+
+
+def _check_partition(doc_dir: Path, contract: dict, binding: dict) -> bool:
+    """`datasets.<conjunto dividido>.partition` corta a leitura do conjunto dividido em grupos
+    de chaves, e só onde a passada de chaves lê tudo o que o corte precisa.
+
+    Uma geração particionada primeiro lê, de cada fonte do conjunto dividido, a coluna
+    da partição e as do grão — essa leitura sozinha, sem nada juntado depois — e corta
+    as chaves em partições. Todo valor que o corte usa sai dessa leitura: um grão lido
+    de constante, parâmetro, outra consulta ou de um junte de consulta não é lido ali,
+    e um corte feito sem ele poria as linhas de uma entrega em duas partições. O motor
+    recusa o mesmo (refuseUnpartitionable). Responde se o conjunto dividido é
+    particionado.
+    """
+    where = doc_dir.relative_to(ROOT)
+    split = split_set_name(contract)
+    datasets = binding.get("datasets") if isinstance(binding.get("datasets"), dict) else {}
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+
+    # espelha readPartition e refusePartitionsOutsideTheSplitSet
+    partitioned = False
+    for name, entry in datasets.items():
+        for position, source in enumerate(_sources(entry)):
+            if "partition" not in source:
+                continue
+            at = f"{where}: {name}{'' if position == 0 else f'.also[{position}]'}.partition"
+            block = source.get("partition")
+            if not isinstance(block, dict):
+                fail(f"{at} é {block!r}; partition é um mapeamento que nomeia a coluna cujos valores uma partição lista")
+                continue
+            unknown = sorted(str(key) for key in set(block) - PARTITION_KEYS)
+            if unknown:
+                fail(f"{at} declara {unknown}, que o motor não conhece; partition é column")
+            if not isinstance(block.get("column"), str) or not block.get("column"):
+                fail(f"{at}.column é {block.get('column')!r}; a partição nomeia a coluna da consulta da fonte cujos "
+                     "valores cada partição lista")
+            if split is None:
+                fail(f"{at} está num conjunto de um documento entregue uma vez por período; só o conjunto dividido "
+                     "de um documento dividido é lido um grupo de chaves por vez")
+            elif name != split:
+                fail(f"{at} está num conjunto que não é o conjunto dividido do contrato; só '{split}' é lido um "
+                     "grupo de chaves por vez")
+            else:
+                partitioned = True
+
+    if not partitioned:
+        return False
+
+    # espelha refuseUnreadablePartitions e refuseUnreadableGrain
+    grain = next((ds.get("grain") for ds in datasets_of(contract) if ds["name"] == split), None)
+    read: set[str] = set()
+    for position, source in enumerate(_sources(datasets.get(split))):
+        label = f"{where}: {split}{'' if position == 0 else f'.also[{position}]'}"
+        qname = _source_query(source)
+        block = source.get("partition")
+        if qname is None:
+            fail(f"{label}.partition está num conjunto dividido mapeado sem consulta; uma partição lista valores "
+                 "de uma coluna que uma consulta lê, e esta fonte não lê nenhuma")
+            continue
+        if qname in read:
+            fail(f"{label}.partition está numa fonte cuja consulta '{qname}' outra fonte do conjunto dividido já "
+                 "lê; cada fonte é cortada pelos seus valores, e uma consulta lida por duas seria lida duas vezes")
+            continue
+        read.add(qname)
+        if block is None:
+            fail(f"{label} lê o conjunto dividido sem partition, ao lado de outra fonte dele que a declara; toda "
+                 "fonte de um conjunto dividido particionado declara a sua, ou as linhas de uma fonte lida inteira "
+                 "se repetiriam em toda partição")
+            continue
+        query = queries.get(qname)
+        if query is None or not isinstance(block, dict) or not isinstance(block.get("column"), str):
+            continue
+        if query.get("from") is not None:
+            fail(f"{label}.partition está numa fonte cuja consulta '{qname}' compõe sobre '{query.get('from')}'; "
+                 "uma partição estreita a leitura de uma tabela, e uma composição não lê nenhuma")
+            continue
+        joins = query.get("join") if isinstance(query.get("join"), list) else []
+        partner = next((j.get("query") for j in joins if isinstance(j, dict) and j.get("query")), None)
+        if partner is not None:
+            fail(f"{label}.partition está numa fonte cuja consulta '{qname}' junta a consulta '{partner}'; a "
+                 "passada de chaves lê a fonte sozinha, antes de qualquer junte de consulta, então uma fonte lida "
+                 "em partições só junta tabelas")
+            continue
+        column = block["column"]
+        reason = _not_of_the_table(qname, query, column, queries) or _not_returned(qname, query, column)
+        if reason:
+            fail(f"{label}.partition.column nomeia '{column}', {reason}; a partição é empurrada à tabela como um `in`")
+            continue
+        fields = source.get("fields") if isinstance(source.get("fields"), dict) else {}
+        for key in _texts(grain):
+            spec = fields.get(key)
+            column = spec.get("column") if isinstance(spec, dict) else None
+            own = spec.get("query") if isinstance(spec, dict) else None
+            if (not isinstance(spec, dict) or spec.get("from") != "query" or not isinstance(column, str)
+                    or not column or (own is not None and own != qname)):
+                fail(f"{label}.fields.{key} é campo do grão do conjunto dividido e não é lido de uma coluna da "
+                     f"consulta '{qname}'; as partições são cortadas pelo grão como essa consulta sozinha o lê, "
+                     "então um valor de grão de constante, parâmetro, outra consulta ou junte de consulta não é lido ali")
+                continue
+            if column in _query_joined_names(query, queries):
+                reason = "que um junte de consulta traz depois da leitura"
+            else:
+                reason = _not_returned(qname, query, column)
+            if reason:
+                fail(f"{label}.fields.{key} é campo do grão do conjunto dividido lido de '{column}', {reason}; as "
+                     f"partições são cortadas pelo grão como a consulta '{qname}' sozinha o lê")
+
+    return True
+
+
+def _split_source_queries(contract: dict, binding: dict) -> set[str]:
+    """As consultas das fontes particionadas do conjunto dividido."""
+    split = split_set_name(contract)
+    datasets = binding.get("datasets") if isinstance(binding.get("datasets"), dict) else {}
+    return {
+        _source_query(source) for source in _sources(datasets.get(split))
+        if source.get("partition") is not None and _source_query(source) is not None
+    } if split else set()
+
+
+def _narrow_by(query: dict) -> dict | None:
+    narrow = query.get("narrowBy")
+    return narrow if isinstance(narrow, dict) else None
+
+
+def _stage_edges(query: dict, through_narrowing: bool = True) -> list[str]:
+    """As consultas cujas linhas finais a leitura de uma consulta precisa: sobre a que
+    compõe, as que junta, as de que abre um total corrido e a que a estreita."""
+    edges: list[str] = []
+    if isinstance(query.get("from"), str):
+        edges.append(query["from"])
+    for join in query.get("join") if isinstance(query.get("join"), list) else []:
+        if isinstance(join, dict) and isinstance(join.get("query"), str):
+            edges.append(join["query"])
+    aggregate = _aggregation(query) or {}
+    for total in aggregate.get("running") if isinstance(aggregate.get("running"), list) else []:
+        opening = total.get("opening") if isinstance(total, dict) else None
+        if isinstance(opening, dict) and isinstance(opening.get("query"), str):
+            edges.append(opening["query"])
+    narrow = _narrow_by(query)
+    if through_narrowing and narrow is not None and isinstance(narrow.get("query"), str):
+        edges.append(narrow["query"])
+    return edges
+
+
+def _check_narrow_by(doc_dir: Path, contract: dict, binding: dict, partitioned: bool) -> None:
+    """`queries[].narrowBy` estreita uma leitura às linhas que a partição referencia.
+
+    Numa geração particionada, uma consulta estreitada é lida, em cada partição, só
+    pelos valores que a consulta nomeada produziu naquela partição: as contas das
+    pessoas da partição, os movimentos daquelas contas. Por isso só existe num binding
+    particionado, numa leitura de tabela que não é fonte do conjunto dividido, sobre
+    uma coluna da tabela, e lê uma coluna que a consulta nomeada produz. O motor recusa
+    o mesmo (readNarrowBy, resolveQueryReferences, refuseUnexecutableNarrowing,
+    refuseStageCycles).
+    """
+    where = doc_dir.relative_to(ROOT)
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    sources = _split_source_queries(contract, binding)
+
+    for qname, query in queries.items():
+        if "narrowBy" not in query:
+            continue
+        at = f"{where}: consulta '{qname}'.narrowBy"
+        narrow = query.get("narrowBy")
+        # espelha readNarrowBy
+        if not isinstance(narrow, dict):
+            fail(f"{at} é {narrow!r}; narrowBy é um mapeamento da coluna estreitada, da consulta cujas linhas a "
+                 "estreitam e da coluna dessas linhas")
+            continue
+        unknown = sorted(str(key) for key in set(narrow) - NARROW_BY_KEYS)
+        if unknown:
+            fail(f"{at} declara {unknown}, que o motor não conhece; narrowBy é column, query e as")
+        if not all(isinstance(narrow.get(key), str) and narrow.get(key) for key in NARROW_BY_KEYS):
+            fail(f"{at} não nomeia column, query e as em texto; um estreitamento sem um deles não diz nada que "
+                 "uma leitura execute")
+            continue
+
+        # espelha resolveQueryReferences
+        if narrow["query"] not in queries:
+            fail(f"{at}.query aponta para a consulta '{narrow['query']}', que o binding não declara")
+            continue
+        if narrow["query"] == qname:
+            fail(f"{at}.query estreita a consulta pelas próprias linhas; uma leitura é estreitada pelas linhas que "
+                 "outra consulta produziu antes dela")
+            continue
+
+        # espelha refuseUnexecutableNarrowing
+        if not partitioned:
+            fail(f"{at} está num binding cujo conjunto dividido não declara partition; uma leitura é estreitada "
+                 "pelas linhas da mesma partição, e este binding lê tudo de uma vez")
+            continue
+        if query.get("from") is not None:
+            fail(f"{at} está numa consulta que compõe sobre '{query.get('from')}'; uma composição lê as linhas da "
+                 "base, já estreitadas, e estreitá-la de novo não diz nada")
+            continue
+        if qname in sources:
+            fail(f"{at} está numa consulta que é fonte do conjunto dividido particionado; a leitura dela já é "
+                 "cortada pela partição")
+            continue
+        reason = _not_of_the_table(qname, query, narrow["column"], queries)
+        if reason:
+            fail(f"{at}.column nomeia '{narrow['column']}', {reason}; o estreitamento é empurrado à tabela como "
+                 "um `in`, então nomeia uma coluna da tabela")
+            continue
+        produced = _readable_columns(narrow["query"], queries)
+        if produced is not None and narrow["as"] not in produced:
+            fail(f"{at}.as nomeia '{narrow['as']}', que a consulta '{narrow['query']}' não produz; ela produz "
+                 f"{sorted(produced)}")
+
+    # espelha refuseStageCycles, no caso que as conferências de ciclo de from e join não
+    # alcançam: um anel fechado por um estreitamento ou por uma abertura
+    reported: set[frozenset[str]] = set()
+    for start in queries:
+        ring = _stage_ring(queries, start, [])
+        if ring is None or frozenset(ring) in reported:
+            continue
+        reported.add(frozenset(ring))
+        if any(_narrow_by(queries[a]) is not None and _narrow_by(queries[a]).get("query") == b
+               for a, b in zip(ring, ring[1:])):
+            fail(f"{where}: consulta '{ring[0]}' depende de si mesma pelas consultas sobre que compõe, que junta e "
+                 f"por que é estreitada: {' -> '.join(ring)}; cada consulta é lida depois das que ela lê, e a "
+                 "estreitada depois da que a estreita, então um anel não tem primeira")
+
+
+def _stage_ring(queries: dict[str, dict], name: str, walked: list[str]) -> list[str] | None:
+    """O anel que um caminho a partir de `name` fecha, escrito de onde ele fecha."""
+    if name in walked:
+        return walked[walked.index(name):] + [name]
+    query = queries.get(name)
+    if query is None:
+        return None
+    for following in _stage_edges(query):
+        ring = _stage_ring(queries, following, walked + [name])
+        if ring is not None:
+            return ring
+    return None
+
+
+def _check_partitioned_reads(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """Num binding particionado, o que é lido uma partição por vez não alimenta leitura inteira.
+
+    Uma consulta cortada (fonte particionada do conjunto dividido, ou estreitada) só
+    tem as linhas de uma partição. Um filtro pelos valores dela entregaria a cada
+    partição só os seus, e o conjunto que não pende do dividido (lido para a geração
+    inteira) perderia as linhas das outras partições. A exceção é a evidência de uma
+    regra de manter linhas (contract.IsEvidenceSet), que pode ler leituras estreitadas
+    e nunca uma fonte particionada. O motor recusa o mesmo
+    (refusePartitionedUpstreams, refuseCutReadsOutsideTheSplitFamily).
+    """
+    where = doc_dir.relative_to(ROOT)
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    sources = _split_source_queries(contract, binding)
+    narrowed = {name for name, query in queries.items() if _narrow_by(query) is not None}
+    cut = sources | narrowed
+
+    # espelha refusePartitionedUpstreams
+    def walk(qname: str, conditions: object) -> None:
+        for condition in conditions if isinstance(conditions, list) else []:
+            if not isinstance(condition, dict):
+                continue
+            walk(qname, condition.get("anyOf"))
+            walk(qname, condition.get("allOf"))
+            values = condition.get("values")
+            for value in values if isinstance(values, list) else []:
+                upstream = value.get(QUERY_VALUE_KEYS[0]) if is_query_value(value) else None
+                if isinstance(upstream, str) and upstream in cut:
+                    fail(f"{where}: consulta '{qname}' filtra '{condition.get('field')}' pelos valores da consulta "
+                         f"'{upstream}', que uma geração particionada lê uma partição por vez; cada partição "
+                         "entregaria só os seus valores. Filtre por uma consulta lida inteira, ou estreite esta "
+                         f"com narrowBy em '{upstream}'")
+
+    for qname, query in queries.items():
+        walk(qname, query.get("filters"))
+
+    # espelha refuseCutReadsOutsideTheSplitFamily
+    split = split_set_name(contract)
+    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
+    datasets = binding.get("datasets") if isinstance(binding.get("datasets"), dict) else {}
+    for name, entry in datasets.items():
+        root = _root_set(by_name, name)
+        if root is None or root == split:
+            continue
+        evidence = by_name[root].get("grain") != "singleton" and "rowSet" not in by_name[root]
+        reached: list[str] = []
+
+        def visit(qname: str) -> None:
+            if qname in reached or qname not in queries:
+                return
+            reached.append(qname)
+            for following in _stage_edges(queries[qname], through_narrowing=not evidence):
+                visit(following)
+
+        for source in _sources(entry):
+            visit(_source_query(source) or "")
+            fields = source.get("fields") if isinstance(source.get("fields"), dict) else {}
+            for spec in fields.values():
+                if isinstance(spec, dict) and isinstance(spec.get("query"), str):
+                    visit(spec["query"])
+
+        for qname in reached:
+            if qname in narrowed and not evidence:
+                fail(f"{where}: consulta '{qname}'.narrowBy está numa consulta que o conjunto '{name}' lê, e "
+                     f"'{name}' não é o conjunto dividido nem pende dele; uma leitura estreitada tem as linhas de "
+                     f"uma partição, e '{name}' é lido para a geração inteira")
+            elif qname in sources:
+                fail(f"{where}: {split}.partition está numa fonte cuja consulta '{qname}' o conjunto '{name}' também "
+                     f"lê, e '{name}' não é o conjunto dividido nem pende dele; uma leitura particionada tem as "
+                     f"linhas de uma partição, e '{name}' é lido para a geração inteira")
+
+
+def _root_set(by_name: dict[str, dict], name: str) -> str | None:
+    """O conjunto de topo de que um conjunto pende; None quando o caminho não fecha."""
+    seen: set[str] = set()
+    while name in by_name and name not in seen:
+        seen.add(name)
+        parent = child_parent(by_name[name])
+        if parent is None:
+            return name
+        name = parent
+    return None
+
+
 def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
     """As colunas que uma consulta tem ANTES dos juntes: o que um valor de consulta lê.
 
@@ -2321,7 +3000,10 @@ def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
             measures = _as_names(aggregate.get("measures"))
             if not isinstance(group, list) or measures is None:
                 return None
-            return {g for g in group if isinstance(g, str)} | measures | names | derived
+            running = _as_names(aggregate.get("running"))
+            if running is None:
+                return None
+            return {g for g in group if isinstance(g, str)} | measures | running | names | derived
 
         # O `select` fecha o que a consulta entrega antes das derivadas dela: as que
         # contam são as das consultas de cima, que compõem sobre esta (resolveSelected).
@@ -2369,12 +3051,20 @@ def produced_columns(
     if name:
         seen = seen | {name}
 
-    derived = {d["as"] for d in query.get("derive") or [] if d.get("as")}
+    # Pela porta de `as`: uma derivada ou medida malformada responde "não sei", e a
+    # forma é recusada em _check_derive_apply e _check_measure_fns.
+    derived = _as_names(query.get("derive"))
+    if derived is None:
+        return None
 
     aggregate = _aggregation(query)
     if aggregate:
-        columns = set(aggregate.get("groupBy") or [])
-        columns |= {m["as"] for m in aggregate.get("measures") or [] if m.get("as")}
+        measures = _as_names(aggregate.get("measures"))
+        if measures is None or not isinstance(aggregate.get("groupBy") or [], list):
+            return None
+        columns = set(_texts(aggregate.get("groupBy"))) | measures
+        # O total corrido é carregado depois de agrupar, ao lado das medidas.
+        columns |= _as_names(aggregate.get("running")) or set()
 
         # Um junte de CONSULTA depois da agregação soma o que a parceira entrega (o Reporter o
         # executa sobre as linhas agrupadas). Parceira de esquema cru não tem conjunto conhecido.
@@ -2476,6 +3166,10 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
         )
 
         if available is not None:
+            # A composição deriva e calcula as colunas dela ANTES de agrupar: o mês
+            # derivado de um instante entra no groupBy sem vir da base.
+            available = available | (_as_names(query.get("derive")) or set()) \
+                | (_as_names(query.get("compute")) or set())
             aggregate = query.get("aggregate", {}) or {}
             used = set(aggregate.get("groupBy", []) or [])
             used |= {m["of"] for m in aggregate.get("measures", []) or [] if m.get("of")}

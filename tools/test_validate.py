@@ -1749,6 +1749,340 @@ MUTATIONS: list[Mutation] = [
         "limite.eventId.generate está num conjunto que não é singleton nem o conjunto dividido",
     ),
 
+    # ------------------------------- a gramática de binding das Fases 1–2 (doc-split)
+    Mutation(
+        "periodo-de-granularidade-desconhecida",
+        "um período é dia, mês, semestre ou ano; outra palavra não corta nada",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "quarter"}),
+        "um período é day, month, semester ou year",
+    ),
+    Mutation(
+        "inicio-do-periodo-com-gt",
+        "o início do período é dentro dele (gte) ou o que vem antes dele (lt); gt perderia o primeiro instante",
+        lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"}),
+        "compara o start do período com 'gt'; use 'gte', ou 'lt' para o que vem antes dele",
+    ),
+    Mutation(
+        "medida-de-funcao-desconhecida",
+        "uma função que o motor não conhece seria ignorada, e sairia uma soma com outro nome",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"][1].update({"fn": "avg"}),
+        "a medida 'tipo' tem fn 'avg'",
+    ),
+    Mutation(
+        "medida-com-chave-desconhecida",
+        "o motor recusa a chave que não conhece numa medida",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"][0].update({"round": 2}),
+        "a medida #1 declara ['round']",
+    ),
+    Mutation(
+        "medida-repetida",
+        "a segunda medida de mesmo nome substituiria a primeira",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"][1].update({"as": "creditos"}),
+        "calcula a medida 'creditos' duas vezes",
+    ),
+    Mutation(
+        "derivada-que-o-motor-nao-executa",
+        "o motor guarda e não executa outro apply; um binding de referência gera",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"][0].update({"apply": "date"}),
+        "a derivada 'mes' aplica 'date'",
+    ),
+    Mutation(
+        "derivada-com-chave-desconhecida",
+        "o motor recusa a chave que não conhece numa derivada",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"][0].update({"format": "AAAA-MM"}),
+        "a derivada #1 declara ['format']",
+    ),
+    Mutation(
+        "derivada-nao-lista",
+        "derive é a lista das colunas calculadas",
+        lambda b: query(b[SPLIT]["binding"], "movimentos").update({"derive": {"as": "mes"}}),
+        "derive é {'as': 'mes'}",
+    ),
+    Mutation(
+        "corrido-em-leitura-de-tabela",
+        "o motor carrega totais corridos em memória, só numa composição",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["aggregate"].update(
+            {"running": [{"as": "acumulado", "of": "creditos", "along": "mes",
+                          "span": {"parameter": "mes", "of": "semester"}}]}),
+        "carrega um total corrido sobre uma consulta lida de tabela",
+    ),
+    Mutation(
+        "corrido-com-nome-repetido",
+        "o total corrido com o nome de uma medida a substituiria em silêncio",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"as": "creditos"}),
+        "é um nome que a agregação já dá",
+    ),
+    Mutation(
+        "corrido-sobre-medida-que-nao-e-soma",
+        "só uma soma se carrega mês a mês",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"of": "tipo"}),
+        "carrega 'tipo', que não é uma medida 'sum' desta agregação",
+    ),
+    Mutation(
+        "corrido-ao-longo-de-outra-coluna",
+        "o total corrido anda ao longo da última coluna do groupBy, a do mês",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update(
+            {"along": "documento"}),
+        "é carregado ao longo de 'documento'",
+    ),
+    Mutation(
+        "corrido-de-parametro-inexistente",
+        "o período fecha no mês de um parâmetro que o contrato declara",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
+            {"parameter": "competencia"}),
+        "percorre o período do parâmetro 'competencia', que o contrato não declara",
+    ),
+    Mutation(
+        "corrido-de-parametro-que-nao-e-mes",
+        "só um month ou um date nomeia o mês em que o período fecha",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
+            {"parameter": "tipoRemessa"}),
+        "percorre o período do parâmetro 'tipoRemessa', do tipo 'string'",
+    ),
+    Mutation(
+        "corrido-de-periodo-mensal",
+        "um total corrido anda desde o início de um semestre ou de um ano",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
+            {"of": "month"}),
+        "abre o período com 'month'",
+    ),
+    Mutation(
+        "corrido-sem-periodo",
+        "sem span os meses ao longo dos quais o total anda não são conhecidos",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].pop("span"),
+        "não nomeia span",
+    ),
+    Mutation(
+        "corrido-com-chave-desconhecida",
+        "o motor recusa a chave que não conhece num total corrido",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"reset": "year"}),
+        "declara ['reset'], que o motor não conhece; um total corrido é",
+    ),
+    Mutation(
+        "corridos-de-periodos-diferentes",
+        "os totais corridos de uma agregação preenchem um período só",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"].append(
+            {"as": "noAno", "of": "creditos", "along": "mes", "span": {"parameter": "mes", "of": "year"}}),
+        "percorre outro período que o de 'acumulado'",
+    ),
+    Mutation(
+        "abertura-de-consulta-inexistente",
+        "a abertura lê as linhas de uma consulta que o binding declara",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
+            {"query": "fantasma"}),
+        "aponta para a consulta 'fantasma', que o binding não declara",
+    ),
+    Mutation(
+        "abertura-da-propria-consulta",
+        "a abertura vem das linhas de outra consulta",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
+            {"query": "creditos_mes"}),
+        "abre o total corrido da própria consulta",
+    ),
+    Mutation(
+        "abertura-que-pareia-o-mes",
+        "a abertura pareia só as colunas de partição, nunca a do mês",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
+            {"match": {"mes": "documento"}}),
+        "pareia 'mes', que não é coluna de partição desta agregação",
+    ),
+    Mutation(
+        "abertura-sem-parear-a-particao",
+        "uma linha de abertura que não nomeia a partição inteira não diz de quem é",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"].update(
+            {"groupBy": ["documento", "tipo", "mes"]}),
+        "não pareia a coluna de partição 'tipo'",
+    ),
+    Mutation(
+        "abertura-de-coluna-que-a-consulta-nao-entrega",
+        "a abertura lê uma coluna que a consulta de abertura entrega",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
+            {"column": "fantasma"}),
+        "lê 'fantasma' da consulta 'saldo_anterior'",
+    ),
+    Mutation(
+        "abertura-de-consulta-sem-forma-conhecida",
+        "o que uma leitura que nem seleciona nem agrupa entrega não é conhecido",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+                       {"name": "crua", "dataSource": "fonte_x", "table": "movimento"}),
+                   query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["opening"].update(
+                       {"query": "crua"})),
+        "lê 'crua', que nem seleciona nem agrupa",
+    ),
+    Mutation(
+        "particao-em-documento-nao-dividido",
+        "só o conjunto dividido de um documento dividido é lido um grupo de chaves por vez",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"].update({"partition": {"column": "rota"}}),
+        "está num conjunto de um documento entregue uma vez por período",
+    ),
+    Mutation(
+        "particao-fora-do-conjunto-dividido",
+        "um conjunto que não é o dividido não é cortado em partições",
+        lambda b: b[SPLIT]["binding"]["datasets"]["limite"].update({"partition": {"column": "documento"}}),
+        "está num conjunto que não é o conjunto dividido do contrato",
+    ),
+    Mutation(
+        "particao-com-chave-desconhecida",
+        "o motor recusa a chave que não conhece numa partição",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["partition"].update({"size": 10}),
+        "pessoa.partition declara ['size']",
+    ),
+    Mutation(
+        "particao-sem-coluna",
+        "a partição nomeia a coluna cujos valores cada partição lista",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].update({"partition": {}}),
+        "pessoa.partition.column é None",
+    ),
+    Mutation(
+        "particao-de-fonte-sem-consulta",
+        "uma partição lista valores de uma coluna que uma consulta lê",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].pop("from"),
+        "pessoa.partition está num conjunto dividido mapeado sem consulta",
+    ),
+    Mutation(
+        "particao-de-consulta-lida-por-duas-fontes",
+        "uma consulta lida por duas fontes seria lida duas vezes numa partição",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].update({"also": [
+            {"from": {"query": "pessoas"}, "partition": {"column": "documento"},
+             "fields": {"tipo": {"from": "query", "column": "tipo"},
+                        "documento": {"from": "query", "column": "documento"}}}]}),
+        "outra fonte do conjunto dividido já lê",
+    ),
+    Mutation(
+        "fonte-sem-particao-ao-lado-de-uma-com",
+        "uma fonte lida inteira se repetiria em toda partição",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+                       {"name": "pessoas_legado", "dataSource": "fonte_y", "table": "cliente"}),
+                   b[SPLIT]["binding"]["datasets"]["pessoa"].update({"also": [
+                       {"from": {"query": "pessoas_legado"},
+                        "fields": {"tipo": {"from": "query", "column": "tipo"},
+                                   "documento": {"from": "query", "column": "documento"}}}]})),
+        "pessoa.also[1] lê o conjunto dividido sem partition",
+    ),
+    Mutation(
+        "particao-de-composicao",
+        "uma partição estreita a leitura de uma tabela, e uma composição não lê nenhuma",
+        lambda b: (b[SPLIT]["binding"]["queries"].append({"name": "pessoas_c", "from": "pessoas"}),
+                   b[SPLIT]["binding"]["datasets"]["pessoa"].update({"from": {"query": "pessoas_c"}})),
+        "compõe sobre 'pessoas'; uma partição estreita a leitura de uma tabela",
+    ),
+    Mutation(
+        "particao-de-fonte-que-junta-consulta",
+        "a passada de chaves lê a fonte sozinha, antes de qualquer junte de consulta",
+        lambda b: query(b[SPLIT]["binding"], "pessoas").update(
+            {"join": [{"query": "saldo_anterior", "match": {"documento": "documento"}}]}),
+        "junta a consulta 'saldo_anterior'",
+    ),
+    Mutation(
+        "particao-por-coluna-derivada",
+        "uma coluna derivada não é da tabela, e o `in` empurrado a ela não casa nada",
+        lambda b: (query(b[SPLIT]["binding"], "pessoas").update(
+                       {"derive": [{"as": "mesAbertura", "from": "aberta_em", "apply": "month"}]}),
+                   b[SPLIT]["binding"]["datasets"]["pessoa"]["partition"].update({"column": "mesAbertura"})),
+        "pessoa.partition.column nomeia 'mesAbertura', que a consulta 'pessoas' deriva",
+    ),
+    Mutation(
+        "particao-por-coluna-nao-selecionada",
+        "a passada de chaves lê o que a consulta entrega",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["partition"].update({"column": "aberta_em"}),
+        "pessoa.partition.column nomeia 'aberta_em', que a consulta 'pessoas' não seleciona",
+    ),
+    Mutation(
+        "grao-do-dividido-de-constante",
+        "um valor de grão que a passada de chaves não lê poria uma entrega em duas partições",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["fields"].update(
+            {"tipo": {"from": "constant", "value": "1"}}),
+        "pessoa.fields.tipo é campo do grão do conjunto dividido e não é lido de uma coluna",
+    ),
+    Mutation(
+        "grao-do-dividido-nao-selecionado",
+        "a passada de chaves lê só o que a consulta da fonte entrega",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"]["fields"].update(
+            {"tipo": {"from": "query", "column": "categoria"}}),
+        "pessoa.fields.tipo é campo do grão do conjunto dividido lido de 'categoria', que a consulta 'pessoas' não seleciona",
+    ),
+    Mutation(
+        "estreitamento-sem-particao",
+        "um binding que lê tudo de uma vez não tem partição para estreitar",
+        lambda b: b[SPLIT]["binding"]["datasets"]["pessoa"].pop("partition"),
+        "está num binding cujo conjunto dividido não declara partition",
+    ),
+    Mutation(
+        "estreitamento-de-composicao",
+        "uma composição lê as linhas da base, já estreitadas",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes").update(
+            {"narrowBy": {"column": "documento", "query": "contas", "as": "documento"}}),
+        "está numa consulta que compõe sobre 'movimentos'",
+    ),
+    Mutation(
+        "estreitamento-de-fonte-do-dividido",
+        "a leitura de uma fonte do conjunto dividido já é cortada pela partição",
+        lambda b: query(b[SPLIT]["binding"], "pessoas").update(
+            {"narrowBy": {"column": "documento", "query": "contas", "as": "documento"}}),
+        "está numa consulta que é fonte do conjunto dividido particionado",
+    ),
+    Mutation(
+        "estreitamento-por-consulta-inexistente",
+        "o estreitamento lê as linhas de uma consulta que o binding declara",
+        lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"query": "fantasma"}),
+        "narrowBy.query aponta para a consulta 'fantasma'",
+    ),
+    Mutation(
+        "estreitamento-pela-propria-consulta",
+        "uma leitura é estreitada pelas linhas de outra",
+        lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"query": "contas"}),
+        "estreita a consulta pelas próprias linhas",
+    ),
+    Mutation(
+        "estreitamento-em-anel",
+        "num anel de estreitamentos nenhuma consulta é lida primeiro",
+        lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"query": "movimentos"}),
+        "depende de si mesma pelas consultas sobre que compõe, que junta e por que é estreitada",
+    ),
+    Mutation(
+        "estreitamento-por-coluna-medida",
+        "uma medida não é coluna da tabela",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["narrowBy"].update({"column": "creditos"}),
+        "narrowBy.column nomeia 'creditos', que a consulta 'movimentos' produz como medida",
+    ),
+    Mutation(
+        "estreitamento-por-coluna-que-a-outra-nao-produz",
+        "o estreitamento lê uma coluna que a consulta nomeada produz",
+        lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"as": "fantasma"}),
+        "narrowBy.as nomeia 'fantasma', que a consulta 'pessoas' não produz",
+    ),
+    Mutation(
+        "estreitamento-com-chave-desconhecida",
+        "o motor recusa a chave que não conhece num estreitamento",
+        lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].update({"chunk": 100}),
+        "narrowBy declara ['chunk']",
+    ),
+    Mutation(
+        "estreitamento-incompleto",
+        "um estreitamento sem column, query e as não diz nada que uma leitura execute",
+        lambda b: query(b[SPLIT]["binding"], "contas")["narrowBy"].pop("as"),
+        "não nomeia column, query e as em texto",
+    ),
+    Mutation(
+        "filtro-pelos-valores-de-leitura-cortada",
+        "cada partição entregaria só os seus valores ao filtro",
+        lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"].append(
+            {"field": "documento", "operator": "in", "values": [{"query": "pessoas", "column": "documento"}]}),
+        "filtra 'documento' pelos valores da consulta 'pessoas', que uma geração particionada lê uma partição",
+    ),
+    Mutation(
+        "leitura-cortada-fora-da-familia-dividida",
+        "um singleton é lido para a geração inteira e perderia as outras partições",
+        lambda b: (b[SPLIT]["contract"]["datasets"].append(
+                       {"name": "cabecalho", "description": "Cabeçalho.", "grain": "singleton",
+                        "fields": [{"name": "primeira", "type": "string", "required": False,
+                                    "description": "Primeira conta."}]}),
+                   b[SPLIT]["binding"]["datasets"].update(
+                       {"cabecalho": {"from": {"query": "contas"},
+                                      "fields": {"primeira": {"from": "query", "column": "numero"}}}})),
+        "consulta 'contas'.narrowBy está numa consulta que o conjunto 'cabecalho' lê",
+    ),
+
     # ------------------------------- o evento que a resposta nomeia (filing.eventId)
     Mutation(
         "evento-nao-mapeamento",
@@ -2765,7 +3099,7 @@ MUTATIONS: list[Mutation] = [
         "o select fecha o que a origem entrega antes das derivadas dela, como no motor",
         lambda b: (b[HIER]["binding"]["queries"].append(
                        {"name": "selecionada", "dataSource": "crm", "table": "holders", "select": ["_id"],
-                        "derive": [{"as": "dia_sel", "from": "criado_em", "apply": "date"}]}),
+                        "derive": [{"as": "dia_sel", "from": "criado_em", "apply": "month"}]}),
                    chained_filter(b, query="selecionada", column="dia_sel")),
         "lê a coluna 'dia_sel' de 'selecionada', que ela não entrega antes do junte",
     ),
@@ -2919,6 +3253,8 @@ _NOT_CONTRACT_KEYS = {
     "table", "source", "filters", "select", "groupBy", "lookup", "of", "as", "on",
     "accumulate", "rowKey", "compute", "case", "otherwise", "at", "calendar", "operator",
     "values", "parameter", "anyOf", "allOf", "sourceVersion", "digest",
+    # a gramática de binding das Fases 1–2: total corrido, medida, derivada, partição e estreitamento
+    "running", "along", "span", "opening", "apply", "partition", "narrowBy", "fn", "also",
     # o texto livre que saiu da gramática: lido só para ser recusado
     "assert",
     "when", "value", "statedIn", "pendingReason", "measures", "contract", "institution",
@@ -3226,6 +3562,24 @@ class ValidatorSuite(unittest.TestCase):
         data[SPLIT]["contract"]["filing"]["eventId"].pop("prefix")
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"eventId sem prefix deveria validar:\n{out}")
+
+    def test_a_semester_edge_is_read_at_start_and_at_end(self) -> None:
+        """`of: semester` vale nas duas pontas, como o motor (periodbound.Semester) a lê.
+
+        A fixture já lê o start do semestre; aqui o fim também, com `lt`.
+        """
+        data = fixtures.bundle()
+        query(data[SPLIT]["binding"], "movimentos")["filters"][1]["values"][0].update({"of": "semester"})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"of: semester no end deveria validar:\n{out}")
+
+    def test_a_partitioned_split_binding_without_narrowing_is_valid(self) -> None:
+        """Só a partição, sem estreitar nada: toda outra leitura é feita inteira, uma vez."""
+        data = fixtures.bundle()
+        for name in ("contas", "movimentos"):
+            query(data[SPLIT]["binding"], name).pop("narrowBy")
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"a partição sem estreitamento deveria validar:\n{out}")
 
     def test_a_filing_with_no_period_is_valid(self) -> None:
         """`period: []` é o documento sem período: uma entrega por declarante.
