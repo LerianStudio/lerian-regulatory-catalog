@@ -34,6 +34,7 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `q-efinanceira-movopfin-vinculados` | **Sintético, declarado como tal** | as pessoas ligadas do evtMovOpFin (D5, MS1102) em maio de 2026, numa organização só dele, com as contas criadas no Midaz depois de maio e movimento retrodatado nele (o corte das contas da pessoa ligada, `contasVinculadas`): a conta conjunta com o titular listado como `PRIMARY_HOLDER` no próprio instrumento (não conta duas vezes), um cotitular que é também procurador (relação 1, `NoTitulares` 2), um cotitular com o vínculo encerrado em março (fora da entrega e do `NoTitulares`) e uma procuradora sem cadastro de titular (não declarada; aviso `vinculado-sem-cadastro`); a conta de uma PJ com uma representante legal (3) que tem conta própria abaixo do limite (vai só pela conta da PJ) e um procurador que é também representante (2); a conta de um menor com o responsável (2), um vínculo que termina em 01/05 (vigente no dia 1º) e outro que começa em 01/06 (fora de maio); a conta de uma titular abaixo do limite em que um titular acima é procurador (não vai a ninguém); e a equivalência das partes (o mesmo mês com todas as chaves numa parte e com `REGULATORY_SPLIT_PARTITION_SIZE=2`: os mesmos desfechos e as mesmas chaves) |
 | `r-efinanceira-movopfin-mesma-titularidade` | **Sintético, declarado como tal** | a mesma titularidade (D4) em abril de 2026, numa organização só dele: transferência entre duas contas do mesmo CPF (nos dois lados), de uma conta para outras duas do mesmo CPF (o lado de várias contas lido perna por perna: conta), entre CPFs diferentes (não conta), o lado misto (uma conta do mesmo CPF e uma de outro: nunca conta para quem está do outro lado), e a TED para outra instituição pela conta de liquidação (só no total) |
 | `s-efinanceira-movopfin-sem-titular` | **Sintético, declarado como tal** | as contas de cliente sem titular (D12) em abril de 2026, numa organização só dele: duas com movimento em abril, fora de toda entrega e nomeadas pelo aviso `conta-sem-titular`; uma criada depois de abril com movimento só em maio (não existia em abril: sem aviso); o caixa, conta interna, sem aviso; e o crédito de uma conta sem titular para um titular, no total e fora da mesma titularidade |
+| `o-efinanceira-movopfin-limites-envelope`, `q-efinanceira-movopfin-vinculados-envelope` | **Sintético, declarado como tal** | o modo envelope do CRM (Midaz com `KMS_VENDOR=hashicorp-vault`): os mesmos dados de O e Q numa organização nova cada (outro CNPJ), com os campos cifrados `tink:v1:` e lidos pelo Reporter com o Vault Transit; o gabarito é o do legado com o CNPJ trocado (de O, só a abertura, janeiro e fevereiro), e os arquivos saem iguais aos do legado (ver "Modo envelope do CRM" abaixo) |
 | `t-efinanceira-resultados` | **Sintético, declarado como tal** | o resultado da Receita (D10) numa organização só dele: março de 2026 com oito declarados aprovado em lote; retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON, aceitando e recusando filhos (recusas com uma e duas ocorrências, um id desconhecido) e aceitando o cadastro, as duas aberturas, o fechamento e as exclusões; os recusados de volta como originais (a recusa libera o período); a exclusão gerada de um filho aceito (evtExclusao 1.1.0), aceita e marcando o filho, e o novo original dele; uma exclusão pendente (`RPT-0277` na segunda); o cadastro excluído pelo evtExclusao e a abertura de 2025-12 pelo evtExclusaoeFinanceira, que marca só a abertura (o fechamento depois dela fica sem marca); uma exclusão digitada com o recibo, que marca o único aceito com ele; a retificação de março em lote sem `nrRecibo`, cada filho com o recibo da última entrega aceita da chave (`RPT-0270` e `RPT-0277` nas que não têm); as recusas da rota de exclusão (`RPT-0272` recusado, sem resultado e já substituído; `RPT-0273` do fechamento; `RPT-0275` recibo digitado); novembro de 2025 depois do fechamento aceito avisa `apos-fechamento` e `sem-abertura` |
 | `u-efinanceira-fechamento-derivado` | **Sintético, declarado como tal** | o Fechamento 1.1 com os indicadores derivados (D11) numa organização só dele: a prévia e a geração de 2026-06 com `fechamentoMovOpFin` 1 da movimentação aceita (base `accepted`), de 2025-12 com 1 da aprovada sem resultado (base `approved`, com a nota), de 2025-06 sem movimentação (0); `contasAReportarCRS` 0 do cadastro aceito com CRS 1 e `contasAReportarFATCA` não derivado (FATCA 2), com o `fromReportId` do cadastro; valores informados registrados como trocados (`overridden`) quando diferem do derivado ou onde nada foi derivado, e não quando iguais; a retificação de 2026-06 sem `nrRecibo`, com o recibo do fechamento aceito |
 
@@ -511,6 +512,69 @@ este checkout) e são pulados, dizendo por quê, sem eles ou sem `xmllint`.
 **Autenticação.** O script não manda token ao Reporter. Com a autenticação do Reporter ligada,
 a aprovação exige o token de uma **pessoa** (`RPT-0201` para um token de aplicação);
 a homologação roda contra um Reporter sem autenticação.
+
+## Modo envelope do CRM (variantes de O e Q)
+
+No modo envelope o Midaz guarda cada campo cifrado do CRM (documento, nome, contato,
+o documento de cada vinculado...) como `tink:v{n}:` com a chave da organização, e a
+chave da organização embrulhada pelo Vault Transit (`transit-st/org-<organização>`). O
+Reporter decifra cada valor com essa chave, que ele desembrulha com a própria AppRole
+só de `decrypt`. As variantes `*-envelope.json` provam que o arquivo sai o mesmo:
+
+- **mesmos dados, organização nova.** O cenário é o de O ou Q com outro CNPJ e outro
+  nome (`legalName`, `doingBusinessAs`, e o CNPJ nos `fills`); titulares, contas,
+  vinculados e lançamentos são os mesmos. O gabarito é o do legado com o CNPJ trocado —
+  os números são os mesmos por construção. De O, o razão é o inteiro, e só a abertura,
+  janeiro e fevereiro são julgados.
+- **a organização tem de nascer com o ledger em envelope.** Ligar o Vault não converte
+  as organizações que já existem (O e Q legado leem igual antes e depois da troca); a
+  criada com o Vault ligado ganha a chave no Transit (`org-<organização>`) e guarda o
+  CRM cifrado. O `setup` da variante roda, portanto, com o ledger em envelope.
+- **compare com o legado.** Os arquivos das duas organizações saem iguais, salvo o CNPJ
+  do declarante e o `id` do evento. Em Q, as mesmas chaves numa parte e com
+  `REGULATORY_SPLIT_PARTITION_SIZE=2` (as partes são cortadas pelo `_id` do cadastro,
+  texto puro).
+
+Ligar e desligar (Midaz local, Vault `midaz-hc-vault` da infra do Midaz, modo
+single-tenant: `transit-st`):
+
+```bash
+# 1. Ledger em envelope: as KMS_* num arquivo FORA do repositório, lido depois do .env
+#    (KMS_VENDOR=hashicorp-vault, KMS_VAULT_ADDR=http://midaz-hc-vault:8200,
+#    KMS_VAULT_AUTH_METHOD=approle, KMS_VAULT_ROLE_ID, KMS_VAULT_SECRET_ID), por um
+#    override do compose do ledger com `env_file: !override [.env, <arquivo>]`
+cd <midaz>/components/ledger
+docker compose -f docker-compose.yml -f <override-envelope> up -d --no-build ledger
+
+# 2. Worker do Reporter com as mesmas KMS_* (a AppRole do Reporter, só decrypt em
+#    transit-st/decrypt/org-*), também por arquivo fora do repositório; ver o
+#    tools/loadtest/README.md do Reporter, § 6
+# 3. As variantes
+for S in tools/homologation/scenario/q-efinanceira-movopfin-vinculados-envelope.json \
+         tools/homologation/scenario/o-efinanceira-movopfin-limites-envelope.json; do
+  MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup   $S
+  MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py reports $S --bindings .
+done
+
+# 4. De volta ao legado: o ledger sem o override (KMS_VENDOR=none do .env), o worker
+#    sem o arquivo de KMS, e o Q de novo: as organizações legado continuam lidas
+docker compose -f docker-compose.yml up -d --no-build ledger
+```
+
+Com o ledger de volta em `none`, a API do Midaz responde `500`/`0046` para os titulares
+de uma organização envelope; e um worker sem KMS recusa a geração dela com `RPT-0267`
+(o registro diz envelope e o worker não tem como decifrar) — nunca um arquivo com o
+valor cifrado.
+
+O que o motor recusa num campo cifrado, e a variante Q mostrou contra o Reporter:
+
+- **partir por campo cifrado:** um `partition` no `document` do cadastro é recusado ao
+  salvar o binding (`400 RPT-0143`, "an encrypted field of plugin_crm; a partition
+  lists plain values"); o binding de referência parte pelo `_id`;
+- **filtrar pelo valor de um campo cifrado** de uma organização envelope: o filtro
+  `document eq` nos titulares termina a geração em `Failed` com `RPT-0266` (os índices
+  de busca do envelope são PRF da organização, que o Reporter não calcula; no legado
+  o mesmo filtro casa pelo hash). `isNull`/`notNull` não pedem valor e passam.
 
 ## SIMBA: o arquivo gerado contra um gabarito, sem Midaz (`simba/`)
 
