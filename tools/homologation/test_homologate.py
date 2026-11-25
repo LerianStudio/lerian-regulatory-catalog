@@ -474,7 +474,7 @@ class FakeMidaz:
 
     def __init__(self):
         self.holders, self.accounts, self.instruments, self.balances = {}, {}, {}, {}
-        self.posts = []
+        self.posts, self.bodies = [], []
         self.seq = 0
 
     def new_id(self, prefix):
@@ -485,6 +485,7 @@ class FakeMidaz:
         status, payload = self.answer(method, path, body)
         if method == "POST":
             self.posts.append(path)
+            self.bodies.append((path, body))
         if status not in ok:
             homologate.fail("%s %s -> %d" % (method, path, status))
         return status, payload
@@ -602,6 +603,18 @@ class MovOpFinSetup(unittest.TestCase):
         acme = state["holders"]["acme"]["id"]
         self.assertEqual(state["holderAccounts"]["@acme"]["holder"], acme)
         self.assertIn("runDate", state["closed"]["@ana"])
+
+    def test_an_account_without_linked_persons_sends_no_parties_key(self):
+        midaz = FakeMidaz()
+        sc = crm_scenario()
+        del sc["accounts"][1]["relatedParties"]
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        bodies = {b["alias"]: b for p, b in midaz.bodies if p.endswith("/accounts")}
+        # Midaz v4.6.0 refuses "relatedParties": [] as an unexpected field (0053).
+        self.assertNotIn("relatedParties", bodies["@acme"])
+        self.assertEqual(len(bodies["@ana"]["relatedParties"]), 1)
 
     def test_holders_are_found_again_by_external_id(self):
         midaz, sc = FakeMidaz(), crm_scenario()
@@ -1249,6 +1262,23 @@ class MovOpFinReporter(unittest.TestCase):
         self.assertEqual(path, "/v1/regulatory/subscriptions/sub-fin/generations")
         self.assertEqual(body["only"], [["1", "1"], ["1", "1"]])
 
+    def test_a_month_not_closed_is_refused_until_it_closes(self):
+        rep = mock.Mock()
+        rep.call.return_value = (400, {"code": "RPT-0140", "detail": "'2099-01' names a period that has not closed"})
+        doc = self.generation(parameters={"anoMesCaixa": "2099-01", "indRetificacao": "1"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failures = efinanceira_mov.run_entry(rep, self.lg, self.args, doc, "inst-1", self.run_state)
+        self.assertEqual(failures, 0, out.getvalue())
+        self.assertIn("recusa esperada", out.getvalue())
+        self.assertEqual(rep.call.call_args[0][1], "/v1/regulatory/subscriptions/sub-fin/generations")
+        # Once the month closes, the same entry is generated and judged.
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        with mock.patch.object(homologate, "period_closed", return_value=True):
+            self.assertEqual(self.entry(self.generation(parameters={"anoMesCaixa": "2099-01",
+                                                                    "indRetificacao": "1"})), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/sub-fin/generations")), 1)
+
     # -- results -----------------------------------------------------------
     def cad_original(self, **extra):
         rid = self.rep.add_report(CAD, **extra)
@@ -1425,6 +1455,57 @@ class MovOpFinEntries(unittest.TestCase):
         self.refuses([{"action": "delete", "label": "x"}], "action 'delete'")
         self.refuses([self.GEN, self.results({"of": "junho", "child": "1|11111111111", "status": "accepted"},
                                              form="pdf")], "form 'pdf'")
+
+
+class RunDayTokens(unittest.TestCase):
+    """{runDay}/{runMonth} in an event entry's parameters and elements."""
+
+    def load(self, doc, dates):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"documents": [doc]}, fh)
+        self.addCleanup(os.unlink, fh.name)
+        return homologate.load_expected(types.SimpleNamespace(expected=fh.name, dates=dates))
+
+    def entry(self):
+        return {"documentId": MOV, "label": "encerramento", "parameters": {"anoMesCaixa": "{runMonth}"},
+                "children": {"1|11111111111": {"elements": {"x/dtEncerramentoConta": ["{runDay}"]}}}}
+
+    def test_the_tokens_are_filled_from_the_run_day(self):
+        doc = self.load(self.entry(), {"{runDay}": "2026-11-25", "{runMonth}": "2026-11"})["documents"][0]
+        self.assertEqual(doc["parameters"]["anoMesCaixa"], "2026-11")
+        self.assertEqual(doc["children"]["1|11111111111"]["elements"]["x/dtEncerramentoConta"], ["2026-11-25"])
+
+    def test_a_token_without_a_recorded_run_day_stops_the_run(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            self.load(self.entry(), {})
+
+
+class InstitutionScope(unittest.TestCase):
+    """The institution of a scenario with CRM holders scopes the CRM and the accounts too."""
+
+    def scope(self, sc):
+        rep = mock.Mock()
+        rep.items.return_value = []
+        rep.call.return_value = (201, {"id": "inst-1"})
+        homologate.ensure_institution(rep, sc, "org-9")
+        return rep.call.call_args[0][2]["scope"]
+
+    def test_holders_bring_the_crm_and_the_accounts_into_the_scope(self):
+        scope = self.scope(crm_scenario())
+        org = {"organization_id": {"eq": ["org-9"]}}
+        self.assertEqual(scope["plugin_crm"]["tables"]["holders"]["conditions"], org)
+        self.assertEqual(scope["plugin_crm"]["tables"]["aliases"]["conditions"], org)
+        for table in ("account", "ledger"):
+            self.assertEqual(scope["midaz_onboarding"]["tables"][table]["conditions"], org)
+        self.assertEqual(scope["midaz_transaction"]["tables"]["transaction"]["conditions"], org)
+
+    def test_a_scenario_without_holders_keeps_the_plain_scope(self):
+        sc = crm_scenario()
+        del sc["holders"]
+        scope = self.scope(sc)
+        self.assertNotIn("plugin_crm", scope)
+        self.assertEqual(sorted(scope["midaz_onboarding"]["tables"]), ["organization"])
 
 
 class SchemaImports(unittest.TestCase):

@@ -224,8 +224,11 @@ class Crm:
             account = self.lg.account(a["alias"])
             if account is None:
                 body = {"name": a["name"], "assetCode": "BRL", "type": a["type"], "alias": a["alias"],
-                        "regulatoryFields": {"accountType": a["accountType"]},
-                        "relatedParties": a.get("relatedParties") or []}
+                        "regulatoryFields": {"accountType": a["accountType"]}}
+                # Midaz v4.6.0 refuses an empty list as an unexpected field (0053):
+                # an account without linked persons sends no key at all.
+                if a.get("relatedParties"):
+                    body["relatedParties"] = a["relatedParties"]
                 if a.get("bankingDetails"):
                     body["bankingDetails"] = a["bankingDetails"]
                 _, created = self.midaz.call("POST", "%s/holders/%s/accounts" % (self.lp2, holder), body,
@@ -871,6 +874,13 @@ def generation_entry(rep, lg, args, doc, institution, run):
     body = generation_body(doc)
     if doc.get("refused"):
         return h.expect_generation_refusal(rep, subscription, doc, name, path, body)
+    # The contract declares `closed: true`: a month that has not closed in Brasília
+    # is refused today, and the same entry is generated and judged once it closes
+    # (the month Midaz wrote a close or a hold in, {runMonth}).
+    period = [doc["parameters"].get(p) for p in h.EVENT_DOCUMENTS[document_id].get("period") or ()]
+    if period and period[0] and not h.period_closed(period[0]):
+        pending = dict(doc, refused={"status": 400, "code": "RPT-0140", "detailContains": ["has not closed"]})
+        return h.expect_generation_refusal(rep, subscription, pending, name, path, body)
 
     reused = None
     if doc.get("approve") and h.is_event_original(document_id, doc["parameters"]):
