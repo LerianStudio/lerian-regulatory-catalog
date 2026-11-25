@@ -106,8 +106,12 @@ cadastro do declarante **mais novo** que ele entregou para a mesma declarante, a
 `contasAReportarCRS` é `0`; com outro valor nada é derivado e o elemento não sai. O mesmo
 para o FATCA com `inDeclaranteFATCA`. O `0` vale porque a movimentação deste catálogo
 (1.0) só leva residentes no Brasil: nenhuma conta reportável a outro país ou aos EUA sai
-por ela. Se a instituição enviou contas CRS ou FATCA por outra ferramenta, deixe o
-indicador em branco ao gerar.
+por ela.
+
+**O `0` derivado não se tira na geração.** Um parâmetro deixado em branco é o que a
+derivação preenche, e o indicador só aceita `0`. Uma declarante do CRS ou do FATCA que
+enviou contas reportáveis por outra ferramenta (fora do escopo da movimentação 1.0) não
+fecha o semestre por este documento com o indicador certo.
 
 ### A origem fica no relatório, e você pode trocar o valor
 
@@ -119,7 +123,8 @@ criar nada.
 Um valor que você informa na geração **prevalece** sobre o derivado e fica registrado
 como trocado. Troque quando o Reporter não viu tudo: movimentações ou um cadastro
 enviados por outra ferramenta, um resultado ainda não importado, uma exclusão feita fora
-dele. O `fechamentoMovOpFin` só é recusado (`400 RPT-0140`) quando você o deixa em branco
+dele. Deixar o parâmetro em branco não apaga o derivado: em branco, é a derivação que
+preenche. O `fechamentoMovOpFin` só é recusado (`400 RPT-0140`) quando você o deixa em branco
 e nada foi derivado.
 
 ### Nada a declarar não sai

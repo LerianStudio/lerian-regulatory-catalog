@@ -204,10 +204,10 @@ parameters:
   # declarante, aceito pela Receita (ou, sem resultado importado, aprovado, com a
   # nota na origem): inDeclaranteCRS 1 → 0; qualquer outro valor não deriva nada, e
   # o elemento não sai. O 0 vale porque a movimentação deste catálogo (1.0) não
-  # leva contas reportáveis a outro país (só residentes no Brasil): a declarante que
-  # enviou contas CRS por outra ferramenta deixa o parâmetro em branco ao gerar.
-  # Sem cadastro entregue pelo Reporter, nada é derivado. O valor informado vale e
-  # fica registrado como trocado. Ver knownGaps, contas-crs-enviadas.
+  # leva contas reportáveis a outro país (só residentes no Brasil). Sem cadastro
+  # entregue pelo Reporter, nada é derivado. O valor informado vale e fica
+  # registrado como trocado; deixado em branco, é a derivação que preenche: o 0
+  # derivado não se tira na geração (ver knownGaps, contas-crs-enviadas).
   - name: contasAReportarCRS
     type: string
     required: false
@@ -357,7 +357,7 @@ knownGaps:
       O indicador FechamentoMovOpFin tem de ser 0 quando a abertura levou operações financeiras e nenhum evento de movimento foi enviado no semestre (MS1227), e 1 quando algum foi (MS1228) (REGRA_FECHAMENTO_MOV_OP_FIN, A II p.48). O Reporter o deriva das movimentações que ele entregou no semestre: as aceitas, ou as aprovadas enquanto nenhum resultado foi importado. Uma movimentação aprovada que a Receita ainda vai recusar conta até a recusa ser importada; uma enviada por outra ferramenta não conta, e a pessoa informa 1 ao gerar.
   - id: contas-crs-enviadas
     description: >-
-      ContasAReportarCRS = 0 é obrigatório quando o cadastro do declarante diz que ele é Declarante CRS (inDeclaranteCRS 1) e nenhuma conta reportável para país diferente de BR e US foi enviada no semestre (REGRA_OBRIGATORIO_CONTAS_DECLARANTE_CRS, A II p.49, MS1225); o mesmo vale para o FATCA e os EUA (MS1226). O Reporter deriva o 0 do cadastro mais novo que ele entregou, sem olhar as contas: a movimentação deste catálogo não leva contas reportáveis a outro país. Um cadastro enviado por outra ferramenta não é visto (nada é derivado), e uma declarante que enviou contas CRS ou FATCA por outra ferramenta deixa o indicador em branco ao gerar.
+      ContasAReportarCRS = 0 é obrigatório quando o cadastro do declarante diz que ele é Declarante CRS (inDeclaranteCRS 1) e nenhuma conta reportável para país diferente de BR e US foi enviada no semestre (REGRA_OBRIGATORIO_CONTAS_DECLARANTE_CRS, A II p.49, MS1225); o mesmo vale para o FATCA e os EUA (MS1226). O Reporter deriva o 0 do cadastro mais novo que ele entregou, sem olhar as contas: a movimentação deste catálogo não leva contas reportáveis a outro país. Um cadastro enviado por outra ferramenta não é visto (nada é derivado). O 0 derivado não se tira na geração: um parâmetro deixado em branco é o que a derivação preenche, e o domínio do indicador é só 0. Uma declarante do CRS ou do FATCA que enviou contas reportáveis por outra ferramenta (fora do escopo da movimentação 1.0, só residentes no Brasil) não fecha o semestre por este documento com o indicador certo.
   - id: contas-fatca-do-cadastro
     description: >-
       Com ContasAReportarFATCA informado, o cadastro do declarante tem de trazer o GIIN (REGRA_VALIDA_GIIN_DECLARANTE_FECHAMENTO, A II p.49, MS1181) e a categoria do declarante (REGRA_VALIDA_REPORTAVEL_CATEGORIA_DECLARANTE_FECHAMENTO, A II p.49, MS1170). O Reporter não liga o fechamento ao cadastro: preencha GIIN e categoria no evtCadDeclarante (br.rfb.efinanceira-cad-declarante) antes de informar o indicador.
