@@ -96,6 +96,24 @@ documents:
       e-Financeira e o representante legal. Uma abertura original por semestre;
       reenviada como retificação quando muda.
 
+  - id: br.rfb.efinanceira-mov-op-fin
+    path: br/rfb/efinanceira-mov-op-fin
+    country: BR
+    regulator: RFB
+    document: evtMovOpFin
+    family: e-financeira
+    title: e-Financeira — Movimento de Operações Financeiras
+    version: 1.0.0
+    status: draft
+    periodicity: monthly
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Movimentação mensal de cada CPF ou CNPJ declarado: as contas, os totais de
+      créditos e de débitos do mês, os de mesma titularidade e, em dezembro e no
+      encerramento, o saldo. Uma entrega por declarado, agrupadas na geração do mês;
+      quem é declarado sai do limite da IN 1571 no semestre.
+
   - id: br.rfb.efinanceira-fechamento
     path: br/rfb/efinanceira-fechamento
     country: BR
