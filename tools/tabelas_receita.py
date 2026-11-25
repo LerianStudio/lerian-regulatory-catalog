@@ -54,11 +54,26 @@ SOURCES = {
     "categorias-declarante.txt": "http://sped.rfb.gov.br/arquivo/download/2455",
     "tipos-nome.txt": "http://sped.rfb.gov.br/arquivo/download/2457",
     "tipos-endereco.txt": "http://sped.rfb.gov.br/arquivo/download/2458",
+    "tipos-ni.txt": "http://sped.rfb.gov.br/arquivo/download/1948",
+    "tipos-relacao-declarado.txt": "http://sped.rfb.gov.br/arquivo/download/1945",
+    "tipos-conta.txt": "http://sped.rfb.gov.br/arquivo/download/1946",
+    "subtipos-conta.txt": "http://sped.rfb.gov.br/arquivo/download/1939",
+    "tipos-numero-conta.txt": "http://sped.rfb.gov.br/arquivo/download/1940",
+    "tipos-pagamento.txt": "http://sped.rfb.gov.br/arquivo/download/1942",
 }
+
+# As tabelas que a Receita publica SEM a linha `versão=N` (só as linhas de código).
+# São a exceção, nomeada uma a uma: qualquer outra sem cabeçalho continua recusada,
+# porque um arquivo sem ele quase sempre é uma página de erro salva no lugar da tabela.
+HEADERLESS = {"tipos-relacao-declarado.txt"}
 
 # A data em que as tabelas de br/rfb/e-financeira/tabelas/ foram baixadas: a
 # vigência é lida nela, não no dia em que a ferramenta roda, para que gerar e
 # conferir deem o mesmo resultado em qualquer dia. Baixou de novo, mude aqui.
+# As tabelas do Movimento de Operações Financeiras (tipos de NI, de relação, de
+# conta, subtipos, tipos de número de conta e de pagamento) foram baixadas depois,
+# em 25/11/2026; nenhuma linha delas começa ou termina entre 06/11 e 25/11, então
+# lidas aqui dão os mesmos códigos.
 AS_OF = datetime.date(2026, 11, 6)
 
 # A sigla que a tabela de UF da Receita usa para o exterior: não é UF de endereço no
@@ -94,22 +109,29 @@ def _date(text: str, where: str) -> datetime.date | None:
         raise TableError(f"{where}: a data {text!r} não existe") from None
 
 
-def read_table(raw: bytes, name: str, today: datetime.date) -> dict[str, str]:
+def read_table(raw: bytes, name: str, today: datetime.date, header: bool = True) -> dict[str, str]:
     """Os códigos vigentes em `today`, com o nome de cada um.
 
     Uma linha cujo início é depois de hoje, ou cujo fim é antes, não vale. Um código
     repetido com o MESMO nome é a mesma linha publicada duas vezes; com nomes
-    diferentes, a tabela se contradiz e é recusada.
+    diferentes, a tabela se contradiz e é recusada. `header=False` lê uma tabela que
+    a Receita publica sem a linha `versão=N` (ver HEADERLESS); nela, uma linha
+    `versão=` é recusada como qualquer outra linha malformada.
     """
     # Quebra só em "\n": splitlines() quebraria também em U+0085, que é o "…" do
     # Windows-1252 lido como Latin-1.
     lines = [line.rstrip("\r") for line in decode(raw).split("\n")]
-    if not lines or not lines[0].lower().startswith(("versão=", "versao=")):
-        raise TableError(f"{name}: a primeira linha não é o cabeçalho 'versão=N ...' da Receita")
+    if header:
+        if not lines or not lines[0].lower().startswith(("versão=", "versao=")):
+            raise TableError(f"{name}: a primeira linha não é o cabeçalho 'versão=N ...' da Receita")
+        first = 2
+        lines = lines[1:]
+    else:
+        first = 1
 
     valid: dict[str, str] = {}
     cut: list[tuple[int, str]] = []
-    for number, line in enumerate(lines[1:], start=2):
+    for number, line in enumerate(lines, start=first):
         if not line.strip():
             continue
         # A tabela de países vem com o arquivo publicado duas vezes, a primeira cópia
@@ -117,7 +139,7 @@ def read_table(raw: bytes, name: str, today: datetime.date) -> dict[str, str]:
         # ("TW|Taiwan - versão=4 ..."). A linha cortada não é um código: a segunda
         # cópia tem de trazê-la inteira, e isso é conferido no fim.
         lowered = line.lower()
-        if "versão=" in lowered or "versao=" in lowered:
+        if header and ("versão=" in lowered or "versao=" in lowered):
             cut.append((number, line.split("|", 1)[0].strip()))
             continue
         parts = line.split("|")
@@ -152,7 +174,7 @@ def read_table(raw: bytes, name: str, today: datetime.date) -> dict[str, str]:
 
 
 def load(name: str, today: datetime.date) -> dict[str, str]:
-    return read_table((TABLES_DIR / name).read_bytes(), name, today)
+    return read_table((TABLES_DIR / name).read_bytes(), name, today, header=name not in HEADERLESS)
 
 
 def municipalities(today: datetime.date) -> dict[str, tuple[str, str]]:
@@ -180,6 +202,12 @@ def domains(today: datetime.date) -> dict[str, list[str]]:
         "tiposNome": sorted(load("tipos-nome.txt", today)),
         "tiposEndereco": sorted(load("tipos-endereco.txt", today)),
         "categoriasDeclarante": sorted(load("categorias-declarante.txt", today)),
+        "tiposNI": sorted(load("tipos-ni.txt", today)),
+        "tiposRelacaoDeclarado": sorted(load("tipos-relacao-declarado.txt", today)),
+        "tiposConta": sorted(load("tipos-conta.txt", today)),
+        "subtiposConta": sorted(load("subtipos-conta.txt", today)),
+        "tiposNumeroConta": sorted(load("tipos-numero-conta.txt", today)),
+        "tiposPagamento": sorted(load("tipos-pagamento.txt", today)),
     }
 
 
