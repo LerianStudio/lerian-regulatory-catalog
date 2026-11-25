@@ -2819,7 +2819,7 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
         for field in fields_of(ds):
             _check_field_shape(doc_dir, name, field)
         _check_derivations(doc_dir, name, ds)
-        _check_generated_set(doc_dir, name, ds)
+        _check_generated_set(doc_dir, name, ds, split_set_name(contract))
         _check_not_after(doc_dir, name, ds)
 
     # Uma entrega é declarada por uma instituição: dois campos marcados poderiam
@@ -2858,16 +2858,23 @@ def _check_derivations(doc_dir: Path, dataset: str, ds: dict) -> None:
             fail(f"{where} nomeia '{source}', do tipo {by_name[source].get('type')!r}; só texto é cortado em posições")
 
 
-def _check_generated_set(doc_dir: Path, dataset: str, ds: dict) -> None:
-    """Um campo gerado mora num conjunto de UMA linha: o motor gera um valor por entrega."""
+def _check_generated_set(doc_dir: Path, dataset: str, ds: dict, split: str | None) -> None:
+    """Um campo gerado mora num conjunto de UMA linha, ou no conjunto dividido: o motor
+    gera um valor por entrega, e cada linha do conjunto dividido é uma entrega.
+
+    espelha refuseGeneratedOutsideSingleton
+    """
     if ds.get("grain") == "singleton" and ds.get("childOf") is None:
+        return
+    if split is not None and dataset == split:
         return
     for field in fields_of(ds):
         if isinstance(field, dict) and field.get("generate") is not None:
             fail(
                 f"{doc_dir.relative_to(ROOT)}: {dataset}.{field.get('name')}.generate está num conjunto "
-                f"que não é singleton; o motor gera um valor por entrega, então o campo gerado mora "
-                f"num conjunto de uma linha"
+                f"que não é singleton nem o conjunto dividido da entrega (filing.splitBy); o motor gera um "
+                f"valor por entrega, então o campo gerado mora num conjunto de uma linha ou no conjunto "
+                f"cuja linha é uma entrega"
             )
 
 
@@ -3170,7 +3177,7 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty"}
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes"}
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
 # não escrever) ou só a que nada mais novo da mesma entrega substitui.
 FILING_APPROVE = ("any", "newest")
@@ -3238,6 +3245,9 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     # carga um valor que não seja booleano.
     if "allowEmpty" in filing and not isinstance(filing.get("allowEmpty"), bool):
         fail(f"{where}.allowEmpty é {filing.get('allowEmpty')!r}; é true ou false")
+
+    _check_split(where, filing, contract)
+    _check_event_id(where, filing, contract)
 
     params = {}
     for param in parameters_of(contract):
@@ -3346,6 +3356,127 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
         fail(f"{where}.period foi omitido e todo parâmetro é {name!r} ou a sua referência, então nenhum "
              "parâmetro faria o período e as regras de original e substituição não se aplicariam; escreva "
              "period: [] para um documento sem período")
+
+
+def split_set_name(contract: dict) -> str | None:
+    """O conjunto dividido do contrato: cada linha dele é uma entrega à parte.
+
+    None quando o contrato não nomeia um em texto; a forma errada é recusada em
+    _check_split.
+    """
+    filing = contract.get("filing")
+    name = filing.get("splitBy") if isinstance(filing, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def _check_split(where: str, filing: dict, contract: dict) -> None:
+    """`filing.splitBy` nomeia o conjunto cuja linha é uma entrega à parte.
+
+    Cada linha do conjunto dividido vira uma entrega, com todas as regras de entrega
+    (uma original por período, a substituição, as correções) valendo para cada uma.
+    O motor não sabe o que as linhas são; qual conjunto se divide é do documento, e
+    por isso ele é um conjunto de várias linhas, aberto, de topo, com grão, num
+    documento com período. O motor recusa o mesmo na carga.
+    """
+    if "splitBy" not in filing:
+        return
+
+    at = f"{where}.splitBy"
+    name = filing.get("splitBy")
+
+    # espelha readSplitBy: escrito, nomeia um conjunto; vazio não é "sem divisão"
+    if name is None or name == "":
+        fail(f"{at} não nomeia conjunto; ele nomeia o conjunto cuja linha é uma entrega à parte")
+        return
+    if not isinstance(name, str):
+        fail(f"{at} é {name!r}; é o nome, em texto, do conjunto cuja linha é uma entrega à parte")
+        return
+
+    # espelha Contract.resolveSplit
+    ds = {d["name"]: d for d in datasets_of(contract)}.get(name)
+    grain = ds.get("grain") if ds is not None else None
+    if ds is None:
+        fail(f"{at} nomeia '{name}', que não é conjunto deste contrato; ele nomeia o conjunto cuja linha é "
+             "uma entrega à parte")
+    elif "period" in filing and filing.get("period") == []:
+        fail(f"{at} está num documento declarado com `period: []`; o período de cada entrega dividida estende "
+             "o do documento, então um documento dividido declara período")
+    elif grain == "singleton":
+        fail(f"{at} nomeia '{name}', um singleton; a divisão entrega cada linha à parte, então o conjunto "
+             "dividido é de várias linhas")
+    elif "rowSet" in ds:
+        fail(f"{at} nomeia '{name}', um conjunto fechado cujas linhas são do catálogo; a divisão entrega uma "
+             "linha dos dados do cliente por entrega, então o conjunto dividido é aberto")
+    elif "childOf" in ds:
+        fail(f"{at} nomeia '{name}', que pende de {child_parent(ds)!r}; cada linha do conjunto dividido é uma "
+             "entrega, então ele é um conjunto de topo")
+    elif not isinstance(grain, list) or not grain:
+        fail(f"{at} nomeia '{name}', que não declara grain; os valores do grão distinguem uma entrega dividida "
+             "da outra, então o conjunto dividido declara os campos pelos quais suas linhas são únicas")
+
+
+EVENT_ID_KEYS = {"field", "prefix"}
+# Os poucos caracteres que o regulador escreve antes do valor gerado, nunca um valor.
+MAX_EVENT_ID_PREFIX = 16
+
+
+def _check_event_id(where: str, filing: dict, contract: dict) -> None:
+    """`filing.eventId` nomeia o campo GERADO pelo qual a resposta do regulador nomeia o evento.
+
+    O regulador responde por evento, nomeando-o pelo identificador que a entrega
+    levou; quando esse identificador é um valor gerado pelo motor, o contrato diz qual
+    campo e como a resposta o grafa (`prefix`). Um campo que não é gerado, ou um nome
+    que não é `<conjunto>.<campo>`, faria a importação da resposta nunca casar um
+    evento. O motor recusa o mesmo na carga.
+    """
+    if "eventId" not in filing:
+        return
+
+    at = f"{where}.eventId"
+    # espelha readEventID
+    block = mapping_at(at, filing.get("eventId"),
+                       "eventId é um mapeamento de field e prefix: qual campo gerado a resposta do regulador nomeia")
+    if block is None:
+        return
+
+    for key in sorted(set(block) - EVENT_ID_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; eventId aceita {sorted(EVENT_ID_KEYS)}")
+
+    # espelha refuseEventIDPrefix
+    prefix = block.get("prefix")
+    if prefix is not None and not isinstance(prefix, str):
+        fail(f"{at}.prefix é {prefix!r}; é o texto que a resposta do regulador escreve antes do valor gerado")
+    elif isinstance(prefix, str) and len(prefix) > MAX_EVENT_ID_PREFIX:
+        fail(f"{at}.prefix tem {len(prefix)} caracteres; o prefixo são os poucos caracteres que o regulador "
+             f"escreve antes do valor gerado, no máximo {MAX_EVENT_ID_PREFIX}")
+    elif isinstance(prefix, str) and any(char <= " " or char > "~" for char in prefix):
+        fail(f"{at}.prefix tem espaço, caractere de controle ou caractere fora do ASCII imprimível; a resposta "
+             "do regulador grafa o evento como o prefixo e o valor juntos, então o prefixo é ASCII imprimível "
+             "sem espaço")
+
+    written = required_text(f"{at}.field", block.get("field"),
+                            "field nomeia o campo gerado que a resposta do regulador nomeia, como <conjunto>.<campo>")
+    if written is None:
+        return
+
+    # espelha Contract.resolveEventID
+    set_name, dotted, field_name = written.partition(".")
+    if not dotted or not set_name or not field_name or "." in field_name:
+        fail(f"{at}.field é '{written}', que não é <conjunto>.<campo>; ele nomeia o campo gerado pelo conjunto e "
+             "pelo campo, unidos por um ponto")
+        return
+
+    ds = {d["name"]: d for d in datasets_of(contract)}.get(set_name)
+    if ds is None:
+        fail(f"{at}.field nomeia '{written}', e '{set_name}' não é conjunto deste contrato")
+        return
+
+    declared = {f.get("name"): f for f in fields_of(ds) if isinstance(f, dict)}
+    if field_name not in declared:
+        fail(f"{at}.field nomeia '{written}', e o conjunto '{set_name}' não declara o campo '{field_name}'")
+    elif declared[field_name].get("generate") is None:
+        fail(f"{at}.field nomeia '{written}', que o motor não gera; a resposta do regulador nomeia um evento "
+             "pelo valor que o motor gerou para ele, então o campo declara `generate:`")
 
 
 def _replacement_values(where: str, raw) -> list:

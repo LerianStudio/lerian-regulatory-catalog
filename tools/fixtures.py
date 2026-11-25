@@ -8,7 +8,7 @@ Constrói, num diretório temporário, um catálogo MÍNIMO E VÁLIDO que exerci
 as construções do formato. Cada prova de mutação parte daqui, quebra uma coisa e
 espera a reprovação correspondente.
 
-Três documentos, porque as construções são mutuamente exclusivas num só:
+Cinco documentos, porque as construções são mutuamente exclusivas num só:
 
   doc-plano      conjunto ABERTO de linhas (o balancete): grain, consulta agregada,
                  natureza pela tabela de prefixo. É a forma do 4010/4016.
@@ -16,6 +16,9 @@ Três documentos, porque as construções são mutuamente exclusivas num só:
                  pendência declarada, generatable: false.
   doc-hierarquia hierarquia e reconciliação (o DIMP): childOf, parentMatch,
                  refersTo, equalsSumOf, having, consulta composta, derive.
+  doc-janelas    conjunto fechado cujas classes leem consultas diferentes.
+  doc-split      uma entrega por linha do conjunto dividido (filing.splitBy), com o
+                 identificador do evento gerado nela (filing.eventId).
 
 São fixtures, não documentos reais: os nomes e códigos são inventados de propósito,
 para ninguém confundir com contrato curado nem copiar daqui para o catálogo.
@@ -481,6 +484,111 @@ JANELAS_BINDING = {
 }
 
 
+# ---------------------------------------------------------------------------
+# doc-split — uma entrega por linha do conjunto que `filing.splitBy` nomeia
+#
+# A forma de um documento por declarado: cada pessoa é uma entrega à parte, com o
+# identificador do evento gerado na linha dela (`filing.eventId`), as contas
+# penduradas nela e, ao lado, um conjunto de topo que nenhuma entrega leva (a
+# evidência que uma regra de manter linhas lê) e a tabela de limites por tipo.
+# ---------------------------------------------------------------------------
+
+SPLIT_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.split", "SPLIT"),
+    "parameters": [
+        {"name": "mes", "type": "month", "required": True, "closed": True, "description": "Mês informado."},
+        {"name": "tipoRemessa", "type": "string", "required": True, "domain": ["1", "2"],
+         "description": "Remessa."},
+    ],
+    "filing": {"period": ["mes"],
+               "remittance": {"parameter": "tipoRemessa", "original": "1", "replacement": "2"},
+               "splitBy": "pessoa",
+               "eventId": {"field": "pessoa.eventId", "prefix": "ID"}},
+    "datasets": [
+        {"name": "pessoa", "description": "Uma pessoa; cada linha é uma entrega.", "grain": ["tipo", "documento"],
+         "consolidation": {"key": ["tipo", "documento"], "whenKeyRepeats": "refuse",
+                           "columns": {"nome": "equal", "eventId": "first"}},
+         "fields": [
+             {"name": "tipo", "type": "string", "required": True, "domain": ["1", "2"], "description": "Tipo."},
+             {"name": "documento", "type": "string", "required": True, "description": "Documento."},
+             {"name": "nome", "type": "string", "required": True, "description": "Nome."},
+             # Gerado na linha do conjunto dividido: um valor por entrega.
+             {"name": "eventId", "type": "string", "length": 18, "required": True,
+              "generate": "timeOrderedId", "description": "Identificador do evento."},
+         ]},
+        {"name": "conta", "description": "As contas da pessoa.", "grain": ["numero"],
+         "childOf": {"dataset": "pessoa"},
+         "fields": [
+             {"name": "numero", "type": "string", "required": True, "description": "Número da conta."},
+             {"name": "saldo", "type": "decimal", "required": True,
+              "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
+              "description": "Saldo."},
+         ]},
+        # Evidência: lida por regra, nenhuma entrega a leva.
+        {"name": "limite", "description": "Créditos por pessoa e mês.", "grain": ["documento", "mes"],
+         "consolidation": {"key": ["documento", "mes"], "columns": {"creditos": "sum"}},
+         "fields": [
+             {"name": "documento", "type": "string", "required": True, "description": "Documento."},
+             {"name": "mes", "type": "string", "required": True, "description": "Mês."},
+             {"name": "creditos", "type": "decimal", "required": True, "description": "Créditos do mês."},
+         ]},
+    ],
+    "tables": [{"name": "limites", "from": "limites.yaml", "match": "longestPrefix"}],
+}
+
+# O limite mensal por tipo de pessoa.
+SPLIT_LIMITES = {"byPrefix": {"1": "2000.00", "2": "6000.00"}}
+
+SPLIT_TEMPLATE = """{# Fixture SPLIT — uma entrega por pessoa. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<documento codigoDocumento="SPLIT" mes="{{ system.mes }}" tipoRemessa="{{ system.tipoRemessa }}">
+{%- for p in pessoa %}
+  <pessoa id="ID{{ p.eventId }}" tipo="{{ p.tipo }}" documento="{{ p.documento }}" nome="{{ p.nome }}">
+{%- for c in p.conta %}
+    <conta numero="{{ c.numero }}" saldo="{{ c.saldo }}" />
+{%- endfor %}
+  </pessoa>
+{%- endfor %}
+</documento>
+"""
+
+SPLIT_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.split",
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "pessoas", "dataSource": "fonte_x", "table": "pessoa",
+         "filters": [{"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
+        {"name": "contas", "dataSource": "fonte_x", "table": "conta",
+         "filters": [{"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
+        {"name": "creditos_mes", "dataSource": "fonte_x", "table": "movimento",
+         "filters": [{"field": "data_mov", "operator": "gte",
+                      "values": [{"parameter": "mes", "at": "start", "of": "year"}]},
+                     {"field": "data_mov", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}],
+         "aggregate": {"groupBy": ["documento", "mes"],
+                       "measures": [{"as": "creditos", "fn": "sum", "of": "valor"}]}},
+    ],
+    "datasets": {
+        "pessoa": {"from": {"query": "pessoas"},
+                   "fields": {"tipo": {"from": "query", "column": "tipo"},
+                              "documento": {"from": "query", "column": "documento"},
+                              "nome": {"from": "query", "column": "nome"}}},
+        "conta": {"from": {"query": "contas"},
+                  "parentMatch": {"documento": "documento"},
+                  "fields": {"numero": {"from": "query", "column": "numero"},
+                             "saldo": {"from": "query", "column": "saldo"}}},
+        "limite": {"from": {"query": "creditos_mes"},
+                   "fields": {"documento": {"from": "query", "column": "documento"},
+                              "mes": {"from": "query", "column": "mes"},
+                              "creditos": {"from": "query", "column": "creditos"}}},
+    },
+    "manualOverrides": [],
+}
+
+
 # A tabela de naturezas do doc-plano (forma do natureza.yaml do 4010), amarrada
 # pelo sha256 ao "elenco" que a fixture publica em zz/fixture/cosif/.
 ELENCO_PATH = "zz/fixture/cosif/elenco.pdf"
@@ -494,11 +602,15 @@ PLANO_NATUREZA = {
 
 NATUREZAS = {"zz/fixture/plano": PLANO_NATUREZA}
 
+# Tabelas que não são de natureza, por documento: nome do arquivo → conteúdo.
+TABELAS = {"zz/fixture/split": {"limites.yaml": SPLIT_LIMITES}}
+
 DOCS = {
     "zz/fixture/plano": (PLANO_CONTRACT, PLANO_TEMPLATE, PLANO_BINDING, None),
     "zz/fixture/fechado": (FECHADO_CONTRACT, FECHADO_TEMPLATE, FECHADO_BINDING, FECHADO_CONTAS),
     "zz/fixture/hierarquia": (HIER_CONTRACT, HIER_TEMPLATE, HIER_BINDING, None),
     "zz/fixture/janelas": (JANELAS_CONTRACT, JANELAS_TEMPLATE, JANELAS_BINDING, JANELAS_CONTAS),
+    "zz/fixture/split": (SPLIT_CONTRACT, SPLIT_TEMPLATE, SPLIT_BINDING, None),
 }
 
 
@@ -526,6 +638,7 @@ def bundle() -> dict:
             "binding": deepcopy(binding),
             "contas": deepcopy(contas),
             "natureza": deepcopy(NATUREZAS.get(path)),
+            "tabelas": deepcopy(TABELAS.get(path, {})),
         }
         for path, (contract, template, binding, contas) in DOCS.items()
     }
@@ -558,6 +671,10 @@ def write(root: Path, data: dict) -> None:
         if parts.get("natureza") is not None:
             (doc_dir / "natureza.yaml").write_text(
                 yaml.safe_dump(parts["natureza"], sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+        for source, table in (parts.get("tabelas") or {}).items():
+            (doc_dir / source).write_text(
+                yaml.safe_dump(table, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
         documents.append(parts.get("indexEntry") or _index_entry(contract, path))
 

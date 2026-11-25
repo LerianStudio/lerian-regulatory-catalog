@@ -77,6 +77,7 @@ PLANO = "zz/fixture/plano"
 FECHADO = "zz/fixture/fechado"
 HIER = "zz/fixture/hierarquia"
 JANELAS = "zz/fixture/janelas"
+SPLIT = "zz/fixture/split"
 
 
 # ---------------------------------------------------------------------------
@@ -1677,6 +1678,144 @@ MUTATIONS: list[Mutation] = [
         lambda b: field(b[FECHADO]["contract"], "institution", "eventoId").update({"generate": None}),
         "generate",
     ),
+
+    # ------------------------------------------ entrega dividida (filing.splitBy)
+    Mutation(
+        "split-sem-nome",
+        "splitBy escrito e vazio não é \"sem divisão\": o curador começou e não terminou",
+        lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": ""}),
+        "filing.splitBy não nomeia conjunto",
+    ),
+    Mutation(
+        "split-nao-texto",
+        "o conjunto dividido é nomeado por texto",
+        lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": ["pessoa"]}),
+        "filing.splitBy é ['pessoa']; é o nome, em texto",
+    ),
+    Mutation(
+        "split-conjunto-inexistente",
+        "um conjunto que o contrato não declara não tem linha para entregar",
+        lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": "fantasma"}),
+        "filing.splitBy nomeia 'fantasma', que não é conjunto deste contrato",
+    ),
+    Mutation(
+        "split-sem-periodo",
+        "com `period: []` toda geração é a mesma entrega, e a entrega dividida estende o período",
+        lambda b: b[SPLIT]["contract"]["filing"].update({"period": []}),
+        "filing.splitBy está num documento declarado com `period: []`",
+    ),
+    Mutation(
+        "split-singleton",
+        "um singleton é uma entrega só, não uma divisão",
+        lambda b: (b[SPLIT]["contract"]["datasets"].append(
+            {"name": "cabecalho", "description": "Cabeçalho.", "grain": "singleton",
+             "fields": [{"name": "codigo", "type": "string", "required": True, "description": "Código."}]}),
+            b[SPLIT]["contract"]["filing"].update({"splitBy": "cabecalho"})),
+        "filing.splitBy nomeia 'cabecalho', um singleton",
+    ),
+    Mutation(
+        "split-conjunto-fechado",
+        "as linhas de um conjunto fechado são do catálogo, iguais para todo cliente",
+        lambda b: dataset(b[SPLIT]["contract"], "pessoa").update(
+            {"rowSet": {"from": "contas.yaml", "key": "documento"}}),
+        "filing.splitBy nomeia 'pessoa', um conjunto fechado",
+    ),
+    Mutation(
+        "split-conjunto-filho",
+        "um conjunto pendurado em outro é várias linhas por linha do pai, e uma entrega não pende de outra",
+        lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": "conta"}),
+        "filing.splitBy nomeia 'conta', que pende de 'pessoa'",
+    ),
+    Mutation(
+        "split-sem-grao",
+        "sem grão nada distingue uma entrega dividida da outra",
+        lambda b: dataset(b[SPLIT]["contract"], "pessoa").pop("grain"),
+        "filing.splitBy nomeia 'pessoa', que não declara grain",
+    ),
+    Mutation(
+        "gerado-em-filho-do-split",
+        "o conjunto pendurado no dividido tem várias linhas por entrega",
+        lambda b: dataset(b[SPLIT]["contract"], "conta")["fields"].append(
+            {"name": "eventId", "type": "string", "length": 18, "required": True,
+             "generate": "timeOrderedId", "description": "Número."}),
+        "conta.eventId.generate está num conjunto que não é singleton nem o conjunto dividido",
+    ),
+    Mutation(
+        "gerado-em-topo-nao-dividido",
+        "um conjunto de topo que não é o dividido tem várias linhas por entrega",
+        lambda b: dataset(b[SPLIT]["contract"], "limite")["fields"].append(
+            {"name": "eventId", "type": "string", "length": 18, "required": True,
+             "generate": "timeOrderedId", "description": "Número."}),
+        "limite.eventId.generate está num conjunto que não é singleton nem o conjunto dividido",
+    ),
+
+    # ------------------------------- o evento que a resposta nomeia (filing.eventId)
+    Mutation(
+        "evento-nao-mapeamento",
+        "eventId é um mapeamento de field e prefix",
+        lambda b: b[SPLIT]["contract"]["filing"].update({"eventId": "pessoa.eventId"}),
+        "filing.eventId é 'pessoa.eventId'; eventId é um mapeamento de field e prefix",
+    ),
+    Mutation(
+        "evento-chave-desconhecida",
+        "o motor recusa chave que não conhece no bloco",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"kind": "x"}),
+        "filing.eventId declara 'kind', que o motor não conhece",
+    ),
+    Mutation(
+        "evento-sem-campo",
+        "sem field não há campo gerado para a resposta casar",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].pop("field"),
+        "filing.eventId.field é None",
+    ),
+    Mutation(
+        "evento-sem-ponto",
+        "o campo é nomeado por conjunto e campo, unidos por um ponto",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoaeventId"}),
+        "filing.eventId.field é 'pessoaeventId', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "evento-lado-vazio",
+        "um lado vazio não nomeia conjunto",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": ".eventId"}),
+        "filing.eventId.field é '.eventId', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "evento-dois-pontos",
+        "um nome de campo não tem ponto",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoa.eventId.x"}),
+        "filing.eventId.field é 'pessoa.eventId.x', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "evento-conjunto-inexistente",
+        "um conjunto que o contrato não declara não tem campo gerado",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "fantasma.eventId"}),
+        "filing.eventId.field nomeia 'fantasma.eventId', e 'fantasma' não é conjunto deste contrato",
+    ),
+    Mutation(
+        "evento-campo-inexistente",
+        "um campo que o conjunto não declara não é gerado",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoa.fantasma"}),
+        "o conjunto 'pessoa' não declara o campo 'fantasma'",
+    ),
+    Mutation(
+        "evento-campo-nao-gerado",
+        "a resposta nomeia o evento pelo valor que o motor gerou; um campo do cliente nunca casaria",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"field": "pessoa.nome"}),
+        "filing.eventId.field nomeia 'pessoa.nome', que o motor não gera",
+    ),
+    Mutation(
+        "evento-prefixo-longo",
+        "o prefixo são poucos caracteres antes do valor, não um valor",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"prefix": "A" * 17}),
+        "filing.eventId.prefix tem 17 caracteres",
+    ),
+    Mutation(
+        "evento-prefixo-com-espaco",
+        "a resposta grafa prefixo e valor juntos; um espaço nunca casaria",
+        lambda b: b[SPLIT]["contract"]["filing"]["eventId"].update({"prefix": "I D"}),
+        "ASCII imprimível sem espaço",
+    ),
     Mutation(
         "digito-verificador-desconhecido",
         "um checkDigit que o motor não conhece não verifica nada",
@@ -3005,7 +3144,8 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(root)
         self.assertEqual(code, 0, f"o documento de quatro níveis deveria validar e o schema/ e o "
                                   f"contrato de cinco níveis ficar de fora:\n{out}")
-        self.assertIn("5 documento(s) conferido(s)", out)
+        # As fixtures mais o documento da pasta de família; o schema/ e o de cinco níveis ficam de fora.
+        self.assertIn(f"{len(fixtures.DOCS) + 1} documento(s) conferido(s)", out)
 
         code, out = _run(self._write(with_family(broken=True)))
         self.assertEqual(code, 1, f"o contrato de quatro níveis deveria ser conferido:\n{out}")
@@ -3070,6 +3210,22 @@ class ValidatorSuite(unittest.TestCase):
         """A base é válida — sem isso, toda mutação passaria por acidente."""
         code, out = _run(self._write(fixtures.bundle()))
         self.assertEqual(code, 0, f"as fixtures deveriam validar:\n{out}")
+
+    def test_a_generated_field_on_the_split_set_needs_no_event_id(self) -> None:
+        """O campo gerado mora no conjunto dividido mesmo sem `filing.eventId`, e o prefixo é opcional.
+
+        Cada linha do conjunto dividido é uma entrega, então o motor gera um valor por
+        linha; nomear o campo para a resposta do regulador é outra declaração.
+        """
+        data = fixtures.bundle()
+        data[SPLIT]["contract"]["filing"].pop("eventId")
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"o gerado no conjunto dividido deveria validar sem eventId:\n{out}")
+
+        data = fixtures.bundle()
+        data[SPLIT]["contract"]["filing"]["eventId"].pop("prefix")
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"eventId sem prefix deveria validar:\n{out}")
 
     def test_a_filing_with_no_period_is_valid(self) -> None:
         """`period: []` é o documento sem período: uma entrega por declarante.
@@ -3318,7 +3474,7 @@ class ValidatorSuite(unittest.TestCase):
 
         crashes: list[str] = []
 
-        for doc in (PLANO, FECHADO, HIER, JANELAS):
+        for doc in (PLANO, FECHADO, HIER, JANELAS, SPLIT):
             # A árvore é escrita UMA vez e só o contrato mutado (e o índice, que
             # deriva dele) é reescrito por combinação. Escrever as cinco fixturas
             # inteiras mil e seiscentas vezes levava a suíte a mais de um minuto, e
