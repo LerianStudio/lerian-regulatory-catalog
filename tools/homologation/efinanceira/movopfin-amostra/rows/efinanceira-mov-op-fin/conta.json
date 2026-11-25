@@ -1,0 +1,42 @@
+[
+  {
+    "tpNI": "1",
+    "NI": "12345678909",
+    "titularNI": "12345678909",
+    "titularTpNI": "1",
+    "tpConta": "1",
+    "subTpConta": "105",
+    "tpNumConta": "OECD602",
+    "numConta": "0001234-5",
+    "dtAberturaConta": "2024-03-10",
+    "formaAberturaConta": "2",
+    "tpRelacaoDeclarado": "1",
+    "noTitulares": 1,
+    "totCreditos": 15230.4,
+    "totDebitos": 15381.15,
+    "totCreditosMesmaTitularidade": 1000,
+    "totDebitosMesmaTitularidade": 500.05,
+    "vlrUltDia": -150.75
+  },
+  {
+    "tpNI": "1",
+    "NI": "12345678909",
+    "titularNI": "98765432100",
+    "titularTpNI": "1",
+    "tpConta": "1",
+    "subTpConta": "107",
+    "tpNumConta": "OECD606",
+    "numConta": "0009876-0",
+    "dtAberturaConta": "2025-07-01",
+    "formaAberturaConta": "1",
+    "celularAberturaConta": "11987654321",
+    "tpRelacaoDeclarado": "3",
+    "noTitulares": 1,
+    "dtEncerramentoConta": "2026-12-18",
+    "totCreditos": 0,
+    "totDebitos": 0,
+    "totCreditosMesmaTitularidade": 0,
+    "totDebitosMesmaTitularidade": 0,
+    "vlrUltDia": 320.5
+  }
+]

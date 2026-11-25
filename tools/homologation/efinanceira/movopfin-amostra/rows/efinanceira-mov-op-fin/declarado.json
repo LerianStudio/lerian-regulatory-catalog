@@ -1,0 +1,17 @@
+[
+  {
+    "eventId": "202612310000004217",
+    "tpAmb": "2",
+    "aplicEmi": "1",
+    "verAplic": "reporter-1.0",
+    "cnpjDeclarante": "11222333000181",
+    "tpNI": "1",
+    "NI": "12345678909",
+    "inDeclaracaoPropriaCRS": "CRS902",
+    "nome": "Maria da Conceição Souza",
+    "dataNasc": "1985-04-12",
+    "tpEndereco": "OECD302",
+    "enderecoLivre": "Rua das Flores, 100, apto 12/01310100/São Paulo/SP",
+    "paisEndereco": "BR"
+  }
+]

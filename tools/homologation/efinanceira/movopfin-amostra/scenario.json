@@ -1,0 +1,14 @@
+{
+  "description": "Sintetico. Uma entrega filha do evtMovOpFin de dezembro de 2026: um declarado (CPF) com duas contas. Na primeira ele e o titular, com os totais do mes, creditos e debitos de mesma titularidade e o saldo do ultimo dia negativo (-150,75). Na segunda, de outro titular, ele e o representante legal: conta em moeda eletronica (107, OECD606), aberta de forma presencial, com o celular da abertura, encerrada no mes, totais em 0,00 (art. 7-A abaixo do limite) e saldo positivo. As linhas sao as que a geracao entrega a entrega filha, depois das regras (keepWhen e setUnless); o gabarito foi escrito a mao a partir do Anexo III.",
+  "documents": [
+    "br/rfb/efinanceira-mov-op-fin"
+  ],
+  "system": {
+    "anoMesCaixa": "2026-12",
+    "indRetificacao": "1"
+  },
+  "institution": {
+    "name": "Instituicao Exemplo de Pagamento S.A.",
+    "identifier": "11222333000181"
+  }
+}

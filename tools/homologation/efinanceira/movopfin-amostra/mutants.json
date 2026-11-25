@@ -1,0 +1,119 @@
+[
+  {
+    "name": "anoMesCaixa com o hífen do parâmetro",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "{{ system.anoMesCaixa|cut:\"-\" }}",
+    "new": "{{ system.anoMesCaixa }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 26,
+      "field": 1
+    }
+  },
+  {
+    "name": "data de nascimento omitida",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "{%- if d.dataNasc %}",
+    "new": "{%- if false %}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 18,
+      "field": 1
+    }
+  },
+  {
+    "name": "totCreditos com os créditos de mesma titularidade",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<totCreditos>{{ c.totCreditos }}",
+    "new": "<totCreditos>{{ c.totCreditosMesmaTitularidade }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 42,
+      "field": 1
+    }
+  },
+  {
+    "name": "totDebitos com os créditos",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<totDebitos>{{ c.totDebitos }}",
+    "new": "<totDebitos>{{ c.totCreditos }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 43,
+      "field": 1
+    }
+  },
+  {
+    "name": "créditos de mesma titularidade com os débitos",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<totCreditosMesmaTitularidade>{{ c.totCreditosMesmaTitularidade }}",
+    "new": "<totCreditosMesmaTitularidade>{{ c.totDebitosMesmaTitularidade }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 44,
+      "field": 1
+    }
+  },
+  {
+    "name": "débitos de mesma titularidade com os créditos",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<totDebitosMesmaTitularidade>{{ c.totDebitosMesmaTitularidade }}",
+    "new": "<totDebitosMesmaTitularidade>{{ c.totCreditosMesmaTitularidade }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 45,
+      "field": 1
+    }
+  },
+  {
+    "name": "saldo negativo sem o sinal",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "<vlrUltDia>{{ c.vlrUltDia }}",
+    "new": "<vlrUltDia>{{ c.vlrUltDia|cut:\"-\" }}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 46,
+      "field": 1
+    }
+  },
+  {
+    "name": "celular da abertura omitido",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "{%- if c.celularAberturaConta %}",
+    "new": "{%- if false %}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 65,
+      "field": 1
+    }
+  },
+  {
+    "name": "data de encerramento omitida",
+    "document": "br/rfb/efinanceira-mov-op-fin",
+    "file": "template.tpl",
+    "old": "{%- if c.dtEncerramentoConta %}",
+    "new": "{%- if false %}",
+    "count": 1,
+    "expect": {
+      "document": "br/rfb/efinanceira-mov-op-fin",
+      "line": 68,
+      "field": 1
+    }
+  }
+]
