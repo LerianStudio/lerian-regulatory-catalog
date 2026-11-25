@@ -36,7 +36,10 @@
 #   - quem fica sem conta a declarar não tem entrega no mês (o evento exige ao menos
 #     uma Conta, MS1103);
 #   - cada pessoa ligada à conta (titular, procurador, representante legal) é um
-#     declarado, e a conta vai à entrega de cada uma com os valores inteiros.
+#     declarado, e a conta vai à entrega de cada uma com os valores inteiros. O
+#     endereço da pessoa ligada vem do cadastro de titular com o mesmo CPF ou CNPJ;
+#     sem esse cadastro ela não é declarada, e a geração avisa
+#     (vinculado-sem-cadastro). O titular nunca deixa de ser declarado por isso.
 #
 # FORA DO ESCOPO (v1): residentes no exterior e os grupos do CRS e do FATCA
 # (tpDeclarado, NIF, paisResid, Proprietarios, Reportavel diferente de BR); o câmbio
@@ -556,6 +559,28 @@ datasets:
         required: false
         description: Apelido da conta no Midaz.
 
+  # AVISO: pessoas ligadas a uma conta (cotitular, procurador, representante legal)
+  # sem cadastro de titular no CRM com o mesmo CPF ou CNPJ. O endereço do declarado é
+  # obrigatório (MS1109) e o da pessoa ligada vem desse cadastro: sem ele, ela não é
+  # declarada. O titular da conta não é afetado. A linha é o vínculo (o id da parte
+  # no Midaz), nunca o documento da pessoa: o aviso fica guardado na geração.
+  - name: vinculadoSemCadastro
+    description: Pessoas ligadas a contas sem cadastro de titular no CRM, lidas só para o aviso — não vão ao arquivo.
+    grain: [parte]
+    consolidation:
+      key: [parte]
+      whenKeyRepeats: combine
+      columns: {conta: first}
+    fields:
+      - name: parte
+        type: string
+        required: true
+        description: Identificador do vínculo (a parte relacionada do instrumento) no Midaz.
+      - name: conta
+        type: string
+        required: false
+        description: Apelido da conta a que a pessoa está ligada.
+
   # AVISO: estornos do mês cujo lançamento original é de um mês anterior. O estorno e
   # o original ficam fora dos totais; o mês do original pode já ter sido declarado com
   # ele, e a retificação daquele mês é decisão do cliente (warnWhen
@@ -699,6 +724,12 @@ warnWhen:
     hasRows:
       set: contaSemTitular
       show: alias
+
+  - id: vinculado-sem-cadastro
+    message: Há pessoas ligadas a contas sem cadastro de titular no CRM com o mesmo CPF ou CNPJ; sem esse cadastro não há endereço, e elas não são declaradas. O titular da conta não é afetado. Cadastre a pessoa e gere o mês de novo.
+    hasRows:
+      set: vinculadoSemCadastro
+      show: conta
 
   - id: estorno-de-mes-anterior
     message: Há estornos neste mês de lançamentos de meses anteriores; estorno e original ficam fora dos totais, e o mês do original pode precisar de retificação.
