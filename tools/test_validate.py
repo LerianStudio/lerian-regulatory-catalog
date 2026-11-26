@@ -227,6 +227,10 @@ CATALOG_ONLY_SELF_REFERENCE = (
 CATALOG_ONLY_AT_GENERATION = (
     "o motor recusa só na geração (dataset.Spec.Validate, por AggregationSpec na extração), fora "
     "da carga e do plano que a conformidade roda")
+CATALOG_ONLY_READINESS_WARNING = (
+    "o motor aceita no plano e avisa na prontidão: um binding assim gerou antes no Reporter, "
+    "e recusá-lo no Build quebraria o binding e o rascunho congelado sobre ele; o catálogo, "
+    "que não tem binding publicado nessa forma, continua recusando")
 
 
 class Mutation:
@@ -673,7 +677,8 @@ MUTATIONS: list[Mutation] = [
         "as linhas pareadas carregam campos, e nenhum campo do filho carrega a coluna do pareamento",
         lambda b: b[HIER]["binding"]["datasets"]["detalhes"]["fields"]["codTitular"].update({"column": "ident"}),
         "detalhes.parentMatch pareia 'codTitular' de resumos pela coluna 'titular', e nenhum campo de detalhes",
-        engine=True,
+        engine=False,
+        catalog_only=CATALOG_ONLY_READINESS_WARNING,
     ),
 
     # -------------------------------------------- o que o motor carrega e não executa
