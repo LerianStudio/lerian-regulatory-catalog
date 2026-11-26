@@ -545,8 +545,11 @@ def read_operations(lg):
     aliases = {a["alias"] for a in lg.sc["accounts"]} | set(lg.sc.get("readAlso", []))
     seen, out = set(), []
 
+    # An account the scenario deleted (efinanceira_mov, `delete`) is no longer listed,
+    # and its operations still are, read by the id the setup recorded.
+    gone = (lg.state.get("deleted") or {}).get("accounts") or {}
     for alias in sorted(aliases):
-        account = lg.account(alias)
+        account = lg.account(alias) or gone.get(alias)
         if account is None:
             fail("a conta %s não existe; rode setup antes" % alias)
         # The date range is explicit: without it Midaz lists only recent entries, and
@@ -648,6 +651,10 @@ def ensure_institution(rep, sc, org_id):
         scope["midaz_onboarding"]["tables"]["ledger"] = {"conditions": conditions}
         scope["plugin_crm"] = {"tables": {"holders": {"conditions": conditions},
                                           "aliases": {"conditions": conditions}}}
+        # The fee mark of an operation is in the ledger's metadata Mongo, whose
+        # documents carry no organization: the binding reads them only by the ids of
+        # the organization's own operations, so the table is marked shared.
+        scope["midaz_transaction_metadata"] = {"tables": {"operation": {"shared": True}}}
     body = {"name": sc["organization"]["legalName"], "cnpj": cnpj, "scope": scope}
     for i in rep.items("/v1/institutions"):
         if i.get("cnpj") != cnpj:

@@ -1700,12 +1700,15 @@ class InstitutionScope(unittest.TestCase):
         for table in ("account", "ledger"):
             self.assertEqual(scope["midaz_onboarding"]["tables"][table]["conditions"], org)
         self.assertEqual(scope["midaz_transaction"]["tables"]["transaction"]["conditions"], org)
+        # The fee mark: metadata documents carry no organization, read by the org's operation ids.
+        self.assertEqual(scope["midaz_transaction_metadata"]["tables"]["operation"], {"shared": True})
 
     def test_a_scenario_without_holders_keeps_the_plain_scope(self):
         sc = crm_scenario()
         del sc["holders"]
         scope = self.scope(sc)
         self.assertNotIn("plugin_crm", scope)
+        self.assertNotIn("midaz_transaction_metadata", scope)
         self.assertEqual(sorted(scope["midaz_onboarding"]["tables"]), ["organization"])
 
 

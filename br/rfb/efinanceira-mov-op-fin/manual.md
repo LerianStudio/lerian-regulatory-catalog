@@ -439,7 +439,9 @@ O mapeamento de referência lê o Midaz v4.6.0 (e também o v4.4.3: nenhuma colu
 usada): o CRM (`plugin_crm`, os cadastros de titular e os instrumentos), as contas e os
 ledgers (`midaz_onboarding`), as operações com as transações (`midaz_transaction`) e a
 metadata das operações, para a marca de tarifa (`midaz_transaction_metadata`, o Mongo
-da metadata do ledger).
+da metadata do ledger). Os documentos dessa metadata não têm organização: no escopo da
+instituição, marque a tabela `operation` dessa fonte como compartilhada (`shared`). O
+mapeamento só a lê pelos ids das operações da própria organização.
 
 | No arquivo | De onde vem |
 |---|---|

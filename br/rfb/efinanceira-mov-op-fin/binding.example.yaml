@@ -1337,7 +1337,9 @@ queries:
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
     select: [id, transaction_id, account_id, direction, amount]
 
-  # A marca de tarifa dessas pernas, na metadata das operações (Mongo do Midaz).
+  # A marca de tarifa dessas pernas, na metadata das operações (Mongo do Midaz). Os
+  # documentos dela não têm organização: o escopo da instituição marca a tabela como
+  # compartilhada (shared), e a leitura é estreitada aos ids das operações da parte.
   - name: marcasDeTarifa
     description: As pernas dessas transações que o motor de tarifas do Midaz criou (metadata feeLeg).
     dataSource: midaz_transaction_metadata
