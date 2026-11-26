@@ -541,13 +541,28 @@ class FakeMidaz:
         route, _, query = path.partition("?")
         q = dict(x.split("=", 1) for x in query.split("&") if "=" in x)
         if route == V2O + "/holders" and method == "GET":
-            return 200, {"items": [x for x in self.holders.values() if x["externalId"] == q.get("external_id")]}
+            return 200, {"items": [x for x in self.holders.values()
+                                   if x["externalId"] == q.get("external_id") and not x.get("deletedAt")]}
+        if route.startswith(V2O + "/holders/") and method == "DELETE":
+            holder = self.holders.get(route.rsplit("/", 1)[1])
+            if any(a.get("holderId") == holder["id"] and not a.get("deletedAt") for a in self.accounts.values()):
+                return 422, None  # Midaz refuses a holder with a live account
+            holder["deletedAt"] = "2026-11-25T16:00:00Z"
+            return 204, None
+        if route.startswith(V1 + "/accounts/") and method == "DELETE":
+            account = self.accounts[route.rsplit("/", 1)[1]]
+            if any(b.get("available") not in ("0", 0) for b in self.balances[account["id"]]):
+                return 422, None  # Midaz refuses an account with funds (0124)
+            account["deletedAt"] = "2026-11-25T16:00:00Z"
+            return 204, None
         if route == V2O + "/holders" and method == "POST":
             holder = dict(body, id=self.new_id("holder"))
             self.holders[holder["id"]] = holder
             return 201, holder
         if route.startswith(V2O + "/holders/") and method == "GET":
             holder = self.holders.get(route.rsplit("/", 1)[1])
+            if holder and holder.get("deletedAt") and q.get("include_deleted") != "true":
+                holder = None
             return (200, holder) if holder else (404, None)
         if route.startswith(V2 + "/holders/") and route.endswith("/accounts"):
             holder = route.split("/")[-2]
@@ -564,12 +579,14 @@ class FakeMidaz:
         if route.startswith(V1 + "/accounts/") and route.endswith("/balances"):
             return 200, {"items": self.balances[route.split("/")[-2]]}
         if route.startswith(V1 + "/accounts/") and method == "GET":
-            return 200, self.accounts[route.rsplit("/", 1)[1]]
+            account = self.accounts[route.rsplit("/", 1)[1]]
+            return (404, None) if account.get("deletedAt") else (200, account)
         if route.startswith(V2 + "/accounts/") and method == "GET":
             return 200, self.accounts[route.rsplit("/", 1)[1]]
         if route == V1 + "/accounts" and method == "GET":
             # The v1 listing does not carry holderId.
-            return 200, {"items": [{k: v for k, v in x.items() if k != "holderId"} for x in self.accounts.values()]}
+            return 200, {"items": [{k: v for k, v in x.items() if k != "holderId"} for x in self.accounts.values()
+                                   if not x.get("deletedAt")]}
         if route.startswith(V2 + "/accounts/") and route.endswith("/close"):
             self.accounts[route.split("/")[-2]]["closedAt"] = "2026-11-25T15:00:00Z"
             return 204, None
@@ -704,6 +721,42 @@ class MovOpFinSetup(unittest.TestCase):
         midaz.instruments[crm.state["holderAccounts"]["@acme"]["id"]]["relatedParties"] = []
         self.assertIn("@acme", self.stopped(crm.check_holder_accounts))
 
+    def test_a_delete_runs_once_and_nothing_deleted_is_created_again(self):
+        midaz = FakeMidaz()
+        sc = crm_scenario(delete={"accounts": ["@acme"], "holders": ["acme"]})
+        state = {}
+        for _ in range(2):
+            lg = self.ledger(midaz, sc, state)
+            crm = efinanceira_mov.Crm(lg)
+            crm.ensure_holders()
+            crm.ensure_holder_accounts()
+            crm.delete_entries()
+            crm.check_holders()
+            crm.check_holder_accounts()
+        acme = state["holders"]["acme"]["id"]
+        self.assertTrue(midaz.holders[acme].get("deletedAt"))
+        self.assertTrue(midaz.accounts[state["holderAccounts"]["@acme"]["id"]].get("deletedAt"))
+        self.assertEqual(len(midaz.holders), 2, "a deleted holder was created again")
+        self.assertEqual(len([p for p in midaz.posts if p.endswith("/accounts")]), 2,
+                         "a deleted account was created again")
+        # The plain ledger setup skips it too: the listing no longer answers it.
+        lg = self.ledger(midaz, dict(sc, accounts=[a for a in sc["accounts"] if a["alias"] == "@acme"]), state)
+        with mock.patch.object(midaz, "call", wraps=midaz.call) as called:
+            lg.ensure_accounts()
+        self.assertFalse([c for c in called.call_args_list if c.args[0] == "POST"])
+        self.assertEqual(set(state["deleted"]["accounts"]), {"@acme"})
+        self.assertIn("runDate", state["deleted"]["holders"]["acme"])
+        self.assertEqual(efinanceira_mov.Crm(self.ledger(midaz, sc, state)).missing(), [])
+
+    def test_an_account_with_funds_is_not_deleted(self):
+        midaz, sc = FakeMidaz(), crm_scenario(delete={"accounts": ["@ana"]})
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        midaz.balances[crm.state["holderAccounts"]["@ana"]["id"]] = [{"key": "default", "available": "7"}]
+        self.stopped(crm.delete_entries)
+        self.assertFalse((crm.state.get("deleted") or {}).get("accounts"))
+
     def test_a_commit_is_dated_on_the_run_day_and_not_posted_twice(self):
         midaz = FakeMidaz()
         sc = crm_scenario(transactions=[{"key": "H1", "kind": "commit", "of": "H0"}])
@@ -754,6 +807,15 @@ class MovOpFinScenario(unittest.TestCase):
         sc = crm_scenario()
         sc["accounts"][0]["accountType"] = "CHECKING"
         self.assertIn("CHECKING", self.refused(sc))
+
+    def test_a_delete_of_a_holder_with_a_live_account_is_refused(self):
+        sc = crm_scenario(delete={"holders": ["acme"]})
+        self.assertIn("@acme", self.refused(sc))
+        sc = crm_scenario(delete={"accounts": ["@caixa"]})
+        self.assertIn("@caixa", self.refused(sc))
+        sc = crm_scenario(delete={"ledgers": ["x"]})
+        self.assertIn("ledgers", self.refused(sc))
+        efinanceira_mov.check_scenario(crm_scenario(delete={"accounts": ["@acme"], "holders": ["acme"]}))
 
     def test_a_fee_off_its_package_route_is_refused(self):
         package = {"key": "tar", "label": "tarifa", "debit": "@ana", "credit": "@acme", "feeAccount": "@caixa",

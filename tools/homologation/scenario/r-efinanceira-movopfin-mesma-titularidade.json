@@ -1,5 +1,5 @@
 {
- "_about": "Cenário R — a mesma titularidade do evtMovOpFin (D4) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Rafael tem três contas e Sofia uma. Entre contas do Rafael: transferência de uma para outra (mesma titularidade nos dois lados), e uma transferência de uma conta para DUAS outras dele (o lado de várias contas, todas do mesmo CPF, lido perna por perna: conta). Entre Rafael e Sofia: transferência simples (não conta), uma transferência do Rafael para uma conta dele E uma da Sofia (o lado misto nunca conta para quem está do outro lado; a perna da conta do Rafael, cujo outro lado é só a conta de origem dele, conta), e o inverso, duas origens (Rafael e Sofia) para uma conta do Rafael. Uma TED do Rafael para outra instituição, pela conta de TED a liquidar (sem titular, de um tipo que não é de cliente): só no total (knownGap mesma-titularidade-externa). O Midaz v4.6.0 não aceita dois cadastros vivos com o mesmo documento na organização (índice único em search.document): o caso 'mesmo CPF em dois cadastros' do plano não se monta pela API.",
+ "_about": "Cenário R — a mesma titularidade do evtMovOpFin (D4) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Rafael tem três contas e Sofia uma. Entre contas do Rafael: transferência de uma para outra (mesma titularidade nos dois lados), e uma transferência de uma conta para DUAS outras dele (o lado de várias contas, todas do mesmo CPF, lido perna por perna: conta). Entre Rafael e Sofia: transferência simples (não conta), uma transferência do Rafael para uma conta dele E uma da Sofia (o lado misto nunca conta para quem está do outro lado; a perna da conta do Rafael, cujo outro lado é só a conta de origem dele, conta), e o inverso, duas origens (Rafael e Sofia) para uma conta do Rafael. Uma TED do Rafael para outra instituição, pela conta de TED a liquidar (sem titular, de um tipo que não é de cliente): só no total (knownGap mesma-titularidade-externa). O Midaz v4.6.0 não aceita dois cadastros vivos com o mesmo documento na organização (índice único em search.document): o caso 'mesmo CPF em dois cadastros' do plano não se monta pela API. Revisão (M5, M6): a tarifa é perna da mesma transação no Midaz v4.6.0. R10 é uma transferência da conta 1 para a conta 2 do Rafael pelo pacote de tarifa (2,50 à conta de tarifas, sem titular), lançada pela v2 no dia da execução (a tarifa não se retrodata): sem tirar a perna de tarifa do outro lado, o lado do pagador seria {conta 2, conta de tarifas}, misto, e não contaria. Tito (duas contas) movimenta em abril (depósito de 2.500,00 e 1.000,00 da conta 1 para a 2), zera as contas em maio, e no dia da execução as duas contas e o cadastro dele são apagados pela API do Midaz (DELETE da conta, que leva o instrumento junto, e DELETE do titular): uma nova geração de abril tem de declará-lo como se nada tivesse sido apagado.",
  "organization": {
   "legalName": "e-Financeira MovOpFin Mesma Titularidade (sintética, homologação)",
   "doingBusinessAs": "MovOpFin Mesma Titularidade",
@@ -28,6 +28,11 @@
    "keyValue": "liquidacao",
    "name": "Liquidação com outras instituições",
    "defaultDirection": "credit"
+  },
+  {
+   "keyValue": "receita",
+   "name": "Receita de tarifas",
+   "defaultDirection": "credit"
   }
  ],
  "holders": [
@@ -55,6 +60,20 @@
    "address": {
     "line1": "Rua Espírito Santo 200",
     "zipCode": "30160030",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "tito",
+   "type": "NATURAL_PERSON",
+   "document": "72130601391",
+   "name": "Tito Conta Apagada",
+   "birthDate": "1979-08-30",
+   "address": {
+    "line1": "Rua dos Timbiras 300",
+    "zipCode": "30140060",
     "city": "Belo Horizonte",
     "state": "MG",
     "country": "BR"
@@ -126,6 +145,40 @@
    "bankingDetails": {
     "branch": "0001",
     "account": "8400404",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-tarifas",
+   "type": "receita",
+   "code": "7179900003",
+   "name": "Rendas de tarifas"
+  },
+  {
+   "alias": "@r-tito-1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Tito — conta 1",
+   "holder": "tito",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400505",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-tito-2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Tito — conta 2",
+   "holder": "tito",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400606",
     "type": "TRAN",
     "openingDate": "2025-05-02"
    }
@@ -230,8 +283,68 @@
     }
    ],
    "credit": "@r-rafa-3"
+  },
+  {
+   "key": "R10",
+   "kind": "fee",
+   "package": "tarifa-mesma",
+   "amount": "100.00",
+   "description": "Rafael: conta 1 -> conta 2 com tarifa de 2,50 (mesma titularidade)",
+   "debit": "@r-rafa-1",
+   "credit": "@r-rafa-2"
+  },
+  {
+   "key": "R11",
+   "date": "2026-04-15T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Tito: depósito",
+   "debit": "@caixa",
+   "credit": "@r-tito-1"
+  },
+  {
+   "key": "R12",
+   "date": "2026-04-16T10:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Tito: conta 1 -> conta 2 (mesma titularidade)",
+   "debit": "@r-tito-1",
+   "credit": "@r-tito-2"
+  },
+  {
+   "key": "R13",
+   "date": "2026-05-04T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Tito: saque que zera a conta 1",
+   "debit": "@r-tito-1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "R14",
+   "date": "2026-05-04T11:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Tito: saque que zera a conta 2",
+   "debit": "@r-tito-2",
+   "credit": "@caixa"
   }
  ],
+ "packages": [
+  {
+   "key": "tarifa-mesma",
+   "label": "Tarifa de transferência entre contas do Rafael",
+   "debit": "@r-rafa-1",
+   "credit": "@r-rafa-2",
+   "feeAccount": "@r-tarifas",
+   "amount": "2.50"
+  }
+ ],
+ "delete": {
+  "accounts": [
+   "@r-tito-1",
+   "@r-tito-2"
+  ],
+  "holders": [
+   "tito"
+  ]
+ },
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",

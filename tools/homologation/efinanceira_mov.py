@@ -12,7 +12,11 @@ A scenario that declares `holders` gets, ONLY through the Midaz API:
 - the D12 entries Midaz cannot date: a hold (pending), commit, cancel and revert of
   a recorded transaction, a charged fee (v2), and the collection of a fee debt
   (FEE_SETTLEMENT);
-- account closes (`close`), after the transactions.
+- account closes (`close`), after the transactions;
+- deletes (`delete`: `accounts` by alias, then `holders` by key), last: Midaz
+  soft-deletes an account only when its balances are empty (and its instruments with
+  it), and a holder only when no live account or instrument is left. A deleted
+  account or holder is recorded in the state and never created again.
 
 Holds, annotations (NOTED), blocks and plain transfers are posted by
 `homologate.Ledger.post_one`, dated as before (a hold at the call). Everything created is recorded in
@@ -124,6 +128,22 @@ def check_scenario(sc):
         if alias not in aliases:
             h.fail("close: %s não é uma conta do cenário" % alias)
 
+    delete = sc.get("delete") or {}
+    unknown = sorted(set(delete) - {"accounts", "holders"})
+    if unknown:
+        h.fail("delete: %s; o cenário apaga só accounts e holders" % ", ".join(unknown))
+    held = {a["alias"]: a.get("holder") for a in sc.get("accounts") or []}
+    for alias in delete.get("accounts") or []:
+        if held.get(alias) is None:
+            h.fail("delete: %s não é uma conta de titular do cenário" % alias)
+    for key in delete.get("holders") or []:
+        if key not in holders:
+            h.fail("delete: o titular %s não é do cenário" % key)
+        alive = [a for a, k in held.items() if k == key and a not in (delete.get("accounts") or [])]
+        if alive:
+            # Midaz refuses to delete a holder with a live account (CRM-0021).
+            h.fail("delete: o titular %s ainda tem conta não apagada: %s" % (key, ", ".join(sorted(alive))))
+
 
 def adopt_state(lg, state, create):
     """Keep only the CRM state written against this organization and ledger.
@@ -134,7 +154,7 @@ def adopt_state(lg, state, create):
     """
     stale = []
     if state.get("organization", lg.org) != lg.org:
-        stale += ["holders", "holderAccounts", "packages", "closed", "runDate"]
+        stale += ["holders", "holderAccounts", "packages", "closed", "runDate", "deleted"]
     for key in ("holderAccounts", "packages", "closed"):
         if any(v.get("ledger") != lg.ledger for v in (state.get(key) or {}).values()):
             stale.append(key)
@@ -160,6 +180,10 @@ class Crm:
     def lp2(self):
         return "%s/ledgers/%s" % (self.op, self.lg.ledger)
 
+    def deleted(self, kind, key):
+        """The state's record of a deleted account (by alias) or holder (by key), or None."""
+        return ((self.state.get("deleted") or {}).get(kind) or {}).get(key)
+
     def run_date(self, entry):
         entry["runDate"] = today()
         self.state.setdefault("runDate", entry["runDate"])
@@ -175,6 +199,8 @@ class Crm:
     def ensure_holders(self):
         done = self.state.setdefault("holders", {})
         for hd in self.sc.get("holders") or []:
+            if self.deleted("holders", hd["key"]):
+                continue
             ext = self.external_id(hd["key"])
             found = self.midaz.items("%s/holders?external_id=%s" % (self.op, ext))
             if found:
@@ -199,6 +225,15 @@ class Crm:
             entry = (self.state.get("holders") or {}).get(hd["key"]) or {}
             if not entry.get("id"):
                 h.fail("titular %s sem registro; rode setup antes" % hd["key"])
+            if self.deleted("holders", hd["key"]):
+                # Soft-deleted: the plain read answers 404, the one that includes the
+                # deleted still answers it, with deletedAt.
+                status, holder = self.midaz.call("GET", "%s/holders/%s?include_deleted=true" % (self.op, entry["id"]),
+                                                 ok=(200, 404))
+                if status != 200 or not holder.get("deletedAt"):
+                    h.fail("titular %s: o setup o apagou, e o Midaz responde %d %s"
+                           % (hd["key"], status, (holder or {}).get("deletedAt")))
+                continue
             status, holder = self.midaz.call("GET", "%s/holders/%s" % (self.op, entry["id"]), ok=(200, 404))
             if status != 200:
                 h.fail("titular %s (%s) não existe neste Midaz; rode setup antes" % (hd["key"], entry["id"]))
@@ -220,6 +255,8 @@ class Crm:
         done = self.state.setdefault("holderAccounts", {})
         holders = self.state.get("holders") or {}
         for a in self.holder_accounts():
+            if self.deleted("accounts", a["alias"]):
+                continue
             holder = holders[a["holder"]]["id"]
             account = self.lg.account(a["alias"])
             if account is None:
@@ -246,6 +283,12 @@ class Crm:
         """Each holder account answers its holder, and its instrument the scenario's parties."""
         for a in self.holder_accounts():
             entry = (self.state.get("holderAccounts") or {}).get(a["alias"]) or {}
+            if self.deleted("accounts", a["alias"]):
+                # The listing no longer answers it, and its instrument went with it.
+                status, _ = self.midaz.call("GET", "%s/accounts/%s" % (self.lg.lp, entry.get("id")), ok=(200, 404))
+                if status != 404:
+                    h.fail("a conta %s: o setup a apagou, e o Midaz ainda a responde (%d)" % (a["alias"], status))
+                continue
             account = self.lg.account(a["alias"])
             if account is None or account.get("id") != entry.get("id"):
                 h.fail("a conta %s não é a que o setup registrou; rode setup antes" % a["alias"])
@@ -417,6 +460,39 @@ class Crm:
             h.time.sleep(delay)
         h.fail("a conta %s não responde closedAt depois do close" % alias)
 
+    # -- deletes ---------------------------------------------------------------------
+
+    def delete_entries(self):
+        """Soft-delete, through the API, the accounts and then the holders `delete` names."""
+        delete = self.sc.get("delete") or {}
+        done = self.state.setdefault("deleted", {})
+        for alias in delete.get("accounts") or []:
+            if self.deleted("accounts", alias):
+                continue
+            entry = (self.state.get("holderAccounts") or {}).get(alias) or {}
+            if not entry.get("id"):
+                h.fail("delete: a conta %s não foi aberta pelo setup" % alias)
+            # Balances first: Midaz refuses (0124) to delete an account with funds.
+            self.midaz.call("DELETE", "%s/accounts/%s" % (self.lg.lp, entry["id"]), ok=(200, 204, 404))
+            record = {"id": entry["id"]}
+            self.run_date(record)
+            done.setdefault("accounts", {})[alias] = record
+            self.lg.accounts.pop(alias, None)
+            h.save_state(self.state)
+            print("apagada      conta %s (%s)" % (alias, entry["id"]))
+        for key in delete.get("holders") or []:
+            if self.deleted("holders", key):
+                continue
+            entry = (self.state.get("holders") or {}).get(key) or {}
+            if not entry.get("id"):
+                h.fail("delete: o titular %s não foi criado pelo setup" % key)
+            self.midaz.call("DELETE", "%s/holders/%s" % (self.op, entry["id"]), ok=(200, 204, 404))
+            record = {"id": entry["id"]}
+            self.run_date(record)
+            done.setdefault("holders", {})[key] = record
+            h.save_state(self.state)
+            print("apagado      titular %s (%s)" % (key, entry["id"]))
+
     def missing(self):
         """What setup recorded but Midaz does not answer, beyond the transactions."""
         out = []
@@ -432,6 +508,12 @@ class Crm:
         for alias in self.sc.get("close") or []:
             if not (self.state.get("closed") or {}).get(alias):
                 out.append("encerramento " + alias)
+        for alias in (self.sc.get("delete") or {}).get("accounts") or []:
+            if not self.deleted("accounts", alias):
+                out.append("apagamento da conta " + alias)
+        for key in (self.sc.get("delete") or {}).get("holders") or []:
+            if not self.deleted("holders", key):
+                out.append("apagamento do titular " + key)
         return out
 
 
@@ -450,6 +532,8 @@ def setup(lg):
     crm.ensure_packages()
     crm.post_transactions()
     crm.close_accounts()
+    crm.delete_entries()
+    crm.check_holders()
     crm.check_holder_accounts()
     h.save_state(lg.state)
 

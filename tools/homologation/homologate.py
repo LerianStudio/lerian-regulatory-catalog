@@ -251,8 +251,10 @@ class Ledger:
         return self.accounts[alias]
 
     def ensure_accounts(self):
+        # An account the scenario deleted (efinanceira_mov, `delete`) is never created again.
+        gone = ((self.state.get("deleted") or {}).get("accounts") or {})
         for a in self.sc["accounts"]:
-            if self.account(a["alias"]) is None:
+            if a["alias"] not in gone and self.account(a["alias"]) is None:
                 _, created = self.midaz.call("POST", self.lp + "/accounts", {
                     "name": a["name"], "assetCode": "BRL", "type": a["type"], "alias": a["alias"]})
                 self.accounts[a["alias"]] = created
