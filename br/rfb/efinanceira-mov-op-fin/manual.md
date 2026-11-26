@@ -51,6 +51,13 @@ Os meses são cortados no dia civil de `America/Sao_Paulo`: uma operação às 2
 dia do mês, no horário de Brasília, é daquele mês, mesmo que em UTC já seja o mês seguinte.
 A data de encerramento da conta segue o mesmo fuso.
 
+**Requisito da implantação:** o Reporter tem de rodar com `REPORT_TIMEZONE=America/Sao_Paulo`
+(o padrão). É essa variável, e não o fuso declarado no contrato, que decide quando o mês
+fechou, onde começa e termina o mês que as leituras filtram e o mês de cada operação; o
+fuso do contrato só converte um instante num dia na data de encerramento. Com outro fuso,
+as operações perto da meia-noite caem no mês errado e a data de encerramento pode cair
+fora do mês informado (MS1107). O contrato não confere a variável.
+
 ## Quem é declarado
 
 A IN RFB 1571/2015, na redação da IN RFB 2278/2025, manda declarar a conta cujo titular
@@ -138,8 +145,8 @@ ele é pessoa ligada.
 ## Quais contas entram
 
 O mapeamento de referência lê só **contas de cliente**: com titular (`account.holder_id`),
-em BRL, não apagadas, existentes no mês, abertas no fim dele ou encerradas dentro dele. A
-conta encerrada num mês anterior não volta. A conta interna e a `@external` não têm
+em BRL, existentes no mês, abertas no fim dele ou encerradas dentro dele. A conta
+encerrada ou apagada num mês anterior não volta. A conta interna e a `@external` não têm
 titular e não entram.
 
 Existia no mês a conta criada no Midaz até o fim dele, ou criada depois com movimento
@@ -167,6 +174,17 @@ número ou sem a data de abertura, recusa a entrega daquele declarado, nomeando 
 que falta. O Reporter confia na origem do dado e não o inventa: a data de criação da conta
 no Midaz não substitui a data de abertura. Complete o instrumento e gere o mês de novo.
 
+**O que foi apagado no Midaz depois do mês continua nele.** Uma nova geração de um mês
+passado (uma retificação, por exemplo) vê as contas, os cadastros e os instrumentos que
+existiam naquele mês, mesmo que tenham sido apagados depois, e o limite do semestre soma
+as contas apagadas. O Midaz só apaga uma conta sem saldo, apaga junto o instrumento dela e
+só apaga o cadastro de quem não tem mais conta nem instrumento; o movimento de antes
+continua no razão. Três coisas não voltam: o cadastro e o instrumento apagados de vez
+(`hardDelete`) e a parte relacionada removida do instrumento (o Midaz a tira da lista).
+A conta apagada sem ter sido encerrada não vai como encerrada no mês em que foi apagada:
+encerre a conta antes de apagá-la. Dois cadastros com o mesmo documento, um apagado e um
+vivo, são um declarado, e o endereço sai de um deles.
+
 ## Os totais do mês
 
 Por conta, o mapeamento soma as operações do mês civil (`operation.created_at`, em
@@ -183,7 +201,8 @@ tirada do cheque especial (`OVERDRAFT`) entra nos totais.
 Ficam fora:
 
 - `ON_HOLD`, `RELEASE`, `BLOCK` e `UNBLOCK`, que movem valor entre os saldos da mesma conta;
-- a transação cancelada (`CANCELED`), a pendente (`PENDING`) e a anotação (`NOTED`, sem
+- toda transação que não está `APPROVED`, a única situação que o Midaz dá como de dinheiro
+  movido: a cancelada (`CANCELED`), a pendente (`PENDING`) e a anotação (`NOTED`, sem
   efeito no saldo);
 - o **estorno e o lançamento que ele estornou, os dois**.
 
@@ -210,6 +229,19 @@ titular da conta.
 - Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
 - Um lado com contas de titulares diferentes, ou com uma conta sem titular (`@external`,
   contas internas), nunca é.
+- **A tarifa não conta como outro lado.** No Midaz a tarifa é perna da mesma transação, e a
+  conta de tarifas não tem titular. O mapeamento tira do outro lado as pernas que o motor
+  de tarifas do Midaz criou (marcadas `feeLeg` na metadata da operação, lida da fonte
+  `midaz_transaction_metadata`) e as de dívida de tarifa (`FEE_SETTLEMENT`,
+  `FEE_REFUND`): a transferência entre contas do mesmo titular com tarifa conta dos dois
+  lados. O débito da tarifa entra no total do pagador e fica fora da mesma titularidade.
+  Na tarifa **descontada** do valor transferido, o débito do pagador é um só e inclui a
+  tarifa: ele entra inteiro na mesma titularidade do pagador, e o recebedor conta o que
+  recebeu.
+- **O documento é casado como o CRM o guarda.** O Midaz não tira a máscara do CPF ou do
+  CNPJ: `123.456.789-01` num cadastro e `12345678901` em outro não casam, aqui e no
+  casamento das pessoas ligadas. Grave o documento do mesmo jeito em todo o CRM, só os
+  dígitos (ver "O que o cadastro no Midaz precisa ter").
 
 A transferência para conta do mesmo titular em **outra instituição** não entra. O Anexo III
 admite identificá-la pela declaração do cliente, e o Midaz não registra essa declaração.
@@ -233,13 +265,21 @@ uma conta sem saldo, esse valor costuma ser 0,00.
 
 O valor pode divergir do que o Anexo pede quando há lançamento num dia não útil do fim do
 mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, ou entre o
-último dia útil antes do encerramento e ele). Essa é uma interpretação da Lerian: o saldo do
-fim do mês é o mesmo que o limite usa, e o calendário de dias úteis fica fora do cálculo.
+último dia útil antes do encerramento e ele). Essa é uma interpretação da Lerian: o saldo é o do
+fim do mês, o mesmo instante que o limite usa, e o calendário de dias úteis fica fora do
+cálculo.
 
-**O saldo do limite e o saldo informado** saem do mesmo método, com uma diferença: o limite
-deixa fora o estorno e o que ele estornou. Quando os dois caem no mesmo mês, o efeito
-deles no saldo se anula e os dois números batem. Quando o original é de um mês e o estorno
-de outro, o saldo informado do mês do original o inclui, e o saldo do limite não.
+**O saldo do limite e o saldo informado** são do mesmo instante, mas não são o mesmo
+número:
+
+- o do limite soma só os tipos dos totais (`DEBIT`, `CREDIT`, `OVERDRAFT`,
+  `FEE_SETTLEMENT`, `FEE_REFUND`) e deixa fora o estorno e o que ele estornou;
+- o informado soma toda operação que mexeu no saldo, também `ON_HOLD`, `RELEASE`, `BLOCK` e
+  `UNBLOCK`, e os estornos.
+
+Eles divergem quando há retenção ou bloqueio aberto no fim do mês, e quando o original é
+de um mês e o estorno de outro (o saldo informado do mês do original o inclui; o do limite,
+não).
 
 ## O que você preenche no mapeamento
 
@@ -278,10 +318,12 @@ virtual tem de trazer um dos dois (MS1222). O Midaz não guarda nenhum, e o mape
 referência não os preenche: aponte em `contaTitular` e `contaVinculado` o campo em que a sua
 instituição os guarda.
 
-**As contas de cliente sem titular.** O aviso lê as contas sem titular dos tipos que a sua
-instituição usa para conta de cliente no Midaz. O exemplo lista os tipos da homologação
-(`deposit`, `conta_pre_paga`, `passivo`); troque pelos seus, nas duas leituras
-(`contasSemTitular` e `contasSemTitularCriadasAteOMes`).
+**As contas de cliente sem titular — escolha sua.** O aviso lê as contas sem titular dos
+tipos de conta (o `key_value` do tipo de conta no Midaz) que a sua instituição usa para
+conta de cliente. Os tipos do exemplo são os da homologação (`deposit`, `conta_pre_paga`,
+`passivo`), não um padrão: troque-os pelos seus na leitura `contasSemTitular`, a única que
+os lista. O aviso usa o corte da conta do titular: avisa a conta encerrada dentro do mês e
+deixa de fora a encerrada ou apagada antes dele.
 
 **O número e o bairro do endereço.** O Midaz guarda o logradouro com o número numa linha e
 não tem bairro. Se a sua instituição os guarda à parte (em `metadata`, por exemplo), aponte
@@ -293,7 +335,10 @@ não tem bairro. Se a sua instituição os guarda à parte (em `metadata`, por e
 
 Para o declarado (o cadastro de titular no CRM):
 
-- `document`: o CPF (11 dígitos) ou o CNPJ (14 posições);
+- `document`: o CPF (11 dígitos) ou o CNPJ (14 posições), **só os dígitos** (e as letras do
+  CNPJ alfanumérico), do mesmo jeito no cadastro e nas partes relacionadas dos
+  instrumentos: o Midaz guarda o documento como recebe, e um com máscara não casa com o
+  mesmo sem ela;
 - `type`: `NATURAL_PERSON` (CPF) ou `LEGAL_PERSON` (CNPJ);
 - `name`: até 100 posições;
 - o endereço principal (`addresses.primary`): `line_1` (logradouro e número, até 100
@@ -392,7 +437,9 @@ pasta `schema/` explica como validar antes e depois da assinatura.
 
 O mapeamento de referência lê o Midaz v4.6.0 (e também o v4.4.3: nenhuma coluna nova é
 usada): o CRM (`plugin_crm`, os cadastros de titular e os instrumentos), as contas e os
-ledgers (`midaz_onboarding`) e as operações com as transações (`midaz_transaction`).
+ledgers (`midaz_onboarding`), as operações com as transações (`midaz_transaction`) e a
+metadata das operações, para a marca de tarifa (`midaz_transaction_metadata`, o Mongo
+da metadata do ledger).
 
 | No arquivo | De onde vem |
 |---|---|
@@ -480,6 +527,10 @@ de conta em moeda estrangeira (MS1154).
   tabelas da Receita chega com uma nova versão do documento.
 - **Mesma titularidade com outra instituição**: não entra nos totais (ver "Mesma
   titularidade").
+- **A mesma conta como titular e como pessoa ligada** do mesmo declarado (MS1102): o
+  contrato confere a repetição dentro de cada conjunto de contas, não entre os dois. Só
+  acontece com o mesmo documento gravado com e sem máscara no CRM.
+- **O fuso da implantação** (`REPORT_TIMEZONE`): ver "O mês".
 - **O tipo do instrumento**: o contrato não vê o `regulatory_fields.account_type`. Quem tira
   as contas de investimento é o mapeamento (ver "Quais contas entram"); um mapeamento seu
   que não as tire as declara como conta de depósito.
