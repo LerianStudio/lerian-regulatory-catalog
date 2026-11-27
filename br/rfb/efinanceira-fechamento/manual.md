@@ -94,8 +94,16 @@ que ele entregou para a mesma declarante com o mês dentro do semestre:
    diz que foram contadas as aprovadas porque nenhum resultado foi importado;
 3. nenhuma → `0`.
 
-Uma movimentação excluída, ou recusada pela Receita, não conta. Conta-se **entregas, não
-meses**: o original e a retificação de um mês contam duas, e cada declarado de uma
+Uma movimentação excluída, ou recusada pela Receita, não conta, e nem as que ela
+encerrou: excluída uma retificação, o original e as retificações anteriores daquele
+declarado no mês ficam "retificados" na Receita, sem nada ativo, e deixam de contar sem
+marca. O mesmo vale para o cadastro do declarante mais novo, lido para as contas CRS e
+FATCA: um cadastro cuja cadeia terminou numa exclusão não é lido.
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
+
+Conta-se **entregas, não meses**: o original e a retificação de um mês contam duas, e cada declarado de uma
 geração do mês conta uma. A Receita também pede todos os meses com movimento no período
 (MS1105); o leiaute 1.5.0 do fechamento não tem lista de meses, e para ele a regra se
 resume a este indicador.

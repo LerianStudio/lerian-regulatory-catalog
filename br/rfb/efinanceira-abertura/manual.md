@@ -133,13 +133,21 @@ semestre já fechado, **retifique** a abertura: o semestre volta a "em andamento
 os movimentos novos ou as retificações deles e retifique o fechamento (Manual de
 Orientação do Usuário v2.1.2, p.23-24; ver o manual do fechamento).
 
+**A marca encerra a cadeia do semestre.** A Receita só exclui a abertura ativa, que é a
+última aceita. Excluída uma retificação, a original e as retificações anteriores ficam
+"retificadas" na Receita, e nada fica ativo no semestre. O Reporter lê do mesmo jeito: só a
+abertura excluída leva a marca, e as anteriores deixam de contar sem marca. A nova
+abertura original do semestre é aceita (nem `409 RPT-0197` nem `409 RPT-0203`).
+
 **A marca à mão.** Uma exclusão enviada por outra ferramenta, ou digitada sem partir da
 abertura, o Reporter não liga à abertura. Depois que ela for transmitida e **aceita**
 pela Receita, marque no Reporter como **"excluída na Receita"** o relatório Final da
-abertura excluída **e cada retificação aprovada** dela, e as movimentações do semestre
-enviadas depois dela. Só então gere a nova abertura original do semestre: sem a marca,
-ela é recusada (`409 RPT-0197`), e com uma retificação aprovada sem marca, também
-(`409 RPT-0203`).
+abertura que ela excluiu (a última aceita do semestre; as anteriores não precisam de
+marca), e as movimentações do semestre enviadas depois dela. Depois, gere a nova abertura
+original do semestre.
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
 
 ## O arquivo sai sem assinatura
 
@@ -250,8 +258,8 @@ pendência e não pode ser aprovado nem baixado.
   dele; um id já enviado por outra ferramenta, só a Receita vê.
 - **Hífen duplo** (`--`) num campo de texto: a Receita recusa (MS1124, "caracteres especiais restritos", do Manual de
   Orientação do Usuário da e-Financeira v1.2, §6.2).
-- **Abertura excluída fora do Reporter**: você marca os relatórios como "excluída na
-  Receita" antes de abrir o semestre de novo. Excluída pelo Reporter, a abertura é
+- **Abertura excluída fora do Reporter**: você marca como "excluída na Receita" a
+  abertura que a exclusão citou (a última aceita) antes de abrir o semestre de novo. Excluída pelo Reporter, a abertura é
   marcada sozinha; os eventos de movimento excluídos junto, não.
 - **Assinatura e transmissão**: da etapa que envia o arquivo.
 

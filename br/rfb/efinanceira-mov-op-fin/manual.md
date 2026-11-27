@@ -416,8 +416,15 @@ novo, ligado ao anterior pelo recibo.
 Um evento de movimento enviado indevidamente se exclui pela Exclusão de Evento
 (`br.rfb.efinanceira-exclusao`), gerada **a partir da entrega aceita** daquele declarado: o
 Reporter preenche o recibo. Aceita a exclusão, a entrega é marcada "excluída na Receita" e
-o mês daquele declarado volta a aceitar um original. A Receita só exclui o movimento com a
-e-Financeira do período em andamento (MS1082). O manual da exclusão explica o resto.
+o mês daquele declarado volta a aceitar um original. Se a entrega excluída era uma
+retificação, o original e as retificações anteriores daquele declarado no mês deixam de
+contar sem marca. Eles não impedem o original novo (a geração do mês não pula mais o
+declarado com `RPT-0197`), e o fechamento não os conta no indicador de movimento do
+semestre. A Receita só exclui o movimento com a e-Financeira do período em andamento
+(MS1082). O manual da exclusão explica o resto.
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
 
 **Não mande a retificação e a exclusão do mesmo evento no mesmo lote** (Manual de
 Orientação do Usuário v2.1.2, p.62). Montar os lotes é da etapa que transmite.

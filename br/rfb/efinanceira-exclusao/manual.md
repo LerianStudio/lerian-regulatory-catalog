@@ -92,22 +92,27 @@ Importar o mesmo resultado de novo não muda nada.
 **"excluída na Receita"** a entrega que ela exclui: a de que foi gerada ou, com o recibo
 digitado, a única entrega Final aceita com aquele recibo, da mesma instituição, de um
 cadastro ou de uma movimentação. Se não há nenhuma, ou há mais de uma, nada é marcado, e a
-importação diz por quê. A marca registra quem importou e qual exclusão a causou. Um
-relatório marcado sai da regra de um original, e o Reporter volta a aceitar um original
-novo do mesmo período.
+importação diz por quê. A marca registra quem importou e qual exclusão a causou.
 
-Só a entrega nomeada é marcada. Excluída uma **retificação**, o original e as retificações
-anteriores dela ficam como estavam: se a Receita também os tirou, marque-os à mão antes
-de gerar um original novo (sem a marca, ele é recusado com `409 RPT-0197`, ou
-`409 RPT-0203` se ficar uma retificação aprovada sem marca).
+**A marca encerra a cadeia do período.** A Receita só exclui o evento ativo, que é a
+última entrega aceita do período. Excluída uma **retificação**, o original e as
+retificações anteriores dela ficam "retificados" na Receita: nada fica ativo para aquele
+período, e a informação conta como não enviada. O Reporter lê o período do mesmo jeito.
+Só a entrega excluída leva a marca; as anteriores não são marcadas, mas deixam de contar.
+Elas não impedem um original novo (nem `409 RPT-0197` nem `409 RPT-0203`), não contam como
+entrega nos indicadores derivados das entregas, e o prazo do período volta a pedir a
+entrega. O original novo começa uma cadeia nova.
 
 **À mão.** Uma exclusão enviada por outra ferramenta, ou de um evento cujo resultado não
 foi importado, o Reporter não liga a uma entrega dele. Depois que ela for transmitida e
 **aceita** pela Receita, marque no Reporter como **"excluída na Receita"** o relatório
-Final do evento excluído **e cada retificação aprovada** dele — você escolhe os
-relatórios.
+Final da entrega que ela excluiu: a última aceita do período, a que estava ativa. As
+anteriores não precisam de marca.
 
-Só então gere o evento de novo, **como original**. Uma retificação é recusada pela
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
+
+Depois, gere o evento de novo, **como original**. Uma retificação é recusada pela
 Receita: o recibo do evento excluído não está mais ativo, e é dele que a retificação
 dependeria.
 

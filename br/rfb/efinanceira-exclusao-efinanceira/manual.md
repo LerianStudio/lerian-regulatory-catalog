@@ -101,19 +101,25 @@ essa cascata, porque não sabe quais eventos ela alcançou (os enviados por outr
 ferramenta, a ordem em que chegaram à Receita). Marque você como "excluída na Receita" a
 entrega de cada declarado em cada mês do semestre enviada depois da abertura.
 
-Excluída uma **retificação** da abertura, a original e as retificações anteriores ficam
-como estavam: se a Receita também as tirou, marque-as à mão.
+**A marca encerra a cadeia da abertura no semestre.** A Receita só exclui a abertura
+ativa, que é a última aceita do semestre. Excluída uma **retificação** da abertura, a
+original e as retificações anteriores ficam "retificadas" na Receita, e nada fica ativo
+no semestre. O Reporter lê do mesmo jeito: só a abertura excluída leva a marca, e as
+anteriores deixam de contar. Elas não impedem a abertura nova (nem `409 RPT-0197` nem
+`409 RPT-0203`), e o prazo do semestre volta a pedir a abertura.
 
 **À mão.** Uma exclusão enviada por outra ferramenta, ou de uma abertura cujo resultado
 não foi importado, o Reporter não liga a uma entrega dele. Depois que ela for transmitida
 e **aceita** pela Receita, marque no Reporter como **"excluída na Receita"** o relatório
-Final da abertura excluída **e cada retificação aprovada** dela, e as movimentações
-enviadas depois dela.
+Final da abertura que ela excluiu (a última aceita do semestre; as anteriores não
+precisam de marca) e as movimentações enviadas depois dela.
 
-Só então gere a abertura de novo, **como original**: sem a marca, ela é recusada
-(`409 RPT-0197`), e com uma retificação aprovada sem marca, também (`409 RPT-0203`). Uma
-retificação é recusada pela Receita: o recibo da abertura excluída não está mais ativo, e
-é dele que a retificação dependeria.
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
+
+Depois, gere a abertura de novo, **como original**. Uma retificação é recusada pela
+Receita: o recibo da abertura excluída não está mais ativo, e é dele que a retificação
+dependeria.
 
 ## O arquivo sai sem assinatura
 
@@ -166,9 +172,9 @@ ser aprovado nem baixado.
   Orientação do Usuário da e-Financeira v1.2, §6.2).
 - **Retificação e exclusão do mesmo evento no mesmo lote** (Manual de Orientação do
   Usuário v2.1.2, p.62): montar os lotes é da etapa que transmite.
-- **Exclusões enviadas por outra ferramenta**: o Reporter não as vê; você marca os
-  relatórios Finais excluídos e cada retificação aprovada deles como "excluída na
-  Receita".
+- **Exclusões enviadas por outra ferramenta**: o Reporter não as vê; você marca como
+  "excluída na Receita" o relatório Final que cada uma excluiu (o último aceito do
+  período). As entregas anteriores do período deixam de contar sem marca.
 - **Assinatura e transmissão**: da etapa que envia o arquivo.
 
 ## Fonte primária

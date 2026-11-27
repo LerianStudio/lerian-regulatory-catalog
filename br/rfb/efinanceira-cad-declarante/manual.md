@@ -80,9 +80,15 @@ importado não tem exclusão (`409 RPT-0272`). Com uma exclusão dele aprovada e
 recusada, a retificação que tomaria o recibo é recusada (`409 RPT-0277`). Quando o
 **aceite** da exclusão é importado, o cadastro é marcado como **"excluída na Receita"**
 sozinho, e um novo original da instituição volta a ser aceito. Excluída uma retificação,
-só ela é marcada: o original e as retificações anteriores, marque-os você se a Receita
-também os tirou. Uma exclusão enviada por outra ferramenta, você marca à mão. O Reporter
-não confere se outros eventos já foram enviados: a Receita recusa a exclusão (MS1081).
+só ela é marcada, mas a marca encerra a cadeia: o original e as retificações anteriores
+ficam "retificados" na Receita e deixam de contar no Reporter, sem marca. Eles não impedem
+o original novo, e o fechamento não lê mais deles os indicadores de CRS e FATCA. Uma
+exclusão enviada por outra ferramenta, você marca à mão, só no cadastro que ela excluiu
+(o último aceito). O Reporter não confere se outros eventos já foram enviados: a Receita
+recusa a exclusão (MS1081).
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
 
 ## O arquivo sai sem assinatura
 
