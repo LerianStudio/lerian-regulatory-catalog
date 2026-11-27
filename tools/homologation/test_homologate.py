@@ -1397,11 +1397,11 @@ class MovOpFinReporter(unittest.TestCase):
 
     def test_a_skipped_key_mismatch_fails(self):
         self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"},
-                         "skipped": [{"splitKey": ["2", "99999999000199"], "code": "RPT-0270"}]}
-        doc = self.generation(skipped=[{"key": "2|88888888000188", "code": "RPT-0270"}])
+                         "skipped": [{"splitKey": ["2", "99999999000199"], "code": "RPT-0275"}]}
+        doc = self.generation(skipped=[{"key": "2|88888888000188", "code": "RPT-0275"}])
         self.assertEqual(self.entry(doc), 1)
-        self.assertIn("a chave 2|88888888000188 devia ser pulada com RPT-0270", self.stdout)
-        self.assertIn("a chave 2|99999999000199 foi pulada com RPT-0270, e o gabarito não a pula", self.stdout)
+        self.assertIn("a chave 2|88888888000188 devia ser pulada com RPT-0275", self.stdout)
+        self.assertIn("a chave 2|99999999000199 foi pulada com RPT-0275, e o gabarito não a pula", self.stdout)
 
     def test_warnings_are_judged_by_id_count_and_values(self):
         self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"},
@@ -1414,8 +1414,8 @@ class MovOpFinReporter(unittest.TestCase):
 
     def test_a_refused_generation_is_asked_on_the_generations_route(self):
         rep = mock.Mock()
-        rep.call.return_value = (400, {"code": "RPT-0259", "detail": "only does not fit the grain"})
-        doc = self.generation(only=["1|1", "1|1"], refused={"status": 400, "code": "RPT-0259"})
+        rep.call.return_value = (400, {"code": "RPT-0264", "detail": "only does not fit the grain"})
+        doc = self.generation(only=["1|1", "1|1"], refused={"status": 400, "code": "RPT-0264"})
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             failures = efinanceira_mov.run_entry(rep, self.lg, self.args, doc, "inst-1", self.run_state)

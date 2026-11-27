@@ -36,7 +36,7 @@ retificado — o do **último** evento aceito. Você pode:
 
 - **deixá-lo em branco**: o Reporter toma o recibo do último cadastro aceito, o do
   resultado importado (ver "Resultado da Receita"), e registra no relatório de onde o
-  tirou. Sem um recibo para tomar, a geração é recusada (`409 RPT-0270`), dizendo por
+  tirou. Sem um recibo para tomar, a geração é recusada (`409 RPT-0275`), dizendo por
   quê: nada aceito, o resultado do último ainda não importado, ou o último excluído;
 - **digitá-lo**, quando o cadastro foi enviado por outra ferramenta ou o resultado não foi
   importado. O formato é conferido na hora
@@ -76,8 +76,8 @@ não se exclui; ele se corrige pela **retificação**.
 
 A exclusão é a **Exclusão de Evento** (`br.rfb.efinanceira-exclusao` 1.1), gerada **a
 partir do cadastro aceito**: o Reporter preenche o recibo dele, e um cadastro sem aceite
-importado não tem exclusão (`409 RPT-0272`). Com uma exclusão dele aprovada e não
-recusada, a retificação que tomaria o recibo é recusada (`409 RPT-0277`). Quando o
+importado não tem exclusão (`409 RPT-0277`). Com uma exclusão dele aprovada e não
+recusada, a retificação que tomaria o recibo é recusada (`409 RPT-0282`). Quando o
 **aceite** da exclusão é importado, o cadastro é marcado como **"excluída na Receita"**
 sozinho, e um novo original da instituição volta a ser aceito. Excluída uma retificação,
 só ela é marcada, mas a marca encerra a cadeia: o original e as retificações anteriores

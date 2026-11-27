@@ -67,7 +67,7 @@ parameters:
   # O recibo de entrega da abertura a excluir, da e-Financeira ou de Repasse (A II
   # p.61, campo 10). Gerada a partir de uma abertura aceita (filing.excludes), o
   # Reporter o preenche com o recibo importado dela, e o pedido não o traz
-  # (RPT-0275). Gerada à parte, a pessoa o digita: uma abertura enviada por outra
+  # (RPT-0280). Gerada à parte, a pessoa o digita: uma abertura enviada por outra
   # ferramenta, ou cujo resultado não foi importado. O formato é o do XSD (15 a 49
   # posições, que o próprio padrão garante); que seja de uma abertura ativa desta
   # declarante, só a Receita confere.
@@ -86,7 +86,7 @@ parameters:
 # `remittance`: uma exclusão não se retifica (o leiaute não tem indRetificacao nem
 # nrRecibo), então não há regra de original e substituição. Um recibo tem uma
 # exclusão por vez: com uma exclusão dele aprovada e não recusada pela Receita,
-# aprovar outra é recusado (RPT-0277), e, gerada a partir da abertura, também gerar
+# aprovar outra é recusado (RPT-0282), e, gerada a partir da abertura, também gerar
 # outra.
 #
 # `eventId` — o id do evento é ID + o número gerado no declarante; o resultado da
@@ -185,7 +185,7 @@ knownGaps:
       Quando o aceite da exclusão é importado, o Reporter marca como "excluída na Receita" a abertura que ela nomeia: a de que foi gerada ou, com o recibo digitado, a única abertura Final aceita com aquele recibo, da mesma instituição; nenhuma ou mais de uma, não marca nada e diz por quê. Só essa abertura leva a marca, mas a marca encerra a cadeia do semestre: excluída uma retificação, a original e as retificações anteriores ficam "retificadas" na Receita (nada ativo, MOU v2.1.3 p.21/32/62, Anexo III p.71-72) e deixam de contar no Reporter sem marca, e a abertura original nova do semestre é aceita. Uma exclusão enviada por outra ferramenta, ou de uma abertura cujo resultado não foi importado, o Reporter não liga a uma entrega sua: a pessoa marca só o relatório Final da abertura que ela excluiu (a última aceita do semestre). Comportamento que segue o Manual de Orientação do Usuário da e-Financeira, ainda não homologado frente à Receita; será confirmado com o primeiro cliente.
   - id: exclusao-aprovada-duas-vezes
     description: >-
-      Duas gerações para o mesmo recibo são a mesma entrega, e a mais nova é a que vale enquanto as duas são rascunho. Com uma exclusão do recibo aprovada e não recusada pela Receita, o Reporter recusa aprovar outra (RPT-0277); recusada a primeira, a segunda pode ser aprovada. Uma exclusão da mesma abertura enviada por outra ferramenta o Reporter não vê; transmitida depois da primeira aceita, a Receita a recusa (a abertura já não está ativa, MS1117).
+      Duas gerações para o mesmo recibo são a mesma entrega, e a mais nova é a que vale enquanto as duas são rascunho. Com uma exclusão do recibo aprovada e não recusada pela Receita, o Reporter recusa aprovar outra (RPT-0282); recusada a primeira, a segunda pode ser aprovada. Uma exclusão da mesma abertura enviada por outra ferramenta o Reporter não vê; transmitida depois da primeira aceita, a Receita a recusa (a abertura já não está ativa, MS1117).
   - id: digitos-verificadores
     description: >-
       Os dígitos verificadores do CNPJ da declarante são conferidos pela Receita (REGRA_VALIDA_CNPJ, A II p.62-63, MS1002). O Reporter não os confere, por princípio: ele confia na origem do dado, a fonte (o Midaz) ou quem digita o valor no mapeamento ou corrige o rascunho, e o contrato confere só o formato que o arquivo exige (quatorze posições, letras e dígitos). Um dígito errado passa daqui como foi informado e é recusado pela Receita.

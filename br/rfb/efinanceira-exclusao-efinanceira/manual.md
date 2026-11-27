@@ -32,13 +32,13 @@ o outro documento do catálogo, a Exclusão de Evento (`evtExclusao`).
 
 Gere a exclusão **a partir da abertura aceita**, no relatório da abertura: o Reporter
 preenche o recibo de entrega dela, o do resultado importado (ver "Resultado da Receita"),
-e o pedido não traz o recibo (`400 RPT-0275`). Só uma abertura que a Receita aceitou, e
+e o pedido não traz o recibo (`400 RPT-0280`). Só uma abertura que a Receita aceitou, e
 que é a última do semestre, tem exclusão: uma abertura que não é Final, já marcada como
 excluída, sem aceite importado, ou já retificada por uma retificação aprovada e não
-recusada é recusada (`409 RPT-0272`), dizendo o que falta.
+recusada é recusada (`409 RPT-0277`), dizendo o que falta.
 
 Uma abertura tem **uma exclusão por vez**. Com uma exclusão dela em processamento, ou
-aprovada e não recusada pela Receita, gerar ou aprovar outra é recusado (`409 RPT-0277`),
+aprovada e não recusada pela Receita, gerar ou aprovar outra é recusado (`409 RPT-0282`),
 e a retificação da abertura que tomaria o recibo dela também. Recusada a exclusão, a
 retificação volta a passar; aceita, o recibo da abertura acaba ali.
 
@@ -58,9 +58,9 @@ excluir, e você o digita. Use-a para uma abertura enviada por outra ferramenta 
 resultado não foi importado. O formato é conferido na hora
 (`999999999999999999-99-999-9999-999999999999999999`, de 15 a 49 posições), e um recibo
 fora dele é recusado antes de gerar. A aprovação recusa uma segunda exclusão do mesmo
-recibo enquanto a primeira está aprovada e não recusada (`409 RPT-0277`), e a exclusão do
+recibo enquanto a primeira está aprovada e não recusada (`409 RPT-0282`), e a exclusão do
 recibo de uma abertura do Reporter que já foi retificada, porque ele não é mais o último
-(`409 RPT-0272`).
+(`409 RPT-0277`).
 
 Que o recibo seja de uma abertura ainda **sem fechamento**, em andamento (A II p.60-61,
 campos 9 e 10), e de uma abertura **ativa** **desta** instituição (MS1117), só a Receita

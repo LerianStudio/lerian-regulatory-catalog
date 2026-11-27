@@ -65,7 +65,7 @@ parameters:
   # borda que envia o arquivo; o Reporter conhece o recibo quando o resultado da
   # Receita é importado (pelo id do evento, filing.eventId). Na retificação, a
   # pessoa digita o recibo, ou o deixa em branco e o Reporter toma o da última
-  # entrega aceita (recusa com RPT-0270 quando não há: nada aceito, o resultado
+  # entrega aceita (recusa com RPT-0275 quando não há: nada aceito, o resultado
   # ainda não importado, ou a última excluída). O formato é o do XSD.
   - name: nrRecibo
     type: string

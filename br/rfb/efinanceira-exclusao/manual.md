@@ -30,20 +30,20 @@ corrige pela retificação (ver o manual do fechamento).
 
 Gere a exclusão **a partir da entrega aceita**, no relatório do cadastro ou da
 movimentação: o Reporter preenche o recibo de entrega dela, o do resultado importado (ver
-"Resultado da Receita"), e o pedido não traz o recibo (`400 RPT-0275`). Só uma entrega que
+"Resultado da Receita"), e o pedido não traz o recibo (`400 RPT-0280`). Só uma entrega que
 a Receita aceitou, e que é a última do período, tem exclusão: uma entrega que não é Final,
 já marcada como excluída, sem aceite importado, ou já retificada por uma retificação
-aprovada e não recusada é recusada (`409 RPT-0272`), dizendo o que falta. Uma entrega de um
+aprovada e não recusada é recusada (`409 RPT-0277`), dizendo o que falta. Uma entrega de um
 documento que esta exclusão não exclui, como o fechamento, não tem exclusão
-(`409 RPT-0273`). Na movimentação, cada declarado do mês é uma entrega da geração do mês:
+(`409 RPT-0278`). Na movimentação, cada declarado do mês é uma entrega da geração do mês:
 a exclusão é de um declarado, gerada a partir da entrega dele.
 
 Uma entrega tem **uma exclusão por vez**. Com uma exclusão dela em processamento, ou
-aprovada e não recusada pela Receita, gerar ou aprovar outra é recusado (`409 RPT-0277`),
+aprovada e não recusada pela Receita, gerar ou aprovar outra é recusado (`409 RPT-0282`),
 e a retificação que tomaria o recibo dela também: a Receita seria pedida a retificar um
 recibo que está sendo excluído. Recusada a exclusão, a retificação volta a passar; aceita,
 o recibo da entrega acaba ali, e um período sem recibo para tomar recusa a retificação em
-branco (`409 RPT-0270`).
+branco (`409 RPT-0275`).
 
 **Não mande a retificação e a exclusão do mesmo evento no mesmo lote** (Manual de
 Orientação do Usuário v2.1.2, p.62). Montar os lotes é da etapa que transmite.
@@ -55,9 +55,9 @@ excluir, e você o digita. Use-a para um evento enviado por outra ferramenta ou 
 resultado não foi importado. O formato é conferido na hora
 (`999999999999999999-99-999-9999-999999999999999999`, de 15 a 49 posições), e um recibo
 fora dele é recusado antes de gerar. A aprovação recusa uma segunda exclusão do mesmo
-recibo enquanto a primeira está aprovada e não recusada (`409 RPT-0277`), e a exclusão do
+recibo enquanto a primeira está aprovada e não recusada (`409 RPT-0282`), e a exclusão do
 recibo de uma entrega do Reporter que já foi retificada, porque ele não é mais o último
-(`409 RPT-0272`).
+(`409 RPT-0277`).
 
 O Anexo II só nomeia a regra do recibo (REGRA_VALIDA_NR_RECIBO_EVENTO), sem detalhá-la.
 Pelo campo 10 e pela REGRA_VALIDA_NR_RECIBO (A II p.14), o recibo tem de ser de um evento

@@ -975,7 +975,7 @@ def generation_entry(rep, lg, args, doc, institution, run):
     # An approved original is judged in place in a later run (a second one would
     # skip every key with RPT-0197). So is a replacement marked `once`: a second
     # one would find the first one's children in flight and skip every key with
-    # RPT-0270, so its children and the receipts they took are judged in place.
+    # RPT-0275, so its children and the receipts they took are judged in place.
     reused = None
     if doc.get("approve") and (h.is_event_original(document_id, doc["parameters"]) or doc.get("once")):
         reused = approved_generation(rep, subscription, doc)

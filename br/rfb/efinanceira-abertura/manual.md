@@ -75,7 +75,7 @@ abertura. Você pode:
 - **deixá-lo em branco**: o Reporter toma o recibo da última abertura aceita do
   semestre, a do resultado importado (ver "Resultado da Receita"), e registra no
   relatório de onde o tirou. Sem um recibo para tomar, a geração é recusada
-  (`409 RPT-0270`), dizendo por quê: nada aceito, o resultado da última ainda não
+  (`409 RPT-0275`), dizendo por quê: nada aceito, o resultado da última ainda não
   importado, ou a última excluída;
 - **digitá-lo**, quando a abertura foi enviada por outra ferramenta ou o resultado não
   foi importado. O formato é conferido na hora
@@ -119,9 +119,9 @@ retifica: o recibo dela não está mais ativo, e a Receita recusa a retificaçã
 semestre é aberto de novo **como original**.
 
 **Pelo Reporter.** Gere a exclusão **a partir da abertura aceita**: o Reporter preenche
-o recibo dela, e uma abertura sem aceite importado não tem exclusão (`409 RPT-0272`).
+o recibo dela, e uma abertura sem aceite importado não tem exclusão (`409 RPT-0277`).
 Uma abertura tem uma exclusão por vez: com uma exclusão dela aprovada e não recusada, a
-retificação da abertura é recusada (`409 RPT-0277`). Quando o **aceite** da exclusão é
+retificação da abertura é recusada (`409 RPT-0282`). Quando o **aceite** da exclusão é
 importado, a abertura é marcada como **"excluída na Receita"** sozinha. Os eventos de
 movimento que a Receita exclui junto **não** são marcados: marque-os você (ver abaixo).
 A exclusão gerada a partir da abertura pede a Exclusão da e-Financeira 1.1.

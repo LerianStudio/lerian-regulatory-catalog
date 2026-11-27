@@ -358,9 +358,9 @@
       "documentId": "br.rfb.efinanceira-abertura",
       "label": "retificacao-sem-recibo",
       "parameters": {"semestre": "2026-06", "indRetificacao": "2"},
-      "refused": {"status": 409, "code": "RPT-0270",
+      "refused": {"status": 409, "code": "RPT-0275",
                   "detailContains": ["nrRecibo is left blank", "has no regulator result imported yet"]},
-      "_note": "Retificação sem o recibo do evento retificado (REGRA_OBRIGATORIO_NR_ULTIMO_RECIBO, MS1005): o arquivo sempre leva um recibo. Deixado em branco, o Reporter o preenche com o recibo da cabeça da entrega do semestre (o último aprovado), só quando a Receita a aceitou e o resultado foi importado; sem resultado importado, recusa na hora com 409 RPT-0270. Este cenário não importa resultado. O recibo fora do formato é a recusa 400 RPT-0140 (recibo-fora-do-formato, abaixo)."
+      "_note": "Retificação sem o recibo do evento retificado (REGRA_OBRIGATORIO_NR_ULTIMO_RECIBO, MS1005): o arquivo sempre leva um recibo. Deixado em branco, o Reporter o preenche com o recibo da cabeça da entrega do semestre (o último aprovado), só quando a Receita a aceitou e o resultado foi importado; sem resultado importado, recusa na hora com 409 RPT-0275. Este cenário não importa resultado. O recibo fora do formato é a recusa 400 RPT-0140 (recibo-fora-do-formato, abaixo)."
     },
     {
       "documentId": "br.rfb.efinanceira-abertura",

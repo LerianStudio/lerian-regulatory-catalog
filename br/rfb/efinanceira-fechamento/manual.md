@@ -169,7 +169,7 @@ fechamento. Você pode:
 
 - **deixá-lo em branco**: o Reporter toma o recibo do último fechamento aceito do
   semestre, o do resultado importado, e registra no relatório de onde o tirou. Sem um
-  recibo para tomar, a geração é recusada (`409 RPT-0270`), dizendo por quê: nada
+  recibo para tomar, a geração é recusada (`409 RPT-0275`), dizendo por quê: nada
   aceito, o resultado do último ainda não importado, ou o último excluído;
 - **digitá-lo**, quando o fechamento foi enviado por outra ferramenta ou o resultado não
   foi importado. O formato é conferido na hora

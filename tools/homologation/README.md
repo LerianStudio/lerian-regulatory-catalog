@@ -35,7 +35,7 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `r-efinanceira-movopfin-mesma-titularidade` | **Sintético, declarado como tal** | a mesma titularidade (D4) em abril de 2026, numa organização só dele: transferência entre duas contas do mesmo CPF (nos dois lados), de uma conta para outras duas do mesmo CPF (o lado de várias contas lido perna por perna: conta), entre CPFs diferentes (não conta), o lado misto (uma conta do mesmo CPF e uma de outro: nunca conta para quem está do outro lado), e a TED para outra instituição pela conta de liquidação (só no total) |
 | `s-efinanceira-movopfin-sem-titular` | **Sintético, declarado como tal** | as contas de cliente sem titular (D12) em abril de 2026, numa organização só dele: duas com movimento em abril, fora de toda entrega e nomeadas pelo aviso `conta-sem-titular`; uma criada depois de abril com movimento só em maio (não existia em abril: sem aviso); o caixa, conta interna, sem aviso; e o crédito de uma conta sem titular para um titular, no total e fora da mesma titularidade |
 | `o-efinanceira-movopfin-limites-envelope`, `q-efinanceira-movopfin-vinculados-envelope` | **Sintético, declarado como tal** | o modo envelope do CRM (Midaz com `KMS_VENDOR=hashicorp-vault`): os mesmos dados de O e Q numa organização nova cada (outro CNPJ), com os campos cifrados `tink:v1:` e lidos pelo Reporter com o Vault Transit; o gabarito é o do legado com o CNPJ trocado (de O, só a abertura, janeiro e fevereiro), e os arquivos saem iguais aos do legado (ver "Modo envelope do CRM" abaixo) |
-| `t-efinanceira-resultados` | **Sintético, declarado como tal** | o resultado da Receita (D10) numa organização só dele: março de 2026 com oito declarados aprovado em lote; retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON, aceitando e recusando filhos (recusas com uma e duas ocorrências, um id desconhecido) e aceitando o cadastro, as duas aberturas, o fechamento e as exclusões; os recusados de volta como originais (a recusa libera o período); a exclusão gerada de um filho aceito (evtExclusao 1.1.0), aceita e marcando o filho, e o novo original dele; uma exclusão pendente (`RPT-0277` na segunda); o cadastro excluído pelo evtExclusao e a abertura de 2025-12 pelo evtExclusaoeFinanceira, que marca só a abertura (o fechamento depois dela fica sem marca); uma exclusão digitada com o recibo, que marca o único aceito com ele; a retificação de março em lote sem `nrRecibo`, cada filho com o recibo da última entrega aceita da chave (`RPT-0270` e `RPT-0277` nas que não têm); as recusas da rota de exclusão (`RPT-0272` recusado, sem resultado e já substituído; `RPT-0273` do fechamento; `RPT-0275` recibo digitado); novembro de 2025 depois do fechamento aceito avisa `apos-fechamento` e `sem-abertura` |
+| `t-efinanceira-resultados` | **Sintético, declarado como tal** | o resultado da Receita (D10) numa organização só dele: março de 2026 com oito declarados aprovado em lote; retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON, aceitando e recusando filhos (recusas com uma e duas ocorrências, um id desconhecido) e aceitando o cadastro, as duas aberturas, o fechamento e as exclusões; os recusados de volta como originais (a recusa libera o período); a exclusão gerada de um filho aceito (evtExclusao 1.1.0), aceita e marcando o filho, e o novo original dele; uma exclusão pendente (`RPT-0282` na segunda); o cadastro excluído pelo evtExclusao e a abertura de 2025-12 pelo evtExclusaoeFinanceira, que marca só a abertura (o fechamento depois dela fica sem marca); uma exclusão digitada com o recibo, que marca o único aceito com ele; a retificação de março em lote sem `nrRecibo`, cada filho com o recibo da última entrega aceita da chave (`RPT-0275` e `RPT-0282` nas que não têm); as recusas da rota de exclusão (`RPT-0277` recusado, sem resultado e já substituído; `RPT-0278` do fechamento; `RPT-0280` recibo digitado); novembro de 2025 depois do fechamento aceito avisa `apos-fechamento` e `sem-abertura` |
 | `u-efinanceira-fechamento-derivado` | **Sintético, declarado como tal** | o Fechamento 1.1 com os indicadores derivados (D11) numa organização só dele: a prévia e a geração de 2026-06 com `fechamentoMovOpFin` 1 da movimentação aceita (base `accepted`), de 2025-12 com 1 da aprovada sem resultado (base `approved`, com a nota), de 2025-06 sem movimentação (0); `contasAReportarCRS` 0 do cadastro aceito com CRS 1 e `contasAReportarFATCA` não derivado (FATCA 2), com o `fromReportId` do cadastro; valores informados registrados como trocados (`overridden`) quando diferem do derivado ou onde nada foi derivado, e não quando iguais; a retificação de 2026-06 sem `nrRecibo`, com o recibo do fechamento aceito |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
@@ -277,7 +277,7 @@ execução, com ou sem `--bindings`, cada assinatura volta ao binding que tinha 
   do relatório continua nomeando o id do arquivo. A geração seguinte tem id maior.
 - **`refused`** — recusa na hora: `{"status": 400, "code": "RPT-0140",
   "detailContains": [...]}` para o recibo na original e o recibo fora do formato;
-  `{"status": 409, "code": "RPT-0270"}` para a retificação sem recibo enquanto o
+  `{"status": 409, "code": "RPT-0275"}` para a retificação sem recibo enquanto o
   último aprovado da entrega não tem resultado da Receita importado (com um aceite
   importado, o Reporter preenche o recibo dele e a retificação é gerada; por isso os
   cenários I e M não importam resultado); `{"status": 409, "code": "RPT-0197"}` para a segunda
@@ -390,7 +390,7 @@ resultado ou prévia), um filho só é nomeado de uma geração dividida e entre
 {"documentId": "br.rfb.efinanceira-mov-op-fin", "label": "junho",
  "parameters": {"anoMesCaixa": "2026-06", "indRetificacao": "1"}, "only": ["1|12345678909"],
  "counts": {"kept": 2, "dropped": 1, "skipped": 0},
- "skipped": [{"key": "2|12345678000195", "code": "RPT-0270"}],
+ "skipped": [{"key": "2|12345678000195", "code": "RPT-0275"}],
  "warnings": [{"id": "conta-sem-titular", "count": 2, "values": ["cc-1", "cc-2"]}],
  "children": {"1|12345678909": {"elements": {"...": "..."}}},
  "absent": ["1|98765432100"], "approve": true, "rerun": "skipped"}
@@ -415,7 +415,7 @@ resultado ou prévia), um filho só é nomeado de uma geração dividida e entre
   evento. Com `rerun: "skipped"`, uma geração aprovada (nesta execução ou antes) é
   pedida de novo, e a nova tem de pular TODA chave da aprovada com `RPT-0197`, sem
   criar filho.
-- `refused` pede a recusa na própria rota de gerações (`RPT-0258`, `RPT-0259`, ...).
+- `refused` pede a recusa na própria rota de gerações (`RPT-0263`, `RPT-0264`, ...).
 - **O mês que ainda não fechou.** O contrato declara `closed: true`: uma entrada cujo
   `anoMesCaixa` ainda não terminou em Brasília espera a recusa `400 RPT-0140` dizendo
   `has not closed`, e do primeiro dia do mês seguinte em diante é gerada e julgada como
@@ -483,12 +483,12 @@ aceitação da exclusão é importada (com o recibo excluído) e o relatório ex
 de ficar com `excludedAt` e `excludedByReportId` igual à exclusão. Numa execução
 seguinte, a exclusão aprovada antes (a que marcou o relatório, ou uma `Final` dele que
 a Receita não recusou) é julgada no lugar. `refused` pede a recusa da rota
-(`RPT-0272`, `RPT-0273`, `RPT-0274`, `RPT-0277`, ...).
+(`RPT-0277`, `RPT-0278`, `RPT-0279`, `RPT-0282`, ...).
 
 **Chaves para a segunda execução (cenários T e U).**
 
 - `excludedBy: "<label>"` num original aprovado: a entrada de exclusão listada depois, gerada dele (`of`). Numa execução seguinte, o original a julgar no lugar é o que ela deixou marcado excluído (sem a marca, o que está de pé).
-- `once: true` com `approve`: numa execução seguinte, a entrega aprovada com os mesmos parâmetros (e o mesmo `only`) é julgada no lugar. Numa geração dividida de retificação, outra geração acharia os filhos desta aprovados sem resultado e pularia toda chave com `RPT-0270`; numa exclusão digitada à mão, a segunda seria recusada na aprovação com `RPT-0277`.
+- `once: true` com `approve`: numa execução seguinte, a entrega aprovada com os mesmos parâmetros (e o mesmo `only`) é julgada no lugar. Numa geração dividida de retificação, outra geração acharia os filhos desta aprovados sem resultado e pularia toda chave com `RPT-0275`; numa exclusão digitada à mão, a segunda seria recusada na aprovação com `RPT-0282`.
 - `marks: [{of, child?, by}]` num resultado: depois da importação, o relatório nomeado tem de estar marcado excluído pelo relatório da entrada `by` (a exclusão digitada é casada pelo recibo).
 - `untouched: [{of, child?}]` numa exclusão com `result`: o relatório nomeado NÃO pode ficar marcado (o Reporter marca só o que a exclusão nomeia).
 - `derivedParameters` numa entrada de evento é conferido contra o que o relatório gerado registrou, como na prévia; em ambos, `fromReportOf: "<label>"` vira o `fromReportId` do relatório daquela entrada nesta execução.
@@ -529,12 +529,12 @@ da branch da MovOpFin, com o catálogo montado deste checkout. O que cada peça 
   mesma titularidade; S, as contas sem titular.
 - **Resultados da Receita (T).** Retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e
   JSON; os recusados de volta como originais; a retificação em lote sem `nrRecibo`, cada
-  filho com o recibo da última entrega aceita (`RPT-0270`/`RPT-0277` nas que não têm); um
+  filho com o recibo da última entrega aceita (`RPT-0275`/`RPT-0282` nas que não têm); um
   resultado importado para cada documento da e-Financeira (cadastro, abertura,
   movimentação, fechamento e as duas exclusões).
 - **Exclusões (T).** O evtExclusao gerado do filho aceito (e do cadastro) marca o excluído
   quando a aceitação é importada; o evtExclusaoeFinanceira marca só a abertura; as recusas
-  da rota (`RPT-0272`, `RPT-0273`, `RPT-0275`, `RPT-0277`).
+  da rota (`RPT-0277`, `RPT-0278`, `RPT-0280`, `RPT-0282`).
 - **Parâmetros derivados (U, e N na 1.1.0).** `fechamentoMovOpFin` da movimentação aceita
   (base `accepted`) ou só aprovada (base `approved`, com a nota), `contasAReportarCRS`/
   `FATCA` do cadastro aceito, e o valor informado registrado como trocado (`overridden`)
@@ -624,7 +624,7 @@ docker compose -f docker-compose.yml up -d --no-build ledger
 ```
 
 Com o ledger de volta em `none`, a API do Midaz responde `500`/`0046` para os titulares
-de uma organização envelope; e um worker sem KMS recusa a geração dela com `RPT-0267`
+de uma organização envelope; e um worker sem KMS recusa a geração dela com `RPT-0272`
 (o registro diz envelope e o worker não tem como decifrar) — nunca um arquivo com o
 valor cifrado.
 
@@ -634,7 +634,7 @@ O que o motor recusa num campo cifrado, e a variante Q mostrou contra o Reporter
   salvar o binding (`400 RPT-0143`, "an encrypted field of plugin_crm; a partition
   lists plain values"); o binding de referência parte pelo `_id`;
 - **filtrar pelo valor de um campo cifrado** de uma organização envelope: o filtro
-  `document eq` nos titulares termina a geração em `Failed` com `RPT-0266` (os índices
+  `document eq` nos titulares termina a geração em `Failed` com `RPT-0271` (os índices
   de busca do envelope são PRF da organização, que o Reporter não calcula; no legado
   o mesmo filtro casa pelo hash). `isNull`/`notNull` não pedem valor e passam.
 

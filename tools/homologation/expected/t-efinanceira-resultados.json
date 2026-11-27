@@ -1,5 +1,5 @@
 {
- "_about": "Gabarito ESCRITO À MÃO a partir de scenario/t-efinanceira-resultados.json, dos XSDs dos eventos e dos retornos (lote v1_1_0 e o v1_0_0 derivado) e das regras da Fase 3: um original recusado libera o período; a retificação toma o recibo da última entrega aceita da chave (RPT-0270 sem ela, RPT-0277 com uma exclusão pendente); a exclusão é gerada do relatório aceito, com o recibo dele, e a aceitação importada marca o que ela nomeia, e só isso. Os recibos são os do retorno escrito aqui. Numa execução seguinte, os aprovados são julgados no lugar, toda importação responde duplicate e cada recusa se repete.",
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/t-efinanceira-resultados.json, dos XSDs dos eventos e dos retornos (lote v1_1_0 e o v1_0_0 derivado) e das regras da Fase 3: um original recusado libera o período; a retificação toma o recibo da última entrega aceita da chave (RPT-0275 sem ela, RPT-0282 com uma exclusão pendente); a exclusão é gerada do relatório aceito, com o recibo dele, e a aceitação importada marca o que ela nomeia, e só isso. Os recibos são os do retorno escrito aqui. Numa execução seguinte, os aprovados são julgados no lugar, toda importação responde duplicate e cada recusa se repete.",
  "documents": [
   {
    "documentId": "br.rfb.efinanceira-cad-declarante",
@@ -1064,12 +1064,12 @@
    "child": "1|73140000340",
    "refused": {
     "status": 409,
-    "code": "RPT-0272",
+    "code": "RPT-0277",
     "detailContains": [
      "the regulator refused it"
     ]
    },
-   "_note": "Carla foi recusada: não há recibo a excluir (409 RPT-0272)."
+   "_note": "Carla foi recusada: não há recibo a excluir (409 RPT-0277)."
   },
   {
    "action": "exclusion",
@@ -1079,9 +1079,9 @@
    "subscribe": false,
    "refused": {
     "status": 409,
-    "code": "RPT-0273"
+    "code": "RPT-0278"
    },
-   "_note": "O fechamento aceito não se exclui (MS1083): nenhum documento assinado o lista em filing.excludes, e a rota responde 409 RPT-0273."
+   "_note": "O fechamento aceito não se exclui (MS1083): nenhum documento assinado o lista em filing.excludes, e a rota responde 409 RPT-0278."
   },
   {
    "action": "exclusion",
@@ -1093,12 +1093,12 @@
    },
    "refused": {
     "status": 400,
-    "code": "RPT-0275",
+    "code": "RPT-0280",
     "detailContains": [
      "nrReciboEvento"
     ]
    },
-   "_note": "Na exclusão gerada do relatório o recibo vem dele: digitá-lo é recusado (400 RPT-0275), mesmo igual ao aceito."
+   "_note": "Na exclusão gerada do relatório o recibo vem dele: digitá-lo é recusado (400 RPT-0280), mesmo igual ao aceito."
   },
   {
    "documentId": "br.rfb.efinanceira-mov-op-fin",
@@ -1359,12 +1359,12 @@
    "child": "1|73140000502",
    "refused": {
     "status": 409,
-    "code": "RPT-0272",
+    "code": "RPT-0277",
     "detailContains": [
      "no result of the regulator was imported"
     ]
    },
-   "_note": "O novo original de Elisa está aprovado, sem resultado importado: não há recibo a excluir (409 RPT-0272)."
+   "_note": "O novo original de Elisa está aprovado, sem resultado importado: não há recibo a excluir (409 RPT-0277)."
   },
   {
    "action": "exclusion",
@@ -1527,9 +1527,9 @@
    "child": "1|73140000260",
    "refused": {
     "status": 409,
-    "code": "RPT-0277"
+    "code": "RPT-0282"
    },
-   "_note": "Uma segunda exclusão de Bruno, com a primeira aprovada e não recusada pela Receita: 409 RPT-0277."
+   "_note": "Uma segunda exclusão de Bruno, com a primeira aprovada e não recusada pela Receita: 409 RPT-0282."
   },
   {
    "action": "exclusion",
@@ -1625,7 +1625,7 @@
    },
    "approve": true,
    "once": true,
-   "_note": "A retificação de março em lote, sem nrRecibo: cada filho toma o recibo da última entrega aceita da sua chave — Ana e Davi os do primeiro retorno, Carla e Hugo os dos reenvios. Bruno tem a exclusão aprovada pendente (RPT-0277); Elisa e Gina, o último aprovado sem resultado; Fábio, o último marcado excluído (RPT-0270). Aprovada uma vez (once): numa execução seguinte, a aprovada é a julgada, porque outra acharia os filhos desta em andamento.",
+   "_note": "A retificação de março em lote, sem nrRecibo: cada filho toma o recibo da última entrega aceita da sua chave — Ana e Davi os do primeiro retorno, Carla e Hugo os dos reenvios. Bruno tem a exclusão aprovada pendente (RPT-0282); Elisa e Gina, o último aprovado sem resultado; Fábio, o último marcado excluído (RPT-0275). Aprovada uma vez (once): numa execução seguinte, a aprovada é a julgada, porque outra acharia os filhos desta em andamento.",
    "counts": {
     "kept": 8,
     "dropped": 0,
@@ -1634,19 +1634,19 @@
    "skipped": [
     {
      "key": "1|73140000260",
-     "code": "RPT-0277"
+     "code": "RPT-0282"
     },
     {
      "key": "1|73140000502",
-     "code": "RPT-0270"
+     "code": "RPT-0275"
     },
     {
      "key": "1|73140000693",
-     "code": "RPT-0270"
+     "code": "RPT-0275"
     },
     {
      "key": "1|73140000774",
-     "code": "RPT-0270"
+     "code": "RPT-0275"
     }
    ],
    "warnings": [],
@@ -1963,12 +1963,12 @@
    "child": "1|73140000189",
    "refused": {
     "status": 409,
-    "code": "RPT-0272",
+    "code": "RPT-0277",
     "detailContains": [
      "not the head of its period's chain"
     ]
    },
-   "_note": "O filho aceito de Ana já foi substituído pela retificação aprovada: excluí-lo é recusado (409 RPT-0272)."
+   "_note": "O filho aceito de Ana já foi substituído pela retificação aprovada: excluí-lo é recusado (409 RPT-0277)."
   },
   {
    "documentId": "br.rfb.efinanceira-mov-op-fin",

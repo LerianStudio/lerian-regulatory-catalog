@@ -401,11 +401,11 @@ resultado.
 
 Numa retificação, **deixe o `nrRecibo` em branco**. Cada entrega da geração toma o recibo do
 último evento aceito **do seu declarado** naquele mês, o do resultado importado, e registra
-de onde o tirou. Um recibo digitado numa geração do mês é recusado (`400 RPT-0271`), porque
+de onde o tirou. Um recibo digitado numa geração do mês é recusado (`400 RPT-0276`), porque
 cada declarado retifica o próprio evento.
 
 O declarado sem um recibo para tomar (nada aceito, o resultado do último ainda não
-importado, ou o último excluído) fica fora da geração, com `RPT-0270` e o motivo; os
+importado, ou o último excluído) fica fora da geração, com `RPT-0275` e o motivo; os
 demais são gerados. Para retificar só alguns declarados, peça a geração do mês só para eles.
 
 Cada geração tira um **id de evento novo** para cada entrega: uma retificação é um evento
