@@ -796,13 +796,16 @@ def wait_generation(rep, generation, timeout):
 
 def approved_generation(rep, subscription, doc):
     """The newest generation of the subscription with the entry's parameters (and
-    `only`) whose children are approved: Done, with a Final child and no Draft left."""
+    `only`) whose children are approved: Done, with a Final child and no Draft left.
+    The list leaves out `only`, `skipped` and `warnings`, so each candidate is read
+    whole before it is compared and judged."""
     want_only = sorted(tuple(k.split("|")) for k in doc.get("only") or [])
-    for g in rep.items("/v1/regulatory/subscriptions/%s/generations" % subscription):
-        if g.get("status") != "Done":
+    for listed in rep.items("/v1/regulatory/subscriptions/%s/generations" % subscription):
+        if listed.get("status") != "Done":
             continue
-        if any((g.get("parameters") or {}).get(k) != v for k, v in doc["parameters"].items()):
+        if any((listed.get("parameters") or {}).get(k) != v for k, v in doc["parameters"].items()):
             continue
+        _, g = rep.get("/v1/regulatory/generations/" + listed["id"])
         if sorted(tuple(k) for k in g.get("only") or []) != want_only:
             continue
         base = "/v1/regulatory/generations/%s/reports?limit=1&status=" % g["id"]

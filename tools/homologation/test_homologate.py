@@ -1176,8 +1176,12 @@ class FakeRegulatory:
                                       warnings=self.plan.get("warnings"), dropped=self.plan.get("dropped", 0))
             return 202, {"generation": self.public(self.generations[gid]), "openGaps": []}
         if route.endswith("/generations") and method == "GET":
+            # Like the Reporter's list, the items leave out only, skipped, warnings and
+            # derivedParameters: those are read from GET /v1/regulatory/generations/{id}.
             newest = sorted(self.generations.values(), key=lambda g: g["id"], reverse=True)
-            return 200, {"items": [self.public(g) for g in newest if g["subscriptionId"] == parts[3]]}
+            listed = ("only", "skipped", "warnings", "derivedParameters")
+            return 200, {"items": [{k: v for k, v in self.public(g).items() if k not in listed}
+                                   for g in newest if g["subscriptionId"] == parts[3]]}
         if parts[:3] == ["v1", "regulatory", "generations"]:
             gen = self.generations[parts[3]]
             if len(parts) == 4:
@@ -1356,6 +1360,21 @@ class MovOpFinReporter(unittest.TestCase):
         self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
         self.assertEqual(self.entry(self.generation(parameters=dict(params))), 0, self.stdout)
         self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/sub-fin/generations")), 1)
+
+    def test_an_approved_generation_judged_in_place_keeps_its_warnings(self):
+        warned = [{"id": "conta-sem-titular", "count": 1}]
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final",
+                                warnings=warned)
+        self.assertEqual(self.entry(self.generation(warnings=warned)), 0, self.stdout)
+        self.assertIn("(a aprovada antes)", self.stdout)
+
+    def test_a_newer_narrowed_generation_is_not_taken_for_the_whole_month(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a"}, status="Final",
+                                only=[["1", "11111111111"]])
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertEqual(self.rep.posts("/v1/regulatory/subscriptions/"), [])
+        self.assertIn("2 filho(s)", self.stdout)
 
     def test_a_narrowed_generation_is_not_reused_for_the_whole_month(self):
         self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a"}, status="Final",
