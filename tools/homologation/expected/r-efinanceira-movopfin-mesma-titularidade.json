@@ -116,7 +116,11 @@
     "anoMesCaixa": "2026-04",
     "indRetificacao": "1"
    },
-   "_note": "Rafael (créditos 3.000 + 650 + 350 = 4.000,00 nas três contas: acima). Conta 1 (8400101): créditos 3.000,00 (R1); débitos 500 + 400 + 200 + 100 + 300 = 1.500,00; mesma titularidade nos débitos 500 (R3) + 100 (R7: o lado das contas 2 e 3, as duas do Rafael) = 600,00; R5 (Sofia), R6 (lado misto Rafael + Sofia) e R8 (TED) não. Conta 2 (8400202): créditos 500 + 100 + 50 = 650,00, todos de mesma titularidade (o outro lado de R3, R6 e R7 é só a conta 1); débitos 200 (R4) + 60 (R9) = 260,00, todos de mesma titularidade (o outro lado é só a conta 3). Conta 3 (8400303): créditos 200 + 50 + 100 = 350,00; de mesma titularidade 200 (R4) + 50 (R7) = 250,00 (R9 vem de um lado misto, conta 2 + Sofia: não); débitos 0,00. Sofia (créditos 2.500 + 400 + 100 = 3.000,00: acima): débitos 40,00 (R9); nada de mesma titularidade (os outros lados são do Rafael). Abril: sem vlrUltDia.",
+   "only": [
+    "1|72130601120",
+    "1|72130601200"
+   ],
+   "_note": "Rafael (créditos 3.000 + 650 + 350 = 4.000,00 nas três contas: acima). Conta 1 (8400101): créditos 3.000,00 (R1); débitos 500 + 400 + 200 + 100 + 300 = 1.500,00; mesma titularidade nos débitos 500 (R3) + 100 (R7: o lado das contas 2 e 3, as duas do Rafael) = 600,00; R5 (Sofia), R6 (lado misto Rafael + Sofia) e R8 (TED) não. Conta 2 (8400202): créditos 500 + 100 + 50 = 650,00, todos de mesma titularidade (o outro lado de R3, R6 e R7 é só a conta 1); débitos 200 (R4) + 60 (R9) = 260,00, todos de mesma titularidade (o outro lado é só a conta 3). Conta 3 (8400303): créditos 200 + 50 + 100 = 350,00; de mesma titularidade 200 (R4) + 50 (R7) = 250,00 (R9 vem de um lado misto, conta 2 + Sofia: não); débitos 0,00. Sofia (créditos 2.500 + 400 + 100 = 3.000,00: acima): débitos 40,00 (R9); nada de mesma titularidade (os outros lados são do Rafael). Abril: sem vlrUltDia. Gerado só para Rafael e Sofia (only): Tito tem a geração própria (abril-tito-apagado). Numa organização nova, o setup já lançou e apagou o Tito quando abril é gerado pela primeira vez; sem o only ele entraria nesta original aprovada, e a geração dele cairia em RPT-0197 (já há uma original de abril).",
    "counts": {
     "kept": 2,
     "dropped": 0,
