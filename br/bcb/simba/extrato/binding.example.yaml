@@ -1,7 +1,7 @@
 # Binding do SIMBA EXTRATO — QUEM PREENCHE E O CLIENTE.
 #
 # Exemplo preenchido contra o Midaz (`midaz_onboarding`, `midaz_transaction`), a
-# metadata do Midaz (`midaz_metadata`, o Mongo das colecoes `transaction` e
+# metadata do Midaz (`midaz_transaction_mongodb`, o Mongo das colecoes `transaction` e
 # `operation`) e o CRM do Midaz (`plugin_crm`). As contas do caso saem de
 # `contas_do_caso` e de `contas_cotitular`, as mesmas consultas (mesmo texto) nos
 # bindings de AGENCIAS, CONTAS, TITULARES e ORIGEM-DESTINO.
@@ -35,7 +35,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.simba.extrato
-contractVersion: 1.3.0
+contractVersion: 1.4.0
 
 queries:
 
@@ -239,7 +239,7 @@ queries:
   # correlacao (TED e Pix JD); payment_type, initiation_type e os E2E do Pix lerian.
   - name: metadados_transacao
     description: A metadata de cada transação dos lançamentos do caso.
-    dataSource: midaz_metadata
+    dataSource: midaz_transaction_mongodb
     table: transaction
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: transaction_id}]}
@@ -250,7 +250,7 @@ queries:
   # da operacao que ele criou (colecao `operation`).
   - name: taxas_lancamento
     description: As operações dos lançamentos do caso que são perna de tarifa.
-    dataSource: midaz_metadata
+    dataSource: midaz_transaction_mongodb
     table: operation
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos_dados, column: id}]}

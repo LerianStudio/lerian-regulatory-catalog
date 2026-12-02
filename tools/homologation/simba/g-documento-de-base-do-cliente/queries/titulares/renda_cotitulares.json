@@ -1,0 +1,16 @@
+[
+  {
+    "_id": "h6",
+    "document": "AB12CD34000155",
+    "tipo_pessoa": "2",
+    "natural_person.monthly_gross_income.currency": null,
+    "legal_person.annual_gross_revenue.currency": null
+  },
+  {
+    "_id": "h1",
+    "document": "12345678909",
+    "tipo_pessoa": "1",
+    "natural_person.monthly_gross_income.currency": null,
+    "legal_person.annual_gross_revenue.currency": null
+  }
+]

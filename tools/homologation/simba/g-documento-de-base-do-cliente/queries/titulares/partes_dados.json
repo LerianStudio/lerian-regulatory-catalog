@@ -1,0 +1,38 @@
+[
+  {
+    "account_id": "c1",
+    "related_parties._id": "p1",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555551",
+    "tipo_conta": "1",
+    "vinculo": "C",
+    "related_parties.document": "AB12CD34000155",
+    "related_parties.name": "Holding Parte S.A.",
+    "related_parties.start_date": "2024-08-20",
+    "related_parties.end_date": null
+  },
+  {
+    "account_id": "c1",
+    "related_parties._id": "p2",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555551",
+    "tipo_conta": "1",
+    "vinculo": "P",
+    "related_parties.document": "22233344405",
+    "related_parties.name": "Paulo Procurador",
+    "related_parties.start_date": "2025-09-10",
+    "related_parties.end_date": null
+  },
+  {
+    "account_id": "c2",
+    "related_parties._id": "p3",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555552",
+    "tipo_conta": "1",
+    "vinculo": "C",
+    "related_parties.document": "12345678909",
+    "related_parties.name": "Ana Com RG",
+    "related_parties.start_date": "2024-03-04",
+    "related_parties.end_date": null
+  }
+]

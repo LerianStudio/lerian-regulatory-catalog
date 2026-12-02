@@ -32,7 +32,7 @@ metadata:
   summary: >-
     Origem e destino dos recursos de cada lançamento do EXTRATO: a contraparte pelo plugin
     Pix ou TED da transação, pela outra perna interna, ou a própria instituição na tarifa.
-  version: 1.3.0
+  version: 1.4.0
   status: draft
   output: txt
   timezone: America/Sao_Paulo
@@ -56,8 +56,10 @@ parameters:
     multiple: true
     required: true
     description: >-
-      CPFs e CNPJs da ordem, somente dígitos, sem pontos, traços ou barras: o documento formatado não encontra
-      contas, e o caso sai como resposta vazia para ele, sem erro.
+      CPFs e CNPJs da ordem, sem pontos, traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas,
+      como a Receita o escreve. O documento precisa estar escrito igual no Midaz (no cadastro do titular e nas
+      partes da conta): o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+      dos lados, não encontra contas; o caso sai como resposta vazia para ele, sem erro.
   - name: contas
     type: string
     multiple: true
@@ -87,6 +89,9 @@ filing:
   # tem linha aqui; sem lancamento em nenhuma conta do caso, o arquivo sai vazio (0 byte),
   # sem cabecalho (IN art. 3o, I, :59), e e entregue assim.
   allowEmpty: true
+  # Nome do arquivo entregue: o numero do caso como prefixo, no formato
+  # 999-XXX-999999-99_arquivo.txt (MI 001 - ASSPA/PGR v2.2, item 1.5, b).
+  fileName: "{caso}_ORIGEM_DESTINO.txt"
 
 datasets:
   # A instituicao: contraparte da perna de tarifa e da outra perna interna (campos 5,
