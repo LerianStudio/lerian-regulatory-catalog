@@ -65,15 +65,15 @@
     }
   },
   {
-    "name": "juncao com a base sem normalize",
+    "name": "juncao das partes com a base sem normalize",
     "document": "br/bcb/simba/titulares",
     "file": "binding-edits.json",
-    "old": "        match: {document: cpf}\n        normalize: alphanumeric\n",
-    "new": "        match: {document: cpf}\n",
-    "count": 4,
+    "old": "    join:\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n",
+    "new": "    join:\n      - query: documentos_banco\n        match: {document: cpf}\n",
+    "count": 2,
     "expect": {
       "document": "br/bcb/simba/titulares",
-      "line": 1,
+      "line": 2,
       "field": 10
     }
   },
