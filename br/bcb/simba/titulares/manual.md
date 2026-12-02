@@ -313,13 +313,21 @@ obrigação da instituição.
 - Linha que existe na base e não pareia: 10 e 11 em branco, e esse branco **não** é
   inexistência da informação. Corrigir a base é obrigação da instituição. Acontece com o
   documento guardado como número e com a chave vazia ou só de pontuação.
-- Base com mais linhas que o teto da fonte: não sai em branco, a geração é recusada, e a
-  recusa nomeia a consulta `documentos_banco` e o código RPT-0161. O teto padrão é de 150000
-  linhas por leitura; cada fonte pode ter o seu, em `DATASOURCE_<NOME>_ROW_CEILING`. Para uma
+- Base com mais linhas que o teto da fonte: não sai em branco, a geração é recusada (RPT-0143),
+  e a mensagem nomeia `documentos_banco: RPT-0161`. O teto padrão é de 150000 linhas por
+  leitura; cada fonte pode ter o seu, em `DATASOURCE_<NOME>_ROW_CEILING`, no manager. Para uma
   base maior que o teto, suba o teto da fonte, ou exponha na base uma coluna com a chave já
-  normalizada (apenas algarismos e letras maiúsculas) e filtre `documentos_banco` por ela.
-  Esse filtro compara o texto como está gravado: só acha a pessoa cujo documento no cadastro
-  do Midaz também está sem pontuação e em maiúscula.
+  normalizada (apenas algarismos e letras maiúsculas) e filtre `documentos_banco` por ela, com
+  `in`, pelos documentos que as consultas do caso já leem: a coluna `document` de
+  `contas_do_caso`, `contas_cotitular` e `contraparte_titulares`, e a
+  `related_parties.document` de `partes_documentos` e `partes_documentos_contraparte`.
+  Acrescente `document` ao `select` de `contraparte_titulares`: sem ele, o mapeamento é
+  recusado, porque o filtro lê uma coluna que a consulta não devolve. Não filtre pelo parâmetro
+  `documentos`: ele traz só os investigados, e as outras pessoas do arquivo saem com 10 e 11 em
+  branco, sem aviso. Esse filtro compara o texto como está gravado, sem a normalização da
+  junção: só acha a pessoa cujo documento no Midaz (no cadastro do titular e nas partes da
+  conta) também está sem pontuação e em maiúscula, e a que ele não acha sai com 10 e 11 em
+  branco, também sem aviso.
 
 Nenhum branco dos campos 10 e 11 recusa a geração ou é avisado pelo Reporter. A conferência
 antes da aprovação conta as linhas sem os dois campos, mas não diz se é inexistência ou falta
