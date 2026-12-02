@@ -35,7 +35,7 @@ metadata:
   summary: >-
     Titulares, cotitulares, representantes e procuradores das contas investigadas e das contas com que elas
     transacionaram, uma linha por vínculo da pessoa com a conta, com cadastro, renda e datas do vínculo.
-  version: 1.4.0
+  version: 1.5.0
   status: draft
   output: txt
   timezone: America/Sao_Paulo
