@@ -2212,7 +2212,7 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
     e nenhuma conferência daqui reclamou.
     """
     declared, _ = declared_names(contract)
-    by_name = {d["name"]: d for d in datasets_of(contract) if isinstance(d, dict) and isinstance(d.get("name"), str)}
+    by_name = {d["name"]: d for d in datasets_of(contract)}
     bound = binding.get("datasets", {})
 
     for ds in datasets_of(contract):
@@ -2232,11 +2232,7 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
         reads = entry.get("from") if isinstance(entry, dict) else None
         if not parent_match and not (isinstance(reads, dict) and reads.get("query")):
             continue
-        # E, como no motor (checkParentShape, `topLevelOneRow`), nem esse quando o pai
-        # é singleton de topo: publicado como exatamente uma linha, ele é dono de toda
-        # linha filha. Só o pai decide, para qualquer filho. Um singleton que é ele
-        # mesmo filho mantém a exigência — nada prova uma linha dele por linha de cima
-        # —, e um pai que o contrato não declara também.
+        # Como no motor (checkParentShape): um pai singleton de topo é dono de toda linha filha.
         if not parent_match and _hangs_from_top_singleton(ds, by_name):
             continue
         if not parent_match:
@@ -3210,14 +3206,12 @@ def check_multiple_period(doc_dir: Path, contract: dict) -> None:
     filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
     params = {p["name"]: p for p in parameters_of(contract)
               if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    if "period" in filing and not isinstance(filing["period"], list):
+        return  # a forma, check_filing a recusa
+    _, period = _period_parameters(filing, params)
     if "period" in filing:
-        named = filing.get("period") if isinstance(filing.get("period"), list) else []
-        period = [n for n in named if isinstance(n, str)]
         how = "filing.period nomeia"
     else:
-        remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
-        outside = {remittance.get("parameter"), remittance.get("reference")}
-        period = [n for n in params if n not in outside]
         how = "sem filing.period, o período é todo parâmetro menos o da remessa, e inclui"
     for name in period:
         if params.get(name, {}).get("multiple") is True:
@@ -3592,36 +3586,38 @@ def _check_excludes(where: str, filing: dict, params: dict, self_id: object, spl
              f"faz o período: nomeie {name!r} em filing.period")
         return
 
-    dat = f"{at}.documents"
     documents = optional_at(at, block, "documents") if "documents" in block else []
     if documents is None:
         return
-    if not isinstance(documents, list):
-        fail(f"{dat} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode "
-             "excluir")
+    problem = _excludes_documents_refusal(f"{at}.documents", documents, self_id)
+    if problem:
+        fail(problem)
         return
-    if not documents:
-        fail(f"{dat} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode "
-             "excluir")
-        return
-    for index, document in enumerate(documents):
-        if document is None or isinstance(document, (list, dict)):
-            fail(f"{dat} lista {document!r}; cada item é o id de um documento cujas entregas este pode excluir")
-            return
-        if document == "":
-            fail(f"{dat} lista um nome vazio; cada item é o id de um documento cujas entregas este pode excluir")
-            return
-        if document in documents[:index]:
-            fail(f"{dat} nomeia {document!r} duas vezes")
-            return
-        if document == self_id:
-            fail(f"{dat} nomeia {document!r}, o próprio documento deste contrato; uma exclusão exclui as "
-                 "entregas de outro documento")
-            return
 
     if split_by is not None:
         fail(f"{at} num documento dividido por {split_by!r}; uma exclusão é uma entrega por recibo excluído, "
              "então sai inteira")
+
+
+def _excludes_documents_refusal(dat: str, documents: object, self_id: object) -> str:
+    """A primeira recusa do readExcludes do motor a `excludes.documents`, ou "" quando a lista serve."""
+    if not isinstance(documents, list):
+        return (f"{dat} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode "
+                "excluir")
+    if not documents:
+        return (f"{dat} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode "
+                "excluir")
+    for index, document in enumerate(documents):
+        if document is None or isinstance(document, (list, dict)):
+            return f"{dat} lista {document!r}; cada item é o id de um documento cujas entregas este pode excluir"
+        if document == "":
+            return f"{dat} lista um nome vazio; cada item é o id de um documento cujas entregas este pode excluir"
+        if document in documents[:index]:
+            return f"{dat} nomeia {document!r} duas vezes"
+        if document == self_id:
+            return (f"{dat} nomeia {document!r}, o próprio documento deste contrato; uma exclusão exclui as "
+                    "entregas de outro documento")
+    return ""
 
 
 def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
@@ -3664,6 +3660,37 @@ def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
     return parts, ""
 
 
+def _file_name_marker_refusal(at: str, parts: list[tuple[str, str]], params: dict) -> str:
+    """A primeira recusa a um marcador do nome, na ordem dos marcadores, ou "" quando todos servem."""
+    unsafe = ("que um nome de arquivo não leva: um valor num nome de arquivo é uma letra ou um algarismo "
+              "seguido de até 63 letras, algarismos, '.', '_' ou '-'")
+    # O YAML daqui já converteu o que não está entre aspas (`.5` é 0.5, `+1` é 1), e o motor
+    # lê o texto escrito: só um valor escrito como texto é conferido igual nos dois.
+    not_text = ("que não é texto; escreva entre aspas: o motor lê o texto escrito, e o que o YAML "
+                "converteu já não é ele")
+    for kind, name in parts:
+        if kind != "marcador":
+            continue
+        param = params.get(name)
+        if param is None:
+            return f"{at} nomeia '{{{name}}}', e {name!r} não é parâmetro deste contrato"
+        if param.get("multiple") is True:
+            return (f"{at} nomeia '{{{name}}}', e {name!r} é multiple; um nome de arquivo leva um valor só, "
+                    "então o marcador nomeia um parâmetro de um valor")
+        default = param.get("default")
+        if default is not None and not isinstance(default, str):
+            return f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {not_text}"
+        if default is not None and not FILE_NAME_PIECE.fullmatch(default):
+            return f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {unsafe}"
+        domain = param.get("domain") if isinstance(param.get("domain"), list) else []
+        for value in domain:
+            if value is not None and not isinstance(value, str):
+                return f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {not_text}"
+            if value is not None and not FILE_NAME_PIECE.fullmatch(value):
+                return f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {unsafe}"
+    return ""
+
+
 def _check_file_name(where: str, filing: dict, params: dict, output: object, split_by: str | None) -> None:
     """`filing.fileName`: o nome com que o arquivo é entregue, que o motor sabe preencher.
 
@@ -3702,38 +3729,10 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
         fail(f"{at} é {template!r}, e {problem}")
         return
 
-    unsafe = ("que um nome de arquivo não leva: um valor num nome de arquivo é uma letra ou um algarismo "
-              "seguido de até 63 letras, algarismos, '.', '_' ou '-'")
-    # O YAML daqui já converteu o que não está entre aspas (`.5` é 0.5, `+1` é 1), e o motor
-    # lê o texto escrito: só um valor escrito como texto é conferido igual nos dois.
-    not_text = ("que não é texto; escreva entre aspas: o motor lê o texto escrito, e o que o YAML "
-                "converteu já não é ele")
-    for kind, name in parts:
-        if kind != "marcador":
-            continue
-        param = params.get(name)
-        if param is None:
-            fail(f"{at} nomeia '{{{name}}}', e {name!r} não é parâmetro deste contrato")
-            return
-        if param.get("multiple") is True:
-            fail(f"{at} nomeia '{{{name}}}', e {name!r} é multiple; um nome de arquivo leva um valor só, "
-                 "então o marcador nomeia um parâmetro de um valor")
-            return
-        default = param.get("default")
-        if default is not None and not isinstance(default, str):
-            fail(f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {not_text}")
-            return
-        if default is not None and not FILE_NAME_PIECE.fullmatch(default):
-            fail(f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {unsafe}")
-            return
-        domain = param.get("domain") if isinstance(param.get("domain"), list) else []
-        for value in domain:
-            if value is not None and not isinstance(value, str):
-                fail(f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {not_text}")
-                return
-            if value is not None and not FILE_NAME_PIECE.fullmatch(value):
-                fail(f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {unsafe}")
-                return
+    problem = _file_name_marker_refusal(at, parts, params)
+    if problem:
+        fail(problem)
+        return
 
     if template[0] in ".-":
         fail(f"{at} é {template!r}, e começa com {template[0]!r}; um nome de arquivo começa com letra, "

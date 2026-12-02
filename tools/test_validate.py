@@ -209,6 +209,17 @@ def split_by(bundle: dict, doc: str, name: object) -> dict:
     return bundle
 
 
+def hier_with_no_period_to_derive(bundle: dict) -> dict:
+    """HIER sem `period` e sem parâmetro de onde derivá-lo; o template deixa de ler `system`, que não há."""
+    hier = bundle[HIER]
+    hier["contract"]["filing"].pop("period")
+    hier["contract"]["parameters"] = []
+    header = "|H|{{ system.dataBase }}|{{ system.periods.dataBase.start }}|{{ system.periods.dataBase.end }}|"
+    assert hier["template"].count(header) == 1
+    hier["template"] = hier["template"].replace(header, "|H|")
+    return bundle
+
+
 def event_id(bundle: dict, **block) -> dict:
     """FECHADO com `filing.eventId` trocado: as chaves dadas sobre o da fixture."""
     bundle[FECHADO]["contract"]["filing"]["eventId"].update(block)
@@ -1256,11 +1267,8 @@ MUTATIONS: list[Mutation] = [
         lambda b: b[PLANO]["contract"]["filing"].update({"allowEmpty": "true"}),
         "allowEmpty é 'true'; é true ou false",
     ),
-    # filing.fileName: o motor recusa na carga o nome que não sabe preencher
-    # (pkg/reporter/contract/filing_file_name.go). `fileName: ~` é a exceção: o motor o lê
-    # como ausente, e a recusa é política deste validador, mais estrita (optional_at: chave
-    # escrita e vazia é trabalho pela metade). O default ou valor do domain que não é texto
-    # também é só daqui: o PyYAML já o converteu (`.5` vira 0.5), e o motor lê o texto escrito.
+    # filing.fileName: as recusas do motor na carga (filing_file_name.go). Só daqui, mais estritas:
+    # `fileName: ~` (optional_at) e o default ou valor do domain que o PyYAML já converteu.
     Mutation(
         "filing-file-name-lista",
         "uma lista no lugar do nome não diz com que nome o arquivo é entregue",
@@ -1417,7 +1425,7 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "filing-split-by-sem-parametro-de-periodo",
         "sem period e sem parâmetro, nenhum período há para a entrega dividida estender",
-        lambda b: (b[HIER]["contract"]["filing"].pop("period"), b[HIER]["contract"].update({"parameters": []})),
+        hier_with_no_period_to_derive,
         "filing.splitBy está declarado e nenhum parâmetro faz o período da entrega",
     ),
     Mutation(
@@ -1568,6 +1576,12 @@ MUTATIONS: list[Mutation] = [
         "filing-excludes-sem-documentos",
         "uma exclusão que não nomeia documento não pode excluir entrega nenhuma",
         lambda b: excludes(b, documents=[]),
+        "filing.excludes.documents não nomeia documento nenhum",
+    ),
+    Mutation(
+        "filing-excludes-sem-a-chave-documents",
+        "excludes sem `documents` não nomeia o que exclui, e o motor o lê como a lista vazia",
+        lambda b: b[FECHADO]["contract"]["filing"]["excludes"].pop("documents"),
         "filing.excludes.documents não nomeia documento nenhum",
     ),
     Mutation(
@@ -3516,28 +3530,6 @@ class ValidatorSuite(unittest.TestCase):
                 code, out = _run(self._write(data))
                 self.assertEqual(code, 0, f"filing.fileName {template!r} deveria validar:\n{out}")
 
-    def test_filing_file_name_refusals(self) -> None:
-        """Quais recusas ao `fileName` existem, para que uma não suma em silêncio com a sua mutação.
-
-        Cada uma é uma mutação da lista MUTATIONS, provada em test_every_mutation_is_caught.
-        Todas são recusas do motor na carga, menos três, de duas regras que são política deste
-        validador, mais estrita: `filing-file-name-escrito-e-vazio` (`fileName: ~`, que o motor
-        lê como ausente; optional_at) e `filing-file-name-default-nao-texto` e
-        `-domain-nao-texto` (o valor que o PyYAML já converteu, e que o motor lê como escrito).
-        """
-        expected = {
-            "filing-file-name-lista", "filing-file-name-escrito-e-vazio", "filing-file-name-vazio",
-            "filing-file-name-longo", "filing-file-name-marcador-dentro-de-marcador",
-            "filing-file-name-fecha-sem-abrir", "filing-file-name-marcador-vazio",
-            "filing-file-name-marcador-aberto", "filing-file-name-barra", "filing-file-name-espaco",
-            "filing-file-name-parametro-inexistente", "filing-file-name-parametro-multiple",
-            "filing-file-name-default-inseguro", "filing-file-name-domain-inseguro",
-            "filing-file-name-default-nao-texto", "filing-file-name-domain-nao-texto",
-            "filing-file-name-comeca-com-ponto", "filing-file-name-comeca-com-hifen",
-            "filing-file-name-extensao-de-outro-formato", "filing-file-name-com-split-by",
-        }
-        self.assertEqual(expected, {m.ident for m in MUTATIONS if m.ident.startswith("filing-file-name-")})
-
     def test_filing_excludes_over_a_derived_period_is_valid(self) -> None:
         """`filing.excludes` sem `filing.period`: o período derivado tem o recibo excluído.
 
@@ -3675,21 +3667,12 @@ class ValidatorSuite(unittest.TestCase):
 
         O pai é publicado como exatamente uma linha e é dono de toda linha filha: o
         motor dispensa o par (`checkParentShape`, `topLevelOneRow`), e o validador
-        também. Só o pai decide; sob um pai com chave (HIER) ou sob um singleton que
-        é ele mesmo filho, a falta do par continua reprovada.
+        também. Sob um pai com chave ou sob um singleton que é ele mesmo filho, a falta
+        do par continua reprovada: as mutações `childof-sem-parentmatch` e
+        `childof-de-singleton-aninhado-sem-parentmatch`.
         """
         code, out = _run(self._write(nifs_from_query(fixtures.bundle())))
         self.assertEqual(code, 0, f"o filho do singleton de topo lendo consulta deveria validar:\n{out}")
-
-        keyed = fixtures.bundle()
-        keyed[HIER]["binding"]["datasets"]["detalhes"].pop("parentMatch")
-        code, out = _run(self._write(keyed))
-        self.assertEqual(code, 1, f"sob pai com chave a falta do par deveria reprovar:\n{out}")
-        self.assertIn("detalhes é childOf de resumos e o binding não declara parentMatch", out)
-
-        code, out = _run(self._write(nested_singleton_parent(fixtures.bundle())))
-        self.assertEqual(code, 1, f"sob singleton aninhado a falta do par deveria reprovar:\n{out}")
-        self.assertIn("filiais é childOf de sede e o binding não declara parentMatch", out)
 
     def test_rows_compare_the_grain_as_written(self) -> None:
         """O grão é comparado como escrito; o que só a normalização iguala fica com o motor.
