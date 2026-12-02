@@ -73,7 +73,59 @@
     "count": 4,
     "expect": {
       "document": "br/bcb/simba/titulares",
-      "line": 2,
+      "line": 1,
+      "field": 10
+    }
+  },
+  {
+    "name": "juncao do titular com a base sem normalize",
+    "document": "br/bcb/simba/titulares",
+    "file": "binding-edits.json",
+    "old": "        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n",
+    "new": "        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {document: cpf}\n",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 1,
+      "field": 10
+    }
+  },
+  {
+    "name": "juncao da parte com a base em inner tira a parte sem documento",
+    "document": "br/bcb/simba/titulares",
+    "file": "binding-edits.json",
+    "old": "    join:\n      - query: documentos_banco\n        match: {document: cpf}\n",
+    "new": "    join:\n      - query: documentos_banco\n        type: inner\n        match: {document: cpf}\n",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 12,
+      "field": 12
+    }
+  },
+  {
+    "name": "campo 11 do titular de contraparte sem o corte em 30",
+    "document": "br/bcb/simba/titulares",
+    "file": "template.tpl",
+    "old": "{{ ascii(u.numeroDocIdentificacao)|slice:\":30\" }}",
+    "new": "{{ ascii(u.numeroDocIdentificacao) }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 9,
+      "field": 11
+    }
+  },
+  {
+    "name": "campo 10 do titular sem tirar o acento e sem o corte em 50",
+    "document": "br/bcb/simba/titulares",
+    "file": "template.tpl",
+    "old": "{{ ascii(t.nomeDocIdentificacao)|slice:\":50\" }}",
+    "new": "{{ t.nomeDocIdentificacao }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 8,
       "field": 10
     }
   }
