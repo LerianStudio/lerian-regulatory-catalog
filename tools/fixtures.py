@@ -168,10 +168,13 @@ FECHADO_CONTRACT = {
         {"name": "recibo", "type": "string", "required": False, "pattern": "[0-9]{3}-[0-9]{2}",
          "description": "Recibo da entrega substituída."},
     ],
-    # Duas substituições e a referência do que a substituição substitui.
+    # Duas substituições e a referência do que a substituição substitui; o nome com que o
+    # arquivo é entregue (fileName) e o campo gerado que a resposta do regulador nomeia (eventId).
     "filing": {"period": ["dataBase"],
                "remittance": {"parameter": "tipoRemessa", "original": "I", "replacement": ["S", "R"],
-                              "reference": "recibo"}},
+                              "reference": "recibo"},
+               "fileName": "{dataBase}_FECHADO.xml",
+               "eventId": {"field": "institution.eventoId", "prefix": "ID"}},
     "datasets": [
         {"name": "institution", "description": "Declarante.", "grain": "singleton",
          "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
@@ -291,8 +294,9 @@ HIER_CONTRACT = {
                    # Uma lista de valores (`multiple`), lida por `in` num filtro do binding.
                    {"name": "titularesPedidos", "type": "string", "required": False, "multiple": True,
                     "maxItems": 50, "description": "Titulares pedidos; ausente, todos."}],
-    # O período é declarado: uma lista (`multiple`) nunca entra nele.
-    "filing": {"period": ["dataBase", "dtIni", "dtFim"]},
+    # O período é declarado: uma lista (`multiple`) nunca entra nele. Cada titular é entregue
+    # à parte (splitBy).
+    "filing": {"period": ["dataBase", "dtIni", "dtFim"], "splitBy": "titulares"},
     "datasets": [
         {"name": "titulares", "description": "Titulares.", "grain": ["codigo"],
          "consolidation": {"key": ["codigo"], "whenKeyRepeats": "refuse",

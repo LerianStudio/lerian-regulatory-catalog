@@ -136,6 +136,16 @@ def fechado_generatable(bundle: dict) -> dict:
     return bundle
 
 
+def file_name(bundle: dict, doc: str, template: object, **filing) -> dict:
+    """O documento `doc` com `filing.fileName` (e as outras chaves de `filing` dadas).
+
+    PLANO e HIER saem em `xml`; os parâmetros escalares do PLANO são `dataBase` e
+    `tipoRemessa`, e o HIER tem a lista `titularesPedidos`.
+    """
+    bundle[doc]["contract"]["filing"].update({"fileName": template, **filing})
+    return bundle
+
+
 def chained_filter(bundle: dict, **value) -> dict:
     """HIER com `detalhado` filtrado pelos titulares que `por_titular` entrega.
 
@@ -1170,6 +1180,170 @@ MUTATIONS: list[Mutation] = [
         "allowEmpty escrito como texto parece ligar o arquivo vazio, e o motor o recusa na carga",
         lambda b: b[PLANO]["contract"]["filing"].update({"allowEmpty": "true"}),
         "allowEmpty é 'true'; é true ou false",
+    ),
+    # filing.fileName: o motor recusa na carga o nome que não sabe preencher
+    # (pkg/reporter/contract/filing_file_name.go).
+    Mutation(
+        "filing-file-name-lista",
+        "uma lista no lugar do nome não diz com que nome o arquivo é entregue",
+        lambda b: file_name(b, PLANO, ["{dataBase}_PLANO.xml"]),
+        "fileName é ['{dataBase}_PLANO.xml'], que não é texto",
+    ),
+    Mutation(
+        "filing-file-name-escrito-e-vazio",
+        "fileName: sem nada embaixo começou a declarar um nome e parou",
+        lambda b: file_name(b, PLANO, None),
+        "filing.fileName foi escrita e está vazia",
+    ),
+    Mutation(
+        "filing-file-name-vazio",
+        "um nome vazio não é nome; o motor o recusa em vez de lê-lo como nenhum",
+        lambda b: file_name(b, PLANO, ""),
+        "fileName está vazio",
+    ),
+    Mutation(
+        "filing-file-name-longo",
+        "um nome de mais de 200 bytes não cabe num nome de arquivo",
+        lambda b: file_name(b, PLANO, "{dataBase}_" + "P" * 190 + ".xml"),
+        "tem 205 bytes; um nome de arquivo tem no máximo 200",
+    ),
+    Mutation(
+        "filing-file-name-marcador-dentro-de-marcador",
+        "um marcador é o nome de um parâmetro só",
+        lambda b: file_name(b, PLANO, "{data{Base}}_PLANO.xml"),
+        "abre um marcador dentro de outro",
+    ),
+    Mutation(
+        "filing-file-name-fecha-sem-abrir",
+        "um '}' solto não é texto de nome de arquivo nem fim de marcador",
+        lambda b: file_name(b, PLANO, "dataBase}_PLANO.xml"),
+        "fecha com '}' um marcador que não abriu",
+    ),
+    Mutation(
+        "filing-file-name-marcador-vazio",
+        "{} não nomeia parâmetro nenhum",
+        lambda b: file_name(b, PLANO, "{}_PLANO.xml"),
+        "tem um marcador vazio {}",
+    ),
+    Mutation(
+        "filing-file-name-marcador-aberto",
+        "um '{' sem fim deixa o resto do nome dentro do marcador",
+        lambda b: file_name(b, PLANO, "{dataBase_PLANO.xml"),
+        "abre um marcador com '{' e não o fecha",
+    ),
+    Mutation(
+        "filing-file-name-barra",
+        "uma barra no texto do nome é um caminho, não um nome de arquivo",
+        lambda b: file_name(b, PLANO, "{dataBase}/PLANO.xml"),
+        "'/' não cabe num nome de arquivo",
+    ),
+    Mutation(
+        "filing-file-name-espaco",
+        "espaço no texto do nome quebra o nome no download",
+        lambda b: file_name(b, PLANO, "{dataBase} PLANO.xml"),
+        "' ' não cabe num nome de arquivo",
+    ),
+    Mutation(
+        "filing-file-name-parametro-inexistente",
+        "um marcador de parâmetro que não existe nunca se preenche",
+        lambda b: file_name(b, PLANO, "{competencia}_PLANO.xml"),
+        "fileName nomeia '{competencia}', e 'competencia' não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "filing-file-name-parametro-multiple",
+        "uma lista de valores não cabe num nome de arquivo",
+        lambda b: file_name(b, HIER, "{titularesPedidos}_HIER.xml"),
+        "'titularesPedidos' é multiple; um nome de arquivo leva um valor só",
+    ),
+    Mutation(
+        "filing-file-name-default-inseguro",
+        "um default que não cabe num nome de arquivo nunca se preenche",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update(
+            {"default": "-I", "domain": ["I", "S", "-I"]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o default de 'tipoRemessa' é '-I', que um nome de arquivo não leva",
+    ),
+    Mutation(
+        "filing-file-name-domain-inseguro",
+        "um valor do domain que não cabe num nome de arquivo nunca se preenche",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update({"domain": ["I", "S", "S/2"]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o domain de 'tipoRemessa' lista 'S/2', que um nome de arquivo não leva",
+    ),
+    Mutation(
+        "filing-file-name-comeca-com-ponto",
+        "um nome que começa com '.' é um arquivo oculto",
+        lambda b: file_name(b, PLANO, ".{dataBase}_PLANO.xml"),
+        "começa com '.'",
+    ),
+    Mutation(
+        "filing-file-name-comeca-com-hifen",
+        "um nome que começa com '-' é lido como opção",
+        lambda b: file_name(b, PLANO, "-{dataBase}_PLANO.xml"),
+        "começa com '-'",
+    ),
+    Mutation(
+        "filing-file-name-extensao-de-outro-formato",
+        "o arquivo sai no formato de metadata.output, e o nome tem de dizer o mesmo",
+        lambda b: file_name(b, PLANO, "{dataBase}_PLANO.txt"),
+        "não termina em '.xml'",
+    ),
+    Mutation(
+        "filing-file-name-com-split-by",
+        "uma entrega dividida sai em um arquivo por linha, e um nome só não os distingue",
+        lambda b: file_name(b, PLANO, "{dataBase}_PLANO.xml", splitBy="saldos"),
+        "fileName num documento dividido por 'saldos'",
+    ),
+    # splitBy, eventId e excludes: o motor os conhece; aqui só a forma que ele lê na carga.
+    Mutation(
+        "filing-split-by-vazio",
+        "splitBy vazio não nomeia o conjunto dividido",
+        lambda b: b[PLANO]["contract"]["filing"].update({"splitBy": ""}),
+        "splitBy é ''; nomeia o conjunto",
+    ),
+    Mutation(
+        "filing-split-by-lista",
+        "splitBy nomeia um conjunto, não vários",
+        lambda b: b[PLANO]["contract"]["filing"].update({"splitBy": ["saldos"]}),
+        "splitBy é ['saldos']; nomeia o conjunto",
+    ),
+    Mutation(
+        "filing-event-id-texto",
+        "eventId é um mapeamento de field e prefix",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"eventId": "institution.eventoId"}),
+        "eventId é 'institution.eventoId'; eventId é um mapeamento",
+    ),
+    Mutation(
+        "filing-event-id-chave-desconhecida",
+        "uma chave que o motor não lê em eventId é recusada na carga",
+        lambda b: b[FECHADO]["contract"]["filing"].update(
+            {"eventId": {"field": "institution.eventoId", "campo": "x"}}),
+        "filing.eventId declara 'campo', que o motor não conhece",
+    ),
+    Mutation(
+        "filing-event-id-sem-field",
+        "eventId sem field não diz qual campo gerado a resposta do regulador nomeia",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"eventId": {"prefix": "ID"}}),
+        "eventId.field é None",
+    ),
+    Mutation(
+        "filing-excludes-texto",
+        "excludes é um mapeamento de parameter e documents",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"excludes": "recibo"}),
+        "excludes é 'recibo'; excludes é um mapeamento",
+    ),
+    Mutation(
+        "filing-excludes-chave-desconhecida",
+        "uma chave que o motor não lê em excludes é recusada na carga",
+        lambda b: b[FECHADO]["contract"]["filing"].update(
+            {"excludes": {"parameter": "recibo", "documentos": ["zz.fixture.plano"]}}),
+        "filing.excludes declara 'documentos', que o motor não conhece",
+    ),
+    Mutation(
+        "filing-excludes-sem-parameter",
+        "excludes sem parameter não diz onde vem o recibo da entrega excluída",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"excludes": {"documents": ["zz.fixture.plano"]}}),
+        "excludes.parameter é None",
     ),
     Mutation(
         "filing-period-vazio",
@@ -3065,6 +3239,62 @@ class ValidatorSuite(unittest.TestCase):
         data[PLANO]["contract"]["filing"]["allowEmpty"] = True
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"filing.allowEmpty booleano deveria validar:\n{out}")
+
+    def test_filing_file_name_is_valid(self) -> None:
+        """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.
+
+        Texto em [A-Za-z0-9._-] e marcadores de parâmetros escalares; a extensão é a de
+        `metadata.output` em qualquer caixa (o PLANO sai em xml).
+        """
+        data = file_name(fixtures.bundle(), PLANO, "{dataBase}_{tipoRemessa}_PLANO-1.XML")
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"filing.fileName com parâmetros escalares deveria validar:\n{out}")
+
+    def test_filing_file_name_refusals(self) -> None:
+        """Cada recusa que o motor faz ao `fileName` na carga, vista aqui.
+
+        As quebras são mutações da lista MUTATIONS (a mesma prova de todas as
+        conferências); esta lista fixa quais existem, para que uma regra não suma em
+        silêncio junto com a sua mutação.
+        """
+        expected = {
+            "filing-file-name-lista", "filing-file-name-escrito-e-vazio", "filing-file-name-vazio",
+            "filing-file-name-longo", "filing-file-name-marcador-dentro-de-marcador",
+            "filing-file-name-fecha-sem-abrir", "filing-file-name-marcador-vazio",
+            "filing-file-name-marcador-aberto", "filing-file-name-barra", "filing-file-name-espaco",
+            "filing-file-name-parametro-inexistente", "filing-file-name-parametro-multiple",
+            "filing-file-name-default-inseguro", "filing-file-name-domain-inseguro",
+            "filing-file-name-comeca-com-ponto", "filing-file-name-comeca-com-hifen",
+            "filing-file-name-extensao-de-outro-formato", "filing-file-name-com-split-by",
+        }
+        cases = [m for m in MUTATIONS if m.ident.startswith("filing-file-name-")]
+        self.assertEqual(expected, {m.ident for m in cases})
+
+        for mutation in cases:
+            with self.subTest(mutation=mutation.ident):
+                data = fixtures.bundle()
+                mutation.apply(data)
+                code, out = _run(self._write(data))
+                self.assertNotIn("Traceback", out, f"{mutation.ident}: a ferramenta ESTOUROU:\n{out}")
+                self.assertEqual(code, 1, f"{mutation.ident}: deveria REPROVAR e passou:\n{out}")
+                self.assertIn(mutation.expect, out, f"{mutation.ident}: reprovou sem nomear o problema:\n{out}")
+
+    def test_filing_split_by_is_a_known_key(self) -> None:
+        """`filing.splitBy` é chave do motor: o documento entregue uma vez por linha do conjunto."""
+        data = fixtures.bundle()
+        data[PLANO]["contract"]["filing"]["splitBy"] = "saldos"
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"filing.splitBy deveria validar:\n{out}")
+
+    def test_filing_event_id_and_excludes_are_known_keys(self) -> None:
+        """`filing.eventId` e `filing.excludes` são chaves do motor, na forma que ele lê."""
+        data = fixtures.bundle()
+        data[FECHADO]["contract"]["filing"].update({
+            "eventId": {"field": "institution.eventoId", "prefix": "ID"},
+            "excludes": {"parameter": "recibo", "documents": ["zz.fixture.plano"]},
+        })
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"filing.eventId e filing.excludes deveriam validar:\n{out}")
 
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""

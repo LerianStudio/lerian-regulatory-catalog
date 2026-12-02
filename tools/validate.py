@@ -3170,7 +3170,15 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty"}
+# As chaves que o motor lê em `filing` (pkg/reporter/contract/filing.go, filingKeys).
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName"}
+EVENT_ID_KEYS = {"field", "prefix"}
+EXCLUDES_KEYS = {"parameter", "documents"}
+# `filing.fileName`: o tamanho máximo do nome, em bytes, e o que um valor de parâmetro tem de
+# ser para entrar nele (pkg/reporter/contract/filing_file_name.go, maxFileNameBytes e
+# safeFileNamePiece).
+FILE_NAME_MAX_BYTES = 200
+FILE_NAME_PIECE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
 # não escrever) ou só a que nada mais novo da mesma entrega substitui.
 FILING_APPROVE = ("any", "newest")
@@ -3215,13 +3223,18 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     período e da mesma remessa substitui a anterior não aprovada — sobre os
     parâmetros que este bloco nomeia. Um nome errado aqui desliga a regra em
     silêncio, ou a aplica sobre o parâmetro errado; por isso é conferido.
+
+    As outras chaves do motor também são lidas aqui: `fileName` (o nome com que o
+    arquivo é entregue), com as recusas que o motor faz na carga, e `splitBy`,
+    `eventId` e `excludes` na forma que ele lê.
     """
     if "filing" not in contract:
         return
 
     where = f"{doc_dir.relative_to(ROOT)}: filing"
     filing = mapping_at(where, contract.get("filing"),
-                        "filing é um mapeamento de period, remittance, approve e allowEmpty")
+                        "filing é um mapeamento de period, remittance, approve, allowEmpty, splitBy, "
+                        "eventId, excludes e fileName")
     if filing is None:
         return
 
@@ -3267,6 +3280,10 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
             seen.add(name)
             if name not in params:
                 fail(f"{where}.period nomeia {name!r}, que não é parâmetro deste contrato")
+
+    split_by = _check_filing_shapes(where, filing)
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    _check_file_name(where, filing, params, metadata.get("output"), split_by)
 
     if "remittance" not in filing:
         return
@@ -3374,6 +3391,165 @@ def _replacement_values(where: str, raw) -> list:
         values.append(item)
 
     return values
+
+
+def _check_filing_shapes(where: str, filing: dict) -> str | None:
+    """`splitBy`, `eventId` e `excludes` na forma que o motor lê na carga.
+
+    `splitBy` é o nome do conjunto cuja linha é entregue uma a uma; `eventId` é um
+    mapeamento de `field` (obrigatório) e `prefix`; `excludes`, de `parameter`
+    (obrigatório) e `documents`. O que o motor confere depois de conhecer conjuntos,
+    campos e os outros documentos (que o conjunto existe e divide, que o campo é
+    gerado, que o documento excluído existe) não é refeito aqui. Escrita e vazia é
+    recusa, como nas outras construções opcionais.
+
+    Devolve o `splitBy` escrito, ou None.
+    """
+    split_by = optional_at(where, filing, "splitBy")
+    if "splitBy" in filing and split_by is not None and (not isinstance(split_by, str) or not split_by):
+        fail(f"{where}.splitBy é {split_by!r}; nomeia o conjunto cuja linha é entregue uma a uma")
+        split_by = None
+
+    for key, keys, required, requirement in (
+        ("eventId", EVENT_ID_KEYS, "field",
+         "eventId é um mapeamento de field e prefix: o campo gerado que a resposta do regulador nomeia"),
+        ("excludes", EXCLUDES_KEYS, "parameter",
+         "excludes é um mapeamento de parameter e documents: o que a entrega deste documento exclui"),
+    ):
+        raw = optional_at(where, filing, key)
+        if raw is None:
+            continue
+        block = mapping_at(f"{where}.{key}", raw, requirement)
+        if block is None:
+            continue
+        for unknown in sorted(set(block) - keys, key=str):
+            fail(f"{where}.{key} declara {unknown!r}, que o motor não conhece; {key} aceita {sorted(keys)}")
+        required_text(f"{where}.{key}.{required}", block.get(required),
+                      f"{required} é obrigatório em {key}")
+        if key == "eventId" and "prefix" in block and not isinstance(block.get("prefix"), str):
+            fail(f"{where}.eventId.prefix é {block.get('prefix')!r}; é o texto que a resposta do regulador "
+                 "escreve antes do valor gerado")
+
+    return split_by if isinstance(split_by, str) and split_by else None
+
+
+def _file_name_char(char: str) -> bool:
+    """Se `char` pode ser texto de um nome de arquivo: letra ou algarismo ASCII, '.', '_' ou '-'."""
+    return "A" <= char <= "Z" or "a" <= char <= "z" or "0" <= char <= "9" or char in "._-"
+
+
+def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
+    """O nome em pedaços: ("texto", ...) e ("marcador", nome do parâmetro).
+
+    Devolve também o primeiro motivo que impede a leitura, como o resto da frase da
+    recusa, ou "" quando lê. É o parseFileName do motor, na mesma ordem.
+    """
+    parts: list[tuple[str, str]] = []
+    current = ""
+    opened = False
+
+    for char in template:
+        if char == "{" and opened:
+            return [], "abre um marcador dentro de outro; um marcador é o nome de um parâmetro, como {caso}"
+        if char == "{":
+            if current:
+                parts.append(("texto", current))
+            current = ""
+            opened = True
+        elif char == "}" and not opened:
+            return [], "fecha com '}' um marcador que não abriu"
+        elif char == "}":
+            if not current:
+                return [], "tem um marcador vazio {}; um marcador nomeia um parâmetro, como {caso}"
+            parts.append(("marcador", current))
+            current = ""
+            opened = False
+        elif not opened and not _file_name_char(char):
+            return [], (f"{char!r} não cabe num nome de arquivo; o texto é letra, algarismo, '.', '_' e '-', "
+                        "e um parâmetro se escreve {nome}")
+        else:
+            current += char
+
+    if opened:
+        return [], "abre um marcador com '{' e não o fecha"
+    if current:
+        parts.append(("texto", current))
+
+    return parts, ""
+
+
+def _check_file_name(where: str, filing: dict, params: dict, output: object, split_by: str | None) -> None:
+    """`filing.fileName`: o nome com que o arquivo é entregue, que o motor sabe preencher.
+
+    Texto e marcadores `{parametro}`. O motor recusa na carga
+    (pkg/reporter/contract/filing_file_name.go) o que não é texto, o vazio, o maior que
+    200 bytes, o marcador mal escrito, o texto fora de [A-Za-z0-9._-], o marcador de
+    parâmetro que não existe ou é `multiple`, o parâmetro cujo default ou valor do
+    domain não cabe num nome de arquivo, o nome que começa com '.' ou '-', o que não
+    termina na extensão de `metadata.output` (sem caixa) e o nome num documento
+    dividido (`splitBy`). Na mesma ordem, e só a primeira recusa, como ele.
+    """
+    template = optional_at(where, filing, "fileName")
+    if template is None:
+        return
+
+    at = f"{where}.fileName"
+    if not isinstance(template, str):
+        fail(f"{at} é {template!r}, que não é texto; é o nome com que o arquivo é entregue, como "
+             "{caso}_CONTAS.txt")
+        return
+    if not template:
+        fail(f"{at} está vazio; é o nome com que o arquivo é entregue, como {{caso}}_CONTAS.txt")
+        return
+
+    size = len(template.encode("utf-8"))
+    if size > FILE_NAME_MAX_BYTES:
+        fail(f"{at} tem {size} bytes; um nome de arquivo tem no máximo {FILE_NAME_MAX_BYTES}")
+        return
+
+    parts, problem = _parse_file_name(template)
+    if problem:
+        fail(f"{at} é {template!r}, e {problem}")
+        return
+
+    unsafe = ("que um nome de arquivo não leva: um valor num nome de arquivo é uma letra ou um algarismo "
+              "seguido de até 63 letras, algarismos, '.', '_' ou '-'")
+    for kind, name in parts:
+        if kind != "marcador":
+            continue
+        param = params.get(name)
+        if param is None:
+            fail(f"{at} nomeia '{{{name}}}', e {name!r} não é parâmetro deste contrato")
+            return
+        if param.get("multiple") is True:
+            fail(f"{at} nomeia '{{{name}}}', e {name!r} é multiple; um nome de arquivo leva um valor só, "
+                 "então o marcador nomeia um parâmetro de um valor")
+            return
+        default = param.get("default")
+        if default is not None and not FILE_NAME_PIECE.fullmatch(str(default)):
+            fail(f"{at} nomeia '{{{name}}}', e o default de {name!r} é {str(default)!r}, {unsafe}")
+            return
+        domain = param.get("domain") if isinstance(param.get("domain"), list) else []
+        for value in domain:
+            if value is not None and not FILE_NAME_PIECE.fullmatch(str(value)):
+                fail(f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {str(value)!r}, {unsafe}")
+                return
+
+    if template[0] in ".-":
+        fail(f"{at} é {template!r}, e começa com {template[0]!r}; um nome de arquivo começa com letra, "
+             "algarismo, '_' ou um marcador")
+        return
+
+    if isinstance(output, str) and output:
+        extension = "." + output.lower()
+        if not template.lower().endswith(extension):
+            fail(f"{at} é {template!r}, que não termina em {extension!r}; o arquivo é entregue no formato "
+                 f"de metadata.output ({output!r}), e o nome termina nessa extensão")
+            return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha "
+             "do conjunto, e um nome só não os distingue")
 
 CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "columns"}
 CONSOLIDATION_MODES = {"combine", "refuse"}
