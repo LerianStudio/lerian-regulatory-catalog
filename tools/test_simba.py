@@ -1026,6 +1026,21 @@ def only_digits_in_recipe(root: Path) -> list[str]:
     return only_digits_in((root / RECIPE_MANUAL).read_text(encoding="utf-8"))
 
 
+# A metadata das transações do Midaz (o Mongo do transaction): o Reporter dá à fonte o nome do grant, o
+# módulo com o motor, e é por esse nome que a assinatura a encontra. O nome antigo lia um registro que
+# só existia onde alguém o cadastrou à mão.
+METADATA_SOURCE = "midaz_transaction_mongodb"
+OLD_METADATA_SOURCE = "midaz_metadata"
+
+
+def metadata_source_off(found: dict[str, dict]) -> list[str]:
+    """As consultas de um binding de exemplo que ainda leem a metadata pelo nome antigo."""
+    return [f"{document}: '{name}' lê `{OLD_METADATA_SOURCE}`; a metadata é `{METADATA_SOURCE}`, o nome que o "
+            f"Reporter dá ao grant"
+            for document, binding in found.items()
+            for name, query in queries_of(binding).items() if query.get("dataSource") == OLD_METADATA_SOURCE]
+
+
 class SimbaBindings(unittest.TestCase):
     def test_o_catalogo_tem_documentos_do_simba(self) -> None:
         # Controle positivo: sem documento nenhum, as conferências abaixo passariam vazias.
@@ -1161,6 +1176,9 @@ class SimbaBindings(unittest.TestCase):
         self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(found))
         self.assertEqual([], delivery_file_name_off(found))
 
+    def test_no_simba_binding_reads_midaz_metadata(self) -> None:
+        self.assertEqual([], metadata_source_off(bindings(ROOT)))
+
     def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
         # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
         # do teto): o padrão de "só dígitos" não pode pegar essas frases.
@@ -1193,6 +1211,13 @@ class Mutations(unittest.TestCase):
         found = {"agencias": {"filing": {"period": ["caso"]}}}
         self.assertEqual(["agencias: filing.fileName é None, e o da entrega é '{caso}_AGENCIAS.txt'"],
                          delivery_file_name_off(found))
+
+    def test_metadata_lida_pelo_nome_antigo_e_pega(self) -> None:
+        found = copy.deepcopy(self.found)
+        queries_of(found["origem-destino"])["taxas_lancamento"]["dataSource"] = OLD_METADATA_SOURCE
+        self.assertEqual(["origem-destino: 'taxas_lancamento' lê `midaz_metadata`; a metadata é "
+                          "`midaz_transaction_mongodb`, o nome que o Reporter dá ao grant"],
+                         metadata_source_off({"origem-destino": found["origem-destino"]}))
 
     def test_telefone_e_email_trocados_na_chave_do_pix_jd_sao_pegos(self) -> None:
         found = copy.deepcopy(self.found)
