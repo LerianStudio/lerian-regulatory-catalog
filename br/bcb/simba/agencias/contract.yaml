@@ -89,6 +89,9 @@ filing:
   # geracao mais nova do mesmo caso pode ser aprovada: aprovar uma anterior
   # entregaria ao orgao o arquivo que a correcao ja substituiu.
   approve: newest
+  # Nome do arquivo entregue: o numero do caso como prefixo, no formato
+  # 999-XXX-999999-99_arquivo.txt (MI 001 - ASSPA/PGR v2.2, item 1.5, b).
+  fileName: "{caso}_AGENCIAS.txt"
 
 datasets:
   # Os campos 1, 12, 13 e 14 sao da instituicao e se repetem em toda linha (IN :99,

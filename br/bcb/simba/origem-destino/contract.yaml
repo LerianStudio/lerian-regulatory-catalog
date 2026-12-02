@@ -89,6 +89,9 @@ filing:
   # tem linha aqui; sem lancamento em nenhuma conta do caso, o arquivo sai vazio (0 byte),
   # sem cabecalho (IN art. 3o, I, :59), e e entregue assim.
   allowEmpty: true
+  # Nome do arquivo entregue: o numero do caso como prefixo, no formato
+  # 999-XXX-999999-99_arquivo.txt (MI 001 - ASSPA/PGR v2.2, item 1.5, b).
+  fileName: "{caso}_ORIGEM_DESTINO.txt"
 
 datasets:
   # A instituicao: contraparte da perna de tarifa e da outra perna interna (campos 5,

@@ -110,18 +110,20 @@ nem sentinela, o campo sai **em branco**:
 
 ## Nome dos arquivos na entrega
 
-O arquivo baixado do Reporter tem o nome do relatório (o identificador da geração, com
-extensão `.txt`), e não o nome que a entrega exige. Antes de validar e transmitir, renomeie
-cada um dos cinco arquivos com o prefixo do número do caso, no formato
-`999-XXX-999999-99_ARQUIVO.TXT` (Memorando de Instrução MI 001 - ASSPA/PGR, item 1.4, b). O
-número do caso é o mesmo informado no parâmetro `caso` da geração, como está no ofício. Este
-arquivo é o `<caso>_AGENCIAS.TXT`; para o caso 001-MPF-005097-79, por exemplo,
-`001-MPF-005097-79_AGENCIAS.TXT`.
+O arquivo baixado do Reporter já vem com o nome que a entrega exige: o número do caso como
+prefixo, no formato `999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 -
+ASSPA/PGR, v2.2, item 1.5, b), com a extensão em minúscula, como no formato do memorando. O
+número do caso é o informado no parâmetro `caso` da geração, como está no ofício. Este
+arquivo é o `<caso>_AGENCIAS.txt`; para o caso 001-MPF-005097-79, por exemplo,
+`001-MPF-005097-79_AGENCIAS.txt`. O nome exato é o do arquivo aprovado; o rascunho baixa com
+o prefixo `RASCUNHO_`, para não ser confundido com o que vai ao órgão.
 
-Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.TXT`,
-`<caso>_CONTAS.TXT`, `<caso>_TITULARES.TXT`, `<caso>_EXTRATO.TXT` e
-`<caso>_ORIGEM_DESTINO.TXT` (com sublinhado no ORIGEM_DESTINO, como no memorando). Só o nome
-muda: o conteúdo do arquivo não é alterado.
+Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.txt`,
+`<caso>_CONTAS.txt`, `<caso>_TITULARES.txt`, `<caso>_EXTRATO.txt` e
+`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Se o
+valor de `caso` não puder fazer parte de um nome de arquivo, o arquivo baixa com o nome
+padrão do Reporter (o identificador da geração, com extensão `.txt`); o formato que o
+parâmetro `caso` exige já impede esse caso.
 
 ## Investigado sem conta
 
