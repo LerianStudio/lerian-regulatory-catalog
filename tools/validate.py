@@ -2203,7 +2203,7 @@ def check_template_parses(doc_dir: Path) -> None:
 
 
 def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
-    """Todo conjunto childOf declara COM QUE COLUNA se aninha sob o pai.
+    """Todo filho que lê consulta sob pai que não é singleton de topo declara COM QUE COLUNA se aninha.
 
     Sem isso o motor tem linhas filhas soltas e nenhum critério para colocá-las sob
     a linha certa do pai: o arquivo sai com a hierarquia embaralhada, cada bloco
@@ -2212,6 +2212,7 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
     e nenhuma conferência daqui reclamou.
     """
     declared, _ = declared_names(contract)
+    by_name = {d["name"]: d for d in datasets_of(contract) if isinstance(d, dict) and isinstance(d.get("name"), str)}
     bound = binding.get("datasets", {})
 
     for ds in datasets_of(contract):
@@ -2230,6 +2231,13 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
         # próprio mapeamento, todas sob a única linha do pai.
         reads = entry.get("from") if isinstance(entry, dict) else None
         if not parent_match and not (isinstance(reads, dict) and reads.get("query")):
+            continue
+        # E, como no motor (checkParentShape, `topLevelOneRow`), nem esse quando o pai
+        # é singleton de topo: publicado como exatamente uma linha, ele é dono de toda
+        # linha filha. Só o pai decide, para qualquer filho. Um singleton que é ele
+        # mesmo filho mantém a exigência — nada prova uma linha dele por linha de cima
+        # —, e um pai que o contrato não declara também.
+        if not parent_match and _hangs_from_top_singleton(ds, by_name):
             continue
         if not parent_match:
             fail(

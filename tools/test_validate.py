@@ -125,6 +125,43 @@ def nifs_by_hand(bundle: dict, rows: list, **entry) -> dict:
     return bundle
 
 
+def nifs_from_query(bundle: dict) -> dict:
+    """FECHADO com `nifs` lido da consulta `estoque`, sem `parentMatch`.
+
+    `nifs` pende de `institution`, o singleton de topo: a única linha do pai é dona de
+    toda linha filha, e o motor dispensa o par (`checkParentShape`, `topLevelOneRow`).
+    """
+    bundle[FECHADO]["binding"]["datasets"]["nifs"] = {
+        "from": {"query": "estoque"},
+        "fields": {"numero": {"from": "query", "column": "rota"}},
+    }
+    return bundle
+
+
+def nested_singleton_parent(bundle: dict) -> dict:
+    """FECHADO com um singleton (`sede`) pendurado em `institution` e um filho dele lendo consulta.
+
+    O pai do filho é singleton mas é ele mesmo filho: o motor mantém a exigência do
+    `parentMatch` (nada prova uma linha por linha do pai de cima).
+    """
+    datasets = bundle[FECHADO]["contract"]["datasets"]
+    datasets.append(
+        {"name": "sede", "description": "Sede da entidade.", "grain": "singleton",
+         "childOf": {"dataset": "institution"},
+         "fields": [{"name": "cidade", "type": "string", "required": False, "description": "Cidade."}]})
+    datasets.append(
+        {"name": "filiais", "description": "Filiais da sede.", "grain": ["numero"],
+         "childOf": {"dataset": "sede"},
+         "fields": [{"name": "numero", "type": "string", "required": True, "description": "Número."}]})
+    bundle[FECHADO]["binding"]["datasets"]["sede"] = {
+        "fields": {"cidade": {"from": "constant", "value": "Recife"}}}
+    bundle[FECHADO]["binding"]["datasets"]["filiais"] = {
+        "from": {"query": "estoque"},
+        "fields": {"numero": {"from": "query", "column": "rota"}},
+    }
+    return bundle
+
+
 def fechado_generatable(bundle: dict) -> dict:
     """FECHADO sem nada que bloqueie: a classe de fluxo lê a consulta, e o binding gera."""
     binding = bundle[FECHADO]["binding"]
@@ -516,6 +553,12 @@ MUTATIONS: list[Mutation] = [
         "filha sem chave de aninhamento sai sob a linha errada do pai",
         lambda b: b[HIER]["binding"]["datasets"]["detalhes"].pop("parentMatch"),
         "não declara parentMatch",
+    ),
+    Mutation(
+        "childof-de-singleton-aninhado-sem-parentmatch",
+        "pai singleton que é ele mesmo filho não prova uma linha por linha de cima: o par segue exigido",
+        nested_singleton_parent,
+        "filiais é childOf de sede e o binding não declara parentMatch",
     ),
     Mutation(
         "parentmatch-campo-inexistente-no-pai",
@@ -3626,6 +3669,27 @@ class ValidatorSuite(unittest.TestCase):
         data[FECHADO]["binding"]["datasets"]["tipos"] = {"rows": [{"tipo": "1"}, {"tipo": "3"}]}
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"linhas escritas à mão deveriam validar:\n{out}")
+
+    def test_child_of_a_top_level_singleton_reading_a_query_needs_no_parent_match(self) -> None:
+        """Sob o singleton de topo, o filho que lê consulta não precisa de `parentMatch`.
+
+        O pai é publicado como exatamente uma linha e é dono de toda linha filha: o
+        motor dispensa o par (`checkParentShape`, `topLevelOneRow`), e o validador
+        também. Só o pai decide; sob um pai com chave (HIER) ou sob um singleton que
+        é ele mesmo filho, a falta do par continua reprovada.
+        """
+        code, out = _run(self._write(nifs_from_query(fixtures.bundle())))
+        self.assertEqual(code, 0, f"o filho do singleton de topo lendo consulta deveria validar:\n{out}")
+
+        keyed = fixtures.bundle()
+        keyed[HIER]["binding"]["datasets"]["detalhes"].pop("parentMatch")
+        code, out = _run(self._write(keyed))
+        self.assertEqual(code, 1, f"sob pai com chave a falta do par deveria reprovar:\n{out}")
+        self.assertIn("detalhes é childOf de resumos e o binding não declara parentMatch", out)
+
+        code, out = _run(self._write(nested_singleton_parent(fixtures.bundle())))
+        self.assertEqual(code, 1, f"sob singleton aninhado a falta do par deveria reprovar:\n{out}")
+        self.assertIn("filiais é childOf de sede e o binding não declara parentMatch", out)
 
     def test_rows_compare_the_grain_as_written(self) -> None:
         """O grão é comparado como escrito; o que só a normalização iguala fica com o motor.
