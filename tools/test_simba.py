@@ -1049,8 +1049,14 @@ IMPLANTATION = FAMILY / "IMPLANTACAO.md"
 # então as duas consultas da metadata continuam no nome antigo até alguém trocar a fonte.
 ADOPTION_HEADING = "## Quem vem de uma versão anterior"
 ADOPTION_FILES = (IMPLANTATION, FAMILY / "extrato" / "manual.md", FAMILY / "origem-destino" / "manual.md")
+# A geração regulatória corta o escopo da instituição pelas tabelas que o plano lê, pelo nome da fonte, e
+# recusa com RPT-0181 a tabela de uma fonte que o escopo não cobre. Trocar a fonte sem pôr a nova no escopo
+# recusa toda geração, e nem salvar o mapeamento nem a readiness mostram a falta.
 ADOPTION_LITERALS = ("`metadados_transacao`", "`taxas_lancamento`", f"`{OLD_METADATA_SOURCE}`",
-                     f"`{METADATA_SOURCE}`")
+                     f"`{METADATA_SOURCE}`", "escopo da instituição", "RPT-0181")
+# Os passos de adoção, da lista numerada ao fim da seção: as três cópias têm de dizer a mesma coisa. A
+# introdução de cada uma fica livre (o IMPLANTACAO.md fala dos dois documentos, cada manual do seu).
+ADOPTION_STEPS_START = "\n1. "
 
 
 def section_of(text: str, heading: str) -> str | None:
@@ -1151,7 +1157,8 @@ def tables_missing_from_manuals(root: Path) -> list[str]:
 
 def adoption_off(texts: dict[str, str | None]) -> list[str]:
     """Os arquivos cujo passo de adoção não manda trocar a fonte de `metadados_transacao` e de
-    `taxas_lancamento` para o nome novo: o arquivo que falta, a seção que falta, o literal que falta."""
+    `taxas_lancamento` para o nome novo, nem pôr a fonte nova no escopo da instituição antes (RPT-0181): o
+    arquivo que falta, a seção que falta, o literal que falta."""
     problems = []
     for name, text in texts.items():
         if text is None:
@@ -1161,15 +1168,47 @@ def adoption_off(texts: dict[str, str | None]) -> list[str]:
         if part is None:
             problems.append(f"{name}: não tem a seção {ADOPTION_HEADING!r}")
             continue
+        # O literal de mais de uma palavra pode quebrar de linha no texto: compara-se com os espaços colapsados.
+        flat = " ".join(part.split())
         problems += [f"{name}: o passo de adoção não cita {literal}" for literal in ADOPTION_LITERALS
-                     if literal not in part]
+                     if literal not in flat]
     return problems
 
 
 def adoption_missing(root: Path) -> list[str]:
     """adoption_off sobre o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO."""
-    return adoption_off({str(path): (root / path).read_text(encoding="utf-8") if (root / path).is_file() else None
-                         for path in ADOPTION_FILES})
+    return adoption_off(adoption_texts(root))
+
+
+def adoption_texts(root: Path) -> dict[str, str | None]:
+    """O texto de cada arquivo que leva o passo de adoção, ou None quando o arquivo falta."""
+    return {str(path): (root / path).read_text(encoding="utf-8") if (root / path).is_file() else None
+            for path in ADOPTION_FILES}
+
+
+def adoption_steps(text: str | None) -> str | None:
+    """Os passos da seção de adoção, da lista numerada ao fim da seção; None sem a seção ou sem a lista."""
+    part = section_of(text or "", ADOPTION_HEADING)
+    start = -1 if part is None else part.find(ADOPTION_STEPS_START)
+    return None if start < 0 else part[start + 1:]
+
+
+def adoption_copies_off(texts: dict[str, str | None]) -> list[str]:
+    """As cópias cujos passos de adoção não são, byte a byte, os do IMPLANTACAO.md: o manual do EXTRATO ou do
+    ORIGEM-DESTINO que diz outra coisa, ou a cópia sem a lista numerada."""
+    steps = {name: adoption_steps(text) for name, text in texts.items()}
+    problems = [f"{name}: a seção {ADOPTION_HEADING!r} não tem a lista numerada dos passos"
+                for name, found in steps.items() if found is None]
+    reference = steps.get(str(IMPLANTATION))
+    if reference is None:
+        return problems
+    return problems + [f"{name}: os passos de adoção diferem dos de {IMPLANTATION}"
+                       for name, found in steps.items() if found is not None and found != reference]
+
+
+def adoption_copies_differ(root: Path) -> list[str]:
+    """adoption_copies_off sobre o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO."""
+    return adoption_copies_off(adoption_texts(root))
 
 
 class SimbaBindings(unittest.TestCase):
@@ -1319,6 +1358,11 @@ class SimbaBindings(unittest.TestCase):
     def test_adoption_tells_to_switch_the_metadata_source(self) -> None:
         self.assertEqual([], adoption_missing(ROOT))
 
+    def test_adoption_steps_are_the_same_in_every_copy(self) -> None:
+        # Controle positivo: as três cópias têm a lista, senão a comparação passaria vazia.
+        self.assertTrue(all(adoption_steps(text) for text in adoption_texts(ROOT).values()))
+        self.assertEqual([], adoption_copies_differ(ROOT))
+
     def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
         # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
         # do teto): o padrão de "só dígitos" não pode pegar essas frases.
@@ -1450,6 +1494,32 @@ class Mutations(unittest.TestCase):
 
     def test_implantacao_que_falta_e_pega(self) -> None:
         self.assertEqual([f"{IMPLANTATION}: não existe"], adoption_off({str(IMPLANTATION): None}))
+
+    def test_passo_de_adocao_sem_o_escopo_da_instituicao_e_pego(self) -> None:
+        texts = adoption_texts(ROOT)
+        name = str(FAMILY / "extrato" / "manual.md")
+        part = section_of(texts[name], ADOPTION_HEADING)
+        self.assertIn("RPT-0181", part)
+        texts[name] = texts[name].replace(part, part.replace("RPT-0181", "um erro"), 1)
+        self.assertEqual([f"{name}: o passo de adoção não cita RPT-0181"], adoption_off(texts))
+
+    def test_passos_de_adocao_diferentes_numa_copia_sao_pegos(self) -> None:
+        texts = adoption_texts(ROOT)
+        name = str(FAMILY / "origem-destino" / "manual.md")
+        steps = adoption_steps(texts[name])
+        self.assertIn("RPT-0181", steps)
+        # A cópia continua citando tudo o que adoption_off exige: só a identidade das cópias a pega.
+        texts[name] = texts[name].replace(steps, steps.replace("RPT-0181", "RPT-0181 (ou outro erro)"), 1)
+        self.assertEqual([], adoption_off(texts))
+        self.assertEqual([f"{name}: os passos de adoção diferem dos de {IMPLANTATION}"], adoption_copies_off(texts))
+
+    def test_copia_sem_a_lista_de_passos_de_adocao_e_pega(self) -> None:
+        texts = adoption_texts(ROOT)
+        name = str(FAMILY / "extrato" / "manual.md")
+        steps = adoption_steps(texts[name])
+        texts[name] = texts[name].replace(steps, steps.replace("1. ", "- ", 1), 1)
+        self.assertEqual([f"{name}: a seção {ADOPTION_HEADING!r} não tem a lista numerada dos passos"],
+                         adoption_copies_off(texts))
 
     def test_telefone_e_email_trocados_na_chave_do_pix_jd_sao_pegos(self) -> None:
         found = copy.deepcopy(self.found)
