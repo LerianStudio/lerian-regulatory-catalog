@@ -15,13 +15,15 @@ mesmos parâmetros.
 
 Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, sem pontos,
 traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas, como a Receita o escreve;
-o documento precisa estar escrito igual no cadastro do titular no Midaz: o filtro compara o
-texto exato, e um documento formatado, ou com letra minúscula de um dos lados, não encontra
-contas e o caso sai como resposta vazia para ele, sem erro; a conferência antes da aprovação
-avisa o documento sem conta), `contas` (números de conta da ordem com DV, só dígitos; preencher só quando o ofício
-restringir a contas específicas: o normal é não preencher, e, ausente, entram todas as contas
-dos documentos; preencher sem a ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do afastamento). Duas gerações do
-mesmo `caso` são a mesma entrega: a mais nova substitui o rascunho anterior.
+o documento precisa estar escrito igual no Midaz (no cadastro do titular e nas partes da
+conta): o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+dos lados, não encontra contas e o caso sai como resposta vazia para ele, sem erro; a
+conferência antes da aprovação avisa o documento sem conta), `contas` (números de conta da
+ordem com DV, só dígitos; preencher só quando o ofício restringir a contas específicas: o
+normal é não preencher, e, ausente, entram todas as contas dos documentos; preencher sem a
+ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do
+afastamento). Duas gerações do mesmo `caso` são a mesma entrega: a mais nova substitui o
+rascunho anterior.
 
 O `fim` tem de ser um dia que já acabou no calendário do Reporter: a geração lê um período
 fechado, e o lançamento gravado depois não desloca a numeração entre os arquivos.

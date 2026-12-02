@@ -15,10 +15,11 @@ Os mesmos nos cinco documentos SIMBA: `caso`, `documentos`, `contas` (opcional),
 `fim`. Duas gerações do mesmo `caso` são a mesma entrega: a mais nova substitui a anterior.
 `documentos` leva os CPFs e CNPJs sem pontos, traços ou barras, e o CNPJ alfanumérico com as
 letras em maiúsculas, como a Receita o escreve. O documento precisa estar escrito igual no
-cadastro do titular no Midaz: o filtro compara o texto exato, e um documento formatado, ou com
-letra minúscula de um dos lados, não encontra contas; o caso sai como resposta vazia para ele,
-sem erro, e a conferência antes da aprovação avisa o documento sem conta. `contas` se preenche só quando o ofício restringir a contas específicas; o normal é não
-preencher (ausente, todas as contas dos documentos), e preencher sem a ordem pedir omite
+Midaz (no cadastro do titular e nas partes da conta): o filtro compara o texto exato, e um
+documento formatado, ou com letra minúscula de um dos lados, não encontra contas; o caso sai
+como resposta vazia para ele, sem erro, e a conferência antes da aprovação avisa o documento
+sem conta. `contas` se preenche só quando o ofício restringir a contas específicas; o normal é
+não preencher (ausente, todas as contas dos documentos), e preencher sem a ordem pedir omite
 contas do investigado.
 
 O `fim` tem de ser um dia que já acabou no calendário do Reporter: a geração lê um período

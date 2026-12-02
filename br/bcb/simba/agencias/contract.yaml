@@ -61,9 +61,9 @@ parameters:
     required: true
     description: >-
       CPFs e CNPJs da ordem, sem pontos, traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas,
-      como a Receita o escreve. O documento precisa estar escrito igual no cadastro do titular no Midaz: o filtro
-      compara o texto exato, e um documento formatado, ou com letra minúscula de um dos lados, não encontra
-      contas; o caso sai como resposta vazia para ele, sem erro.
+      como a Receita o escreve. O documento precisa estar escrito igual no Midaz (no cadastro do titular e nas
+      partes da conta): o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+      dos lados, não encontra contas; o caso sai como resposta vazia para ele, sem erro.
   - name: contas
     type: string
     multiple: true

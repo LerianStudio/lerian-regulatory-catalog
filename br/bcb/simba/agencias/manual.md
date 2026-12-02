@@ -18,10 +18,10 @@ Os mesmos nos cinco documentos SIMBA:
 - `caso`: o número do caso, como está na ordem (`001-MPF-000001-01`).
 - `documentos`: os CPFs e CNPJs da ordem, sem pontos, traços ou barras, e o CNPJ alfanumérico
   com as letras em maiúsculas, como a Receita o escreve. O documento precisa estar escrito
-  igual no cadastro do titular no Midaz: o filtro compara o texto exato, e um documento
-  formatado, ou com letra minúscula de um dos lados, não encontra contas; o caso sai como
-  resposta vazia para ele, sem erro, e a conferência antes da aprovação avisa o documento sem
-  conta.
+  igual no Midaz (no cadastro do titular e nas partes da conta): o filtro compara o texto
+  exato, e um documento formatado, ou com letra minúscula de um dos lados, não encontra contas;
+  o caso sai como resposta vazia para ele, sem erro, e a conferência antes da aprovação avisa o
+  documento sem conta.
 - `contas`: os números de conta da ordem, com DV, só dígitos. Preencher só quando o ofício
   restringir a contas específicas; o normal é não preencher e, ausente, entram todas as contas
   dos documentos. Preencher sem a ordem pedir omite contas do investigado.
