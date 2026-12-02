@@ -114,11 +114,40 @@ Na tarifa e na contraparte interna, o CNPJ da própria instituição.
    zeros (`1` e `0001` saem `00001`).
 2. **Código Compe** (`compe`) e **nome no Unicad** (`nomeUnicad`) da instituição.
 3. **Fontes de dados**: `midaz_transaction_mongodb` (o Mongo da metadata do Midaz) e uma
-   fonte por plugin usado: `pix_lerian`, `pix_jd`, `bank_transfer`. Quem não usa um plugin
-   apaga as consultas dele e declara vazio cada conjunto `trilho_*` dele, com o motivo:
-   `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`. Não apague o
-   conjunto: sem origem, os campos obrigatórios dele ficam pendentes e o rascunho não pode
-   ser aprovado.
+   fonte por plugin usado (`pix_lerian`, `pix_jd`, `bank_transfer`), como diz a seção "Fontes
+   de dados", que diz também o que faz quem não usa um plugin; o checklist da implantação é o
+   `IMPLANTACAO.md` do catálogo. Quem vem de uma versão anterior troca a fonte de duas
+   consultas depois de adotar (seção "Quem vem de uma versão anterior").
+
+## Fontes de dados
+
+O mapeamento de exemplo lê as fontes abaixo. O nome de cada uma no Reporter tem de ser igual
+ao `dataSource` do binding, letra por letra: fonte com outro nome é fonte que não existe, e a
+consulta sai `dataSourceUnknown` na readiness. A equipe de implantação tem o checklist das
+fontes do SIMBA no `IMPLANTACAO.md` do catálogo.
+
+- `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
+  (`organization`), de onde vem o CNPJ da instituição.
+- `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; as operações dos lançamentos
+  e as outras pernas das transações (`operation`).
+- `midaz_transaction_mongodb` (MongoDB): a metadata das transações do Midaz, no Mongo do
+  transaction (coleções `transaction` e `operation`): o que os plugins gravam na transação
+  (trilho, direção, E2E) e a marca da perna de tarifa. A configuração padrão do Reporter não a
+  traz. No multi-tenant ela aparece quando o Tenant Manager concede ao Reporter o banco
+  transaction também em MongoDB; no single-tenant é um bloco `DATASOURCE_*` do Manager com
+  `CONFIG_NAME` igual a `midaz_transaction_mongodb`. O registro tem de existir antes de adotar
+  esta versão.
+- `plugin_crm` (MongoDB): o CRM do Midaz; as contas (`aliases`) e o cadastro do titular
+  (`holders`) das partes internas.
+- `pix_lerian` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations`
+  por junção): a contraparte e a chave Pix dos Pix da Lerian.
+- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`): a contraparte dos Pix JD.
+- `bank_transfer` (PostgreSQL): o plugin de TED (`transfers`): a contraparte das TED.
+
+Quem não usa um plugin apaga as consultas dele e declara vazio cada conjunto `trilho_*` dele,
+com o motivo: `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`. Não
+apague o conjunto: sem origem, os campos obrigatórios dele ficam pendentes e o rascunho não
+pode ser aprovado.
 
 ## Campos em branco, e por quê
 
@@ -221,6 +250,24 @@ arquivo sai vazio (0 byte, sem cabeçalho, IN 636, art. 3º, I) e é aprovado e 
 com os outros quatro.
 O contrato declara isso (`filing.allowEmpty`); um Reporter anterior a esse recurso recusa
 o contrato na carga.
+
+## Quem vem de uma versão anterior
+
+As versões anteriores à 1.4.0 liam a metadata das consultas `metadados_transacao` e
+`taxas_lancamento` pela fonte `midaz_metadata`; a 1.4.0 lê `midaz_transaction_mongodb`.
+Adotar a 1.4.0 só move a versão da assinatura: o mapeamento gravado fica como está, e as duas
+consultas continuam lendo `midaz_metadata`. Depois de adotar, num passo próprio:
+
+1. Confira que `midaz_transaction_mongodb` está registrada no tenant (seção "Fontes de dados").
+   Ela tem de existir antes da adoção.
+2. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
+   `midaz_metadata` para `midaz_transaction_mongodb` e salve. A resposta da adoção já traz as
+   duas entre as consultas que leem uma fonte diferente da do mapeamento de referência. A troca
+   pela tela muda só essas duas consultas e mantém o resto do que a instituição personalizou.
+   Recomeçar pela referência não serve para isso: traz de volta só as fontes adicionais e o que
+   foi digitado nos campos deixados ao cliente, e o resto volta a ser o da referência.
+3. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
+   não tem apelido de fonte: `dataSourceUnknown` nelas é o registro que falta.
 
 ## Limitações desta versão
 

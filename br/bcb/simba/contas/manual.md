@@ -61,6 +61,20 @@ Num tenant com mais de uma organização, o cadastro da instituição no Reporte
 `organization.id` à organização dela; sem isso a leitura traz todas, e a geração é recusada
 (o CNPJ lido não é o da instituição, ou chegam duas linhas para uma) em vez de escolher uma.
 
+## Fontes de dados
+
+O mapeamento de exemplo lê as fontes abaixo. O nome de cada uma no Reporter tem de ser igual
+ao `dataSource` do binding, letra por letra: fonte com outro nome é fonte que não existe, e a
+consulta sai `dataSourceUnknown` na readiness. A equipe de implantação tem o checklist das
+fontes do SIMBA no `IMPLANTACAO.md` do catálogo.
+
+- `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
+  (`organization`), de onde vem o CNPJ da instituição.
+- `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; as operações (`operation`):
+  os saldos, o volume do período e as outras pernas das transações.
+- `plugin_crm` (MongoDB): o CRM do Midaz; as contas do caso e as de contraparte
+  (`aliases`), com agência e tipo.
+
 ## Saldos (campos 10 e 11)
 
 O período vai do início do dia `inicio` ao fim do dia `fim` no calendário do Reporter
