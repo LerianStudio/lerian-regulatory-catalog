@@ -13,10 +13,12 @@ mesmos parâmetros.
 
 ## Parâmetros da geração
 
-Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, somente
-dígitos, sem pontos, traços ou barras: o documento formatado não encontra contas e o caso sai
-como resposta vazia para ele, sem erro; a conferência antes da aprovação avisa o documento sem
-conta), `contas` (números de conta da ordem com DV, só dígitos; preencher só quando o ofício
+Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, sem pontos,
+traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas, como a Receita o escreve;
+o documento precisa estar escrito igual no cadastro do titular no Midaz: o filtro compara o
+texto exato, e um documento formatado, ou com letra minúscula de um dos lados, não encontra
+contas e o caso sai como resposta vazia para ele, sem erro; a conferência antes da aprovação
+avisa o documento sem conta), `contas` (números de conta da ordem com DV, só dígitos; preencher só quando o ofício
 restringir a contas específicas: o normal é não preencher, e, ausente, entram todas as contas
 dos documentos; preencher sem a ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do afastamento). Duas gerações do
 mesmo `caso` são a mesma entrega: a mais nova substitui o rascunho anterior.
@@ -421,8 +423,9 @@ rascunho gerado antes continua sem poder ser aprovado.
   recusa a geração, porque o arquivo é ASCII (IN 636, art. 3º): a recusa mostra o campo e o valor,
   e o cadastro tem de ser corrigido.
 - **Pessoa investigada nas partes**: o campo 6 compara o documento da parte com cada
-  elemento da lista `documentos` da ordem, que vem só com dígitos. Vale igual nas contas de
-  contraparte: um investigado que é procurador numa delas sai `1`.
+  elemento da lista `documentos` da ordem, que vem sem pontos, traços ou barras e com as
+  letras do CNPJ alfanumérico em maiúsculas. Vale igual nas contas de contraparte: um
+  investigado que é procurador numa delas sai `1`.
 - **Preview do template**: a pré-visualização de template do manager recusa este template,
   porque ele usa uma macro. A geração não.
 - **Uma instituição por arquivo**: um documento entregue em base individual não soma

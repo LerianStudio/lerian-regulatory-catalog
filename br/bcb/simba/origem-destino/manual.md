@@ -13,9 +13,11 @@ resposta ao caso, gerado com os mesmos parâmetros dos outros.
 
 Os mesmos nos cinco documentos SIMBA: `caso`, `documentos`, `contas` (opcional), `inicio` e
 `fim`. Duas gerações do mesmo `caso` são a mesma entrega: a mais nova substitui a anterior.
-`documentos` leva somente dígitos, sem pontos, traços ou barras: o documento formatado não
-encontra contas, e o caso sai como resposta vazia para ele, sem erro; a conferência antes da
-aprovação avisa o documento sem conta. `contas` se preenche só quando o ofício restringir a contas específicas; o normal é não
+`documentos` leva os CPFs e CNPJs sem pontos, traços ou barras, e o CNPJ alfanumérico com as
+letras em maiúsculas, como a Receita o escreve. O documento precisa estar escrito igual no
+cadastro do titular no Midaz: o filtro compara o texto exato, e um documento formatado, ou com
+letra minúscula de um dos lados, não encontra contas; o caso sai como resposta vazia para ele,
+sem erro, e a conferência antes da aprovação avisa o documento sem conta. `contas` se preenche só quando o ofício restringir a contas específicas; o normal é não
 preencher (ausente, todas as contas dos documentos), e preencher sem a ordem pedir omite
 contas do investigado.
 
