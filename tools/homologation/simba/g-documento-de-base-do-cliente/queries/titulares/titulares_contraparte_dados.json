@@ -1,0 +1,12 @@
+[
+  {
+    "account_id": "c9",
+    "holder_id": "h9",
+    "document": "44455566619",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "6666669",
+    "banking_details.opening_date": "2022-05-06",
+    "banking_details.closing_date": null
+  }
+]

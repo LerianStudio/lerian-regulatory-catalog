@@ -1,0 +1,9 @@
+[
+  {
+    "_id": "h8",
+    "document": "390.533.447-05",
+    "tipo_pessoa": "1",
+    "natural_person.monthly_gross_income.currency": null,
+    "legal_person.annual_gross_revenue.currency": null
+  }
+]

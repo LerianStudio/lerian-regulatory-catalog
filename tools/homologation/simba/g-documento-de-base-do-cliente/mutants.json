@@ -1,0 +1,80 @@
+[
+  {
+    "name": "campo 10 do titular com o numero do documento",
+    "document": "br/bcb/simba/titulares",
+    "file": "template.tpl",
+    "old": "{{ ascii(t.nomeDocIdentificacao)|slice:\":50\" }}",
+    "new": "{{ ascii(t.numeroDocIdentificacao)|slice:\":50\" }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 1,
+      "field": 10
+    }
+  },
+  {
+    "name": "campo 11 da parte sem o corte em 30",
+    "document": "br/bcb/simba/titulares",
+    "file": "template.tpl",
+    "old": "{% for k in cadastro_partes|where:dchave %}{{ ascii(k.numeroDocIdentificacao)|slice:\":30\" }}",
+    "new": "{% for k in cadastro_partes|where:dchave %}{{ ascii(k.numeroDocIdentificacao) }}",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 3,
+      "field": 11
+    }
+  },
+  {
+    "name": "campo 11 do titular cortado em 20 e nao em 30",
+    "document": "br/bcb/simba/titulares",
+    "file": "template.tpl",
+    "old": "{{ ascii(t.numeroDocIdentificacao)|slice:\":30\" }}",
+    "new": "{{ ascii(t.numeroDocIdentificacao)|slice:\":20\" }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 7,
+      "field": 11
+    }
+  },
+  {
+    "name": "base do cliente em juncao inner tira o titular sem documento",
+    "document": "br/bcb/simba/titulares",
+    "file": "binding-edits.json",
+    "old": "        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {document: cpf}\n",
+    "new": "        match: {holder_id: _id}\n      - query: documentos_banco\n        type: inner\n        match: {document: cpf}\n",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 4,
+      "field": 3
+    }
+  },
+  {
+    "name": "contraparte pareada com a base pelo holder_id",
+    "document": "br/bcb/simba/titulares",
+    "file": "binding-edits.json",
+    "old": "      - query: cadastro_contraparte\n        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {document: cpf}\n",
+    "new": "      - query: cadastro_contraparte\n        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {holder_id: cpf}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 9,
+      "field": 10
+    }
+  },
+  {
+    "name": "juncao com a base sem normalize",
+    "document": "br/bcb/simba/titulares",
+    "file": "binding-edits.json",
+    "old": "        match: {document: cpf}\n        normalize: alphanumeric\n",
+    "new": "        match: {document: cpf}\n",
+    "count": 4,
+    "expect": {
+      "document": "br/bcb/simba/titulares",
+      "line": 2,
+      "field": 10
+    }
+  }
+]
