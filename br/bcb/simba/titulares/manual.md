@@ -101,6 +101,15 @@ letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Tran
 Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
 não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
 
+Cada fonte abaixo entra no escopo da instituição que a assinatura declara, com as tabelas
+citadas no item dela, inclusive as lidas por junção: cada tabela filtrada ou compartilhada, ou
+a fonte inteira; no `plugin_crm`, as coleções filtradas por `organization_id`, com a
+organização da instituição. A geração e a prévia de consulta recusam com RPT-0181 a tabela que
+o escopo não cobre, e salvar o mapeamento e a readiness não mostram a falta. O escopo se edita
+na tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e
+o `If-Match` da versão lida; o `PUT` troca o escopo inteiro, e o checklist da implantação traz
+o passo.
+
 - `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
   (`organization`), de onde vem o CNPJ da instituição.
 - `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; os lançamentos do período
@@ -109,7 +118,8 @@ não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
   cadastro de titulares (`holders`).
 
 Os campos 10 e 11 podem vir também de uma base da instituição, uma fonte a mais que ela
-registra no Reporter (seção "Documento de identificação de uma base sua").
+registra no Reporter e põe no escopo da instituição (seção "Documento de identificação de uma
+base sua", passo 4).
 
 ## De onde vem cada campo do titular
 
@@ -244,7 +254,7 @@ Para os campos 10 e 11, a segunda forma está pronta na seção seguinte.
 
 Os campos 10 (nome do documento de identificação) e 11 (número e complemento) podem sair de uma
 base da instituição: uma tabela com uma linha por pessoa, ligada pelo CPF/CNPJ. A receita não
-está no `binding.example.yaml`; copie-a para o seu mapeamento, em três passos.
+está no `binding.example.yaml`; copie-a para o seu mapeamento, em quatro passos.
 
 **1. A consulta da base**, lida inteira, sem filtro por documento. Um filtro compara o texto
 como está gravado no banco, e o documento formatado de um lado e não do outro nunca voltaria. A
@@ -297,9 +307,40 @@ a pessoa sem linha na base sairia do arquivo, em vez de sair com os campos 10 e 
       numeroDocIdentificacao: {from: query, column: numero}
 ```
 
-`base_cliente`, `documentos_identificacao`, `cpf`, `tipo` e `numero` são os nomes do exemplo:
-use os da sua base nos três passos. Uma coluna trazida da base (o tipo, o número) não pode ter
-o nome de uma que a consulta já devolve (`document` ou `name`, por exemplo).
+**4. O escopo da instituição.** Com a fonte da base registrada no Reporter (o escopo recusa uma
+fonte que o tenant não tem registrada), ponha `base_cliente` no escopo da instituição que a
+assinatura do TITULARES declara, com a tabela `documentos_identificacao` pelo mesmo nome que a
+consulta usa. `documentos_banco` só é lida pela junção, e ainda assim a geração lê a tabela
+dela pelo escopo da instituição: sem a tabela no escopo, toda geração e toda prévia de consulta
+do TITULARES são recusadas com RPT-0181, que nomeia a tabela e a fonte.
+
+Se a base guarda pessoas de mais de uma instituição, a tabela entra filtrada: ao menos uma
+condição `eq` ou `in`, numa coluna da base, diz quais linhas são da instituição, e o Reporter
+soma a condição à leitura de `documentos_banco`. Com uma coluna `instituicao` na base, por
+exemplo, a entrada da fonte em `scope` fica assim:
+
+```json
+"base_cliente": {
+  "whole": false,
+  "tables": {
+    "documentos_identificacao": {
+      "shared": false,
+      "conditions": {"instituicao": {"eq": ["banco-exemplo"]}}
+    }
+  }
+}
+```
+
+Compartilhada (`"shared": true`: toda instituição lê a tabela inteira), ou a fonte inteira
+(`"whole": true`), só quando a instituição pode ler toda linha da base. O escopo se edita na
+tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e o
+`If-Match` da versão lida: o `PUT` troca nome, CNPJ e escopo de uma vez, então o corpo leva
+também as fontes que já estão no escopo.
+
+`base_cliente`, `documentos_identificacao`, `cpf`, `tipo`, `numero` e `instituicao` são os
+nomes do exemplo: use os da sua base nos quatro passos. Uma coluna trazida da base (o tipo, o
+número) não pode ter o nome de uma que a consulta já devolve (`document` ou `name`, por
+exemplo).
 
 **A chave.** O CPF/CNPJ fica numa coluna de texto. Recomendado nos dois lados (na base e no
 cadastro do titular no Midaz): apenas os algarismos e as letras maiúsculas, sem pontuação (o
@@ -355,7 +396,8 @@ obrigação da instituição.
   branco, sem aviso. Esse filtro compara o texto como está gravado, sem a normalização da
   junção: só acha a pessoa cujo documento no Midaz (no cadastro do titular e nas partes da
   conta) também está sem pontuação e em maiúscula, e a que ele não acha sai com 10 e 11 em
-  branco, também sem aviso.
+  branco, também sem aviso. A consulta filtrada lê a mesma tabela, e o passo 4 já a cobre; se
+  a coluna normalizada ficar em outra tabela ou visão da base, é essa que entra no escopo.
 
 Nenhum branco dos campos 10 e 11 recusa a geração ou é avisado pelo Reporter. A conferência
 antes da aprovação conta as linhas sem os dois campos, mas não diz se é inexistência ou falta
@@ -366,7 +408,8 @@ colunas da sua base. Coluna não conferida não é coluna certa: a fonte não li
 (uma coleção vazia do MongoDB não lista nenhuma) ou não respondeu; confira-a na base. A
 prontidão sem pendência também não garante que a geração passe: ela confere a tabela e as
 colunas, não as linhas, e não vê a base acima do teto, o documento repetido nem a linha que
-não pareia.
+não pareia. Também não vê o escopo da instituição: a base fora dele não aparece como
+pendência, e a geração e a prévia de consulta são recusadas com RPT-0181 (passo 4).
 
 ## Versão do Midaz
 

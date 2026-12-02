@@ -71,6 +71,15 @@ letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Tran
 Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
 não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
 
+Cada fonte abaixo entra no escopo da instituição que a assinatura declara, com as tabelas
+citadas no item dela, inclusive as lidas por junção: cada tabela filtrada ou compartilhada, ou
+a fonte inteira; no `plugin_crm`, as coleções filtradas por `organization_id`, com a
+organização da instituição. A geração e a prévia de consulta recusam com RPT-0181 a tabela que
+o escopo não cobre, e salvar o mapeamento e a readiness não mostram a falta. O escopo se edita
+na tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e
+o `If-Match` da versão lida; o `PUT` troca o escopo inteiro, e o checklist da implantação traz
+o passo.
+
 - `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
   (`organization`), de onde vem o CNPJ da instituição.
 - `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; as operações (`operation`):

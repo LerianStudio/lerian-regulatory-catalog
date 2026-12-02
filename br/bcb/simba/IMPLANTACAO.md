@@ -63,7 +63,24 @@ uma fonte com esse nome.
 4. Base da instituição para os campos 10 e 11 do TITULARES (opcional): uma linha por titular,
    com o documento. O titular sem linha na base sai com os campos 10 e 11 em branco. A
    consulta, a junção e a forma da chave estão no manual do TITULARES, seção "Documento de
-   identificação de uma base sua".
+   identificação de uma base sua". A fonte e a tabela da base entram também no escopo da
+   instituição (item 5; passo 4 da receita): sem elas, toda geração e toda prévia de consulta
+   do TITULARES são recusadas com RPT-0181.
+5. Escopo da instituição: a geração e a prévia de consulta de cada arquivo leem cada tabela
+   pelo escopo da instituição que a assinatura declara, e recusam com RPT-0181, que nomeia a
+   tabela e a fonte, a tabela de uma fonte que o escopo não cobre; salvar o mapeamento e a
+   readiness não mostram a falta. Registradas as fontes (o escopo recusa uma fonte que o tenant
+   não tem registrada), ponha no escopo cada fonte da tabela acima que os arquivos assinados
+   leem, com as tabelas da última coluna, inclusive as lidas por junção (`transaction` de
+   `midaz_transaction` no ORIGEM-DESTINO, `transfer_initiations` de `pix_lerian`) e a base do
+   item 4: cada tabela filtrada (ao menos uma condição `eq` ou `in` diz quais linhas são da
+   instituição) ou compartilhada (toda instituição lê a tabela inteira), ou a fonte inteira. No
+   `plugin_crm`, as coleções (`aliases`, `holders`) vão filtradas por `organization_id`, com a
+   organização da instituição: compartilhadas, ou a fonte inteira, não dizem a organização, e a
+   geração é recusada com RPT-0075. O escopo se edita na tela de instituições do Reporter no
+   Console ou com `PUT /v1/institutions/{institutionId}` e o `If-Match` da versão lida: o `PUT`
+   troca nome, CNPJ e escopo de uma vez, então o corpo leva também as fontes que já estão no
+   escopo.
 
 ## Ordem: a fonte antes da versão
 
