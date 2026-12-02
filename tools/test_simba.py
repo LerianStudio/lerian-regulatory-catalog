@@ -56,7 +56,11 @@ conferências que o validador, documento a documento, não faz:
     e cada bloco yaml da seção é o texto que o cenário de gabarito da receita roda;
   * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem "só os
     dígitos", "somente números", "apenas algarismos" sem as letras): o CNPJ alfanumérico tem
-    letras, e a chave da receita as aceita.
+    letras, e a chave da receita as aceita;
+  * todo contrato do SIMBA declara o nome da entrega em `filing.fileName`, `{caso}_<ARQUIVO>.txt`
+    (o arquivo em maiúsculas, ORIGEM_DESTINO com sublinhado, extensão em minúscula), como o
+    memorando de leiaute do MPF pede (MI 001 - ASSPA/PGR v2.2, item 1.5, b): o arquivo baixado
+    já sai com o nome que o órgão recebe.
 
 Só a biblioteca padrão e o pyyaml do validador:
 
@@ -430,6 +434,22 @@ def contracts(root: Path) -> dict[str, dict]:
     for path in sorted((root / FAMILY).glob("*/contract.yaml")):
         found[path.parent.name] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return found
+
+
+def delivery_file_name_off(found: dict[str, dict]) -> list[str]:
+    """Os contratos cujo `filing.fileName` não é o nome da entrega: `{caso}_<ARQUIVO>.txt`.
+
+    O memorando de leiaute do MPF (MI 001 - ASSPA/PGR v2.2, item 1.5, b) pede o número do caso
+    como prefixo, no formato `999-XXX-999999-99_arquivo.txt`; o arquivo é o nome da pasta em
+    maiúsculas, com sublinhado no lugar do hífen (ORIGEM_DESTINO).
+    """
+    problems = []
+    for document, contract in found.items():
+        filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+        expected = "{caso}_" + document.upper().replace("-", "_") + ".txt"
+        if filing.get("fileName") != expected:
+            problems.append(f"{document}: filing.fileName é {filing.get('fileName')!r}, e o da entrega é {expected!r}")
+    return problems
 
 
 # Campos que o Midaz nao possui e so o ORIGEM-DESTINO escreve (documento da contraparte, boleto e
@@ -1135,6 +1155,11 @@ class SimbaBindings(unittest.TestCase):
     def test_titulares_recipe_never_says_only_digits(self) -> None:
         self.assertEqual([], only_digits_in_recipe(ROOT))
 
+    def test_every_simba_contract_declares_its_delivery_file_name(self) -> None:
+        found = contracts(ROOT)
+        self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(found))
+        self.assertEqual([], delivery_file_name_off(found))
+
     def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
         # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
         # do teto): o padrão de "só dígitos" não pode pegar essas frases.
@@ -1152,6 +1177,21 @@ class Mutations(unittest.TestCase):
     def setUp(self) -> None:
         self.found = bindings(ROOT)
         self.assertIn("contas", self.found)
+
+    def test_nome_da_entrega_com_extensao_maiuscula_e_pego(self) -> None:
+        found = {"contas": {"filing": {"fileName": "{caso}_CONTAS.TXT"}}}
+        self.assertEqual(["contas: filing.fileName é '{caso}_CONTAS.TXT', e o da entrega é '{caso}_CONTAS.txt'"],
+                         delivery_file_name_off(found))
+
+    def test_nome_da_entrega_com_hifen_no_origem_destino_e_pego(self) -> None:
+        found = {"origem-destino": {"filing": {"fileName": "{caso}_ORIGEM-DESTINO.txt"}}}
+        self.assertEqual(["origem-destino: filing.fileName é '{caso}_ORIGEM-DESTINO.txt', e o da entrega é "
+                          "'{caso}_ORIGEM_DESTINO.txt'"], delivery_file_name_off(found))
+
+    def test_contrato_sem_nome_da_entrega_e_pego(self) -> None:
+        found = {"agencias": {"filing": {"period": ["caso"]}}}
+        self.assertEqual(["agencias: filing.fileName é None, e o da entrega é '{caso}_AGENCIAS.txt'"],
+                         delivery_file_name_off(found))
 
     def test_telefone_e_email_trocados_na_chave_do_pix_jd_sao_pegos(self) -> None:
         found = copy.deepcopy(self.found)
