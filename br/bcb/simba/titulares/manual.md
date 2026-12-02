@@ -167,8 +167,9 @@ A IN manda preencher todos os campos e, quando a informação não existe, usar 
 Anexo I indica (IN 636, art. 2º, § 1º; art. 3º, III). Onde o Anexo I não dá código, o campo
 sai em branco:
 
-- `NOME_DOC_IDENTIFICACAO` e `NUMERO_DOC_IDENTIFICACAO` (campos 10 e 11): campos manuais. O
-  CRM guarda só CPF/CNPJ. Vazios, em branco.
+- `NOME_DOC_IDENTIFICACAO` e `NUMERO_DOC_IDENTIFICACAO` (campos 10 e 11): campos manuais, ou
+  de uma base da instituição (seção "Documento de identificação de uma base sua"). O CRM guarda
+  só CPF/CNPJ. Vazios, em branco.
 - `CODIGO_CIDADE` (campo 13): para quem mora no Brasil, o código IBGE do campo manual
   `codigoCidade`; o CRM guarda o nome da cidade, sem o código. Vazio, em branco. Para quem
   mora no exterior sai `0000000`, o código que a IN dá para esse caso (IN 636, Anexo I,
@@ -211,6 +212,121 @@ instituição o informa. Há três formas, e o campo é opcional nas três:
 
 CUIDADO: nunca dê um valor fixo (`value`) a um campo que muda por pessoa ou por lançamento.
 O valor manual vale para todas as linhas.
+
+Para os campos 10 e 11, a segunda forma está pronta na seção seguinte.
+
+## Documento de identificação de uma base sua
+
+Os campos 10 (nome do documento de identificação) e 11 (número e complemento) podem sair de uma
+base da instituição: uma tabela com uma linha por pessoa, ligada pelo CPF/CNPJ. A receita não
+está no `binding.example.yaml`; copie-a para o seu mapeamento, em três passos.
+
+**1. A consulta da base**, lida inteira, sem filtro por documento. Um filtro compara o texto
+como está gravado no banco, e o documento formatado de um lado e não do outro nunca voltaria. A
+ligação com a pessoa é feita depois, pela junção.
+
+```yaml
+  - name: documentos_banco
+    description: O documento de identificação de cada pessoa, uma linha por CPF/CNPJ.
+    dataSource: base_cliente          # a fonte da sua base, como está cadastrada no Reporter
+    table: documentos_identificacao   # a tabela da sua base
+    select: [cpf, tipo, numero]
+```
+
+**2. A junção**, nas quatro consultas que leem as pessoas: `titulares_dados`,
+`titulares_contraparte_dados`, `cadastro_partes` e `cadastro_partes_contraparte`. Cada uma
+ganha este item em `join` (as duas `cadastro_partes` ganham o bloco `join`, que não têm):
+
+```yaml
+      - query: documentos_banco
+        match: {document: cpf}
+        normalize: alphanumeric
+```
+
+Nas duas consultas das contas, a junção pareia pelo `document` do instrumento: acrescente
+`document` ao `select` de `titulares_dados` e de `titulares_contraparte_dados`, e tire-o do
+`select` de `cadastro_titulares` e de `cadastro_contraparte`. Sem isso o mapeamento é recusado:
+a junção pareia por uma coluna que a consulta não devolve, ou duas consultas devolvem o mesmo
+nome. Em `titulares_dados` fica assim (em `titulares_contraparte_dados`, com
+`cadastro_contraparte` no lugar de `cadastro_titulares`):
+
+```yaml
+    join:
+      - query: cadastro_titulares
+        match: {holder_id: _id}
+      - query: documentos_banco
+        match: {document: cpf}
+        normalize: alphanumeric
+    select: [account_id, holder_id, document, banking_details.branch, tipo_conta, banking_details.account, banking_details.opening_date, banking_details.closing_date]
+```
+
+O `normalize` fica no item da junção, ao lado de `match`, e não dentro dele. A junção é de
+consulta (`query`): numa junção de tabela, o `normalize` é recusado. Não declare `type: inner`:
+a pessoa sem linha na base sairia do arquivo, em vez de sair com os campos 10 e 11 em branco.
+
+**3. Os campos 10 e 11** deixam de ser manuais e saem da coluna da base, nos quatro conjuntos
+(`titulares`, `titulares_contraparte`, `cadastro_partes` e `cadastro_partes_contraparte`):
+
+```yaml
+      nomeDocIdentificacao: {from: query, column: tipo}
+      numeroDocIdentificacao: {from: query, column: numero}
+```
+
+`base_cliente`, `documentos_identificacao`, `cpf`, `tipo` e `numero` são os nomes do exemplo:
+use os da sua base nos três passos. Uma coluna da base não pode ter o nome de uma que a consulta
+já devolve (`document` ou `name`, por exemplo).
+
+**A chave.** O CPF/CNPJ fica numa coluna de texto, exatamente como está no cadastro do titular
+no Midaz. Recomendado nos dois lados: apenas os algarismos e as letras maiúsculas, sem
+pontuação (o CNPJ alfanumérico tem letras, IN RFB 2.229/2024). A junção compara só as letras
+de A a Z, em maiúscula, e os algarismos da chave: com pontuação ou minúscula de um lado só, a
+pessoa ainda pareia (`529.982.247-25` com `52998224725`, `ab.12c.d34/0001-55` com
+`AB12CD34000155`). Só a chave é comparada assim: o tipo e o número saem como a base os guarda.
+
+**Guarde o documento como texto.** Numa coluna numérica, o CPF que começa com zero perde o zero
+(`01234567890` vira `1234567890`) e não pareia.
+
+**Uma linha por pessoa.** Duas linhas para o mesmo documento, inclusive duas que só ficam
+iguais na comparação da chave (`529.982.247-25` e `52998224725`), recusam a geração do caso em
+que a pessoa está (RPT-0138): a linha dela sairia duas vezes. Manter a base organizada é
+obrigação da instituição.
+
+**O que vai em cada campo.**
+
+- Campo 10: o nome do documento de identificação que não seja CPF nem CNPJ (RG, CNH,
+  passaporte, Carteira de Trabalho); da pessoa jurídica, o documento que a constitui
+  (Contrato Social, Estatuto Social). Não ponha CPF nem CNPJ no campo 10.
+- Campo 11: o número e o complemento (`RG 123456 SSP/DF`), com a formatação que a base guarda.
+- O template tira os acentos e corta o campo 10 em 50 posições e o 11 em 30.
+
+**O que sai em branco, e por quê.**
+
+- Pessoa sem linha na base: os campos 10 e 11 saem em branco. É a informação que não existe
+  (IN 636, art. 2º, § 1º), e só vale quando a instituição de fato não tem o documento dessa
+  pessoa.
+- Parte sem cadastro de titular no CRM: 10 e 11 em branco, como os outros campos do cadastro
+  dela. É limite do template: a parte sem cadastro não tem linha onde receber o valor.
+- Linha que existe na base e não pareia: 10 e 11 em branco, e esse branco **não** é
+  inexistência da informação. Corrigir a base é obrigação da instituição. Acontece com o
+  documento guardado como número e com a chave vazia ou só de pontuação.
+- Base com mais linhas que o teto da fonte: não sai em branco, a geração é recusada, e a
+  recusa nomeia a consulta `documentos_banco` e o código RPT-0161. O teto padrão é de 150000
+  linhas por leitura; cada fonte pode ter o seu, em `DATASOURCE_<NOME>_ROW_CEILING`. Para uma
+  base maior que o teto, suba o teto da fonte, ou exponha na base uma coluna com a chave já
+  normalizada (apenas algarismos e letras maiúsculas) e filtre `documentos_banco` por ela.
+  Esse filtro compara o texto como está gravado: só acha a pessoa cujo documento no cadastro
+  do Midaz também está sem pontuação e em maiúscula.
+
+Nenhum branco dos campos 10 e 11 recusa a geração ou é avisado pelo Reporter. A conferência
+antes da aprovação conta as linhas sem os dois campos, mas não diz se é inexistência ou falta
+de par: confira na base as pessoas dessas linhas.
+
+**Antes de gerar.** Na prontidão do mapeamento, `documentos_banco` aparece com a tabela e as
+colunas da sua base. Coluna não conferida não é coluna certa: a fonte não listou as colunas
+(uma coleção vazia do MongoDB não lista nenhuma) ou não respondeu; confira-a na base. A
+prontidão sem pendência também não garante que a geração passe: ela confere a tabela e as
+colunas, não as linhas, e não vê a base acima do teto, o documento repetido nem a linha que
+não pareia.
 
 ## Versão do Midaz
 
