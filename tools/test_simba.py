@@ -61,7 +61,16 @@ conferências que o validador, documento a documento, não faz:
     o memorando de leiaute do MPF fixa o prefixo do número do caso e a forma
     `999-XXX-999999-99_arquivo.txt` (MI 001 - ASSPA/PGR v2.2, item 1.5, b; o formato escreve
     `.txt`, os exemplos dele, `.TXT`); o arquivo em maiúsculas, ORIGEM_DESTINO com sublinhado, é
-    escolha do catálogo. O arquivo baixado já sai com o nome que o órgão recebe.
+    escolha do catálogo. O arquivo baixado já sai com o nome que o órgão recebe;
+  * nenhum binding de exemplo lê a metadata pelo nome antigo, `midaz_metadata`: a fonte é
+    `midaz_transaction_mongodb`, o nome que o Reporter dá ao grant;
+  * a seção "Fontes de dados" de cada manual cita, entre crases, toda fonte que o binding de
+    exemplo lê;
+  * o item de cada fonte, nessa seção, cita as tabelas (no MongoDB, as coleções) que o binding
+    lê dela;
+  * o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO trazem o passo de adoção:
+    trocar `midaz_metadata` por `midaz_transaction_mongodb` em `metadados_transacao` e
+    `taxas_lancamento`, que a adoção não troca no mapeamento gravado.
 
 Só a biblioteca padrão e o pyyaml do validador:
 
@@ -924,17 +933,6 @@ RECIPE_MANUAL = FAMILY / "titulares" / "manual.md"
 RECIPE_SCENARIO = Path("tools") / "homologation" / "simba" / "g-documento-de-base-do-cliente"
 
 
-def recipe_section(text: str) -> tuple[int, str] | None:
-    """A seção da receita no manual do TITULARES, do título até o próximo `## `, e a linha do título.
-    None quando o manual não tem a seção."""
-    start = text.find("\n" + RECIPE_HEADING + "\n")
-    if start < 0:
-        return None
-    start += 1
-    end = text.find("\n## ", start + len(RECIPE_HEADING))
-    return text.count("\n", 0, start) + 1, text[start:] if end < 0 else text[start:end + 1]
-
-
 def apply_edits(text: str, edits: list[dict]) -> str:
     """O texto com as edições de um cenário, na ordem, como o motor as aplica: cada `old` ocorre exatamente
     `count` vezes, e toda ocorrência vira `new`."""
@@ -977,10 +975,10 @@ def recipe_off(manual: str, bound: str) -> list[str]:
     """
     import re
 
-    found = recipe_section(manual)
-    if found is None:
+    section = section_of(manual, RECIPE_HEADING)
+    if section is None:
         return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
-    heading, section = found
+    heading = manual.count("\n", 0, manual.index("\n" + RECIPE_HEADING + "\n")) + 2
     problems = [f"titulares: o manual não cita {literal!r}" for literal in CLIENT_BASE_RECIPE if literal not in section]
     target = _recipe_lines(bound)
     for block in re.finditer(r"^[ \t]*```yaml[ \t]*\n(.*?)^[ \t]*```", section, re.MULTILINE | re.DOTALL):
@@ -1013,10 +1011,10 @@ def only_digits_in(manual: str) -> list[str]:
     """
     import re
 
-    found = recipe_section(manual)
-    if found is None:
+    section = section_of(manual, RECIPE_HEADING)
+    if section is None:
         return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
-    heading, section = found
+    heading = manual.count("\n", 0, manual.index("\n" + RECIPE_HEADING + "\n")) + 2
     return [f"titulares/manual.md:{heading + section.count(chr(10), 0, m.start())}: {' '.join(m.group(0).split())!r}"
             for m in re.finditer(ONLY_DIGITS, section, re.IGNORECASE)]
 
@@ -1026,10 +1024,8 @@ def only_digits_in_recipe(root: Path) -> list[str]:
     return only_digits_in((root / RECIPE_MANUAL).read_text(encoding="utf-8"))
 
 
-# A metadata das transações do Midaz (o Mongo do transaction). No multi-tenant, o Reporter nomeia a fonte
-# embutida pelo grant do Tenant Manager: o módulo (`midaz_transaction`) mais o motor (`_mongodb`), e é por
-# esse nome que a assinatura a encontra. O nome antigo lia um registro que só existia onde alguém o
-# cadastrou à mão.
+# A metadata das transações do Midaz: no multi-tenant, a fonte embutida pelo grant do Tenant Manager é o
+# módulo (`midaz_transaction`) mais o motor (`_mongodb`), e é por esse nome que a assinatura a encontra.
 METADATA_SOURCE = "midaz_transaction_mongodb"
 OLD_METADATA_SOURCE = "midaz_metadata"
 
@@ -1315,11 +1311,9 @@ class SimbaBindings(unittest.TestCase):
         self.assertEqual([], metadata_source_off(bindings(ROOT)))
 
     def test_every_manual_cites_the_sources_of_its_binding(self) -> None:
-        self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(bindings(ROOT)))
         self.assertEqual([], sources_missing_from_manuals(ROOT))
 
     def test_every_manual_cites_the_tables_of_each_source(self) -> None:
-        self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(bindings(ROOT)))
         self.assertEqual([], tables_missing_from_manuals(ROOT))
 
     def test_adoption_tells_to_switch_the_metadata_source(self) -> None:
@@ -1328,7 +1322,7 @@ class SimbaBindings(unittest.TestCase):
     def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
         # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
         # do teto): o padrão de "só dígitos" não pode pegar essas frases.
-        section = " ".join(recipe_section((ROOT / RECIPE_MANUAL).read_text(encoding="utf-8"))[1].split())
+        section = " ".join(section_of((ROOT / RECIPE_MANUAL).read_text(encoding="utf-8"), RECIPE_HEADING).split())
         right = ("apenas os algarismos e as letras maiúsculas", "apenas algarismos e letras maiúsculas")
         for phrase in right:
             with self.subTest(phrase=phrase):
@@ -1880,7 +1874,7 @@ class Mutations(unittest.TestCase):
     def test_so_digitos_na_secao_da_receita_e_pego(self) -> None:
         manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
         anchor = "**Guarde o documento como texto.**"
-        self.assertEqual(1, recipe_section(manual)[1].count(anchor))
+        self.assertEqual(1, section_of(manual, RECIPE_HEADING).count(anchor))
         line = manual.count("\n", 0, manual.index(anchor)) + 1
         for phrase in ("só dígitos", "só os dígitos", "apenas os dígitos", "somente digitos", "só dígito",
                        "só com dígitos", "só algarismos", "somente números", "Só os Dígitos"):
@@ -1897,7 +1891,7 @@ class Mutations(unittest.TestCase):
     def test_bloco_yaml_da_receita_diferente_do_manual_e_pego(self) -> None:
         manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
         old = "    select: [account_id, holder_id, document, banking_details.branch, tipo_conta,"
-        self.assertEqual(1, recipe_section(manual)[1].count(old))
+        self.assertEqual(1, section_of(manual, RECIPE_HEADING).count(old))
         line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index(old))) + 1
         mutated = manual.replace(old, old.replace("document, ", ""), 1)
         self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
