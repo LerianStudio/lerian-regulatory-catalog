@@ -278,9 +278,9 @@ a pessoa sem linha na base sairia do arquivo, em vez de sair com os campos 10 e 
 use os da sua base nos três passos. Uma coluna da base não pode ter o nome de uma que a consulta
 já devolve (`document` ou `name`, por exemplo).
 
-**A chave.** O CPF/CNPJ fica numa coluna de texto, exatamente como está no cadastro do titular
-no Midaz. Recomendado nos dois lados: apenas os algarismos e as letras maiúsculas, sem
-pontuação (o CNPJ alfanumérico tem letras, IN RFB 2.229/2024). A junção compara só as letras
+**A chave.** O CPF/CNPJ fica numa coluna de texto. Recomendado nos dois lados (na base e no
+cadastro do titular no Midaz): apenas os algarismos e as letras maiúsculas, sem pontuação (o
+CNPJ alfanumérico tem letras, IN RFB 2.229/2024). A junção compara só as letras
 de A a Z, em maiúscula, e os algarismos da chave: com pontuação ou minúscula de um lado só, a
 pessoa ainda pareia (`529.982.247-25` com `52998224725`, `ab.12c.d34/0001-55` com
 `AB12CD34000155`). Só a chave é comparada assim: o tipo e o número saem como a base os guarda.
