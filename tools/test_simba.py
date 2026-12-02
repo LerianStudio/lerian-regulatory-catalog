@@ -50,11 +50,13 @@ conferências que o validador, documento a documento, não faz:
     código da IN;
   * nenhum `case` de fonte Postgres lê um subcaminho JSON (`a.b`): o motor o recusa na
     carga, e o documento inteiro deixaria de gerar;
-  * o manual do TITULARES traz a receita dos campos 10 e 11 lidos de uma base do cliente
-    (a consulta `documentos_banco` e a junção pelo documento com `normalize: alphanumeric`),
-    que não entra no binding de exemplo porque lê a base inteira;
-  * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem somente,
-    apenas, só com): o CNPJ alfanumérico tem letras, e a chave da receita as aceita.
+  * o manual do TITULARES traz, na seção da receita, a receita dos campos 10 e 11 lidos de
+    uma base do cliente (a consulta `documentos_banco` e a junção pelo documento com
+    `normalize: alphanumeric`), que não entra no binding de exemplo porque lê a base inteira,
+    e cada bloco yaml da seção é o texto que o cenário de gabarito da receita roda;
+  * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem "só os
+    dígitos", "somente números", "apenas algarismos" sem as letras): o CNPJ alfanumérico tem
+    letras, e a chave da receita as aceita.
 
 Só a biblioteca padrão e o pyyaml do validador:
 
@@ -65,6 +67,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import json
 import shutil
 import tempfile
 import unittest
@@ -894,20 +897,94 @@ def unscoped_queries(found: dict[str, dict]) -> list[str]:
 # lê a base inteira, sem filtro pelos `documentos`, e por isso não entra no binding de exemplo (ver
 # unscoped_queries). O manual tem de mostrar a consulta, a junção pelo documento e o normalize da chave.
 CLIENT_BASE_RECIPE = ("documentos_banco", "match: {document: cpf}", "normalize: alphanumeric")
+RECIPE_HEADING = "## Documento de identificação de uma base sua"
+RECIPE_MANUAL = FAMILY / "titulares" / "manual.md"
+# O cenário de gabarito que roda a receita no motor (scenario.json diz o binding e as edições dele).
+RECIPE_SCENARIO = Path("tools") / "homologation" / "simba" / "g-documento-de-base-do-cliente"
+
+
+def recipe_section(text: str) -> tuple[int, str] | None:
+    """A seção da receita no manual do TITULARES, do título até o próximo `## `, e a linha do título.
+    None quando o manual não tem a seção."""
+    start = text.find("\n" + RECIPE_HEADING + "\n")
+    if start < 0:
+        return None
+    start += 1
+    end = text.find("\n## ", start + len(RECIPE_HEADING))
+    return text.count("\n", 0, start) + 1, text[start:] if end < 0 else text[start:end + 1]
+
+
+def apply_edits(text: str, edits: list[dict]) -> str:
+    """O texto com as edições de um cenário, na ordem, como o motor as aplica: cada `old` ocorre exatamente
+    `count` vezes, e toda ocorrência vira `new`."""
+    for edit in edits:
+        found = text.count(edit["old"])
+        if found != edit["count"]:
+            raise ValueError(f"a edição ocorre {found} vezes, e não {edit['count']}: {edit['old'][:60]!r}")
+        text = text.replace(edit["old"], edit["new"])
+    return text
+
+
+def recipe_binding(root: Path) -> str:
+    """O binding do TITULARES que o cenário da receita gera: o de exemplo com as edições do cenário, lidas
+    agora (o cenário muda junto com a receita)."""
+    bound = json.loads((root / RECIPE_SCENARIO / "scenario.json").read_text(encoding="utf-8"))["bindings"]
+    spec = bound[str(FAMILY / "titulares")]
+    base = (root / FAMILY / "titulares" / spec["from"]).read_text(encoding="utf-8")
+    return apply_edits(base, json.loads((root / RECIPE_SCENARIO / spec["edits"]).read_text(encoding="utf-8")))
+
+
+def _recipe_lines(text: str) -> list[str]:
+    """As linhas de YAML que a conferência compara: sem o recuo, sem o comentário depois de `#`, sem as
+    vazias e sem as `description:`. A descrição é texto livre: a do passo 1 no manual explica a consulta, e
+    a do cenário descreve o gabarito; as duas podem diferir sem a receita mudar."""
+    import re
+
+    lines = (re.sub(r"(?:^|\s)#.*$", "", line).strip() for line in text.split("\n"))
+    return [line for line in lines if line and not line.startswith("description:")]
+
+
+def recipe_off(manual: str, bound: str) -> list[str]:
+    """O que da receita da base do cliente o manual do TITULARES não cita, ou cita diferente do binding que
+    o cenário da receita gera.
+
+    Na seção da receita: os três literais, e cada bloco ```yaml``` como trecho seguido do binding do cenário
+    (o de exemplo com as edições do cenário aplicadas, o texto que o motor carrega). O binding, e não um
+    `new` das edições: o bloco de `titulares_dados` junta duas edições (a junção e o `document` que uma
+    edição acrescenta no começo do `select`), e nenhum `new` sozinho o contém. A alternativa da base acima
+    do teto (filtrar `documentos_banco`) fica em texto corrido, sem bloco: o cenário lê a base inteira.
+    """
+    import re
+
+    found = recipe_section(manual)
+    if found is None:
+        return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
+    heading, section = found
+    problems = [f"titulares: o manual não cita {literal!r}" for literal in CLIENT_BASE_RECIPE if literal not in section]
+    target = _recipe_lines(bound)
+    for block in re.finditer(r"^[ \t]*```yaml[ \t]*\n(.*?)^[ \t]*```", section, re.MULTILINE | re.DOTALL):
+        lines = _recipe_lines(block.group(1))
+        if not lines or not any(target[i:i + len(lines)] == lines for i in range(len(target) - len(lines) + 1)):
+            problems.append(f"titulares/manual.md:{heading + section.count(chr(10), 0, block.start())}: "
+                            f"o bloco yaml não está no binding de {RECIPE_SCENARIO.name}")
+    return problems
 
 
 def recipe_missing_from_manual(root: Path) -> list[str]:
-    """O que da receita da base do cliente o manual do TITULARES não cita."""
-    text = (root / FAMILY / "titulares" / "manual.md").read_text(encoding="utf-8")
-    return [f"titulares: o manual não cita {literal!r}" for literal in CLIENT_BASE_RECIPE if literal not in text]
+    """recipe_off sobre o manual e o binding do cenário da receita."""
+    return recipe_off((root / RECIPE_MANUAL).read_text(encoding="utf-8"), recipe_binding(root))
 
 
-RECIPE_HEADING = "## Documento de identificação de uma base sua"
+# "só dígitos" e as variantes: só/somente/apenas, com ou sem "com" e "o(s)", dígito(s) com ou sem acento,
+# algarismos, números. Não pega algarismos seguidos de letras ("apenas os algarismos e as letras
+# maiúsculas"), que é a chave certa.
+ONLY_DIGITS = (r"\b(?:s[óo]|somente|apenas)\s+(?:com\s+)?(?:os?\s+)?(?:d[ií]gitos?|algarismos|n[úu]meros)\b"
+               r"(?!\s+e\s+(?:as\s+)?letras)")
 
 
-def only_digits_in_recipe(root: Path) -> list[str]:
-    """Onde a seção da receita do manual do TITULARES diz que o documento vai "só dígitos" (ou somente,
-    apenas, só com), ou a seção que falta.
+def only_digits_in(manual: str) -> list[str]:
+    """Onde a seção da receita do manual do TITULARES diz que o documento vai "só dígitos" (ou "só os
+    dígitos", "somente números", "apenas algarismos" sem as letras), ou a seção que falta.
 
     O CNPJ alfanumérico tem letras (IN RFB 2.229/2024), e a chave da receita compara A-Z e 0-9: o texto que
     manda guardar só dígitos faz o cliente tirar as letras do CNPJ, e a pessoa não pareia. Só a seção: o
@@ -915,15 +992,17 @@ def only_digits_in_recipe(root: Path) -> list[str]:
     """
     import re
 
-    text = (root / FAMILY / "titulares" / "manual.md").read_text(encoding="utf-8")
-    start = text.find("\n" + RECIPE_HEADING + "\n")
-    if start < 0:
+    found = recipe_section(manual)
+    if found is None:
         return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
-    start += 1
-    end = text.find("\n## ", start + len(RECIPE_HEADING))
-    section = text[start:] if end < 0 else text[start:end + 1]
-    return [f"titulares/manual.md:{text.count(chr(10), 0, start + m.start()) + 1}: {' '.join(m.group(0).split())!r}"
-            for m in re.finditer(r"\b(?:só|somente|apenas)\s+(?:com\s+)?dígitos\b", section, re.IGNORECASE)]
+    heading, section = found
+    return [f"titulares/manual.md:{heading + section.count(chr(10), 0, m.start())}: {' '.join(m.group(0).split())!r}"
+            for m in re.finditer(ONLY_DIGITS, section, re.IGNORECASE)]
+
+
+def only_digits_in_recipe(root: Path) -> list[str]:
+    """only_digits_in sobre o manual do TITULARES."""
+    return only_digits_in((root / RECIPE_MANUAL).read_text(encoding="utf-8"))
 
 
 class SimbaBindings(unittest.TestCase):
@@ -1055,6 +1134,16 @@ class SimbaBindings(unittest.TestCase):
 
     def test_titulares_recipe_never_says_only_digits(self) -> None:
         self.assertEqual([], only_digits_in_recipe(ROOT))
+
+    def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
+        # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
+        # do teto): o padrão de "só dígitos" não pode pegar essas frases.
+        section = " ".join(recipe_section((ROOT / RECIPE_MANUAL).read_text(encoding="utf-8"))[1].split())
+        right = ("apenas os algarismos e as letras maiúsculas", "apenas algarismos e letras maiúsculas")
+        for phrase in right:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
+        self.assertEqual([], only_digits_in(f"\n{RECIPE_HEADING}\n\n" + "\n".join(right) + "\n"))
 
 
 class Mutations(unittest.TestCase):
@@ -1476,6 +1565,52 @@ class Mutations(unittest.TestCase):
                 d["nonEmpty"] = True
         self.assertEqual([f"extrato: '{ENTRIES}' é nonEmpty; conta sem lançamento no período deixa o arquivo sem linha"],
                          empty_case_rules_off(found))
+
+    def test_receita_sem_o_titulo_da_secao_e_pega(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8").replace(
+            RECIPE_HEADING + "\n", "## Documento de uma base sua\n", 1)
+        missing = [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
+        self.assertEqual(missing, recipe_off(manual, recipe_binding(ROOT)))
+        self.assertEqual(missing, only_digits_in(manual))
+
+    def test_so_digitos_na_secao_da_receita_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        anchor = "**Guarde o documento como texto.**"
+        self.assertEqual(1, recipe_section(manual)[1].count(anchor))
+        line = manual.count("\n", 0, manual.index(anchor)) + 1
+        for phrase in ("só dígitos", "só os dígitos", "apenas os dígitos", "somente digitos", "só dígito",
+                       "só com dígitos", "só algarismos", "somente números", "Só os Dígitos"):
+            with self.subTest(phrase=phrase):
+                mutated = manual.replace(anchor, f"Guarde {phrase}. {anchor}", 1)
+                self.assertEqual([f"titulares/manual.md:{line}: {phrase!r}"], only_digits_in(mutated))
+
+    def test_so_digitos_fora_da_secao_da_receita_nao_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        mutated = manual.replace("## Período\n\n", "## Período\n\nO documento vai só dígitos, apenas os dígitos. ", 1)
+        self.assertNotEqual(manual, mutated)
+        self.assertEqual([], only_digits_in(mutated))
+
+    def test_bloco_yaml_da_receita_diferente_do_manual_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        old = "    select: [account_id, holder_id, document, banking_details.branch, tipo_conta,"
+        self.assertEqual(1, recipe_section(manual)[1].count(old))
+        line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index(old))) + 1
+        mutated = manual.replace(old, old.replace("document, ", ""), 1)
+        self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
+                         recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_edicao_do_cenario_diferente_do_bloco_yaml_e_pega(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        spec = json.loads((ROOT / RECIPE_SCENARIO / "scenario.json").read_text(encoding="utf-8"))["bindings"][
+            str(FAMILY / "titulares")]
+        edits = json.loads((ROOT / RECIPE_SCENARIO / spec["edits"]).read_text(encoding="utf-8"))
+        for edit in edits:
+            edit["new"] = edit["new"].replace("select: [cpf, tipo, numero]", "select: [cpf, tipo, numero, emissor]")
+        bound = apply_edits((ROOT / FAMILY / "titulares" / spec["from"]).read_text(encoding="utf-8"), edits)
+        self.assertNotEqual(recipe_binding(ROOT), bound)
+        line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index("  - name: documentos_banco\n"))) + 1
+        self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
+                         recipe_off(manual, bound))
 
 
 if __name__ == "__main__":
