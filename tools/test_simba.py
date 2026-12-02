@@ -1041,6 +1041,80 @@ def metadata_source_off(found: dict[str, dict]) -> list[str]:
             for name, query in queries_of(binding).items() if query.get("dataSource") == OLD_METADATA_SOURCE]
 
 
+# A seção do manual que diz de que fontes o documento lê. É o manual que o tenant vê no Console: uma fonte
+# que falta nele é uma fonte que ninguém cadastra antes de assinar, e a consulta sai `dataSourceUnknown`.
+SOURCES_HEADING = "## Fontes de dados"
+# O checklist da implantação, compartilhado pelos cinco documentos. Fica fora das pastas de documento:
+# não entra no pacote da release (tools/release.py, collect), então cada manual leva o passo de adoção.
+IMPLANTATION = FAMILY / "IMPLANTACAO.md"
+# Quem já assinou e adota a versão que lê a metadata pelo nome novo: a adoção mantém o mapeamento gravado,
+# então as duas consultas da metadata continuam no nome antigo até alguém trocar a fonte.
+ADOPTION_HEADING = "## Quem vem de uma versão anterior"
+ADOPTION_FILES = (IMPLANTATION, FAMILY / "extrato" / "manual.md", FAMILY / "origem-destino" / "manual.md")
+ADOPTION_LITERALS = ("`metadados_transacao`", "`taxas_lancamento`", f"`{METADATA_SOURCE}`")
+
+
+def section_of(text: str, heading: str) -> str | None:
+    """A seção de um markdown, do título até o próximo `## `; None quando o texto não a tem."""
+    start = text.find("\n" + heading + "\n")
+    if start < 0:
+        return None
+    end = text.find("\n## ", start + len(heading) + 1)
+    return text[start + 1:] if end < 0 else text[start + 1:end + 1]
+
+
+def binding_sources(binding: dict) -> set[str]:
+    """Os `dataSource` das consultas de um binding (a que compõe, `from`, não tem fonte)."""
+    return {q["dataSource"] for q in queries_of(binding).values() if isinstance(q.get("dataSource"), str)}
+
+
+def sources_off(found: dict[str, dict], manuals: dict[str, str]) -> list[str]:
+    """Para cada documento, as fontes do binding de exemplo que a seção "Fontes de dados" do manual não
+    cita entre crases, ou a seção que falta."""
+    import re
+
+    problems = []
+    for document, binding in sorted(found.items()):
+        part = section_of(manuals.get(document, ""), SOURCES_HEADING)
+        if part is None:
+            problems.append(f"{document}: o manual não tem a seção {SOURCES_HEADING!r}")
+            continue
+        cited = set(re.findall(r"`([^`\n]+)`", part))
+        problems += [f"{document}: a seção {SOURCES_HEADING!r} do manual não cita a fonte `{source}`"
+                     for source in sorted(binding_sources(binding) - cited)]
+    return problems
+
+
+def sources_missing_from_manuals(root: Path) -> list[str]:
+    """sources_off sobre os bindings de exemplo e os manuais do SIMBA."""
+    found = bindings(root)
+    return sources_off(found, {document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                               for document in found})
+
+
+def adoption_off(texts: dict[str, str | None]) -> list[str]:
+    """Os arquivos cujo passo de adoção não manda trocar a fonte de `metadados_transacao` e de
+    `taxas_lancamento` para o nome novo: o arquivo que falta, a seção que falta, o literal que falta."""
+    problems = []
+    for name, text in texts.items():
+        if text is None:
+            problems.append(f"{name}: não existe")
+            continue
+        part = section_of(text, ADOPTION_HEADING)
+        if part is None:
+            problems.append(f"{name}: não tem a seção {ADOPTION_HEADING!r}")
+            continue
+        problems += [f"{name}: o passo de adoção não cita {literal}" for literal in ADOPTION_LITERALS
+                     if literal not in part]
+    return problems
+
+
+def adoption_missing(root: Path) -> list[str]:
+    """adoption_off sobre o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO."""
+    return adoption_off({str(path): (root / path).read_text(encoding="utf-8") if (root / path).is_file() else None
+                         for path in ADOPTION_FILES})
+
+
 class SimbaBindings(unittest.TestCase):
     def test_o_catalogo_tem_documentos_do_simba(self) -> None:
         # Controle positivo: sem documento nenhum, as conferências abaixo passariam vazias.
@@ -1179,6 +1253,13 @@ class SimbaBindings(unittest.TestCase):
     def test_no_simba_binding_reads_midaz_metadata(self) -> None:
         self.assertEqual([], metadata_source_off(bindings(ROOT)))
 
+    def test_every_manual_cites_the_sources_of_its_binding(self) -> None:
+        self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(bindings(ROOT)))
+        self.assertEqual([], sources_missing_from_manuals(ROOT))
+
+    def test_adoption_tells_to_switch_the_metadata_source(self) -> None:
+        self.assertEqual([], adoption_missing(ROOT))
+
     def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
         # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
         # do teto): o padrão de "só dígitos" não pode pegar essas frases.
@@ -1218,6 +1299,56 @@ class Mutations(unittest.TestCase):
         self.assertEqual(["origem-destino: 'taxas_lancamento' lê `midaz_metadata`; a metadata é "
                           "`midaz_transaction_mongodb`, o nome que o Reporter dá ao grant"],
                          metadata_source_off({"origem-destino": found["origem-destino"]}))
+
+    def _manuals(self) -> dict[str, str]:
+        return {document: (ROOT / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                for document in self.found}
+
+    def test_fonte_que_a_secao_do_manual_nao_cita_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["origem-destino"], SOURCES_HEADING)
+        self.assertIn("`pix_jd`", part)
+        manuals["origem-destino"] = manuals["origem-destino"].replace(part, part.replace("`pix_jd`", "pix_jd"), 1)
+        self.assertEqual([f"origem-destino: a seção {SOURCES_HEADING!r} do manual não cita a fonte `pix_jd`"],
+                         sources_off(self.found, manuals))
+
+    def test_fonte_citada_so_fora_da_secao_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["extrato"], SOURCES_HEADING)
+        self.assertIn("`pix_lerian`", part)
+        # A fonte continua citada no item 6 do mapeamento, fora da seção: só a da seção vale.
+        manuals["extrato"] = manuals["extrato"].replace(part, part.replace("`pix_lerian`", "o Pix da Lerian"), 1)
+        self.assertIn("`pix_lerian`", manuals["extrato"])
+        self.assertEqual([f"extrato: a seção {SOURCES_HEADING!r} do manual não cita a fonte `pix_lerian`"],
+                         sources_off(self.found, manuals))
+
+    def test_manual_sem_a_secao_das_fontes_e_pego(self) -> None:
+        manuals = self._manuals()
+        manuals["agencias"] = manuals["agencias"].replace(SOURCES_HEADING + "\n", "## Fontes\n", 1)
+        self.assertEqual([f"agencias: o manual não tem a seção {SOURCES_HEADING!r}"], sources_off(self.found, manuals))
+
+    def test_fonte_nova_no_binding_sem_o_manual_e_pega(self) -> None:
+        found = copy.deepcopy(self.found)
+        queries_of(found["titulares"])["contas_do_caso"]["dataSource"] = "fonte_nova"
+        self.assertEqual([f"titulares: a seção {SOURCES_HEADING!r} do manual não cita a fonte `fonte_nova`"],
+                         sources_off(found, self._manuals()))
+
+    def test_passo_de_adocao_sem_uma_das_consultas_e_pego(self) -> None:
+        texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
+        name = str(IMPLANTATION)
+        part = section_of(texts[name], ADOPTION_HEADING)
+        self.assertIn("`taxas_lancamento`", part)
+        texts[name] = texts[name].replace(part, part.replace("`taxas_lancamento`", "a outra consulta"), 1)
+        self.assertEqual([f"{name}: o passo de adoção não cita `taxas_lancamento`"], adoption_off(texts))
+
+    def test_manual_sem_o_passo_de_adocao_e_pego(self) -> None:
+        texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
+        name = str(FAMILY / "extrato" / "manual.md")
+        texts[name] = texts[name].replace(ADOPTION_HEADING + "\n", "## Versões anteriores\n", 1)
+        self.assertEqual([f"{name}: não tem a seção {ADOPTION_HEADING!r}"], adoption_off(texts))
+
+    def test_implantacao_que_falta_e_pega(self) -> None:
+        self.assertEqual([f"{IMPLANTATION}: não existe"], adoption_off({str(IMPLANTATION): None}))
 
     def test_telefone_e_email_trocados_na_chave_do_pix_jd_sao_pegos(self) -> None:
         found = copy.deepcopy(self.found)
