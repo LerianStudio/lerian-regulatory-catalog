@@ -181,20 +181,25 @@ plugin de CRM anterior (v2.x) o documento não gera.
 
 ## Nome dos arquivos na entrega
 
-O arquivo baixado do Reporter já vem com o nome que a entrega exige: o número do caso como
-prefixo, no formato `999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 -
-ASSPA/PGR, v2.2, item 1.5, b), com a extensão em minúscula, como no formato do memorando. O
-número do caso é o informado no parâmetro `caso` da geração, como está no ofício. Este
-arquivo é o `<caso>_ORIGEM_DESTINO.txt`; para o caso 001-MPF-005097-79, por exemplo,
-`001-MPF-005097-79_ORIGEM_DESTINO.txt`. O nome exato é o do arquivo aprovado; o rascunho
-baixa com o prefixo `RASCUNHO_`, para não ser confundido com o que vai ao órgão.
+Nas gerações feitas a partir desta versão do documento, o arquivo baixado do Reporter já vem
+com o nome que a entrega exige: o número do caso como prefixo, no formato
+`999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 - ASSPA/PGR, v2.2, item 1.5,
+b), com a extensão em minúscula, como no formato do memorando e nos arquivos de exemplo
+oficiais do Validador do SIMBA, do caso 001-MPF-000001-18
+(`001-MPF-000001-18_ORIGEM_DESTINO.txt`). O número do caso é o informado no parâmetro `caso`
+da geração, como está no ofício. Este arquivo é o `<caso>_ORIGEM_DESTINO.txt`; para o caso
+001-MPF-005097-79, por exemplo, `001-MPF-005097-79_ORIGEM_DESTINO.txt`. O nome exato é o do
+arquivo aprovado; o rascunho baixa com o prefixo `RASCUNHO_`, para não ser confundido com o
+que vai ao órgão. Uma geração feita com uma versão anterior do documento baixa com o nome
+padrão do Reporter (o identificador da geração, com extensão `.txt`).
 
 Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.txt`,
 `<caso>_CONTAS.txt`, `<caso>_TITULARES.txt`, `<caso>_EXTRATO.txt` e
-`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Se o
-valor de `caso` não puder fazer parte de um nome de arquivo, o arquivo baixa com o nome
-padrão do Reporter (o identificador da geração, com extensão `.txt`); o formato que o
-parâmetro `caso` exige já impede esse caso.
+`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Os
+exemplos do memorando escrevem a extensão em maiúscula, `.TXT`: se o órgão recusar o nome,
+renomeie só a extensão. Se o valor de `caso` não puder fazer parte de um nome de arquivo, o
+arquivo também baixa com o nome padrão do Reporter; o formato que o parâmetro `caso` exige
+já impede esse caso.
 
 ## Investigado sem conta
 
