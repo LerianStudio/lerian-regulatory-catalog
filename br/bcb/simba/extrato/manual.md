@@ -91,8 +91,9 @@ cautelar. Revise as linhas com `125`/`218` antes de aprovar.
 3. **Nome no Unicad** (`nomeUnicad`).
 4. **Canal** (`interfaceTransacao`, campo 17): manual. O código de 1 a 9 da IN para todo
    lançamento que não traz o próprio (`interface`). O Midaz não registra o canal.
-5. **Fonte `midaz_metadata`**: o Mongo da metadata do Midaz (coleções `transaction` e
-   `operation`), que a configuração padrão do Reporter não traz; cadastre-a antes.
+5. **Fonte `midaz_transaction_mongodb`**: o Mongo da metadata do Midaz (coleções
+   `transaction` e `operation`), que a configuração padrão do Reporter não traz; cadastre-a
+   antes.
 6. **Fontes dos plugins de Pix** (`pix_lerian`, `pix_jd`), as mesmas do ORIGEM-DESTINO: o
    TxId do campo 26 está só no plugin. Quem não usa um plugin apaga as consultas dele e
    declara vazio cada conjunto `trilho_*` dele, com o motivo:

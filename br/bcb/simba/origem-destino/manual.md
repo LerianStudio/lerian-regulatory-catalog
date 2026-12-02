@@ -113,9 +113,9 @@ Na tarifa e na contraparte interna, o CNPJ da própria instituição.
 1. **Número da agência**: vem do CRM (`banking_details.branch`); o template completa com
    zeros (`1` e `0001` saem `00001`).
 2. **Código Compe** (`compe`) e **nome no Unicad** (`nomeUnicad`) da instituição.
-3. **Fontes de dados**: `midaz_metadata` (o Mongo da metadata do Midaz) e uma fonte por plugin
-   usado: `pix_lerian`, `pix_jd`, `bank_transfer`. Quem não usa um plugin apaga as consultas
-   dele e declara vazio cada conjunto `trilho_*` dele, com o motivo:
+3. **Fontes de dados**: `midaz_transaction_mongodb` (o Mongo da metadata do Midaz) e uma
+   fonte por plugin usado: `pix_lerian`, `pix_jd`, `bank_transfer`. Quem não usa um plugin
+   apaga as consultas dele e declara vazio cada conjunto `trilho_*` dele, com o motivo:
    `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`. Não apague o
    conjunto: sem origem, os campos obrigatórios dele ficam pendentes e o rascunho não pode
    ser aprovado.
