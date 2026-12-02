@@ -15,8 +15,8 @@ mesmos parâmetros.
 
 Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, sem pontos,
 traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas, como a Receita o escreve;
-o documento precisa estar escrito igual no Midaz (no cadastro do titular e nas partes da
-conta): o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+o documento precisa estar escrito igual no Midaz, no cadastro do titular e nas partes da
+conta: o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
 dos lados, não encontra contas e o caso sai como resposta vazia para ele, sem erro; a
 conferência antes da aprovação avisa o documento sem conta), `contas` (números de conta da
 ordem com DV, só dígitos; preencher só quando o ofício restringir a contas específicas: o
@@ -298,8 +298,8 @@ a pessoa sem linha na base sairia do arquivo, em vez de sair com os campos 10 e 
 ```
 
 `base_cliente`, `documentos_identificacao`, `cpf`, `tipo` e `numero` são os nomes do exemplo:
-use os da sua base nos três passos. Uma coluna da base não pode ter o nome de uma que a consulta
-já devolve (`document` ou `name`, por exemplo).
+use os da sua base nos três passos. Uma coluna trazida da base (o tipo, o número) não pode ter
+o nome de uma que a consulta já devolve (`document` ou `name`, por exemplo).
 
 **A chave.** O CPF/CNPJ fica numa coluna de texto. Recomendado nos dois lados (na base e no
 cadastro do titular no Midaz): apenas os algarismos e as letras maiúsculas, sem pontuação (o
@@ -322,7 +322,9 @@ obrigação da instituição.
   passaporte, Carteira de Trabalho); da pessoa jurídica, o documento que a constitui
   (Contrato Social, Estatuto Social). Não ponha CPF nem CNPJ no campo 10.
 - Campo 11: o número e o complemento (`RG 123456 SSP/DF`), com a formatação que a base guarda.
-- O template tira os acentos e corta o campo 10 em 50 posições e o 11 em 30.
+- O template tira os acentos e corta o campo 10 em 50 posições e o 11 em 30; um caractere da
+  base que essa conversão não cobre (`°`, `’`, `–`) recusa a geração, e a correção é na base
+  (veja **Texto sem acento**, em Limitações desta versão).
 
 **O que sai em branco, e por quê.**
 
@@ -336,11 +338,16 @@ obrigação da instituição.
   documento guardado como número e com a chave vazia ou só de pontuação.
 - Base com mais linhas que o teto da fonte: não sai em branco, a geração é recusada (RPT-0143),
   e a mensagem nomeia `documentos_banco: RPT-0161`. O teto padrão é de 150000 linhas por
-  leitura; cada fonte pode ter o seu, em `DATASOURCE_<NOME>_ROW_CEILING`, no manager. Para uma
-  base maior que o teto, suba o teto da fonte, ou exponha na base uma coluna com a chave já
-  normalizada (apenas algarismos e letras maiúsculas) e filtre `documentos_banco` por ela, com
-  `in`, pelos documentos que as consultas do caso já leem: a coluna `document` de
-  `contas_do_caso`, `contas_cotitular` e `contraparte_titulares`, e a
+  leitura. O teto de uma fonte é a chave `rowCeiling` do `metadata` dela, escrita como texto
+  (`"300000"`; um número é ignorado sem aviso, e vale o padrão), e muda no Console ou com
+  `PATCH /v1/data-sources/{dataSourceId}`, a partir da geração seguinte. O `PATCH` troca o
+  `metadata` inteiro: mande junto as outras chaves que a fonte já tem. A variável
+  `DATASOURCE_<NOME>_ROW_CEILING`, do Manager, só vale no single-tenant e só quando ele
+  registra a fonte pela primeira vez: numa fonte já registrada, e no multi-tenant, ela não
+  tem efeito. Para uma base maior que o teto, suba o teto da fonte, ou exponha na base uma
+  coluna com a chave já normalizada (apenas algarismos e letras maiúsculas) e filtre
+  `documentos_banco` por ela, com `in`, pelos documentos que as consultas do caso já leem: a
+  coluna `document` de `contas_do_caso`, `contas_cotitular` e `contraparte_titulares`, e a
   `related_parties.document` de `partes_documentos` e `partes_documentos_contraparte`.
   Acrescente `document` ao `select` de `contraparte_titulares`: sem ele, o mapeamento é
   recusado, porque o filtro lê uma coluna que a consulta não devolve. Não filtre pelo parâmetro
