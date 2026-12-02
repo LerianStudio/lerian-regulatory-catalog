@@ -1026,9 +1026,10 @@ def only_digits_in_recipe(root: Path) -> list[str]:
     return only_digits_in((root / RECIPE_MANUAL).read_text(encoding="utf-8"))
 
 
-# A metadata das transações do Midaz (o Mongo do transaction): o Reporter dá à fonte o nome do grant, o
-# módulo com o motor, e é por esse nome que a assinatura a encontra. O nome antigo lia um registro que
-# só existia onde alguém o cadastrou à mão.
+# A metadata das transações do Midaz (o Mongo do transaction). No multi-tenant, o Reporter nomeia a fonte
+# embutida pelo grant do Tenant Manager: o módulo (`midaz_transaction`) mais o motor (`_mongodb`), e é por
+# esse nome que a assinatura a encontra. O nome antigo lia um registro que só existia onde alguém o
+# cadastrou à mão.
 METADATA_SOURCE = "midaz_transaction_mongodb"
 OLD_METADATA_SOURCE = "midaz_metadata"
 
@@ -1045,13 +1046,15 @@ def metadata_source_off(found: dict[str, dict]) -> list[str]:
 # que falta nele é uma fonte que ninguém cadastra antes de assinar, e a consulta sai `dataSourceUnknown`.
 SOURCES_HEADING = "## Fontes de dados"
 # O checklist da implantação, compartilhado pelos cinco documentos. Fica fora das pastas de documento:
-# não entra no pacote da release (tools/release.py, collect), então cada manual leva o passo de adoção.
+# não entra no pacote da release (tools/release.py, collect), então os manuais do EXTRATO e do
+# ORIGEM-DESTINO levam também o passo de adoção.
 IMPLANTATION = FAMILY / "IMPLANTACAO.md"
 # Quem já assinou e adota a versão que lê a metadata pelo nome novo: a adoção mantém o mapeamento gravado,
 # então as duas consultas da metadata continuam no nome antigo até alguém trocar a fonte.
 ADOPTION_HEADING = "## Quem vem de uma versão anterior"
 ADOPTION_FILES = (IMPLANTATION, FAMILY / "extrato" / "manual.md", FAMILY / "origem-destino" / "manual.md")
-ADOPTION_LITERALS = ("`metadados_transacao`", "`taxas_lancamento`", f"`{METADATA_SOURCE}`")
+ADOPTION_LITERALS = ("`metadados_transacao`", "`taxas_lancamento`", f"`{OLD_METADATA_SOURCE}`",
+                     f"`{METADATA_SOURCE}`")
 
 
 def section_of(text: str, heading: str) -> str | None:
@@ -1090,6 +1093,64 @@ def sources_missing_from_manuals(root: Path) -> list[str]:
     found = bindings(root)
     return sources_off(found, {document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
                                for document in found})
+
+
+def binding_tables(binding: dict) -> dict[str, set[str]]:
+    """As tabelas que as consultas de um binding leem, por fonte (nas fontes MongoDB, as coleções): a `table`
+    da consulta e a de cada junção com tabela. A junção com outra consulta (`join[].query`) não lê tabela."""
+    tables: dict[str, set[str]] = {}
+    for query in queries_of(binding).values():
+        if not isinstance(query.get("dataSource"), str):
+            continue
+        joined = [j.get("table") for j in query.get("join") or [] if isinstance(j, dict)]
+        tables.setdefault(query["dataSource"], set()).update(
+            t for t in [query.get("table"), *joined] if isinstance(t, str))
+    return tables
+
+
+def source_items(part: str) -> dict[str, str]:
+    """Os itens de lista de uma seção, pela fonte que abre cada um entre crases (`` - `fonte` ``), com as linhas
+    de continuação do item."""
+    import re
+
+    items: dict[str, str] = {}
+    for m in re.finditer(r"^- `([^`\n]+)`.*(?:\n(?!- |\n).*)*", part, re.MULTILINE):
+        items.setdefault(m.group(1), m.group(0))
+    return items
+
+
+def tables_off(found: dict[str, dict], manuals: dict[str, str]) -> list[str]:
+    """Para cada documento, as tabelas que o binding de exemplo lê de uma fonte e que o item dessa fonte, na
+    seção "Fontes de dados" do manual, não cita entre crases. Só o item da própria fonte vale: `transaction`
+    citada no item de outra fonte não diz que a consulta a lê desta. A seção ou a fonte que falta ficam com
+    sources_off."""
+    import re
+
+    problems = []
+    for document, binding in sorted(found.items()):
+        part = section_of(manuals.get(document, ""), SOURCES_HEADING)
+        if part is None:
+            continue
+        cited = set(re.findall(r"`([^`\n]+)`", part))
+        items = source_items(part)
+        for source, tables in sorted(binding_tables(binding).items()):
+            if source not in cited:
+                continue
+            if source not in items:
+                problems.append(f"{document}: a seção {SOURCES_HEADING!r} do manual não tem um item da fonte "
+                                f"`{source}`")
+                continue
+            listed = set(re.findall(r"`([^`\n]+)`", items[source]))
+            problems += [f"{document}: o item da fonte `{source}` na seção {SOURCES_HEADING!r} do manual não cita "
+                         f"a tabela `{table}`" for table in sorted(tables - listed)]
+    return problems
+
+
+def tables_missing_from_manuals(root: Path) -> list[str]:
+    """tables_off sobre os bindings de exemplo e os manuais do SIMBA."""
+    found = bindings(root)
+    return tables_off(found, {document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                              for document in found})
 
 
 def adoption_off(texts: dict[str, str | None]) -> list[str]:
@@ -1257,6 +1318,10 @@ class SimbaBindings(unittest.TestCase):
         self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(bindings(ROOT)))
         self.assertEqual([], sources_missing_from_manuals(ROOT))
 
+    def test_every_manual_cites_the_tables_of_each_source(self) -> None:
+        self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(bindings(ROOT)))
+        self.assertEqual([], tables_missing_from_manuals(ROOT))
+
     def test_adoption_tells_to_switch_the_metadata_source(self) -> None:
         self.assertEqual([], adoption_missing(ROOT))
 
@@ -1333,6 +1398,40 @@ class Mutations(unittest.TestCase):
         self.assertEqual([f"titulares: a seção {SOURCES_HEADING!r} do manual não cita a fonte `fonte_nova`"],
                          sources_off(found, self._manuals()))
 
+    def test_tabela_lida_por_juncao_que_o_item_nao_cita_e_pega(self) -> None:
+        self.assertIn("transfer_initiations", {j.get("table") for q in queries_of(self.found["extrato"]).values()
+                                               if q.get("dataSource") == "pix_lerian" for j in q.get("join") or []})
+        manuals = self._manuals()
+        part = section_of(manuals["extrato"], SOURCES_HEADING)
+        item = source_items(part)["pix_lerian"]
+        self.assertIn("`transfer_initiations`", item)
+        mutated = part.replace(item, item.replace("`transfer_initiations`", "transfer_initiations"), 1)
+        manuals["extrato"] = manuals["extrato"].replace(part, mutated, 1)
+        self.assertEqual([f"extrato: o item da fonte `pix_lerian` na seção {SOURCES_HEADING!r} do manual não cita a "
+                          "tabela `transfer_initiations`"], tables_off(self.found, manuals))
+
+    def test_tabela_citada_so_no_item_de_outra_fonte_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["origem-destino"], SOURCES_HEADING)
+        item = source_items(part)["midaz_transaction"]
+        self.assertIn("`transaction`", item)
+        mutated = part.replace(item, item.replace("`transaction`", "transaction"), 1)
+        # `transaction` continua citada na seção, nos itens de `midaz_transaction_mongodb` e de `pix_jd`.
+        self.assertIn("`transaction`", mutated)
+        manuals["origem-destino"] = manuals["origem-destino"].replace(part, mutated, 1)
+        self.assertEqual([f"origem-destino: o item da fonte `midaz_transaction` na seção {SOURCES_HEADING!r} do "
+                          "manual não cita a tabela `transaction`"], tables_off(self.found, manuals))
+
+    def test_fonte_sem_item_proprio_na_secao_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["agencias"], SOURCES_HEADING)
+        self.assertIn("\n- `plugin_crm` ", part)
+        mutated = part.replace("\n- `plugin_crm` ", "\n- O CRM do Midaz, em `plugin_crm` ", 1)
+        manuals["agencias"] = manuals["agencias"].replace(part, mutated, 1)
+        self.assertEqual([], sources_off(self.found, manuals))
+        self.assertEqual([f"agencias: a seção {SOURCES_HEADING!r} do manual não tem um item da fonte `plugin_crm`"],
+                         tables_off(self.found, manuals))
+
     def test_passo_de_adocao_sem_uma_das_consultas_e_pego(self) -> None:
         texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
         name = str(IMPLANTATION)
@@ -1340,6 +1439,14 @@ class Mutations(unittest.TestCase):
         self.assertIn("`taxas_lancamento`", part)
         texts[name] = texts[name].replace(part, part.replace("`taxas_lancamento`", "a outra consulta"), 1)
         self.assertEqual([f"{name}: o passo de adoção não cita `taxas_lancamento`"], adoption_off(texts))
+
+    def test_passo_de_adocao_sem_o_nome_antigo_e_pego(self) -> None:
+        texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
+        name = str(FAMILY / "origem-destino" / "manual.md")
+        part = section_of(texts[name], ADOPTION_HEADING)
+        self.assertIn(f"`{OLD_METADATA_SOURCE}`", part)
+        texts[name] = texts[name].replace(part, part.replace(f"`{OLD_METADATA_SOURCE}`", "o nome antigo"), 1)
+        self.assertEqual([f"{name}: o passo de adoção não cita `{OLD_METADATA_SOURCE}`"], adoption_off(texts))
 
     def test_manual_sem_o_passo_de_adocao_e_pego(self) -> None:
         texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
