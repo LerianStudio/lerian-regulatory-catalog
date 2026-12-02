@@ -53,7 +53,9 @@ conferências que o validador, documento a documento, não faz:
   * o manual do TITULARES traz, na seção da receita, a receita dos campos 10 e 11 lidos de
     uma base do cliente (a consulta `documentos_banco` e a junção pelo documento com
     `normalize: alphanumeric`), que não entra no binding de exemplo porque lê a base inteira,
-    e cada bloco yaml da seção é o texto que o cenário de gabarito da receita roda;
+    e cada bloco yaml da seção é o texto que o cenário de gabarito da receita roda, com o recuo
+    de cada linha contado a partir da primeira do bloco; a seção diz também que a fonte e a
+    tabela da base entram no escopo da instituição (RPT-0181 sem isso) e como ele se edita;
   * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem "só os
     dígitos", "somente números", "apenas algarismos" sem as letras): o CNPJ alfanumérico tem
     letras, e a chave da receita as aceita;
@@ -70,7 +72,10 @@ conferências que o validador, documento a documento, não faz:
     lê dela;
   * o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO trazem o passo de adoção:
     trocar `midaz_metadata` por `midaz_transaction_mongodb` em `metadados_transacao` e
-    `taxas_lancamento`, que a adoção não troca no mapeamento gravado.
+    `taxas_lancamento`, que a adoção não troca no mapeamento gravado;
+  * o checklist "Antes de assinar os arquivos" do IMPLANTACAO.md e a seção "Fontes de dados"
+    de cada manual dizem que toda tabela lida, inclusive por junção, entra no escopo da
+    instituição (RPT-0181 sem isso; no CRM, filtrada por `organization_id`).
 
 Só a biblioteca padrão e o pyyaml do validador:
 
@@ -927,6 +932,10 @@ def unscoped_queries(found: dict[str, dict]) -> list[str]:
 # lê a base inteira, sem filtro pelos `documentos`, e por isso não entra no binding de exemplo (ver
 # unscoped_queries). O manual tem de mostrar a consulta, a junção pelo documento e o normalize da chave.
 CLIENT_BASE_RECIPE = ("documentos_banco", "match: {document: cpf}", "normalize: alphanumeric")
+# A consulta da base, mesmo só juntada pelas consultas de pessoas, é lida pela geração: a fonte e a tabela dela
+# entram no escopo da instituição, ou toda geração e toda prévia do TITULARES são recusadas com RPT-0181, sem
+# que salvar o mapeamento ou a readiness mostrem a falta. A receita diz o passo e como se edita o escopo.
+RECIPE_SCOPE_LITERALS = ("escopo da instituição", "RPT-0181", "`PUT /v1/institutions/{institutionId}`")
 RECIPE_HEADING = "## Documento de identificação de uma base sua"
 RECIPE_MANUAL = FAMILY / "titulares" / "manual.md"
 # O cenário de gabarito que roda a receita no motor (scenario.json diz o binding e as edições dele).
@@ -953,14 +962,27 @@ def recipe_binding(root: Path) -> str:
     return apply_edits(base, json.loads((root / RECIPE_SCENARIO / spec["edits"]).read_text(encoding="utf-8")))
 
 
-def _recipe_lines(text: str) -> list[str]:
-    """As linhas de YAML que a conferência compara: sem o recuo, sem o comentário depois de `#`, sem as
-    vazias e sem as `description:`. A descrição é texto livre: a do passo 1 no manual explica a consulta, e
-    a do cenário descreve o gabarito; as duas podem diferir sem a receita mudar."""
+def _recipe_lines(text: str) -> list[tuple[int, str]]:
+    """As linhas de YAML que a conferência compara, cada uma com o recuo (em espaços) e o conteúdo: sem o
+    comentário depois de `#`, sem as vazias e sem as `description:`. A descrição é texto livre: a do passo 1
+    no manual explica a consulta, e a do cenário descreve o gabarito; as duas podem diferir sem a receita
+    mudar. O recuo é medido antes de tirar o comentário, que come o espaço do começo da linha."""
     import re
 
-    lines = (re.sub(r"(?:^|\s)#.*$", "", line).strip() for line in text.split("\n"))
-    return [line for line in lines if line and not line.startswith("description:")]
+    lines = []
+    for line in text.split("\n"):
+        content = re.sub(r"(?:^|\s)#.*$", "", line).strip()
+        if content and not content.startswith("description:"):
+            lines.append((len(line) - len(line.lstrip(" ")), content))
+    return lines
+
+
+def _relative(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """As linhas com o recuo contado a partir da primeira: um bloco do manual fica com o recuo do binding
+    (o item da junção dentro de `join`), mas só a estrutura interna dele é a do binding. A mesma chave um
+    nível acima ou abaixo é outro YAML: o `select` recuado para dentro do último item da junção deixa de ser
+    da consulta e passa a ser da junção."""
+    return [(indent - lines[0][0], content) for indent, content in lines] if lines else []
 
 
 def recipe_off(manual: str, bound: str) -> list[str]:
@@ -979,11 +1001,15 @@ def recipe_off(manual: str, bound: str) -> list[str]:
     if section is None:
         return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
     heading = manual.count("\n", 0, manual.index("\n" + RECIPE_HEADING + "\n")) + 2
-    problems = [f"titulares: o manual não cita {literal!r}" for literal in CLIENT_BASE_RECIPE if literal not in section]
+    # O literal de mais de uma palavra pode quebrar de linha no texto: compara-se com os espaços colapsados.
+    flat = " ".join(section.split())
+    problems = [f"titulares: o manual não cita {literal!r}"
+                for literal in CLIENT_BASE_RECIPE + RECIPE_SCOPE_LITERALS if literal not in flat]
     target = _recipe_lines(bound)
     for block in re.finditer(r"^[ \t]*```yaml[ \t]*\n(.*?)^[ \t]*```", section, re.MULTILINE | re.DOTALL):
-        lines = _recipe_lines(block.group(1))
-        if not lines or not any(target[i:i + len(lines)] == lines for i in range(len(target) - len(lines) + 1)):
+        lines = _relative(_recipe_lines(block.group(1)))
+        if not lines or not any(_relative(target[i:i + len(lines)]) == lines
+                                for i in range(len(target) - len(lines) + 1)):
             problems.append(f"titulares/manual.md:{heading + section.count(chr(10), 0, block.start())}: "
                             f"o bloco yaml não está no binding de {RECIPE_SCENARIO.name}")
     return problems
@@ -1211,6 +1237,58 @@ def adoption_copies_differ(root: Path) -> list[str]:
     return adoption_copies_off(adoption_texts(root))
 
 
+# O checklist da implantação, antes de assinar. A geração e a prévia de consulta cortam o escopo da instituição
+# por TODA tabela que o plano lê, inclusive a lida por junção (`transfer_initiations` do Pix lerian) e a consulta
+# só juntada por outra, e recusam com RPT-0181 a que ele não cobre; no CRM, o escopo nomeia a organização por
+# `organization_id`. Nem salvar o mapeamento nem a readiness mostram a falta, então o checklist diz o item.
+CHECKLIST_HEADING = "## Antes de assinar os arquivos"
+CHECKLIST_SCOPE_LITERALS = ("escopo da instituição", "RPT-0181", "lidas por junção", "`transfer_initiations`",
+                            "`organization_id`")
+# A seção "Fontes de dados" de cada manual aponta para a mesma regra: cada fonte da lista entra no escopo, e
+# como ele se edita (o AGENCIAS e o CONTAS não têm outro texto sobre o escopo, e o checklist não vai na release).
+SOURCES_SCOPE_LITERALS = ("escopo da instituição", "RPT-0181", "`organization_id`",
+                          "`PUT /v1/institutions/{institutionId}`")
+
+
+def checklist_scope_off(text: str | None) -> list[str]:
+    """O que o checklist "Antes de assinar os arquivos" do IMPLANTACAO.md não diz do escopo da instituição: o
+    arquivo que falta, a seção que falta, o literal que falta."""
+    if text is None:
+        return [f"{IMPLANTATION}: não existe"]
+    part = section_of(text, CHECKLIST_HEADING)
+    if part is None:
+        return [f"{IMPLANTATION}: não tem a seção {CHECKLIST_HEADING!r}"]
+    flat = " ".join(part.split())
+    return [f"{IMPLANTATION}: o checklist não cita {literal}" for literal in CHECKLIST_SCOPE_LITERALS
+            if literal not in flat]
+
+
+def checklist_scope_missing(root: Path) -> list[str]:
+    """checklist_scope_off sobre o IMPLANTACAO.md."""
+    path = root / IMPLANTATION
+    return checklist_scope_off(path.read_text(encoding="utf-8") if path.is_file() else None)
+
+
+def sources_scope_off(manuals: dict[str, str]) -> list[str]:
+    """Os manuais cuja seção "Fontes de dados" não diz que as fontes entram no escopo da instituição. A seção
+    que falta fica com sources_off."""
+    problems = []
+    for document, manual in sorted(manuals.items()):
+        part = section_of(manual, SOURCES_HEADING)
+        if part is None:
+            continue
+        flat = " ".join(part.split())
+        problems += [f"{document}: a seção {SOURCES_HEADING!r} do manual não cita {literal}"
+                     for literal in SOURCES_SCOPE_LITERALS if literal not in flat]
+    return problems
+
+
+def sources_scope_missing(root: Path) -> list[str]:
+    """sources_scope_off sobre os manuais do SIMBA."""
+    return sources_scope_off({document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                              for document in bindings(root)})
+
+
 class SimbaBindings(unittest.TestCase):
     def test_o_catalogo_tem_documentos_do_simba(self) -> None:
         # Controle positivo: sem documento nenhum, as conferências abaixo passariam vazias.
@@ -1362,6 +1440,12 @@ class SimbaBindings(unittest.TestCase):
         # Controle positivo: as três cópias têm a lista, senão a comparação passaria vazia.
         self.assertTrue(all(adoption_steps(text) for text in adoption_texts(ROOT).values()))
         self.assertEqual([], adoption_copies_differ(ROOT))
+
+    def test_checklist_puts_every_read_table_in_the_institution_scope(self) -> None:
+        self.assertEqual([], checklist_scope_missing(ROOT))
+
+    def test_every_manual_points_its_sources_to_the_institution_scope(self) -> None:
+        self.assertEqual([], sources_scope_missing(ROOT))
 
     def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
         # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
@@ -1520,6 +1604,36 @@ class Mutations(unittest.TestCase):
         texts[name] = texts[name].replace(steps, steps.replace("1. ", "- ", 1), 1)
         self.assertEqual([f"{name}: a seção {ADOPTION_HEADING!r} não tem a lista numerada dos passos"],
                          adoption_copies_off(texts))
+
+    def test_checklist_sem_o_escopo_da_instituicao_e_pego(self) -> None:
+        text = (ROOT / IMPLANTATION).read_text(encoding="utf-8")
+        part = section_of(text, CHECKLIST_HEADING)
+        self.assertIn("RPT-0181", part)
+        # O RPT-0181 segue citado nas outras seções do arquivo (ordem, adoção): só a do checklist conta.
+        mutated = text.replace(part, part.replace("RPT-0181", "um erro"), 1)
+        self.assertIn("RPT-0181", mutated)
+        self.assertEqual([f"{IMPLANTATION}: o checklist não cita RPT-0181"], checklist_scope_off(mutated))
+
+    def test_checklist_sem_a_tabela_lida_por_juncao_e_pego(self) -> None:
+        text = (ROOT / IMPLANTATION).read_text(encoding="utf-8")
+        part = section_of(text, CHECKLIST_HEADING)
+        mutated = text.replace(part, part.replace("`transfer_initiations`", "a iniciação do Pix"), 1)
+        self.assertEqual([f"{IMPLANTATION}: o checklist não cita `transfer_initiations`"],
+                         checklist_scope_off(mutated))
+
+    def test_implantacao_sem_o_checklist_e_pega(self) -> None:
+        text = (ROOT / IMPLANTATION).read_text(encoding="utf-8").replace(
+            CHECKLIST_HEADING + "\n", "## Antes de assinar\n", 1)
+        self.assertEqual([f"{IMPLANTATION}: não tem a seção {CHECKLIST_HEADING!r}"], checklist_scope_off(text))
+        self.assertEqual([f"{IMPLANTATION}: não existe"], checklist_scope_off(None))
+
+    def test_fontes_sem_o_escopo_da_instituicao_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["contas"], SOURCES_HEADING)
+        self.assertIn("escopo da instituição", part)
+        manuals["contas"] = manuals["contas"].replace(part, part.replace("escopo da instituição", "cadastro"), 1)
+        self.assertEqual([f"contas: a seção {SOURCES_HEADING!r} do manual não cita escopo da instituição"],
+                         sources_scope_off(manuals))
 
     def test_telefone_e_email_trocados_na_chave_do_pix_jd_sao_pegos(self) -> None:
         found = copy.deepcopy(self.found)
@@ -1966,6 +2080,42 @@ class Mutations(unittest.TestCase):
         mutated = manual.replace(old, old.replace("document, ", ""), 1)
         self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
                          recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_bloco_yaml_da_receita_com_outro_recuo_e_pego(self) -> None:
+        # Só o recuo muda: o `select` desce para dentro do último item da junção (`documentos_banco`) e deixa
+        # de ser da consulta. O YAML continua válido, as palavras são as mesmas, e a estrutura é outra.
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        old = "\n    select: [account_id, holder_id, document, banking_details.branch, tipo_conta,"
+        self.assertEqual(1, section_of(manual, RECIPE_HEADING).count(old))
+        line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index(old))) + 1
+        mutated = manual.replace(old, old.replace("\n    select:", "\n        select:"), 1)
+        self.assertNotEqual(manual, mutated)
+        self.assertEqual(manual.split(), mutated.split())
+        self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
+                         recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_bloco_yaml_da_receita_recuado_por_inteiro_nao_e_pego(self) -> None:
+        # O recuo conta a partir da primeira linha do bloco: o bloco inteiro dois espaços à direita é o mesmo YAML.
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        block = "```yaml\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n```"
+        self.assertEqual(1, manual.count(block))
+        shifted = block.replace("\n      -", "\n        -").replace("\n        m", "\n          m").replace(
+            "\n        n", "\n          n")
+        self.assertEqual([], recipe_off(manual.replace(block, shifted, 1), recipe_binding(ROOT)))
+
+    def test_receita_sem_o_passo_do_escopo_e_pega(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        part = section_of(manual, RECIPE_HEADING)
+        self.assertIn("RPT-0181", part)
+        mutated = manual.replace(part, part.replace("RPT-0181", "um erro"), 1)
+        self.assertEqual(["titulares: o manual não cita 'RPT-0181'"], recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_escopo_da_receita_quebrado_de_linha_nao_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        part = section_of(manual, RECIPE_HEADING)
+        self.assertIn("escopo da instituição", part)
+        mutated = manual.replace(part, part.replace("escopo da instituição", "escopo da\ninstituição"), 1)
+        self.assertEqual([], recipe_off(mutated, recipe_binding(ROOT)))
 
     def test_edicao_do_cenario_diferente_do_bloco_yaml_e_pega(self) -> None:
         manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
