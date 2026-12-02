@@ -146,6 +146,38 @@ def file_name(bundle: dict, doc: str, template: object, **filing) -> dict:
     return bundle
 
 
+def excludes(bundle: dict, **block) -> dict:
+    """FECHADO com `filing.excludes` trocado: as chaves dadas sobre o da fixture.
+
+    O da fixture é o que o motor aceita: `reciboExcluido`, string, no período, e
+    `documents: [zz.fixture.plano]`.
+    """
+    bundle[FECHADO]["contract"]["filing"]["excludes"].update(block)
+    return bundle
+
+
+def hier_excluding(bundle: dict) -> dict:
+    """HIER, que é dividido (`splitBy: titulares`), com um `excludes` que valeria sem a divisão."""
+    contract = bundle[HIER]["contract"]
+    contract["parameters"].append(
+        {"name": "reciboExcluido", "type": "string", "required": False, "description": "Recibo excluído."})
+    contract["filing"]["period"].append("reciboExcluido")
+    contract["filing"]["excludes"] = {"parameter": "reciboExcluido", "documents": ["zz.fixture.plano"]}
+    return bundle
+
+
+def split_by(bundle: dict, doc: str, name: object) -> dict:
+    """O documento `doc` dividido pelo conjunto `name`; JANELAS, sem bloco `filing`, ganha um."""
+    bundle[doc]["contract"].setdefault("filing", {})["splitBy"] = name
+    return bundle
+
+
+def event_id(bundle: dict, **block) -> dict:
+    """FECHADO com `filing.eventId` trocado: as chaves dadas sobre o da fixture."""
+    bundle[FECHADO]["contract"]["filing"]["eventId"].update(block)
+    return bundle
+
+
 def chained_filter(bundle: dict, **value) -> dict:
     """HIER com `detalhado` filtrado pelos titulares que `por_titular` entrega.
 
@@ -1182,7 +1214,10 @@ MUTATIONS: list[Mutation] = [
         "allowEmpty é 'true'; é true ou false",
     ),
     # filing.fileName: o motor recusa na carga o nome que não sabe preencher
-    # (pkg/reporter/contract/filing_file_name.go).
+    # (pkg/reporter/contract/filing_file_name.go). `fileName: ~` é a exceção: o motor o lê
+    # como ausente, e a recusa é política deste validador, mais estrita (optional_at: chave
+    # escrita e vazia é trabalho pela metade). O default ou valor do domain que não é texto
+    # também é só daqui: o PyYAML já o converteu (`.5` vira 0.5), e o motor lê o texto escrito.
     Mutation(
         "filing-file-name-lista",
         "uma lista no lugar do nome não diz com que nome o arquivo é entregue",
@@ -1271,6 +1306,21 @@ MUTATIONS: list[Mutation] = [
         "o domain de 'tipoRemessa' lista 'S/2', que um nome de arquivo não leva",
     ),
     Mutation(
+        "filing-file-name-default-nao-texto",
+        "um default que o YAML leu como número já não é o texto que o motor lê no contrato",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update(
+            {"default": 0.5, "domain": ["I", "S", 0.5]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o default de 'tipoRemessa' é 0.5, que não é texto; escreva entre aspas",
+    ),
+    Mutation(
+        "filing-file-name-domain-nao-texto",
+        "um valor do domain que o YAML leu como número já não é o texto que o motor lê no contrato",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update({"domain": ["I", "S", 1]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o domain de 'tipoRemessa' lista 1, que não é texto; escreva entre aspas",
+    ),
+    Mutation(
         "filing-file-name-comeca-com-ponto",
         "um nome que começa com '.' é um arquivo oculto",
         lambda b: file_name(b, PLANO, ".{dataBase}_PLANO.xml"),
@@ -1294,7 +1344,9 @@ MUTATIONS: list[Mutation] = [
         lambda b: file_name(b, PLANO, "{dataBase}_PLANO.xml", splitBy="saldos"),
         "fileName num documento dividido por 'saldos'",
     ),
-    # splitBy, eventId e excludes: o motor os conhece; aqui só a forma que ele lê na carga.
+    # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
+    # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
+    # resolveSplit, filing_event_id.go, filing_excludes.go).
     Mutation(
         "filing-split-by-vazio",
         "splitBy vazio não nomeia o conjunto dividido",
@@ -1308,6 +1360,48 @@ MUTATIONS: list[Mutation] = [
         "splitBy é ['saldos']; nomeia o conjunto",
     ),
     Mutation(
+        "filing-split-by-conjunto-inexistente",
+        "um conjunto que o contrato não declara não tem linha para dividir",
+        lambda b: split_by(b, HIER, "contas"),
+        "filing.splitBy nomeia 'contas', que não é conjunto deste contrato",
+    ),
+    Mutation(
+        "filing-split-by-sem-periodo",
+        "o período de cada entrega dividida estende o do documento, e `period: []` o junta num só",
+        lambda b: b[HIER]["contract"]["filing"].update({"period": []}),
+        "filing.splitBy está declarado com `period: []`",
+    ),
+    Mutation(
+        "filing-split-by-sem-parametro-de-periodo",
+        "sem period e sem parâmetro, nenhum período há para a entrega dividida estender",
+        lambda b: (b[HIER]["contract"]["filing"].pop("period"), b[HIER]["contract"].update({"parameters": []})),
+        "filing.splitBy está declarado e nenhum parâmetro faz o período da entrega",
+    ),
+    Mutation(
+        "filing-split-by-singleton",
+        "um singleton é uma linha só: dividido, seria a mesma entrega",
+        lambda b: split_by(b, PLANO, "institution"),
+        "filing.splitBy nomeia 'institution', um singleton",
+    ),
+    Mutation(
+        "filing-split-by-conjunto-fechado",
+        "as linhas de um conjunto fechado são do catálogo, iguais para todo cliente",
+        lambda b: split_by(b, JANELAS, "linhas"),
+        "filing.splitBy nomeia 'linhas', um conjunto fechado",
+    ),
+    Mutation(
+        "filing-split-by-conjunto-filho",
+        "um conjunto pendurado em outro dá muitas linhas por linha do pai, e parte de uma entrega não é entrega",
+        lambda b: split_by(b, HIER, "detalhes"),
+        "filing.splitBy nomeia 'detalhes', que pende de 'resumos'",
+    ),
+    Mutation(
+        "filing-split-by-sem-grain",
+        "sem grain, nada distingue uma entrega dividida da outra",
+        lambda b: dataset(b[HIER]["contract"], "titulares").pop("grain"),
+        "filing.splitBy nomeia 'titulares', que não declara grain",
+    ),
+    Mutation(
         "filing-event-id-texto",
         "eventId é um mapeamento de field e prefix",
         lambda b: b[FECHADO]["contract"]["filing"].update({"eventId": "institution.eventoId"}),
@@ -1316,8 +1410,7 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "filing-event-id-chave-desconhecida",
         "uma chave que o motor não lê em eventId é recusada na carga",
-        lambda b: b[FECHADO]["contract"]["filing"].update(
-            {"eventId": {"field": "institution.eventoId", "campo": "x"}}),
+        lambda b: event_id(b, campo="x"),
         "filing.eventId declara 'campo', que o motor não conhece",
     ),
     Mutation(
@@ -1327,23 +1420,136 @@ MUTATIONS: list[Mutation] = [
         "eventId.field é None",
     ),
     Mutation(
+        "filing-event-id-prefixo-lista",
+        "o prefixo é um texto só, que a resposta do regulador escreve antes do valor",
+        lambda b: event_id(b, prefix=["ID"]),
+        "filing.eventId.prefix é ['ID']; é o texto que a resposta do regulador escreve",
+    ),
+    Mutation(
+        "filing-event-id-prefixo-longo",
+        "o prefixo são poucos caracteres antes do valor, nunca um valor à parte",
+        lambda b: event_id(b, prefix="P" * 17),
+        "filing.eventId.prefix tem 17 caracteres; um prefixo tem no máximo 16",
+    ),
+    Mutation(
+        "filing-event-id-prefixo-com-espaco",
+        "a resposta do regulador grafa prefixo e valor juntos, então o prefixo não tem espaço",
+        lambda b: event_id(b, prefix="I D"),
+        "filing.eventId.prefix tem um espaço, um caractere de controle ou um caractere fora do ASCII",
+    ),
+    Mutation(
+        "filing-event-id-field-sem-ponto",
+        "field é <conjunto>.<campo>; sem o ponto não nomeia campo nenhum",
+        lambda b: event_id(b, field="eventoId"),
+        "filing.eventId.field é 'eventoId', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "filing-event-id-conjunto-inexistente",
+        "um conjunto que o contrato não declara não tem campo gerado",
+        lambda b: event_id(b, field="declarante.eventoId"),
+        "filing.eventId.field nomeia 'declarante.eventoId', e 'declarante' não é conjunto deste contrato",
+    ),
+    Mutation(
+        "filing-event-id-campo-inexistente",
+        "um campo que o conjunto não declara nunca é gerado",
+        lambda b: event_id(b, field="institution.evento"),
+        "filing.eventId.field nomeia 'institution.evento', e o conjunto 'institution' não declara o campo 'evento'",
+    ),
+    Mutation(
+        "filing-event-id-campo-nao-gerado",
+        "a resposta do regulador nomeia o evento pelo valor que o motor gerou, e este campo vem do cliente",
+        lambda b: event_id(b, field="institution.cnpj8"),
+        "filing.eventId.field nomeia 'institution.cnpj8', que o motor não gera",
+    ),
+    Mutation(
         "filing-excludes-texto",
         "excludes é um mapeamento de parameter e documents",
-        lambda b: b[FECHADO]["contract"]["filing"].update({"excludes": "recibo"}),
-        "excludes é 'recibo'; excludes é um mapeamento",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"excludes": "reciboExcluido"}),
+        "excludes é 'reciboExcluido'; excludes é um mapeamento",
     ),
     Mutation(
         "filing-excludes-chave-desconhecida",
         "uma chave que o motor não lê em excludes é recusada na carga",
-        lambda b: b[FECHADO]["contract"]["filing"].update(
-            {"excludes": {"parameter": "recibo", "documentos": ["zz.fixture.plano"]}}),
+        lambda b: excludes(b, documentos=["zz.fixture.plano"]),
         "filing.excludes declara 'documentos', que o motor não conhece",
     ),
     Mutation(
         "filing-excludes-sem-parameter",
         "excludes sem parameter não diz onde vem o recibo da entrega excluída",
-        lambda b: b[FECHADO]["contract"]["filing"].update({"excludes": {"documents": ["zz.fixture.plano"]}}),
+        lambda b: b[FECHADO]["contract"]["filing"]["excludes"].pop("parameter"),
         "excludes.parameter é None",
+    ),
+    Mutation(
+        "filing-excludes-parametro-inexistente",
+        "o recibo excluído vem num parâmetro, e o contrato não declara este",
+        lambda b: excludes(b, parameter="nrRecibo"),
+        "filing.excludes.parameter nomeia 'nrRecibo', que não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "filing-excludes-parametro-nao-texto",
+        "um recibo é texto, e uma data não o carrega",
+        lambda b: excludes(b, parameter="dataBase"),
+        "filing.excludes.parameter nomeia 'dataBase', do tipo 'date'",
+    ),
+    Mutation(
+        "filing-excludes-parametro-da-remessa",
+        "a remessa diz qual entrega do período esta é, não o recibo de outra",
+        lambda b: excludes(b, parameter="tipoRemessa"),
+        "filing.excludes.parameter nomeia 'tipoRemessa', o parâmetro da remessa",
+    ),
+    Mutation(
+        "filing-excludes-referencia-da-remessa",
+        "a referência carrega o que a substituição substitui, não o recibo da entrega excluída",
+        lambda b: excludes(b, parameter="recibo"),
+        "filing.excludes.parameter nomeia 'recibo', a referência da remessa",
+    ),
+    Mutation(
+        "filing-excludes-sem-periodo",
+        "uma exclusão é uma entrega por recibo excluído, e `period: []` junta todas numa só",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"period": []}),
+        "filing.excludes.parameter nomeia 'reciboExcluido', e filing.period é []",
+    ),
+    Mutation(
+        "filing-excludes-fora-do-periodo",
+        "com o recibo fora do período, toda exclusão do período seria a mesma entrega",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"period": ["dataBase"]}),
+        "filing.excludes.parameter nomeia 'reciboExcluido', que filing.period deixa de fora",
+    ),
+    Mutation(
+        "filing-excludes-documents-texto",
+        "documents é a lista dos documentos cujas entregas este pode excluir",
+        lambda b: excludes(b, documents="zz.fixture.plano"),
+        "filing.excludes.documents é 'zz.fixture.plano'; documents é a lista",
+    ),
+    Mutation(
+        "filing-excludes-sem-documentos",
+        "uma exclusão que não nomeia documento não pode excluir entrega nenhuma",
+        lambda b: excludes(b, documents=[]),
+        "filing.excludes.documents não nomeia documento nenhum",
+    ),
+    Mutation(
+        "filing-excludes-documento-vazio",
+        "um nome vazio não é id de documento",
+        lambda b: excludes(b, documents=["zz.fixture.plano", ""]),
+        "filing.excludes.documents lista um nome vazio",
+    ),
+    Mutation(
+        "filing-excludes-documento-repetido",
+        "o mesmo documento duas vezes é cópia, não outro documento",
+        lambda b: excludes(b, documents=["zz.fixture.plano", "zz.fixture.plano"]),
+        "filing.excludes.documents nomeia 'zz.fixture.plano' duas vezes",
+    ),
+    Mutation(
+        "filing-excludes-o-proprio-documento",
+        "uma exclusão exclui as entregas de outro documento, não as próprias",
+        lambda b: excludes(b, documents=["zz.fixture.fechado"]),
+        "filing.excludes.documents nomeia 'zz.fixture.fechado', o próprio documento deste contrato",
+    ),
+    Mutation(
+        "filing-excludes-com-split-by",
+        "uma exclusão é uma entrega por recibo excluído, então sai inteira, sem divisão",
+        hier_excluding,
+        "filing.excludes num documento dividido por 'titulares'",
     ),
     Mutation(
         "filing-period-vazio",
@@ -2957,7 +3163,8 @@ _NOT_CONTRACT_KEYS = {
     # o texto livre que saiu da gramática: lido só para ser recusado
     "assert",
     "when", "value", "statedIn", "pendingReason", "measures", "contract", "institution",
-    # catalog.yaml
+    # catalog.yaml (`documents` e o `parameter` do binding também são chaves de
+    # `filing.excludes` do contrato, que a fixture FECHADO declara; esta lista não as cobra)
     "documents", "path",
     # contas.yaml — o conjunto fechado
     "rows", "masked",
@@ -2984,6 +3191,11 @@ def _keys_the_validator_reads() -> set[str]:
     conferência passava a afirmar menos do que diz afirmar, em silêncio. A árvore vê
     as três formas e, ao contrário da regular, não confunde prosa com código: esta
     mesma suíte tem um `["a"] in {"string"}` dentro de um comentário.
+
+    A quarta forma é a porta das construções opcionais, `optional_at(onde, nó, "x")`:
+    ela lê a chave por argumento, e sem esta linha `fileName`, `eventId` e `excludes`
+    ficavam de fora. Uma chave que chega por variável de laço continua invisível; por
+    isso o validador lê cada construção de `filing` pelo nome escrito, nunca num laço.
     """
     tree = ast.parse((TOOLS / "validate.py").read_text(encoding="utf-8"))
     keys: set[str] = set()
@@ -2992,6 +3204,10 @@ def _keys_the_validator_reads() -> set[str]:
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "get" and node.args):
             keys.add(_literal(node.args[0]))
+
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "optional_at" and len(node.args) >= 3):
+            keys.add(_literal(node.args[2]))
 
         if isinstance(node, ast.Subscript):
             keys.add(_literal(node.slice))
@@ -3244,18 +3460,27 @@ class ValidatorSuite(unittest.TestCase):
         """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.
 
         Texto em [A-Za-z0-9._-] e marcadores de parâmetros escalares; a extensão é a de
-        `metadata.output` em qualquer caixa (o PLANO sai em xml).
+        `metadata.output` em qualquer caixa (o PLANO sai em xml). Os limites também
+        passam: 200 bytes exatos e o '_' no começo (o motor recusa só '.' e '-').
         """
-        data = file_name(fixtures.bundle(), PLANO, "{dataBase}_{tipoRemessa}_PLANO-1.XML")
-        code, out = _run(self._write(data))
-        self.assertEqual(code, 0, f"filing.fileName com parâmetros escalares deveria validar:\n{out}")
+        for label, template in (
+            ("parâmetros e extensão em maiúscula", "{dataBase}_{tipoRemessa}_PLANO-1.XML"),
+            ("200 bytes", "{dataBase}_" + "P" * 185 + ".xml"),
+            ("começa com '_'", "_{dataBase}_PLANO.xml"),
+        ):
+            with self.subTest(label):
+                data = file_name(fixtures.bundle(), PLANO, template)
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, f"filing.fileName {template!r} deveria validar:\n{out}")
 
     def test_filing_file_name_refusals(self) -> None:
-        """Cada recusa que o motor faz ao `fileName` na carga, vista aqui.
+        """Quais recusas ao `fileName` existem, para que uma não suma em silêncio com a sua mutação.
 
-        As quebras são mutações da lista MUTATIONS (a mesma prova de todas as
-        conferências); esta lista fixa quais existem, para que uma regra não suma em
-        silêncio junto com a sua mutação.
+        Cada uma é uma mutação da lista MUTATIONS, provada em test_every_mutation_is_caught.
+        Todas são recusas do motor na carga, menos três, de duas regras que são política deste
+        validador, mais estrita: `filing-file-name-escrito-e-vazio` (`fileName: ~`, que o motor
+        lê como ausente; optional_at) e `filing-file-name-default-nao-texto` e
+        `-domain-nao-texto` (o valor que o PyYAML já converteu, e que o motor lê como escrito).
         """
         expected = {
             "filing-file-name-lista", "filing-file-name-escrito-e-vazio", "filing-file-name-vazio",
@@ -3264,37 +3489,35 @@ class ValidatorSuite(unittest.TestCase):
             "filing-file-name-marcador-aberto", "filing-file-name-barra", "filing-file-name-espaco",
             "filing-file-name-parametro-inexistente", "filing-file-name-parametro-multiple",
             "filing-file-name-default-inseguro", "filing-file-name-domain-inseguro",
+            "filing-file-name-default-nao-texto", "filing-file-name-domain-nao-texto",
             "filing-file-name-comeca-com-ponto", "filing-file-name-comeca-com-hifen",
             "filing-file-name-extensao-de-outro-formato", "filing-file-name-com-split-by",
         }
-        cases = [m for m in MUTATIONS if m.ident.startswith("filing-file-name-")]
-        self.assertEqual(expected, {m.ident for m in cases})
+        self.assertEqual(expected, {m.ident for m in MUTATIONS if m.ident.startswith("filing-file-name-")})
 
-        for mutation in cases:
-            with self.subTest(mutation=mutation.ident):
-                data = fixtures.bundle()
-                mutation.apply(data)
+    def test_filing_excludes_over_a_derived_period_is_valid(self) -> None:
+        """`filing.excludes` sem `filing.period`: o período derivado tem o recibo excluído.
+
+        Sem `period`, o período é todo parâmetro menos o da remessa e a referência dela,
+        o que inclui `reciboExcluido`. O motor carrega este contrato (a fixture, com
+        `period` declarado, prova o outro ramo).
+        """
+        data = fixtures.bundle()
+        data[FECHADO]["contract"]["filing"].pop("period")
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"filing.excludes sobre o período derivado deveria validar:\n{out}")
+
+    def test_filing_event_id_prefix_is_read_as_the_engine_reads_it(self) -> None:
+        """`eventId.prefix` é qualquer escalar, lido como texto, de até 16 caracteres ASCII.
+
+        O motor o lê por OptionalString, que aceita qualquer escalar: `prefix: 12` é o
+        texto "12". 16 caracteres é o limite, e cabe; "" é nenhum prefixo.
+        """
+        for prefix in (12, "P" * 16, ""):
+            with self.subTest(prefix=prefix):
+                data = event_id(fixtures.bundle(), prefix=prefix)
                 code, out = _run(self._write(data))
-                self.assertNotIn("Traceback", out, f"{mutation.ident}: a ferramenta ESTOUROU:\n{out}")
-                self.assertEqual(code, 1, f"{mutation.ident}: deveria REPROVAR e passou:\n{out}")
-                self.assertIn(mutation.expect, out, f"{mutation.ident}: reprovou sem nomear o problema:\n{out}")
-
-    def test_filing_split_by_is_a_known_key(self) -> None:
-        """`filing.splitBy` é chave do motor: o documento entregue uma vez por linha do conjunto."""
-        data = fixtures.bundle()
-        data[PLANO]["contract"]["filing"]["splitBy"] = "saldos"
-        code, out = _run(self._write(data))
-        self.assertEqual(code, 0, f"filing.splitBy deveria validar:\n{out}")
-
-    def test_filing_event_id_and_excludes_are_known_keys(self) -> None:
-        """`filing.eventId` e `filing.excludes` são chaves do motor, na forma que ele lê."""
-        data = fixtures.bundle()
-        data[FECHADO]["contract"]["filing"].update({
-            "eventId": {"field": "institution.eventoId", "prefix": "ID"},
-            "excludes": {"parameter": "recibo", "documents": ["zz.fixture.plano"]},
-        })
-        code, out = _run(self._write(data))
-        self.assertEqual(code, 0, f"filing.eventId e filing.excludes deveriam validar:\n{out}")
+                self.assertEqual(code, 0, f"filing.eventId.prefix {prefix!r} deveria validar:\n{out}")
 
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""

@@ -3179,6 +3179,10 @@ EXCLUDES_KEYS = {"parameter", "documents"}
 # safeFileNamePiece).
 FILE_NAME_MAX_BYTES = 200
 FILE_NAME_PIECE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# Um caractere do texto de `fileName`, fora dos marcadores (isFileNameRune).
+FILE_NAME_CHAR = re.compile(r"[A-Za-z0-9._-]")
+# `filing.eventId.prefix`: no máximo tantos caracteres (filing_event_id.go, maxEventIDPrefix).
+EVENT_ID_PREFIX_MAX = 16
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
 # não escrever) ou só a que nada mais novo da mesma entrega substitui.
 FILING_APPROVE = ("any", "newest")
@@ -3225,8 +3229,8 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     silêncio, ou a aplica sobre o parâmetro errado; por isso é conferido.
 
     As outras chaves do motor também são lidas aqui: `fileName` (o nome com que o
-    arquivo é entregue), com as recusas que o motor faz na carga, e `splitBy`,
-    `eventId` e `excludes` na forma que ele lê.
+    arquivo é entregue), `splitBy`, `eventId` e `excludes`, com as recusas que o
+    motor faz na carga e que só pedem parâmetros, metadata e conjuntos.
     """
     if "filing" not in contract:
         return
@@ -3281,9 +3285,12 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
             if name not in params:
                 fail(f"{where}.period nomeia {name!r}, que não é parâmetro deste contrato")
 
-    split_by = _check_filing_shapes(where, filing)
+    split_by = _read_split_by(where, filing)
     metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    _check_split_set(where, contract, filing, params, split_by)
     _check_file_name(where, filing, params, metadata.get("output"), split_by)
+    _check_event_id(where, contract, filing)
+    _check_excludes(where, filing, params, metadata.get("id"), split_by)
 
     if "remittance" not in filing:
         return
@@ -3393,49 +3400,220 @@ def _replacement_values(where: str, raw) -> list:
     return values
 
 
-def _check_filing_shapes(where: str, filing: dict) -> str | None:
-    """`splitBy`, `eventId` e `excludes` na forma que o motor lê na carga.
+def _read_split_by(where: str, filing: dict) -> str | None:
+    """`splitBy` na forma que o motor lê: o nome, não vazio, do conjunto dividido.
 
-    `splitBy` é o nome do conjunto cuja linha é entregue uma a uma; `eventId` é um
-    mapeamento de `field` (obrigatório) e `prefix`; `excludes`, de `parameter`
-    (obrigatório) e `documents`. O que o motor confere depois de conhecer conjuntos,
-    campos e os outros documentos (que o conjunto existe e divide, que o campo é
-    gerado, que o documento excluído existe) não é refeito aqui. Escrita e vazia é
-    recusa, como nas outras construções opcionais.
-
-    Devolve o `splitBy` escrito, ou None.
+    Escrita e vazia é recusa, como nas outras construções opcionais. Devolve o nome
+    escrito, ou None.
     """
     split_by = optional_at(where, filing, "splitBy")
-    if "splitBy" in filing and split_by is not None and (not isinstance(split_by, str) or not split_by):
+    if split_by is not None and (not isinstance(split_by, str) or not split_by):
         fail(f"{where}.splitBy é {split_by!r}; nomeia o conjunto cuja linha é entregue uma a uma")
         split_by = None
 
-    for key, keys, required, requirement in (
-        ("eventId", EVENT_ID_KEYS, "field",
-         "eventId é um mapeamento de field e prefix: o campo gerado que a resposta do regulador nomeia"),
-        ("excludes", EXCLUDES_KEYS, "parameter",
-         "excludes é um mapeamento de parameter e documents: o que a entrega deste documento exclui"),
-    ):
-        raw = optional_at(where, filing, key)
-        if raw is None:
-            continue
-        block = mapping_at(f"{where}.{key}", raw, requirement)
-        if block is None:
-            continue
-        for unknown in sorted(set(block) - keys, key=str):
-            fail(f"{where}.{key} declara {unknown!r}, que o motor não conhece; {key} aceita {sorted(keys)}")
-        required_text(f"{where}.{key}.{required}", block.get(required),
-                      f"{required} é obrigatório em {key}")
-        if key == "eventId" and "prefix" in block and not isinstance(block.get("prefix"), str):
-            fail(f"{where}.eventId.prefix é {block.get('prefix')!r}; é o texto que a resposta do regulador "
-                 "escreve antes do valor gerado")
-
-    return split_by if isinstance(split_by, str) and split_by else None
+    return split_by
 
 
-def _file_name_char(char: str) -> bool:
-    """Se `char` pode ser texto de um nome de arquivo: letra ou algarismo ASCII, '.', '_' ou '-'."""
-    return "A" <= char <= "Z" or "a" <= char <= "z" or "0" <= char <= "9" or char in "._-"
+def _period_parameters(filing: dict, params: dict) -> tuple[bool, list]:
+    """O período da entrega como o motor o responde (Contract.PeriodParameters).
+
+    Devolve (sem período, nomes): `period: []` escrito é o documento sem período;
+    `period` com nomes é a lista escrita; sem `period`, todo parâmetro menos o da
+    remessa e a referência dela.
+    """
+    raw = filing.get("period")
+    if isinstance(raw, list):
+        if not raw:
+            return True, []
+        return False, [name for name in raw if isinstance(name, str)]
+
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    outside = [remittance.get("parameter"), remittance.get("reference")]
+
+    return False, [name for name in params if name not in outside]
+
+
+def _check_split_set(where: str, contract: dict, filing: dict, params: dict, split_by: str | None) -> None:
+    """O conjunto de `splitBy` divide a entrega: o resolveSplit do motor, na mesma ordem.
+
+    Um conjunto declarado, num documento com período, de muitas linhas, aberto, de
+    topo e com grain: cada linha dele é uma entrega à parte, e os valores do grain a
+    distinguem da outra. Só a primeira recusa, como o motor.
+    """
+    if split_by is None:
+        return
+
+    at = f"{where}.splitBy"
+    ds = next((d for d in datasets_of(contract) if d["name"] == split_by), None)
+    no_period, period = _period_parameters(filing, params)
+
+    if ds is None:
+        fail(f"{at} nomeia {split_by!r}, que não é conjunto deste contrato; nomeia o conjunto cuja linha "
+             "é entregue uma a uma")
+    elif no_period:
+        fail(f"{at} está declarado com `period: []`; o período de cada entrega dividida estende o período "
+             "do documento, então um documento dividido declara um")
+    elif not period:
+        fail(f"{at} está declarado e nenhum parâmetro faz o período da entrega: `period` foi omitido e o "
+             "contrato não tem parâmetro de onde derivá-lo. O período de cada entrega dividida estende o do "
+             "documento, então um documento dividido o declara em filing.period")
+    elif ds.get("grain") == "singleton":
+        fail(f"{at} nomeia {split_by!r}, um singleton; a divisão entrega cada linha à parte, então o conjunto "
+             "dividido tem muitas linhas")
+    elif ds.get("rowSet") is not None:
+        fail(f"{at} nomeia {split_by!r}, um conjunto fechado, cujas linhas são do catálogo; a divisão entrega "
+             "uma linha dos dados do cliente por entrega, então o conjunto dividido é aberto")
+    elif ds.get("childOf") is not None:
+        parent = child_parent(ds)
+        fail(f"{at} nomeia {split_by!r}, que pende de {parent if parent else 'outro conjunto'!r}; cada linha "
+             "do conjunto dividido é uma entrega à parte, então o conjunto dividido é de topo")
+    elif not (isinstance(ds.get("grain"), list) and ds.get("grain")):
+        fail(f"{at} nomeia {split_by!r}, que não declara grain; os valores do grain distinguem uma entrega "
+             "dividida da outra, então o conjunto dividido declara os campos que fazem a linha única")
+
+
+def _check_event_id(where: str, contract: dict, filing: dict) -> None:
+    """`filing.eventId`: o campo gerado que a resposta do regulador nomeia, e o prefixo dela.
+
+    Um mapeamento de `field` (obrigatório) e `prefix`. O prefixo é qualquer escalar,
+    lido como texto (o motor o lê por OptionalString): até 16 caracteres de ASCII
+    imprimível, sem espaço. O campo é `<conjunto>.<campo>`, de um conjunto e de um
+    campo declarados, e gerado (`generate`). A ordem é a do motor (readEventID,
+    refuseEventIDPrefix, resolveEventID), e só a primeira recusa.
+    """
+    raw = optional_at(where, filing, "eventId")
+    if raw is None:
+        return
+
+    at = f"{where}.eventId"
+    block = mapping_at(at, raw, "eventId é um mapeamento de field e prefix: o campo gerado que a resposta "
+                                "do regulador nomeia")
+    if block is None:
+        return
+
+    unknown = sorted(set(block) - EVENT_ID_KEYS, key=str)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; eventId aceita {sorted(EVENT_ID_KEYS)}")
+    if unknown:
+        return
+
+    written = required_text(f"{at}.field", block.get("field"), "field é obrigatório em eventId")
+    if written is None:
+        return
+
+    prefix = optional_at(at, block, "prefix")
+    if isinstance(prefix, (list, dict)):
+        fail(f"{at}.prefix é {prefix!r}; é o texto que a resposta do regulador escreve antes do valor gerado")
+        return
+    text = "" if prefix is None else str(prefix)
+    if len(text) > EVENT_ID_PREFIX_MAX:
+        fail(f"{at}.prefix tem {len(text)} caracteres; um prefixo tem no máximo {EVENT_ID_PREFIX_MAX}: os "
+             "poucos caracteres que a resposta do regulador escreve antes do valor gerado")
+        return
+    if any(char <= " " or char > "~" for char in text):
+        fail(f"{at}.prefix tem um espaço, um caractere de controle ou um caractere fora do ASCII imprimível; "
+             "a resposta do regulador grafa o id do evento como o prefixo e o valor juntos, então o prefixo "
+             "é ASCII imprimível sem espaço")
+        return
+
+    set_name, dot, field_name = written.partition(".")
+    ds = next((d for d in datasets_of(contract) if d["name"] == set_name), None)
+    if not dot or not set_name or not field_name or "." in field_name:
+        fail(f"{at}.field é {written!r}, que não é <conjunto>.<campo>; nomeia o campo gerado que a resposta "
+             "do regulador nomeia pelo conjunto e pelo campo, unidos por um ponto")
+    elif ds is None:
+        fail(f"{at}.field nomeia {written!r}, e {set_name!r} não é conjunto deste contrato")
+    elif not any(f["name"] == field_name for f in fields_of(ds)):
+        fail(f"{at}.field nomeia {written!r}, e o conjunto {set_name!r} não declara o campo {field_name!r}")
+    elif all(f.get("generate") is None for f in fields_of(ds) if f["name"] == field_name):
+        fail(f"{at}.field nomeia {written!r}, que o motor não gera; a resposta do regulador nomeia um evento "
+             "pelo valor que o motor gerou para ele, então o campo declara `generate:`")
+
+
+def _check_excludes(where: str, filing: dict, params: dict, self_id: object, split_by: str | None) -> None:
+    """`filing.excludes`: o parâmetro com o recibo da entrega excluída e os documentos que ela exclui.
+
+    O readExcludes do motor, na mesma ordem e só a primeira recusa: o parâmetro é
+    declarado, string, nem o da remessa nem a referência dela, e faz o período (uma
+    exclusão é uma entrega por recibo excluído); `documents` lista ao menos um
+    documento, nenhum vazio, nenhum duas vezes, nunca o próprio; e o documento não é
+    dividido. Que os documentos nomeados existem, o motor confere com o catálogo
+    inteiro, e não é refeito aqui.
+    """
+    raw = optional_at(where, filing, "excludes")
+    if raw is None:
+        return
+
+    at = f"{where}.excludes"
+    block = mapping_at(at, raw, "excludes é um mapeamento de parameter e documents: o que a entrega deste "
+                                "documento exclui")
+    if block is None:
+        return
+
+    unknown = sorted(set(block) - EXCLUDES_KEYS, key=str)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; excludes aceita {sorted(EXCLUDES_KEYS)}")
+    if unknown:
+        return
+
+    name = required_text(f"{at}.parameter", block.get("parameter"), "parameter é obrigatório em excludes")
+    if name is None:
+        return
+
+    pat = f"{at}.parameter"
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    no_period, period = _period_parameters(filing, params)
+    if name not in params:
+        fail(f"{pat} nomeia {name!r}, que não é parâmetro deste contrato")
+        return
+    if params[name].get("type") != "string":
+        fail(f"{pat} nomeia {name!r}, do tipo {params[name].get('type')!r}; ele carrega o recibo da entrega "
+             "excluída, que é string")
+        return
+    if remittance and name == remittance.get("parameter"):
+        fail(f"{pat} nomeia {name!r}, o parâmetro da remessa; o recibo da entrega excluída é um valor à parte, "
+             "e não qual entrega do período esta é")
+        return
+    if remittance and name == remittance.get("reference"):
+        fail(f"{pat} nomeia {name!r}, a referência da remessa; a referência carrega o que a substituição "
+             "substitui, e o recibo da entrega excluída é um parâmetro à parte")
+        return
+    if no_period or name not in period:
+        how = "e filing.period é []" if no_period else "que filing.period deixa de fora"
+        fail(f"{pat} nomeia {name!r}, {how}; uma exclusão é uma entrega por recibo excluído, então o recibo "
+             f"faz o período: nomeie {name!r} em filing.period")
+        return
+
+    dat = f"{at}.documents"
+    documents = optional_at(at, block, "documents") if "documents" in block else []
+    if documents is None:
+        return
+    if not isinstance(documents, list):
+        fail(f"{dat} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode "
+             "excluir")
+        return
+    if not documents:
+        fail(f"{dat} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode "
+             "excluir")
+        return
+    for index, document in enumerate(documents):
+        if document is None or isinstance(document, (list, dict)):
+            fail(f"{dat} lista {document!r}; cada item é o id de um documento cujas entregas este pode excluir")
+            return
+        if document == "":
+            fail(f"{dat} lista um nome vazio; cada item é o id de um documento cujas entregas este pode excluir")
+            return
+        if document in documents[:index]:
+            fail(f"{dat} nomeia {document!r} duas vezes")
+            return
+        if document == self_id:
+            fail(f"{dat} nomeia {document!r}, o próprio documento deste contrato; uma exclusão exclui as "
+                 "entregas de outro documento")
+            return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; uma exclusão é uma entrega por recibo excluído, "
+             "então sai inteira")
 
 
 def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
@@ -3464,7 +3642,7 @@ def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
             parts.append(("marcador", current))
             current = ""
             opened = False
-        elif not opened and not _file_name_char(char):
+        elif not opened and not FILE_NAME_CHAR.fullmatch(char):
             return [], (f"{char!r} não cabe num nome de arquivo; o texto é letra, algarismo, '.', '_' e '-', "
                         "e um parâmetro se escreve {nome}")
         else:
@@ -3488,6 +3666,10 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
     domain não cabe num nome de arquivo, o nome que começa com '.' ou '-', o que não
     termina na extensão de `metadata.output` (sem caixa) e o nome num documento
     dividido (`splitBy`). Na mesma ordem, e só a primeira recusa, como ele.
+
+    Duas recusas são só daqui, mais estritas que o motor: `fileName: ~`, que ele lê
+    como ausente (optional_at), e o default ou valor do domain do parâmetro de um
+    marcador que não é texto, porque o PyYAML já o converteu e o motor lê o escrito.
     """
     template = optional_at(where, filing, "fileName")
     if template is None:
@@ -3514,6 +3696,10 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
 
     unsafe = ("que um nome de arquivo não leva: um valor num nome de arquivo é uma letra ou um algarismo "
               "seguido de até 63 letras, algarismos, '.', '_' ou '-'")
+    # O YAML daqui já converteu o que não está entre aspas (`.5` é 0.5, `+1` é 1), e o motor
+    # lê o texto escrito: só um valor escrito como texto é conferido igual nos dois.
+    not_text = ("que não é texto; escreva entre aspas: o motor lê o texto escrito, e o que o YAML "
+                "converteu já não é ele")
     for kind, name in parts:
         if kind != "marcador":
             continue
@@ -3526,13 +3712,19 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
                  "então o marcador nomeia um parâmetro de um valor")
             return
         default = param.get("default")
-        if default is not None and not FILE_NAME_PIECE.fullmatch(str(default)):
-            fail(f"{at} nomeia '{{{name}}}', e o default de {name!r} é {str(default)!r}, {unsafe}")
+        if default is not None and not isinstance(default, str):
+            fail(f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {not_text}")
+            return
+        if default is not None and not FILE_NAME_PIECE.fullmatch(default):
+            fail(f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {unsafe}")
             return
         domain = param.get("domain") if isinstance(param.get("domain"), list) else []
         for value in domain:
-            if value is not None and not FILE_NAME_PIECE.fullmatch(str(value)):
-                fail(f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {str(value)!r}, {unsafe}")
+            if value is not None and not isinstance(value, str):
+                fail(f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {not_text}")
+                return
+            if value is not None and not FILE_NAME_PIECE.fullmatch(value):
+                fail(f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {unsafe}")
                 return
 
     if template[0] in ".-":
