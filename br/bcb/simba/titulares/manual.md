@@ -78,8 +78,9 @@ conta do caso.
    28 de cada pessoa sai de `contratoCambio` (`0` ou `1`), campo manual: o Midaz não registra
    contrato de câmbio. Sem o valor, o campo sai em branco e a conferência aponta.
 6. **Campos que o Midaz não possui** (manuais, no titular e no cadastro da parte):
-   `nomeDocIdentificacao` e `numeroDocIdentificacao` (10 e 11), `codigoCidade` (13),
-   `dispositivos` e `computadores` (26 e 27); `contratoCambio` (28) no titular e na linha da parte.
+   `nomeDocIdentificacao` e `numeroDocIdentificacao` (10 e 11; ou de uma base da instituição,
+   seção "Documento de identificação de uma base sua"), `codigoCidade` (13), `dispositivos` e
+   `computadores` (26 e 27); `contratoCambio` (28) no titular e na linha da parte.
 
 O CNPJ vem da organização do Midaz. O tipo da conta vem do CRM
 (`regulatory_fields.account_type`: DEPOSIT 1, SAVINGS 2, INVESTMENT 3,
@@ -282,10 +283,10 @@ já devolve (`document` ou `name`, por exemplo).
 
 **A chave.** O CPF/CNPJ fica numa coluna de texto. Recomendado nos dois lados (na base e no
 cadastro do titular no Midaz): apenas os algarismos e as letras maiúsculas, sem pontuação (o
-CNPJ alfanumérico tem letras, IN RFB 2.229/2024). A junção compara só as letras
-de A a Z, em maiúscula, e os algarismos da chave: com pontuação ou minúscula de um lado só, a
-pessoa ainda pareia (`529.982.247-25` com `52998224725`, `ab.12c.d34/0001-55` com
-`AB12CD34000155`). Só a chave é comparada assim: o tipo e o número saem como a base os guarda.
+CNPJ alfanumérico tem letras, IN RFB 2.229/2024). A junção compara só as letras de A a Z, em
+maiúscula, e os algarismos da chave: com pontuação ou minúscula de um lado só, a pessoa ainda
+pareia (`529.982.247-25` com `52998224725`, `ab.12c.d34/0001-55` com `AB12CD34000155`). Só a
+chave é comparada assim: o tipo e o número saem como a base os guarda.
 
 **Guarde o documento como texto.** Numa coluna numérica, o CPF que começa com zero perde o zero
 (`01234567890` vira `1234567890`) e não pareia.
