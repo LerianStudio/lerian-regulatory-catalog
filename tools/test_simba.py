@@ -49,7 +49,12 @@ conferências que o validador, documento a documento, não faz:
     pelo domínio do SPI (CACC 1, SVGS 2); no Pix JD, o código do fornecedor nunca vira
     código da IN;
   * nenhum `case` de fonte Postgres lê um subcaminho JSON (`a.b`): o motor o recusa na
-    carga, e o documento inteiro deixaria de gerar.
+    carga, e o documento inteiro deixaria de gerar;
+  * o manual do TITULARES traz a receita dos campos 10 e 11 lidos de uma base do cliente
+    (a consulta `documentos_banco` e a junção pelo documento com `normalize: alphanumeric`),
+    que não entra no binding de exemplo porque lê a base inteira;
+  * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem somente,
+    apenas, só com): o CNPJ alfanumérico tem letras, e a chave da receita as aceita.
 
 Só a biblioteca padrão e o pyyaml do validador:
 
@@ -885,6 +890,42 @@ def unscoped_queries(found: dict[str, dict]) -> list[str]:
     return problems
 
 
+# A receita dos campos 10 e 11 do TITULARES lidos de uma base do cliente fica só no manual: a consulta
+# lê a base inteira, sem filtro pelos `documentos`, e por isso não entra no binding de exemplo (ver
+# unscoped_queries). O manual tem de mostrar a consulta, a junção pelo documento e o normalize da chave.
+CLIENT_BASE_RECIPE = ("documentos_banco", "match: {document: cpf}", "normalize: alphanumeric")
+
+
+def recipe_missing_from_manual(root: Path) -> list[str]:
+    """O que da receita da base do cliente o manual do TITULARES não cita."""
+    text = (root / FAMILY / "titulares" / "manual.md").read_text(encoding="utf-8")
+    return [f"titulares: o manual não cita {literal!r}" for literal in CLIENT_BASE_RECIPE if literal not in text]
+
+
+RECIPE_HEADING = "## Documento de identificação de uma base sua"
+
+
+def only_digits_in_recipe(root: Path) -> list[str]:
+    """Onde a seção da receita do manual do TITULARES diz que o documento vai "só dígitos" (ou somente,
+    apenas, só com), ou a seção que falta.
+
+    O CNPJ alfanumérico tem letras (IN RFB 2.229/2024), e a chave da receita compara A-Z e 0-9: o texto que
+    manda guardar só dígitos faz o cliente tirar as letras do CNPJ, e a pessoa não pareia. Só a seção: o
+    parágrafo dos parâmetros é o mesmo nos cinco manuais e nos contratos, e muda junto com eles.
+    """
+    import re
+
+    text = (root / FAMILY / "titulares" / "manual.md").read_text(encoding="utf-8")
+    start = text.find("\n" + RECIPE_HEADING + "\n")
+    if start < 0:
+        return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
+    start += 1
+    end = text.find("\n## ", start + len(RECIPE_HEADING))
+    section = text[start:] if end < 0 else text[start:end + 1]
+    return [f"titulares/manual.md:{text.count(chr(10), 0, start + m.start()) + 1}: {' '.join(m.group(0).split())!r}"
+            for m in re.finditer(r"\b(?:só|somente|apenas)\s+(?:com\s+)?dígitos\b", section, re.IGNORECASE)]
+
+
 class SimbaBindings(unittest.TestCase):
     def test_o_catalogo_tem_documentos_do_simba(self) -> None:
         # Controle positivo: sem documento nenhum, as conferências abaixo passariam vazias.
@@ -1008,6 +1049,12 @@ class SimbaBindings(unittest.TestCase):
 
     def test_so_o_cambio_declarado_sim_le_o_campo_da_pessoa(self) -> None:
         self.assertEqual([], exchange_refusal_off(ROOT))
+
+    def test_titulares_manual_carries_the_client_base_recipe(self) -> None:
+        self.assertEqual([], recipe_missing_from_manual(ROOT))
+
+    def test_titulares_recipe_never_says_only_digits(self) -> None:
+        self.assertEqual([], only_digits_in_recipe(ROOT))
 
 
 class Mutations(unittest.TestCase):
