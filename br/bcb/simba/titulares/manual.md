@@ -93,10 +93,13 @@ Num tenant com mais de uma organização, o cadastro da instituição no Reporte
 
 ## Fontes de dados
 
-O mapeamento de exemplo lê as fontes abaixo. O nome de cada uma no Reporter tem de ser igual
-ao `dataSource` do binding, letra por letra: fonte com outro nome é fonte que não existe, e a
-consulta sai `dataSourceUnknown` na readiness. A equipe de implantação tem o checklist das
-fontes do SIMBA no `IMPLANTACAO.md` do catálogo.
+O mapeamento de exemplo lê as fontes abaixo. A equipe de implantação tem o checklist das
+fontes do SIMBA em `br/bcb/simba/IMPLANTACAO.md`, no repositório do catálogo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
 
 - `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
   (`organization`), de onde vem o CNPJ da instituição.

@@ -1,15 +1,17 @@
 # SIMBA: checklist de fontes de dados na implantação
 
 Os cinco arquivos do SIMBA (AGENCIAS, CONTAS, TITULARES, EXTRATO, ORIGEM-DESTINO) leem as
-fontes abaixo. O nome da fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do
-binding, letra por letra: `midaz_transaction_mongodb` não é `midaz-transaction-mongodb` nem
-`Midaz_Transaction_MongoDB`. O Reporter procura a fonte pelo nome exato e não tem apelido:
-fonte com outro nome é fonte que não existe.
+fontes abaixo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
 
 | Fonte | Tipo | O que é | Arquivos | Tabelas ou coleções |
 |---|---|---|---|---|
 | `midaz_onboarding` | PostgreSQL | banco onboarding do Midaz | todos | `organization` |
-| `midaz_transaction` | PostgreSQL | banco transaction do Midaz | todos (`operation`); EXTRATO (`transaction`) | `operation`, `transaction` |
+| `midaz_transaction` | PostgreSQL | banco transaction do Midaz | todos (`operation`); EXTRATO e ORIGEM-DESTINO (`transaction`) | `operation`, `transaction` |
 | `plugin_crm` | MongoDB (reservada) | CRM do Midaz | todos (`aliases`); TITULARES e ORIGEM-DESTINO (`holders`) | `aliases`, `holders` |
 | `midaz_transaction_mongodb` | MongoDB | metadata das transações do Midaz (o Mongo do transaction) | EXTRATO, ORIGEM-DESTINO | `transaction`, `operation` |
 | `pix_lerian` | PostgreSQL | plugin de Pix da Lerian | EXTRATO, ORIGEM-DESTINO | `transfers`, `transfer_initiations` |
@@ -17,41 +19,47 @@ fonte com outro nome é fonte que não existe.
 | `bank_transfer` | PostgreSQL | plugin de TED | ORIGEM-DESTINO | `transfers` |
 | base da instituição (opcional) | a da instituição | documento de identificação (TITULARES, campos 10 e 11) | TITULARES | a que ela tiver |
 
+Reservada: o Reporter reserva o nome `plugin_crm`, e a API não cria, não renomeia nem apaga
+uma fonte com esse nome.
+
 ## Antes de assinar os arquivos
 
 1. Liste as fontes do tenant no Console (ou `GET /v1/data-sources`). No multi-tenant,
    `midaz_onboarding`, `midaz_transaction` e `plugin_crm` aparecem como embutidas
-   (`builtIn: true`) quando o Tenant Manager concede os bancos do Midaz ao Reporter; se faltar
-   alguma, o pedido é para Infra/DevOps, não para o cliente.
+   (`builtIn: true`) quando o Tenant Manager concede os bancos do Midaz ao Reporter; a que não
+   aparece é uma concessão que o Tenant Manager ainda não fez.
 2. `midaz_transaction_mongodb`: o Mongo da metadata das transações do Midaz, registrado como
    MongoDB. O nome tem de ser igual nos dois modos:
-   - **multi-tenant**: o nome vem da concessão (grant) do Tenant Manager. Concedido ao Reporter
-     o banco `transaction` do tenant também em MongoDB, a fonte aparece embutida com o nome
-     `midaz_transaction_mongodb`, sem cadastro à mão. O pedido é para Infra/DevOps, pelo
-     runbook de operação que concede o Mongo do transaction ao Reporter no Tenant Manager.
+   - **multi-tenant**: o Tenant Manager concede ao Reporter o banco `transaction` do tenant
+     também em MongoDB. Com essa concessão, a fonte aparece embutida com o nome
+     `midaz_transaction_mongodb`, sem cadastro à mão.
    - **single-tenant**: a fonte é um bloco `DATASOURCE_<NOME>_*` na configuração do Manager do
      Reporter (`HOST`, `PORT`, `DATABASE`, `TYPE=mongodb`, `USER`, `PASSWORD` e `CONFIG_NAME`).
-     O nome da fonte é o VALOR de `DATASOURCE_<NOME>_CONFIG_NAME`, não o `<NOME>` do bloco. No
-     bloco chamado `MIDAZ_METADATA`:
+     O `<NOME>` do bloco é livre: só o VALOR de `DATASOURCE_<NOME>_CONFIG_NAME` dá o nome da
+     fonte. Num bloco novo, chamado pela fonte:
 
-         DATASOURCE_MIDAZ_METADATA_CONFIG_NAME=midaz_transaction_mongodb
+         DATASOURCE_MIDAZ_TRANSACTION_MONGODB_CONFIG_NAME=midaz_transaction_mongodb
 
-     O Reporter não traz esse bloco nem valor padrão para ele: sem `CONFIG_NAME`, o bloco é
-     ignorado, com um aviso no log. O Manager lê o bloco ao subir e grava o registro; mudou o
-     valor, reinicie o Manager.
-3. Para cada trilho, pergunte se a instituição usa o plugin:
-   - usa: a fonte do plugin existe com o nome exato da tabela acima;
-   - não usa: no binding, apague as consultas do plugin e declare vazio CADA conjunto
-     `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
-     dele ficam pendentes e o rascunho não é aprovado.
+     Um bloco que já existe mantém o nome dele e só troca o valor do `CONFIG_NAME`. O Reporter
+     não traz esse bloco nem valor padrão para ele: sem `CONFIG_NAME`, o bloco é ignorado, com
+     um aviso no log. O Manager lê os blocos ao subir e só cria a fonte cujo nome ainda não
+     está registrado; uma fonte apagada conta como registrada e não volta. Reiniciar não muda
+     uma fonte já registrada: ela se edita no Console ou com
+     `PATCH /v1/data-sources/{dataSourceId}`.
+3. Para cada trilho, pergunte se a instituição usa o plugin; se usa, a fonte do plugin existe
+   com o nome exato da tabela acima.
 
-     | Plugin | EXTRATO: consultas a apagar | ORIGEM-DESTINO: consultas a apagar | Conjuntos a declarar vazios |
-     |---|---|---|---|
-     | Pix Lerian | `pix_lerian_envios_txid`, `pix_lerian_recebimentos_txid` | `pix_lerian_envios`, `pix_lerian_recebimentos` | `trilho_pix_lerian_envios`, `trilho_pix_lerian_recebimentos` |
-     | Pix JD | `pix_jd_envios_txid`, `pix_jd_recebimentos_txid` | `pix_jd_envios`, `pix_jd_recebimentos` | `trilho_pix_jd_envios`, `trilho_pix_jd_recebimentos` |
-     | TED | (não lê) | `ted_enviadas`, `ted_recebidas` | `trilho_ted_enviadas`, `trilho_ted_recebidas` (só ORIGEM-DESTINO) |
+   Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
+   `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
+   dele ficam pendentes e o rascunho não pode ser aprovado. Exemplo:
 
-     Exemplo: `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`.
+       trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}
+
+   | Plugin | EXTRATO: consultas a apagar | ORIGEM-DESTINO: consultas a apagar | Conjuntos a declarar vazios |
+   |---|---|---|---|
+   | Pix Lerian | `pix_lerian_envios_txid`, `pix_lerian_recebimentos_txid` | `pix_lerian_envios`, `pix_lerian_recebimentos` | `trilho_pix_lerian_envios`, `trilho_pix_lerian_recebimentos` |
+   | Pix JD | `pix_jd_envios_txid`, `pix_jd_recebimentos_txid` | `pix_jd_envios`, `pix_jd_recebimentos` | `trilho_pix_jd_envios`, `trilho_pix_jd_recebimentos` |
+   | TED | (não lê) | `ted_enviadas`, `ted_recebidas` | `trilho_ted_enviadas`, `trilho_ted_recebidas` (só ORIGEM-DESTINO) |
 4. Base da instituição para os campos 10 e 11 do TITULARES (opcional): uma linha por titular,
    com o documento. O titular sem linha na base sai com os campos 10 e 11 em branco. A
    consulta, a junção e a forma da chave estão no manual do TITULARES, seção "Documento de
@@ -76,13 +84,14 @@ continua lendo até a troca da fonte.
 A partir do EXTRATO 1.4.0 e do ORIGEM-DESTINO 1.4.0, as consultas `metadados_transacao` e
 `taxas_lancamento` leem `midaz_transaction_mongodb`; as versões anteriores liam
 `midaz_metadata`. Adotar a versão nova só move a versão da assinatura: o mapeamento gravado
-fica como está, e as duas consultas continuam lendo `midaz_metadata`. Por isso a troca é um
-passo próprio, depois da adoção, em cada assinatura do EXTRATO e do ORIGEM-DESTINO:
+fica como está, e as duas consultas continuam lendo `midaz_metadata`. Por isso a troca da
+fonte é um passo próprio, em cada assinatura do EXTRATO e do ORIGEM-DESTINO, nesta ordem:
 
-1. Confira que `midaz_transaction_mongodb` está registrada no tenant (seção acima).
-2. Adote a versão nova. A resposta da adoção traz as consultas do mapeamento que leem uma fonte
-   diferente da do mapeamento de referência: `metadados_transacao` e `taxas_lancamento` estão
-   entre elas.
+1. Confira que `midaz_transaction_mongodb` está registrada no tenant: ela tem de existir antes
+   da adoção.
+2. Adote a versão nova. A resposta da adoção lista as consultas do mapeamento que leem uma
+   fonte, uma tabela ou uma consulta de origem diferente da do mapeamento de referência:
+   `metadados_transacao` e `taxas_lancamento` estão entre elas.
 3. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
    `midaz_metadata` para `midaz_transaction_mongodb` e salve. A troca pela tela muda só essas
    duas consultas e mantém o resto do que a instituição personalizou. Recomeçar pela referência
@@ -90,7 +99,7 @@ passo próprio, depois da adoção, em cada assinatura do EXTRATO e do ORIGEM-DE
    adicionais e o que foi digitado nos campos deixados ao cliente; o resto volta a ser o da
    referência (uma consulta de plugin apagada, por exemplo, reaparece).
 4. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
-   não tem apelido de fonte; `dataSourceUnknown` nelas é o registro que falta.
+   não tem apelido de fonte: `dataSourceUnknown` nelas é o registro que falta.
 
 ## Depois de assinar: a readiness
 

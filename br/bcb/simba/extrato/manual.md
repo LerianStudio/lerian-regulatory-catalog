@@ -91,10 +91,10 @@ cautelar. Revise as linhas com `125`/`218` antes de aprovar.
 3. **Nome no Unicad** (`nomeUnicad`).
 4. **Canal** (`interfaceTransacao`, campo 17): manual. O código de 1 a 9 da IN para todo
    lançamento que não traz o próprio (`interface`). O Midaz não registra o canal.
-5. **Fonte `midaz_transaction_mongodb`** (a metadata do Midaz): cadastre-a antes de assinar,
-   como diz a seção "Fontes de dados"; o checklist da implantação é o `IMPLANTACAO.md` do
-   catálogo. Quem vem de uma versão anterior troca a fonte de duas consultas depois de adotar
-   (seção "Quem vem de uma versão anterior").
+5. **Fonte `midaz_transaction_mongodb`** (a metadata do Midaz): cadastre-a antes de assinar
+   (seção "Fontes de dados"); o checklist da implantação é `br/bcb/simba/IMPLANTACAO.md`, no
+   repositório do catálogo. Quem vem de uma versão anterior troca a fonte de duas consultas
+   depois de adotar (seção "Quem vem de uma versão anterior").
 6. **Fontes dos plugins de Pix** (`pix_lerian`, `pix_jd`), as mesmas do ORIGEM-DESTINO: o
    TxId do campo 26 está só no plugin. Quem não usa um plugin segue a seção "Fontes de dados".
 
@@ -109,10 +109,13 @@ que ele não cobre também faz o Reporter recusar a geração.
 
 ## Fontes de dados
 
-O mapeamento de exemplo lê as fontes abaixo. O nome de cada uma no Reporter tem de ser igual
-ao `dataSource` do binding, letra por letra: fonte com outro nome é fonte que não existe, e a
-consulta sai `dataSourceUnknown` na readiness. A equipe de implantação tem o checklist das
-fontes do SIMBA no `IMPLANTACAO.md` do catálogo.
+O mapeamento de exemplo lê as fontes abaixo. A equipe de implantação tem o checklist das
+fontes do SIMBA em `br/bcb/simba/IMPLANTACAO.md`, no repositório do catálogo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
 
 - `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
   (`organization`), de onde vem o CNPJ da instituição.
@@ -130,10 +133,11 @@ fontes do SIMBA no `IMPLANTACAO.md` do catálogo.
   por junção): o TxId do campo 26 e a chave Pix dos campos 24 e 25.
 - `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`): o TxId do campo 26.
 
-Quem não usa um plugin apaga as consultas dele e declara vazio cada conjunto `trilho_*` dele,
-com o motivo: `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`. Não
-apague o conjunto: sem origem, os campos obrigatórios dele ficam pendentes e o rascunho não
-pode ser aprovado.
+Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
+`trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
+dele ficam pendentes e o rascunho não pode ser aprovado. Exemplo:
+
+    trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}
 
 ## Data, hora, valores e saldo
 
@@ -245,17 +249,21 @@ plugin de CRM anterior (v2.x) o documento não gera.
 As versões anteriores à 1.4.0 liam a metadata das consultas `metadados_transacao` e
 `taxas_lancamento` pela fonte `midaz_metadata`; a 1.4.0 lê `midaz_transaction_mongodb`.
 Adotar a 1.4.0 só move a versão da assinatura: o mapeamento gravado fica como está, e as duas
-consultas continuam lendo `midaz_metadata`. Depois de adotar, num passo próprio:
+consultas continuam lendo `midaz_metadata`. Por isso a troca da fonte é um passo próprio,
+nesta ordem:
 
-1. Confira que `midaz_transaction_mongodb` está registrada no tenant (seção "Fontes de dados").
-   Ela tem de existir antes da adoção.
-2. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
-   `midaz_metadata` para `midaz_transaction_mongodb` e salve. A resposta da adoção já traz as
-   duas entre as consultas que leem uma fonte diferente da do mapeamento de referência. A troca
-   pela tela muda só essas duas consultas e mantém o resto do que a instituição personalizou.
-   Recomeçar pela referência não serve para isso: traz de volta só as fontes adicionais e o que
-   foi digitado nos campos deixados ao cliente, e o resto volta a ser o da referência.
-3. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
+1. Confira que `midaz_transaction_mongodb` está registrada no tenant: ela tem de existir antes
+   da adoção.
+2. Adote a versão nova. A resposta da adoção lista as consultas do mapeamento que leem uma
+   fonte, uma tabela ou uma consulta de origem diferente da do mapeamento de referência:
+   `metadados_transacao` e `taxas_lancamento` estão entre elas.
+3. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
+   `midaz_metadata` para `midaz_transaction_mongodb` e salve. A troca pela tela muda só essas
+   duas consultas e mantém o resto do que a instituição personalizou. Recomeçar pela referência
+   não serve para isso: ele troca o mapeamento pelo de referência e traz de volta só as fontes
+   adicionais e o que foi digitado nos campos deixados ao cliente; o resto volta a ser o da
+   referência (uma consulta de plugin apagada, por exemplo, reaparece).
+4. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
    não tem apelido de fonte: `dataSourceUnknown` nelas é o registro que falta.
 
 ## Limitações desta versão
