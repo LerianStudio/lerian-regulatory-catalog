@@ -254,16 +254,28 @@ nesta ordem:
 
 1. Confira que `midaz_transaction_mongodb` está registrada no tenant: ela tem de existir antes
    da adoção.
-2. Adote a versão nova. A resposta da adoção lista as consultas do mapeamento que leem uma
+2. Ponha `midaz_transaction_mongodb` no escopo da instituição que a assinatura declara, antes
+   de trocar a fonte (o escopo recusa uma fonte que o tenant não tem registrada, por isso vem
+   depois do passo 1). Liste as coleções `transaction` e `operation`, pelo mesmo nome que as
+   duas consultas usam, cada uma como está em `midaz_metadata`: filtrada (ao menos uma
+   condição `eq` ou `in` diz quais linhas são da instituição) ou compartilhada (toda
+   instituição lê a coleção inteira). Se `midaz_metadata` está no escopo como fonte inteira, a
+   fonte nova entra inteira também. O escopo se edita na tela de instituições do Reporter no
+   Console ou com `PUT /v1/institutions/{institutionId}` e o `If-Match` da versão lida: o `PUT`
+   troca nome, CNPJ e escopo de uma vez, então o corpo leva também as fontes que já estão no
+   escopo. Sem este passo, toda geração e toda prévia de consulta da assinatura são recusadas
+   com RPT-0181, que nomeia a tabela e a fonte; salvar o mapeamento e a readiness não mostram
+   a falta.
+3. Adote a versão nova. A resposta da adoção lista as consultas do mapeamento que leem uma
    fonte, uma tabela ou uma consulta de origem diferente da do mapeamento de referência:
    `metadados_transacao` e `taxas_lancamento` estão entre elas.
-3. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
+4. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
    `midaz_metadata` para `midaz_transaction_mongodb` e salve. A troca pela tela muda só essas
    duas consultas e mantém o resto do que a instituição personalizou. Recomeçar pela referência
    não serve para isso: ele troca o mapeamento pelo de referência e traz de volta só as fontes
    adicionais e o que foi digitado nos campos deixados ao cliente; o resto volta a ser o da
    referência (uma consulta de plugin apagada, por exemplo, reaparece).
-4. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
+5. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
    não tem apelido de fonte: `dataSourceUnknown` nelas é o registro que falta.
 
 ## Limitações desta versão
