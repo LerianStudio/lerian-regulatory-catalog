@@ -57,10 +57,11 @@ conferências que o validador, documento a documento, não faz:
   * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem "só os
     dígitos", "somente números", "apenas algarismos" sem as letras): o CNPJ alfanumérico tem
     letras, e a chave da receita as aceita;
-  * todo contrato do SIMBA declara o nome da entrega em `filing.fileName`, `{caso}_<ARQUIVO>.txt`
-    (o arquivo em maiúsculas, ORIGEM_DESTINO com sublinhado, extensão em minúscula), como o
-    memorando de leiaute do MPF pede (MI 001 - ASSPA/PGR v2.2, item 1.5, b): o arquivo baixado
-    já sai com o nome que o órgão recebe.
+  * todo contrato do SIMBA declara o nome da entrega em `filing.fileName`, `{caso}_<ARQUIVO>.txt`:
+    o memorando de leiaute do MPF fixa o prefixo do número do caso e a forma
+    `999-XXX-999999-99_arquivo.txt` (MI 001 - ASSPA/PGR v2.2, item 1.5, b; o formato escreve
+    `.txt`, os exemplos dele, `.TXT`); o arquivo em maiúsculas, ORIGEM_DESTINO com sublinhado, é
+    escolha do catálogo. O arquivo baixado já sai com o nome que o órgão recebe.
 
 Só a biblioteca padrão e o pyyaml do validador:
 
