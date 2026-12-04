@@ -30,7 +30,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.simba.origem-destino
-contractVersion: 1.4.0
+contractVersion: 1.5.0
 
 queries:
 
