@@ -116,8 +116,8 @@ trilho da JD, no lugar do `emptyReason` dos conjuntos dele:
 
 - Pix Lerian e TED via JD: do `binding.jd.example.yaml` do ORIGEM-DESTINO, as consultas
   `ted_enviadas` e `ted_recebidas` e os conjuntos `trilho_ted_enviadas` e `trilho_ted_recebidas`.
-  O EXTRATO fica com o de referência, que não lê TED. Os conjuntos do TED Lerian ficam vazios,
-  com o motivo.
+  O EXTRATO fica com o de referência, que não lê TED. As consultas `ted_lerian_enviadas` e
+  `ted_lerian_recebidas` saem, e os conjuntos do TED Lerian ficam vazios, com o motivo.
 - Pix JD e TED Lerian: dos dois `binding.jd.example.yaml`, as consultas `pix_jd_*` e os conjuntos
   `trilho_pix_jd_envios` e `trilho_pix_jd_recebimentos`. As consultas do `spi` saem, e os
   conjuntos do Pix Lerian ficam vazios, com o motivo.
