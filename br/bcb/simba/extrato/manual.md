@@ -95,8 +95,9 @@ cautelar. Revise as linhas com `125`/`218` antes de aprovar.
    (seção "Fontes de dados"); o checklist da implantação é `br/bcb/simba/IMPLANTACAO.md`, no
    repositório do catálogo. Quem vem de uma versão anterior troca a fonte de duas consultas
    depois de adotar (seção "Quem vem de uma versão anterior").
-6. **Fontes dos plugins de Pix** (`pix_lerian`, `pix_jd`), as mesmas do ORIGEM-DESTINO: o
-   TxId do campo 26 está só no plugin. Quem não usa um plugin segue a seção "Fontes de dados".
+6. **Fonte do plugin de Pix** (`spi`, o Pix Lerian), a mesma do ORIGEM-DESTINO: o TxId do
+   campo 26 está só no plugin. A instituição que usa o Pix JD, ou não usa um plugin, segue a
+   seção "Fontes de dados".
 
 O CNPJ vem da organização do Midaz; tipo da conta do CRM (`regulatory_fields.account_type`).
 
@@ -138,15 +139,21 @@ o passo.
   `CONFIG_NAME` igual a `midaz_transaction_mongodb`. O registro tem de existir antes de adotar
   esta versão.
 - `plugin_crm` (MongoDB): o CRM do Midaz; as contas do caso (`aliases`), com agência e tipo.
-- `pix_lerian` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations`
-  por junção): o TxId do campo 26 e a chave Pix dos campos 24 e 25.
-- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`): o TxId do campo 26.
+- `spi` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations` por
+  junção): o TxId do campo 26 e a chave Pix dos campos 24 e 25.
+- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`), lido só pelo
+  `binding.jd.example.yaml`: o TxId do campo 26.
+
+O mapeamento de exemplo lê a stack Lerian, e os conjuntos do Pix JD ficam vazios nele. A
+instituição que liquida o Pix pelo Pix JD aplica o `binding.jd.example.yaml` do documento, o
+mapeamento da receita JD: lê o `pix_jd` e declara vazios os conjuntos do Pix Lerian. A receita,
+em três passos, está no checklist da implantação.
 
 Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
 `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
 dele ficam pendentes e o rascunho não pode ser aprovado. Exemplo:
 
-    trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}
+    trilho_pix_lerian_envios: {emptyReason: "a instituicao nao usa o Pix Lerian"}
 
 ## Data, hora, valores e saldo
 

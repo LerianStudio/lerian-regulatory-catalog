@@ -148,16 +148,24 @@ o passo.
   esta versão.
 - `plugin_crm` (MongoDB): o CRM do Midaz; as contas (`aliases`) e o cadastro do titular
   (`holders`) das partes internas.
-- `pix_lerian` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations`
-  por junção): a contraparte e a chave Pix dos Pix da Lerian.
-- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`): a contraparte dos Pix JD.
-- `bank_transfer` (PostgreSQL): o plugin de TED (`transfers`): a contraparte das TED.
+- `spi` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations` por
+  junção): a contraparte e a chave Pix dos Pix da Lerian.
+- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`), lido só pelo
+  `binding.jd.example.yaml`: a contraparte dos Pix JD.
+- `bank_transfer` (PostgreSQL): o plugin de TED da JD (`transfers`), lido só pelo
+  `binding.jd.example.yaml`: a contraparte das TED.
+
+O mapeamento de exemplo lê a stack Lerian, e os conjuntos do Pix JD e da TED via JD ficam
+vazios nele. A instituição que liquida o Pix pelo Pix JD, ou a TED pelo plugin de TED da JD,
+aplica o `binding.jd.example.yaml` do documento, o mapeamento da receita JD: lê o `pix_jd` e o
+`bank_transfer` e declara vazios os conjuntos do Pix Lerian. A receita, em três passos, está no
+checklist da implantação.
 
 Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
 `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
 dele ficam pendentes e o rascunho não pode ser aprovado. Exemplo:
 
-    trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}
+    trilho_pix_lerian_envios: {emptyReason: "a instituicao nao usa o Pix Lerian"}
 
 ## Campos em branco, e por quê
 
@@ -309,8 +317,9 @@ nesta ordem:
   mesmo `caso` substitui a anterior, então o caso não se divide em duas). Não suportado
   nesta versão; tratar fora do Reporter. Gerar com o período mais amplo poria no arquivo
   movimento fora do afastamento.
-- **TED cifrada**: o documento do recebedor da TED enviada e os dados do pagador da TED
-  recebida (exceto o banco) são gravados cifrados pelo plugin e saem em branco. Na TED
+- **TED cifrada** (TED pelo plugin de TED da JD, no `binding.jd.example.yaml`): o documento do
+  recebedor da TED enviada e os dados do pagador da TED recebida (exceto o banco) são gravados
+  cifrados pelo plugin e saem em branco. Na TED
   recebida, a agência, a conta, o tipo de pessoa, o CPF/CNPJ e o nome do pagador (campos 6,
   7, 9, 10 e 11) ficam em branco com o motivo no campo 18 (OBSERVACAO); o `00001` do campo
   6 não é usado, porque ele diz que não há agência física (IN 636, Anexo I, ORIGEM-DESTINO,
@@ -337,8 +346,8 @@ nesta ordem:
   outro meio.
 - **Devolução e estorno**: não herdam a contraparte da transação original, e as linhas de
   devolução dos plugins não são lidas: a devolução e o revert do Midaz saem com a outra
-  perna interna ou com a linha vazia. Exceção: a devolução de uma TED recebida (revert do Midaz)
-  e o estorno pedido pelo banco remetente (lançamento novo) levam a metadata dela; esse débito
+  perna interna ou com a linha vazia. Exceção (TED via JD): a devolução de uma TED recebida
+  (revert do Midaz) e o estorno pedido pelo banco remetente (lançamento novo) levam a metadata dela; esse débito
   sai com o remetente da TED recebida (o banco, e no campo 18
   o mesmo motivo dos dados cifrados), porque o dinheiro volta a ele. A cobrança de dívida de
   tarifa que o Midaz grava na mesma transação do crédito sai como tarifa.
