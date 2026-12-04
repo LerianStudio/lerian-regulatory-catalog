@@ -65,7 +65,7 @@
     }
   },
   {
-    "name": "TED Lerian enviada tambem no credito (a devolucao dela herda o recebedor)",
+    "name": "TED Lerian enviada tambem no gate do credito: com a guarda do debito no laco, a linha da devolucao some em vez de herdar o recebedor",
     "document": "br/bcb/simba/origem-destino",
     "file": "template.tpl",
     "old": "(l.natureza == \"C\" and ltr)",
@@ -74,7 +74,7 @@
     "expect": {
       "document": "br/bcb/simba/origem-destino",
       "line": 7,
-      "field": 5
+      "field": 2
     }
   },
   {
