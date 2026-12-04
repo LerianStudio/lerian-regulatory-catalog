@@ -147,7 +147,7 @@ o passo.
 O mapeamento de exemplo lê a stack Lerian, e os conjuntos do Pix JD ficam vazios nele. A
 instituição que liquida o Pix pelo Pix JD aplica o `binding.jd.example.yaml` do documento, o
 mapeamento da receita JD: lê o `pix_jd` e declara vazios os conjuntos do Pix Lerian. A receita,
-em três passos, está no checklist da implantação.
+em três passos, está no checklist da implantação, com a pilha mista (Pix JD com TED Lerian).
 
 Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
 `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios

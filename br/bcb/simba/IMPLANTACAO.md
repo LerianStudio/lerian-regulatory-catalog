@@ -105,11 +105,27 @@ vazios; o resto (Midaz e CRM) tem o mesmo texto do de referência.
    consulta são recusadas com RPT-0181.
 2. Aplique o `binding.jd.example.yaml` do documento como o mapeamento da assinatura, trocando o
    `dataSource:` de cada consulta do Pix JD e da TED pelo nome com que a fonte foi registrada no
-   passo 1. Quem usa só um dos dois apaga as consultas do outro e declara vazios os conjuntos
-   dele (item 3 acima).
+   passo 1. Quem usa só um dos dois segue a pilha mista (abaixo).
 3. Abra as pendências do mapeamento (seção "Depois de assinar: a readiness") e gere uma prévia
    do ORIGEM-DESTINO com uma TED e um Pix com contraparte: a contraparte sai preenchida pelo
    plugin.
+
+Pilha mista: a instituição que usa a JD num trilho e a stack Lerian no outro não aplica o
+`binding.jd.example.yaml` inteiro. Parte do mapeamento de referência e traz do exemplo JD só o
+trilho da JD, no lugar do `emptyReason` dos conjuntos dele:
+
+- Pix Lerian e TED via JD: do `binding.jd.example.yaml` do ORIGEM-DESTINO, as consultas
+  `ted_enviadas` e `ted_recebidas` e os conjuntos `trilho_ted_enviadas` e `trilho_ted_recebidas`.
+  O EXTRATO fica com o de referência, que não lê TED. Os conjuntos do TED Lerian ficam vazios,
+  com o motivo.
+- Pix JD e TED Lerian: dos dois `binding.jd.example.yaml`, as consultas `pix_jd_*` e os conjuntos
+  `trilho_pix_jd_envios` e `trilho_pix_jd_recebimentos`. As consultas do `spi` saem, e os
+  conjuntos do Pix Lerian ficam vazios, com o motivo.
+
+Os passos 1 e 3 valem para a fonte JD que entrou. Declarar vazio o conjunto de um trilho que a
+instituição usa tira do arquivo a contraparte desse trilho sem pendência nem lacuna na
+readiness: o motor aceita o vazio declarado. Confira na prévia uma transação de cada trilho que
+a instituição usa.
 
 Uma assinatura que já existe e adota a versão 1.5.0 do EXTRATO ou do ORIGEM-DESTINO fica com o
 mapeamento gravado: a adoção só move a versão. O ORIGEM-DESTINO 1.5.0 traz dois conjuntos novos,

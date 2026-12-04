@@ -172,7 +172,9 @@ O mapeamento de exemplo lê a stack Lerian (o Pix Lerian e o TED Lerian), e os c
 JD e da TED via JD ficam vazios nele. A instituição que liquida o Pix pelo Pix JD, ou a TED pelo
 plugin de TED da JD, aplica o `binding.jd.example.yaml` do documento, o mapeamento da receita
 JD: lê o `pix_jd` e o `bank_transfer` e declara vazios os conjuntos do Pix Lerian e do TED
-Lerian. A receita, em três passos, está no checklist da implantação.
+Lerian. A receita, em três passos, está no checklist da implantação, com a pilha mista (a JD
+num trilho e a stack Lerian no outro): declarar vazio o conjunto de um trilho que a instituição
+usa tira do arquivo a contraparte dele sem pendência.
 
 Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
 `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
