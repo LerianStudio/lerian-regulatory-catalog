@@ -1,0 +1,32 @@
+[
+  {
+    "id": "7c1d2e3f-0000-4000-8000-000000000001",
+    "recipient_bank_id": "60746948",
+    "recipient_agency": "1234",
+    "recipient_bank_account": "0012345678",
+    "recipient_bank_account_type": "CACC",
+    "tipo_conta_od": "1",
+    "recipient_name": "José da Silva Conceição",
+    "recipient_document": "11144477735"
+  },
+  {
+    "id": "7c1d2e3f-0000-4000-8000-000000000003",
+    "recipient_bank_id": "01023570",
+    "recipient_agency": "0001",
+    "recipient_bank_account": "4455667",
+    "recipient_bank_account_type": "SLRY",
+    "tipo_conta_od": "SLRY",
+    "recipient_name": "Maria Salário",
+    "recipient_document": "52998224725"
+  },
+  {
+    "id": "7c1d2e3f-0000-4000-8000-000000000007",
+    "recipient_bank_id": "00000000",
+    "recipient_agency": "3344",
+    "recipient_bank_account": "556677",
+    "recipient_bank_account_type": "CACC",
+    "tipo_conta_od": "1",
+    "recipient_name": "Empresa Recebedora S.A.",
+    "recipient_document": "33445566000186"
+  }
+]
