@@ -241,7 +241,9 @@ queries:
   # A metadata que os plugins gravam na transacao do Midaz (Mongo do Midaz, colecao
   # `transaction`): rail, flow, direction e aggregateId do contrato de
   # correlacao (TED e Pix JD, lidos pelo binding.jd.example.yaml); payment_type,
-  # initiation_type e os E2E do Pix lerian.
+  # initiation_type e os E2E do Pix lerian;
+  # tedTransferId e tedIncomingTransferId do TED Lerian (o id da TED enviada e o da recebida,
+  # que so o ORIGEM-DESTINO le).
   - name: metadados_transacao
     description: A metadata de cada transação dos lançamentos do caso.
     dataSource: midaz_transaction_mongodb
@@ -249,7 +251,7 @@ queries:
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: transaction_id}]}
       - {field: deleted_at, operator: isNull}
-    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id]
+    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id, metadata.tedTransferId, metadata.tedIncomingTransferId]
 
   # A perna de tarifa: o motor de tarifas do Midaz grava feeLeg = "true" na metadata
   # da operacao que ele criou (colecao `operation`).
@@ -372,6 +374,8 @@ datasets:
       e2eRecebimento: {from: query, column: metadata.inbound_end_to_end_id}
       devolucao: {from: query, column: metadata.refund_id}
       e2eOriginal: {from: query, column: metadata.original_end_to_end_id}
+      tedEnvio: {from: query, column: metadata.tedTransferId}
+      tedRecebimento: {from: query, column: metadata.tedIncomingTransferId}
       infoLocal: {from: manual, pendingReason: "a informação adicional do local da transação. O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       interface: {from: manual, pendingReason: "o canal deste lançamento no código da IN (vazio: o da instituição). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       codigoCidade: {from: manual, pendingReason: "o código IBGE do município da transação, 7 dígitos (vazio: 0000000). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}

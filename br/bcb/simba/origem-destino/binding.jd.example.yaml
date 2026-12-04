@@ -8,7 +8,7 @@
 # nomes do single-tenant; no multi-tenant, os grants dos modulos chegam como
 # `plugin-br-pix-jd-api` e `plugin-br-bank-transfer-api`. O resto (Midaz, CRM) e o do
 # `binding.example.yaml`, com o mesmo texto (test_simba confere), e os conjuntos do Pix
-# Lerian ficam vazios.
+# Lerian e do TED Lerian ficam vazios.
 #
 # Exemplo preenchido contra o Midaz (`midaz_onboarding`, `midaz_transaction`), a
 # metadata do Midaz (`midaz_transaction_mongodb`), o CRM do Midaz (`plugin_crm`) e os
@@ -240,7 +240,9 @@ queries:
 
   # A metadata que os plugins gravam na transacao do Midaz (Mongo do Midaz, colecao
   # `transaction`): rail, flow, direction e aggregateId do contrato de
-  # correlacao (TED e Pix JD); payment_type, initiation_type e os E2E do Pix lerian.
+  # correlacao (TED e Pix JD); payment_type, initiation_type e os E2E do Pix lerian;
+  # tedTransferId e tedIncomingTransferId do TED Lerian (o id da TED enviada e o da recebida,
+  # que so o ORIGEM-DESTINO le).
   - name: metadados_transacao
     description: A metadata de cada transação dos lançamentos do caso.
     dataSource: midaz_transaction_mongodb
@@ -248,7 +250,7 @@ queries:
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: transaction_id}]}
       - {field: deleted_at, operator: isNull}
-    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id]
+    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id, metadata.tedTransferId, metadata.tedIncomingTransferId]
 
   # A perna de tarifa: o motor de tarifas do Midaz grava feeLeg = "true" na metadata
   # da operacao que ele criou (colecao `operation`).
@@ -538,6 +540,8 @@ datasets:
       e2eRecebimento: {from: query, column: metadata.inbound_end_to_end_id}
       devolucao: {from: query, column: metadata.refund_id}
       e2eOriginal: {from: query, column: metadata.original_end_to_end_id}
+      tedEnvio: {from: query, column: metadata.tedTransferId}
+      tedRecebimento: {from: query, column: metadata.tedIncomingTransferId}
       nomeDocIdentificacaoOd: {from: manual, pendingReason: "o nome do documento de identificação da contraparte que não seja CPF (RG, passaporte...). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       numeroDocIdentificacaoOd: {from: manual, pendingReason: "o número e o complemento do documento de identificação da contraparte. O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       codigoBarras: {from: manual, pendingReason: "o código de barras do boleto pago ou recebido no lançamento. O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
@@ -636,5 +640,10 @@ datasets:
       ispb: {from: query, column: sender_ispb}
       tipoConta: {from: query, column: tipo_conta_pagador}
       tipoContaInformado: {from: query, column: sender_account_type}
+
+  # A TED Lerian fica fora da receita JD.
+  trilho_ted_lerian_enviadas: {emptyReason: "a instituicao liquida a TED pelo plugin de TED da JD, nao pelo TED Lerian (plugin-br-ted-lerian)"}
+
+  trilho_ted_lerian_recebidas: {emptyReason: "a instituicao liquida a TED pelo plugin de TED da JD, nao pelo TED Lerian (plugin-br-ted-lerian)"}
 
 manualOverrides: []

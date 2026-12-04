@@ -144,7 +144,8 @@ datasets:
                 valor: first, natureza: first, naturezaOposta: first, tipoOperacao: first, saldoApos: first, chaveSaldo: first, bloqueadoApos: first,
                 chequeEspecialApos: first, rail: first, fluxo: first, direcao: first,
                 agregado: first, tipoPagamento: first, tipoIniciacao: first, e2eEnvio: first,
-                iniciacao: first, e2eRecebimento: first, devolucao: first, e2eOriginal: first, infoLocal: first, interface: first, codigoCidade: first, codigoUf: first, ip: first, portaIp: first, macAddress: first}
+                iniciacao: first, e2eRecebimento: first, devolucao: first, e2eOriginal: first, tedEnvio: first,
+                tedRecebimento: first, infoLocal: first, interface: first, codigoCidade: first, codigoUf: first, ip: first, portaIp: first, macAddress: first}
     fields:
       - name: operacaoId
         type: string
@@ -285,6 +286,20 @@ datasets:
         type: string
         required: false
         description: original_end_to_end_id da devolução do Pix lerian.
+      - name: tedEnvio
+        type: string
+        required: false
+        pattern: '^[^\t\r\n]*$'
+        description: >-
+          tedTransferId da metadata: o id da TED enviada pelo TED Lerian. Só o ORIGEM-DESTINO o lê (a contraparte);
+          o EXTRATO o declara porque os dois leem o mesmo conjunto.
+      - name: tedRecebimento
+        type: string
+        required: false
+        pattern: '^[^\t\r\n]*$'
+        description: >-
+          tedIncomingTransferId da metadata: o id da TED recebida pelo TED Lerian. Só o ORIGEM-DESTINO o lê (a
+          contraparte); o EXTRATO o declara porque os dois leem o mesmo conjunto.
       - name: infoLocal
         type: string
         required: false

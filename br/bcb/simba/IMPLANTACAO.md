@@ -1,9 +1,9 @@
 # SIMBA: checklist de fontes de dados na implantação
 
 Os cinco arquivos do SIMBA (AGENCIAS, CONTAS, TITULARES, EXTRATO, ORIGEM-DESTINO) leem as
-fontes abaixo. O mapeamento de referência lê a stack Lerian (o Pix Lerian pela fonte `spi`); o
-Pix JD e a TED via JD são a alternativa, pela receita JD (seção "Pix JD e TED via JD: a
-receita JD").
+fontes abaixo. O mapeamento de referência lê a stack Lerian (o Pix Lerian pela fonte `spi` e,
+no ORIGEM-DESTINO, a TED Lerian pela fonte `plugin-br-ted-lerian`); o Pix JD e a TED via JD são a
+alternativa, pela receita JD (seção "Pix JD e TED via JD: a receita JD").
 
 O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
 letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
@@ -17,6 +17,7 @@ não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
 | `plugin_crm` | MongoDB (reservada) | CRM do Midaz | todos (`aliases`); TITULARES e ORIGEM-DESTINO (`holders`) | `aliases`, `holders` |
 | `midaz_transaction_mongodb` | MongoDB | metadata das transações do Midaz (o Mongo do transaction) | EXTRATO, ORIGEM-DESTINO | `transaction`, `operation` |
 | `spi` | PostgreSQL | plugin de Pix da Lerian (o padrão) | EXTRATO, ORIGEM-DESTINO | `transfers`, `transfer_initiations` |
+| `plugin-br-ted-lerian` | PostgreSQL | TED Lerian, o plugin de TED da Lerian (o padrão) | ORIGEM-DESTINO | `transfers`, `incoming_transfers` |
 | `pix_jd` | PostgreSQL | plugin de Pix JD, só na receita JD | EXTRATO, ORIGEM-DESTINO | `transaction` |
 | `bank_transfer` | PostgreSQL | plugin de TED da JD, só na receita JD | ORIGEM-DESTINO | `transfers` |
 | base da instituição (opcional) | a da instituição | documento de identificação (TITULARES, campos 10 e 11) | TITULARES | a que ela tiver |
@@ -49,9 +50,9 @@ uma fonte com esse nome.
      uma fonte já registrada: ela se edita no Console ou com
      `PATCH /v1/data-sources/{dataSourceId}`.
 3. Para cada trilho, pergunte se a instituição usa o plugin; se usa, a fonte do plugin existe
-   com o nome exato da tabela acima. O mapeamento de referência lê o Pix Lerian e declara vazios
-   os conjuntos do Pix JD e da TED via JD; a instituição que usa o Pix JD ou a TED via JD segue a
-   receita JD (seção abaixo).
+   com o nome exato da tabela acima. O mapeamento de referência lê o Pix Lerian e o TED Lerian e
+   declara vazios os conjuntos do Pix JD e da TED via JD; a instituição que usa o Pix JD ou a TED
+   via JD segue a receita JD (seção abaixo).
 
    Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
    `trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
@@ -62,6 +63,7 @@ uma fonte com esse nome.
    | Plugin | Mapeamento | EXTRATO: consultas | ORIGEM-DESTINO: consultas | Conjuntos |
    |---|---|---|---|---|
    | Pix Lerian | de referência (`binding.example.yaml`) | `pix_lerian_envios_txid`, `pix_lerian_recebimentos_txid` | `pix_lerian_envios`, `pix_lerian_recebimentos` | `trilho_pix_lerian_envios`, `trilho_pix_lerian_recebimentos` |
+   | TED Lerian | de referência (`binding.example.yaml`) | (não lê) | `ted_lerian_enviadas`, `ted_lerian_recebidas` | `trilho_ted_lerian_enviadas`, `trilho_ted_lerian_recebidas` (só ORIGEM-DESTINO) |
    | Pix JD | da receita JD (`binding.jd.example.yaml`) | `pix_jd_envios_txid`, `pix_jd_recebimentos_txid` | `pix_jd_envios`, `pix_jd_recebimentos` | `trilho_pix_jd_envios`, `trilho_pix_jd_recebimentos` |
    | TED via JD | da receita JD (`binding.jd.example.yaml`) | (não lê) | `ted_enviadas`, `ted_recebidas` | `trilho_ted_enviadas`, `trilho_ted_recebidas` (só ORIGEM-DESTINO) |
 4. Base da instituição para os campos 10 e 11 do TITULARES (opcional): uma linha por titular,
@@ -81,7 +83,8 @@ uma fonte com esse nome.
    instituição) ou compartilhada (toda instituição lê a tabela inteira), ou a fonte inteira. No
    `plugin_crm`, as coleções (`aliases`, `holders`) vão filtradas por `organization_id`, com a
    organização da instituição: compartilhadas, ou a fonte inteira, não dizem a organização, e a
-   geração é recusada com RPT-0075. O escopo se edita na tela de instituições do Reporter no
+   geração é recusada com RPT-0075. No `plugin-br-ted-lerian`, as tabelas `transfers` e
+   `incoming_transfers` vão filtradas por `organization_id`, com a organização da instituição. O escopo se edita na tela de instituições do Reporter no
    Console ou com `PUT /v1/institutions/{institutionId}` e o `If-Match` da versão lida: o `PUT`
    troca nome, CNPJ e escopo de uma vez, então o corpo leva também as fontes que já estão no
    escopo.
@@ -91,8 +94,8 @@ uma fonte com esse nome.
 O mapeamento de referência do EXTRATO e do ORIGEM-DESTINO lê a stack Lerian. A instituição que
 liquida o Pix pelo Pix JD, ou a TED pelo plugin de TED da JD, usa o mapeamento da receita JD: o
 `binding.jd.example.yaml` da pasta de cada um dos dois documentos. Ele é o de referência com as
-consultas e os conjuntos do Pix JD e da TED via JD preenchidos e os do Pix Lerian vazios; o resto
-(Midaz e CRM) tem o mesmo texto do de referência.
+consultas e os conjuntos do Pix JD e da TED via JD preenchidos e os do Pix Lerian e do TED Lerian
+vazios; o resto (Midaz e CRM) tem o mesmo texto do de referência.
 
 1. Registre a fonte JD no tenant e ponha a tabela dela no escopo da instituição (item 5 acima):
    `transaction` do Pix JD, `transfers` da TED via JD. No single-tenant, a fonte é um bloco
@@ -109,9 +112,17 @@ consultas e os conjuntos do Pix JD e da TED via JD preenchidos e os do Pix Leria
    plugin.
 
 Uma assinatura que já existe e adota a versão 1.5.0 do EXTRATO ou do ORIGEM-DESTINO fica com o
-mapeamento gravado: a adoção só move a versão. Quem já gera com o Pix JD ou a TED via JD não
-precisa fazer nada. Uma assinatura nova parte do mapeamento de referência, da stack Lerian, e a
-instituição JD aplica a receita depois de assinar.
+mapeamento gravado: a adoção só move a versão. O ORIGEM-DESTINO 1.5.0 traz dois conjuntos novos,
+`trilho_ted_lerian_enviadas` e `trilho_ted_lerian_recebidas`, que o mapeamento gravado não
+declara: sem origem, os campos obrigatórios deles ficam pendentes e o rascunho não pode ser
+aprovado. Por isso toda assinatura do ORIGEM-DESTINO que adota a 1.5.0, com a receita JD ou
+não, declara os dois vazios com o motivo (item 3) ou os mapeia antes de aprovar o rascunho.
+Para mapeá-los, copie do mapeamento de referência as consultas `ted_lerian_enviadas` e
+`ted_lerian_recebidas` e os dois conjuntos, ponha na `metadados_transacao` as colunas
+`metadata.tedTransferId` e `metadata.tedIncomingTransferId`, mapeie `tedEnvio` e
+`tedRecebimento` no conjunto `lancamentos`, e ponha as tabelas do `plugin-br-ted-lerian` no
+escopo da instituição (item 5). Uma assinatura nova parte do mapeamento de referência, da stack
+Lerian, e a instituição JD aplica a receita depois de assinar.
 
 ## Ordem: a fonte antes da versão
 
@@ -132,6 +143,10 @@ conecta pelo registro, não pela configuração: a assinatura que ainda lê `mid
 continua lendo até a troca da fonte.
 
 ## Quem vem de uma versão anterior
+
+Na 1.5.0, o ORIGEM-DESTINO pede também os conjuntos da TED Lerian: a assinatura que adota a
+1.5.0 os declara vazios ou os mapeia antes de aprovar o rascunho (último parágrafo da receita
+JD, acima).
 
 A partir do EXTRATO 1.4.0 e do ORIGEM-DESTINO 1.4.0, as consultas `metadados_transacao` e
 `taxas_lancamento` leem `midaz_transaction_mongodb`; as versões anteriores liam

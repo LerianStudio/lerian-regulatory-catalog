@@ -46,7 +46,8 @@ conferências que o validador, documento a documento, não faz:
     da IN onde o domínio TpCt do STR e a IN casam ao pé da letra (CC 1, PP 2, CI 3); os
     outros valores do domínio ficam com o próprio código, e o resto vira "-" (a TED enviada
     traduz no template, porque o tipo dela vem de um subcaminho JSON); no Pix lerian,
-    pelo domínio do SPI (CACC 1, SVGS 2); no Pix JD, o código do fornecedor nunca vira
+    pelo domínio do SPI (CACC 1, SVGS 2); no TED Lerian, pelo tipo que o plugin aceita (CACC 1,
+    SVGS 2; SLRY e TRAN com o próprio código); no Pix JD, o código do fornecedor nunca vira
     código da IN;
   * nenhum `case` de fonte Postgres lê um subcaminho JSON (`a.b`): o motor o recusa na
     carga, e o documento inteiro deixaria de gerar;
@@ -67,12 +68,13 @@ conferências que o validador, documento a documento, não faz:
   * nenhum binding de exemplo lê a metadata pelo nome antigo, `midaz_metadata`: a fonte é
     `midaz_transaction_mongodb`, o nome que o Reporter dá ao grant;
   * o binding de referência lê a stack Lerian: o Pix pelo `spi` (nunca pelo nome antigo,
-    `pix_lerian`) e nenhuma fonte JD; o `binding.jd.example.yaml` do EXTRATO e do
-    ORIGEM-DESTINO lê o Pix JD (`pix_jd`) e a TED via JD (`bank_transfer`), e não o `spi`;
+    `pix_lerian`), a TED do ORIGEM-DESTINO pelo `plugin-br-ted-lerian`, e nenhuma fonte JD; o
+    `binding.jd.example.yaml` do EXTRATO e do ORIGEM-DESTINO lê o Pix JD (`pix_jd`) e a TED via
+    JD (`bank_transfer`), e nenhuma fonte da stack Lerian;
   * a receita JD do IMPLANTACAO.md, aplicada ao binding de referência (entram as consultas e os
-    conjuntos JD do exemplo, os conjuntos do Pix Lerian ficam vazios e as consultas do `spi`
-    saem), dá exatamente o `binding.jd.example.yaml`: uma consulta do Midaz mudada só num dos
-    dois é pega;
+    conjuntos JD do exemplo, os conjuntos do Pix Lerian e do TED Lerian ficam vazios e as
+    consultas do `spi` e do `plugin-br-ted-lerian` saem), dá exatamente o
+    `binding.jd.example.yaml`: uma consulta do Midaz mudada só num dos dois é pega;
   * as conferências de estrutura (mesmo texto, contas do caso, cotitular, investigados,
     reservas, valor zero, `case` em Postgres, nome da metadata, fontes e tabelas do manual)
     valem para os dois bindings que um cliente roda: o de referência e o da receita JD;
@@ -133,6 +135,10 @@ REFERENCE_STACK, JD_STACK = "referência", "receita JD"
 # O Pix Lerian é a fonte `spi` (o nome antigo, `pix_lerian`, não existe mais); o Pix JD e a TED via
 # JD são `pix_jd` e `bank_transfer`, só no binding da receita JD.
 LERIAN_PIX_SOURCES = {"spi"}
+# A TED da stack Lerian é o TED Lerian, fonte `plugin-br-ted-lerian`; só o ORIGEM-DESTINO lê TED.
+LERIAN_TED_SOURCES = {"plugin-br-ted-lerian"}
+# As fontes da stack Lerian que a receita JD tira do binding de referência.
+LERIAN_SOURCES = LERIAN_PIX_SOURCES | LERIAN_TED_SOURCES
 OLD_PIX_SOURCE = "pix_lerian"
 JD_SOURCES = {"pix_jd", "bank_transfer"}
 
@@ -384,8 +390,16 @@ PIX_ACCOUNT_QUERIES = {
 }
 
 
+# O tipo de conta que o TED Lerian aceita (CACC, SVGS, SLRY, TRAN; o CHECK da tabela) -> código do campo 8,
+# só os casamentos literais: CACC conta corrente, SVGS poupança; SLRY e TRAN ficam com o próprio código.
+TED_LERIAN_ACCOUNT_TYPES = {"CACC": "1", "SVGS": "2", "SLRY": "SLRY", "TRAN": "TRAN"}
+# O TED Lerian está só no binding de referência: o recebedor na enviada, o remetente na recebida.
+TED_LERIAN_ACCOUNT_QUERIES = {"ted_lerian_enviadas": ("recipient_bank_account_type", TED_LERIAN_ACCOUNT_TYPES),
+                              "ted_lerian_recebidas": ("sender_bank_account_type", TED_LERIAN_ACCOUNT_TYPES)}
+
+
 def pix_account_type_off(found: dict[str, dict], wanted: dict[str, tuple]) -> list[str]:
-    """Onde a tradução do tipo de conta da contraparte do Pix deixa de ser a decidida."""
+    """Onde a tradução do tipo de conta da contraparte do Pix (ou do TED Lerian) deixa de ser a decidida."""
     queries = queries_of(found.get("origem-destino", {}))
     problems = []
     for name, (column, expected) in sorted(wanted.items()):
@@ -715,7 +729,8 @@ ASCII_FIELDS = {
                | {("instituicao", "nomeUnicad")},
     "origem-destino": {(ds, "nome") for ds in ("trilho_pix_lerian_envios", "trilho_pix_lerian_recebimentos",
                                                "trilho_pix_jd_envios", "trilho_pix_jd_recebimentos",
-                                               "trilho_ted_enviadas", "titulares_od")}
+                                               "trilho_ted_enviadas", "trilho_ted_lerian_enviadas",
+                                               "trilho_ted_lerian_recebidas", "titulares_od")}
                       | {("lancamentos", f) for f in ("nomeDocIdentificacaoOd", "numeroDocIdentificacaoOd",
                                                       "codigoBarras", "nomeEndossante", "docEndossante",
                                                       "beneficiarioBoleto", "pagadorBoleto", "nomeEmissoraBoleto")}
@@ -776,9 +791,10 @@ def reversed_period_allowed(found: dict[str, dict]) -> list[str]:
     return problems
 
 
-# Os identificadores da metadata (EndToEndId de envio e de recebimento) chegam crus ao template,
-# que liga por eles o lançamento ao trilho: a metadata do Midaz aceita TAB, CR e LF.
-RAW_METADATA_FIELDS = ("e2eEnvio", "e2eRecebimento")
+# Os identificadores da metadata (EndToEndId de envio e de recebimento, id da TED do TED Lerian)
+# chegam crus ao template, que liga por eles o lançamento ao trilho: a metadata do Midaz aceita TAB,
+# CR e LF.
+RAW_METADATA_FIELDS = ("e2eEnvio", "e2eRecebimento", "tedEnvio", "tedRecebimento")
 # Uma transação é uma sessão do EXTRATO (campo 27): o motor ordena cada conjunto pelo grão, e
 # só com a transação na frente as operações dela ficam juntas.
 ENTRY_GRAIN = ["transacaoId", "operacaoId"]
@@ -1112,8 +1128,9 @@ def old_pix_source_off(found: dict[str, dict]) -> list[str]:
 
 
 def stack_sources_off(stacks: dict[str, dict[str, dict]]) -> list[str]:
-    """O binding de referência que lê uma fonte JD ou deixa de ler o Pix Lerian, e o da receita JD que lê o
-    Pix Lerian ou deixa de ler as fontes JD (só no EXTRATO e no ORIGEM-DESTINO, que leem Pix e TED)."""
+    """O binding de referência que lê uma fonte JD ou deixa de ler o Pix Lerian (e, no ORIGEM-DESTINO, o TED
+    Lerian), e o da receita JD que lê uma fonte da stack Lerian ou deixa de ler as fontes JD (só no EXTRATO e no
+    ORIGEM-DESTINO, que leem Pix e TED)."""
     problems = []
     for document in MOVEMENT_DOCUMENTS:
         reference = binding_sources(stacks[REFERENCE_STACK].get(document, {}))
@@ -1122,7 +1139,10 @@ def stack_sources_off(stacks: dict[str, dict[str, dict]]) -> list[str]:
                      for s in sorted(reference & JD_SOURCES)]
         problems += [f"{document}: o binding de referência não lê o Pix Lerian (`{s}`)"
                      for s in sorted(LERIAN_PIX_SOURCES - reference)]
-        problems += [f"{document}: o {JD_EXAMPLE} lê `{s}`, o Pix Lerian" for s in sorted(jd & LERIAN_PIX_SOURCES)]
+        if document == "origem-destino":
+            problems += [f"{document}: o binding de referência não lê o TED Lerian (`{s}`)"
+                         for s in sorted(LERIAN_TED_SOURCES - reference)]
+        problems += [f"{document}: o {JD_EXAMPLE} lê `{s}`, da stack Lerian" for s in sorted(jd & LERIAN_SOURCES)]
         if not jd & JD_SOURCES:
             problems.append(f"{document}: o {JD_EXAMPLE} não lê fonte JD nenhuma")
     return problems
@@ -1131,11 +1151,11 @@ def stack_sources_off(stacks: dict[str, dict[str, dict]]) -> list[str]:
 def apply_jd_recipe(reference: dict, jd: dict) -> dict:
     """O binding de referência de um documento com a receita JD do IMPLANTACAO.md aplicada: entram as
     consultas do binding.jd.example.yaml que leem uma fonte JD; cada conjunto que a referência declara vazio
-    e que o exemplo JD preenche passa a ler como ele (`from` e `fields`); os conjuntos que liam o Pix Lerian
-    ficam vazios, com o motivo do exemplo, e as consultas do Pix Lerian saem. O resto (Midaz, CRM) fica
-    como está na referência."""
+    e que o exemplo JD preenche passa a ler como ele (`from` e `fields`); os conjuntos que liam a stack Lerian
+    (o Pix Lerian e o TED Lerian) ficam vazios, com o motivo do exemplo, e as consultas dela saem. O resto
+    (Midaz, CRM) fica como está na referência."""
     result = copy.deepcopy(reference)
-    lerian = {name for name, q in queries_of(reference).items() if q.get("dataSource") in LERIAN_PIX_SOURCES}
+    lerian = {name for name, q in queries_of(reference).items() if q.get("dataSource") in LERIAN_SOURCES}
     added = [copy.deepcopy(q) for q in jd.get("queries") or [] if isinstance(q, dict)
              and q.get("dataSource") in JD_SOURCES]
     result["queries"] = [q for q in result.get("queries") or [] if q.get("name") not in lerian] + added
@@ -1151,7 +1171,7 @@ def apply_jd_recipe(reference: dict, jd: dict) -> dict:
 def jd_recipe_off(document: str, reference: dict, jd: dict) -> list[str]:
     """Onde a referência com a receita JD aplicada deixa de ser o binding.jd.example.yaml do documento: a
     consulta, o conjunto ou a chave de topo que difere; e a receita que não moveria nada (nenhum conjunto JD
-    preenchido, nenhum conjunto do Pix Lerian esvaziado)."""
+    preenchido, nenhum conjunto da stack Lerian esvaziado)."""
     result = apply_jd_recipe(reference, jd)
     problems = []
     got, want = queries_of(result), queries_of(jd)
@@ -1162,9 +1182,9 @@ def jd_recipe_off(document: str, reference: dict, jd: dict) -> list[str]:
                  for name in sorted(set(got) | set(want)) if got.get(name) != want.get(name)]
     rest = sorted(k for k in set(result) | set(jd) if k not in ("queries", "datasets") and result.get(k) != jd.get(k))
     problems += [f"{document}: '{k}' da referência não é o do {JD_EXAMPLE}" for k in rest]
-    # A receita move os dois lados: os conjuntos JD passam a ler uma consulta JD, os do Pix Lerian ficam vazios.
+    # A receita move os dois lados: os conjuntos JD passam a ler uma consulta JD, os da stack Lerian ficam vazios.
     jd_read = {name for name, q in queries_of(result).items() if q.get("dataSource") in JD_SOURCES}
-    lerian_read = {name for name, q in queries_of(reference).items() if q.get("dataSource") in LERIAN_PIX_SOURCES}
+    lerian_read = {name for name, q in queries_of(reference).items() if q.get("dataSource") in LERIAN_SOURCES}
     before = reference.get("datasets") or {}
     filled = [n for n, e in before.items()
               if "emptyReason" in e and ((got.get(n) or {}).get("from") or {}).get("query") in jd_read]
@@ -1172,8 +1192,8 @@ def jd_recipe_off(document: str, reference: dict, jd: dict) -> list[str]:
     if not filled:
         problems.append(f"{document}: a receita não preenche nenhum conjunto JD")
     if not emptied:
-        problems.append(f"{document}: a receita não esvazia nenhum conjunto do Pix Lerian")
-    problems += [f"{document}: o conjunto do Pix Lerian '{n}' não fica só com emptyReason"
+        problems.append(f"{document}: a receita não esvazia nenhum conjunto da stack Lerian")
+    problems += [f"{document}: o conjunto da stack Lerian '{n}' não fica só com emptyReason"
                  for n in emptied if set(got.get(n) or {}) != {"emptyReason"} or not got[n]["emptyReason"]]
     return problems
 
@@ -1474,6 +1494,10 @@ class SimbaBindings(unittest.TestCase):
     def test_case_em_fonte_postgres_le_coluna_simples(self) -> None:
         self._in_every_stack(plain_computes_off)
 
+    def test_tipo_de_conta_da_ted_lerian_so_onde_a_in_casa(self) -> None:
+        # O TED Lerian está só no binding de referência.
+        self.assertEqual([], pix_account_type_off(binding_stacks(ROOT)[REFERENCE_STACK], TED_LERIAN_ACCOUNT_QUERIES))
+
     def test_tipo_de_conta_do_pix_so_onde_a_in_casa(self) -> None:
         for stack, found in binding_stacks(ROOT).items():
             with self.subTest(binding=stack):
@@ -1661,7 +1685,7 @@ class Mutations(unittest.TestCase):
         jd["datasets"]["trilho_pix_lerian_recebimentos"] = copy.deepcopy(
             self.found["extrato"]["datasets"]["trilho_pix_lerian_recebimentos"])
         problems = jd_recipe_off("extrato", self.found["extrato"], jd)
-        self.assertIn("extrato: o conjunto do Pix Lerian 'trilho_pix_lerian_recebimentos' não fica só com emptyReason",
+        self.assertIn("extrato: o conjunto da stack Lerian 'trilho_pix_lerian_recebimentos' não fica só com emptyReason",
                       problems)
 
     def _manuals(self) -> dict[str, str]:
@@ -2215,6 +2239,47 @@ class Mutations(unittest.TestCase):
             "destination_details.account_type"
         self.assertEqual(["origem-destino: 'pix_lerian_envios' (spi) calcula sobre destination_details.account_type, "
                           "um subcaminho JSON que o motor recusa numa fonte Postgres"], plain_computes_off(found))
+
+    def test_case_sobre_subcaminho_json_na_ted_lerian_e_pego(self) -> None:
+        # O `plugin-br-ted-lerian` é Postgres: o TED Lerian só calcula sobre coluna simples.
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["ted_lerian_enviadas"], "tipo_conta_od")["case"]["column"] = \
+            "recipient_details.accountType"
+        self.assertEqual(["origem-destino: 'ted_lerian_enviadas' (plugin-br-ted-lerian) calcula sobre "
+                          "recipient_details.accountType, um subcaminho JSON que o motor recusa numa fonte Postgres"],
+                         plain_computes_off(found))
+
+    def test_slry_da_ted_lerian_traduzido_por_interpretacao_e_pego(self) -> None:
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["ted_lerian_recebidas"], "tipo_conta_od")["case"]["when"]["SLRY"] = {
+            "constant": "1"}
+        self.assertEqual(["origem-destino: 'ted_lerian_recebidas' traduz sender_bank_account_type como {'CACC': '1', "
+                          "'SVGS': '2', 'SLRY': '1', 'TRAN': 'TRAN'}, e a decisão é {'CACC': '1', 'SVGS': '2', "
+                          "'SLRY': 'SLRY', 'TRAN': 'TRAN'} (resto '-')"],
+                         pix_account_type_off(found, TED_LERIAN_ACCOUNT_QUERIES))
+
+    def test_ted_lerian_fora_da_referencia_e_pego(self) -> None:
+        stacks = copy.deepcopy(binding_stacks(ROOT))
+        od = stacks[REFERENCE_STACK]["origem-destino"]
+        od["queries"] = [q for q in od["queries"] if q.get("dataSource") not in LERIAN_TED_SOURCES]
+        self.assertEqual(["origem-destino: o binding de referência não lê o TED Lerian (`plugin-br-ted-lerian`)"],
+                         stack_sources_off(stacks))
+
+    def test_conjunto_do_ted_lerian_preenchido_no_exemplo_jd_e_pego(self) -> None:
+        jd = copy.deepcopy(self.jd["origem-destino"])
+        jd["datasets"]["trilho_ted_lerian_recebidas"] = copy.deepcopy(
+            self.found["origem-destino"]["datasets"]["trilho_ted_lerian_recebidas"])
+        problems = jd_recipe_off("origem-destino", self.found["origem-destino"], jd)
+        self.assertIn("origem-destino: o conjunto da stack Lerian 'trilho_ted_lerian_recebidas' não fica só com "
+                      "emptyReason", problems)
+
+    def test_id_da_ted_lerian_lido_so_no_od_e_pego(self) -> None:
+        # A metadados_transacao é a mesma consulta no EXTRATO e no ORIGEM-DESTINO: a coluna nova só num deles
+        # faz os dois lerem lançamentos diferentes.
+        found = copy.deepcopy(self.found)
+        query = queries_of(found["extrato"])["metadados_transacao"]
+        query["select"] = [c for c in query["select"] if c != "metadata.tedTransferId"]
+        self.assertTrue(any(p.startswith("metadados_transacao") for p in divergent_queries(found)))
 
     def test_tran_traduzido_por_interpretacao_e_pego(self) -> None:
         found = copy.deepcopy(self.found)

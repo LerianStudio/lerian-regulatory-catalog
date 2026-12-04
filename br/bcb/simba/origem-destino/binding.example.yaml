@@ -1,10 +1,11 @@
 # Binding do SIMBA ORIGEM-DESTINO — QUEM PREENCHE E O CLIENTE.
 #
 # Exemplo preenchido contra o Midaz (`midaz_onboarding`, `midaz_transaction`), a
-# metadata do Midaz (`midaz_transaction_mongodb`), o CRM do Midaz (`plugin_crm`) e o
-# banco do plugin de Pix da stack Lerian (`spi`), lido direto. Cliente sem o Pix lerian
-# apaga as consultas dele e declara vazio cada conjunto trilho_* dele com `emptyReason`
-# (apagado, o conjunto fica pendente e o rascunho nao pode ser aprovado).
+# metadata do Midaz (`midaz_transaction_mongodb`), o CRM do Midaz (`plugin_crm`) e os
+# bancos dos plugins da stack Lerian, o de Pix (`spi`) e o de TED (`plugin-br-ted-lerian`),
+# lidos direto. Cliente sem um deles apaga as consultas dele e declara vazio cada conjunto
+# trilho_* dele com `emptyReason` (apagado, o conjunto fica pendente e o rascunho nao pode
+# ser aprovado).
 #
 # PIX JD E TED VIA JD: fora do mapeamento de referencia, que le a stack Lerian. A
 # instituicao que liquida o Pix pelo Pix JD e a TED pelo plugin de TED da JD aplica o
@@ -17,9 +18,10 @@
 # ORIGEM-DESTINO no EXTRATO (o EXTRATO le tambem os saldos; test_simba confere).
 #
 # A CONTRAPARTE, nesta ordem: a propria instituicao na perna de tarifa; a linha do
-# plugin da transacao (Pix lerian; Pix JD e TED no binding.jd.example.yaml); a outra
-# perna da mesma transacao, quando e conta de cliente no CRM e tem o mesmo valor (a
-# perna de tarifa de quem pagou fica fora); senao uma linha vazia com a observacao. As
+# plugin da transacao (Pix lerian e TED Lerian; Pix JD e TED via JD no
+# binding.jd.example.yaml); a outra perna da mesma transacao, quando e conta de cliente
+# no CRM e tem o mesmo valor (a perna de tarifa de quem pagou fica fora); senao uma
+# linha vazia com a observacao. As
 # outras pernas saem de `outras_pernas` e `contas_contraparte`, o MESMO texto do
 # CONTAS, e o titular de cada uma de `contraparte_titulares`, o MESMO texto do
 # TITULARES.
@@ -236,7 +238,9 @@ queries:
   # A metadata que os plugins gravam na transacao do Midaz (Mongo do Midaz, colecao
   # `transaction`): rail, flow, direction e aggregateId do contrato de
   # correlacao (TED e Pix JD, lidos pelo binding.jd.example.yaml); payment_type,
-  # initiation_type e os E2E do Pix lerian.
+  # initiation_type e os E2E do Pix lerian;
+  # tedTransferId e tedIncomingTransferId do TED Lerian (o id da TED enviada e o da recebida,
+  # que so o ORIGEM-DESTINO le).
   - name: metadados_transacao
     description: A metadata de cada transação dos lançamentos do caso.
     dataSource: midaz_transaction_mongodb
@@ -244,7 +248,7 @@ queries:
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: transaction_id}]}
       - {field: deleted_at, operator: isNull}
-    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id]
+    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id, metadata.tedTransferId, metadata.tedIncomingTransferId]
 
   # A perna de tarifa: o motor de tarifas do Midaz grava feeLeg = "true" na metadata
   # da operacao que ele criou (colecao `operation`).
@@ -425,6 +429,52 @@ queries:
           otherwise: {constant: "-"}
     select: [end_to_end_id, source_ispb, source_branch, source_account_number, source_account_type, tipo_conta_od, source_tax_id, source_name, description, tx_id]
 
+  # TED Lerian (fonte `plugin-br-ted-lerian`, a TED pelo STR da stack Lerian): o plugin grava a
+  # contraparte em claro, o CPF/CNPJ incluido. A transacao do Midaz leva o id da linha na
+  # metadata, tedTransferId na TED enviada (a reserva e a liquidacao sao a mesma transacao) e
+  # tedIncomingTransferId na TED recebida; cada conjunto liga pelo seu, nunca pelo aggregateId.
+  # A transferencia entre contas da instituicao (type INTERNAL) nao vai ao STR e fica fora:
+  # sai pela outra perna interna. O tipo de conta (CACC, SVGS, SLRY, TRAN, os que o plugin
+  # aceita) vira o codigo do campo 8 (IN :209) so onde a IN casa: CACC conta corrente, SVGS
+  # poupanca; SLRY e TRAN ficam com o proprio codigo, e o template deixa o campo 8 em branco
+  # com o motivo.
+  - name: ted_lerian_enviadas
+    description: TEDs enviadas pelo TED Lerian; a contraparte é o recebedor.
+    dataSource: plugin-br-ted-lerian
+    table: transfers
+    filters:
+      - {field: id, operator: in, values: [{query: metadados_transacao, column: metadata.tedTransferId}]}
+      - {field: type, operator: eq, values: ["TED"]}
+    compute:
+      - as: tipo_conta_od
+        case:
+          column: recipient_bank_account_type
+          when:
+            CACC: {constant: "1"}
+            SVGS: {constant: "2"}
+            SLRY: {constant: "SLRY"}
+            TRAN: {constant: "TRAN"}
+          otherwise: {constant: "-"}
+    select: [id, recipient_bank_id, recipient_agency, recipient_bank_account, recipient_bank_account_type, tipo_conta_od, recipient_name, recipient_document]
+
+  - name: ted_lerian_recebidas
+    description: TEDs recebidas pelo TED Lerian; a contraparte é o remetente.
+    dataSource: plugin-br-ted-lerian
+    table: incoming_transfers
+    filters:
+      - {field: id, operator: in, values: [{query: metadados_transacao, column: metadata.tedIncomingTransferId}]}
+    compute:
+      - as: tipo_conta_od
+        case:
+          column: sender_bank_account_type
+          when:
+            CACC: {constant: "1"}
+            SVGS: {constant: "2"}
+            SLRY: {constant: "SLRY"}
+            TRAN: {constant: "TRAN"}
+          otherwise: {constant: "-"}
+    select: [id, sender_bank_id, sender_agency, sender_bank_account, sender_bank_account_type, tipo_conta_od, sender_name, sender_document]
+
 datasets:
 
   instituicao:
@@ -471,6 +521,8 @@ datasets:
       e2eRecebimento: {from: query, column: metadata.inbound_end_to_end_id}
       devolucao: {from: query, column: metadata.refund_id}
       e2eOriginal: {from: query, column: metadata.original_end_to_end_id}
+      tedEnvio: {from: query, column: metadata.tedTransferId}
+      tedRecebimento: {from: query, column: metadata.tedIncomingTransferId}
       nomeDocIdentificacaoOd: {from: manual, pendingReason: "o nome do documento de identificação da contraparte que não seja CPF (RG, passaporte...). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       numeroDocIdentificacaoOd: {from: manual, pendingReason: "o número e o complemento do documento de identificação da contraparte. O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       codigoBarras: {from: manual, pendingReason: "o código de barras do boleto pago ou recebido no lançamento. O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
@@ -552,5 +604,31 @@ datasets:
   trilho_ted_enviadas: {emptyReason: "o mapeamento de referencia le a stack Lerian; a instituicao que usa a TED pelo plugin de TED da JD aplica o binding.jd.example.yaml do documento (ver o manual)"}
 
   trilho_ted_recebidas: {emptyReason: "o mapeamento de referencia le a stack Lerian; a instituicao que usa a TED pelo plugin de TED da JD aplica o binding.jd.example.yaml do documento (ver o manual)"}
+
+  trilho_ted_lerian_enviadas:
+    from:
+      query: ted_lerian_enviadas
+    fields:
+      tedEnvio: {from: query, column: id}
+      ispb: {from: query, column: recipient_bank_id}
+      agencia: {from: query, column: recipient_agency}
+      conta: {from: query, column: recipient_bank_account}
+      tipoConta: {from: query, column: tipo_conta_od}
+      tipoContaInformado: {from: query, column: recipient_bank_account_type}
+      documento: {from: query, column: recipient_document}
+      nome: {from: query, column: recipient_name}
+
+  trilho_ted_lerian_recebidas:
+    from:
+      query: ted_lerian_recebidas
+    fields:
+      tedRecebimento: {from: query, column: id}
+      ispb: {from: query, column: sender_bank_id}
+      agencia: {from: query, column: sender_agency}
+      conta: {from: query, column: sender_bank_account}
+      tipoConta: {from: query, column: tipo_conta_od}
+      tipoContaInformado: {from: query, column: sender_bank_account_type}
+      documento: {from: query, column: sender_document}
+      nome: {from: query, column: sender_name}
 
 manualOverrides: []
