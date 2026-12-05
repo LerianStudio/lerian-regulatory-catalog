@@ -73,7 +73,10 @@ Na ordem, a primeira que existe:
      metadata da transação, e não o `aggregateId`. A transferência entre contas da própria
      instituição (`INTERNAL`) não vai ao STR e sai pela outra perna (item 3). Tipo de conta:
      conta corrente (`CACC`) sai `1` e poupança (`SVGS`) `2`; conta-salário (`SLRY`) e conta
-     de pagamento (`TRAN`) saem em branco, com o motivo no campo 18. Se a linha da TED falta no
+     de pagamento (`TRAN`) saem em branco, com o motivo no campo 18. Na TED recebida, o `CACC`
+     também sai em branco com o motivo: o plugin grava como `CACC` a conta corrente, a conta de
+     depósito e a conta garantida do STR (`CC`, `CD` e `CG`), sem guardar qual delas, e só a
+     conta corrente tem o código `1`. Se a linha da TED falta no
      plugin, o lançamento sai como no item 4, sem recusar a geração;
    - TED via JD: na TED enviada, banco, agência, conta e nome do recebedor; na TED recebida, só o
      banco do pagador, e o motivo dos dados do pagador em branco no campo 18.
