@@ -3688,6 +3688,27 @@ class ValidatorSuite(unittest.TestCase):
         self.assertTrue(named, out)
         self.assertTrue(all(f"{PLANO}/binding.jd.example.yaml: " in line for line in named), out)
 
+    def test_a_binding_example_that_is_not_a_mapping_is_refused(self) -> None:
+        """Um binding de exemplo vazio, `null`, lista ou texto solto reprova nomeando o arquivo.
+
+        O vazio e o `null` passavam calados (nenhuma conferência rodava), e a lista ou o texto estouravam o
+        validador sem mensagem. Vale para o de referência e para o alternativo, que também vai ao cliente.
+        """
+        for text in ("", "null\n", "- contract: zz.fixture.plano\n", "texto solto\n"):
+            with self.subTest(text=text):
+                root = self._write(fixtures.bundle())
+                (root / PLANO / "binding.jd.example.yaml").write_text(text, encoding="utf-8")
+                code, out = _run(root)
+                self.assertEqual(code, 1, f"o binding alternativo {text!r} deveria reprovar:\n{out}")
+                self.assertIn(f"{PLANO}/binding.jd.example.yaml: binding.jd.example não é um mapa YAML na raiz", out)
+                self.assertNotIn("Traceback", out)
+
+        root = self._write(fixtures.bundle())
+        (root / PLANO / "binding.example.yaml").write_text("", encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"o binding de referência vazio deveria reprovar:\n{out}")
+        self.assertIn(f"{PLANO}: binding.example não é um mapa YAML na raiz", out)
+
     def test_rows_written_by_hand_are_valid(self) -> None:
         """`rows` num conjunto aberto pendurado no singleton de topo: as linhas do cliente.
 

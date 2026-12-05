@@ -640,7 +640,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     o próprio arquivo num `binding.<nome>.example.yaml`."""
     label = example.name.removesuffix(".yaml")
     binding = load(example)
-    if binding is None:
+    if not isinstance(binding, dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: {label} não é um mapa YAML na raiz")
         return
 
     if binding.get("contract") != contract.get("metadata", {}).get("id"):
