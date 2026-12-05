@@ -929,11 +929,13 @@ datasets:
       - name: tipoConta
         type: string
         required: true
-        pattern: '^([12]|SLRY|TRAN|-)$'
+        pattern: '^(2|CACC|SLRY|TRAN|-)$'
         description: >-
-          Tipo da conta do remetente no código do campo 8 do ORIGEM-DESTINO (IN 636, Anexo I): 1 para CACC e 2 para SVGS,
-          os tipos que o plugin aceita. SLRY e TRAN não têm código literal na IN e ficam com o próprio código; "-"
-          para tipo ausente ou fora do domínio. Nesses casos o campo 8 sai em branco e o campo 18 diz por quê.
+          Tipo da conta do remetente no código do campo 8 do ORIGEM-DESTINO (IN 636, Anexo I): 2 para SVGS. CACC fica
+          com o próprio código: na TED recebida o plugin grava como CACC a conta corrente, a de depósito e a garantida
+          do STR (CC, CD e CG), e só a corrente é 1 na IN. SLRY e TRAN não têm código literal na IN e ficam com o
+          próprio código; "-" para tipo ausente ou fora do domínio. Nesses casos o campo 8 sai em branco e o campo 18
+          diz por quê.
       - name: tipoContaInformado
         type: string
         required: false
@@ -989,6 +991,8 @@ knownGaps:
       onde o tipo que o plugin grava casa com a IN ao pé da letra: conta corrente (1), poupança (2), investimento (3, só
       na TED). Conta de pagamento e de depósito (mais de um código possível na IN; a de pagamento é 6 só quando
       pré-paga), garantida, salário e PI, e o tipo ausente ou fora do domínio, saem em branco com o motivo no campo 18.
+      Na TED Lerian recebida a conta corrente também sai em branco: o plugin grava CC, CD e CG do STR como CACC e não
+      guarda o tipo original, e o catálogo não tem como separar a corrente das outras duas.
   - id: cnpj-da-instituicao-externa
     description: >-
       O campo 19 da contraparte de outra instituição sai do ISPB pela lista de participantes ativos do Pix

@@ -21,7 +21,7 @@
     "sender_agency": "0012",
     "sender_bank_account": "1122334",
     "sender_bank_account_type": "CACC",
-    "tipo_conta_od": "1",
+    "tipo_conta_od": "CACC",
     "sender_name": "Pedro Remetente",
     "sender_document": "39053344705",
     "recipient_bank_id": "11222333",

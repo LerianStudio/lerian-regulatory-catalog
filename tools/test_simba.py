@@ -47,7 +47,8 @@ conferências que o validador, documento a documento, não faz:
     outros valores do domínio ficam com o próprio código, e o resto vira "-" (a TED enviada
     traduz no template, porque o tipo dela vem de um subcaminho JSON); no Pix lerian,
     pelo domínio do SPI (CACC 1, SVGS 2); no TED Lerian, pelo tipo que o plugin aceita (CACC 1,
-    SVGS 2; SLRY e TRAN com o próprio código); no Pix JD, o código do fornecedor nunca vira
+    SVGS 2; SLRY e TRAN com o próprio código; na recebida o CACC também, porque o plugin grava
+    CC, CD e CG do STR como CACC); no Pix JD, o código do fornecedor nunca vira
     código da IN;
   * nenhum `case` de fonte Postgres lê um subcaminho JSON (`a.b`): o motor o recusa na
     carga, e o documento inteiro deixaria de gerar;
@@ -393,9 +394,11 @@ PIX_ACCOUNT_QUERIES = {
 # O tipo de conta que o TED Lerian aceita (CACC, SVGS, SLRY, TRAN; o CHECK da tabela) -> código do campo 8,
 # só os casamentos literais: CACC conta corrente, SVGS poupança; SLRY e TRAN ficam com o próprio código.
 TED_LERIAN_ACCOUNT_TYPES = {"CACC": "1", "SVGS": "2", "SLRY": "SLRY", "TRAN": "TRAN"}
+# Na recebida o CACC fica com o próprio código: o plugin grava CC, CD e CG do STR como CACC, e só CC é 1.
+TED_LERIAN_RECEIVED_ACCOUNT_TYPES = {**TED_LERIAN_ACCOUNT_TYPES, "CACC": "CACC"}
 # O TED Lerian está só no binding de referência: o recebedor na enviada, o remetente na recebida.
 TED_LERIAN_ACCOUNT_QUERIES = {"ted_lerian_enviadas": ("recipient_bank_account_type", TED_LERIAN_ACCOUNT_TYPES),
-                              "ted_lerian_recebidas": ("sender_bank_account_type", TED_LERIAN_ACCOUNT_TYPES)}
+                              "ted_lerian_recebidas": ("sender_bank_account_type", TED_LERIAN_RECEIVED_ACCOUNT_TYPES)}
 
 
 def pix_account_type_off(found: dict[str, dict], wanted: dict[str, tuple]) -> list[str]:
@@ -2253,8 +2256,18 @@ class Mutations(unittest.TestCase):
         found = copy.deepcopy(self.found)
         _compute(queries_of(found["origem-destino"])["ted_lerian_recebidas"], "tipo_conta_od")["case"]["when"]["SLRY"] = {
             "constant": "1"}
+        self.assertEqual(["origem-destino: 'ted_lerian_recebidas' traduz sender_bank_account_type como {'CACC': 'CACC', "
+                          "'SVGS': '2', 'SLRY': '1', 'TRAN': 'TRAN'}, e a decisão é {'CACC': 'CACC', 'SVGS': '2', "
+                          "'SLRY': 'SLRY', 'TRAN': 'TRAN'} (resto '-')"],
+                         pix_account_type_off(found, TED_LERIAN_ACCOUNT_QUERIES))
+
+    def test_cacc_da_ted_lerian_recebida_como_conta_corrente_e_pego(self) -> None:
+        # Na recebida o CACC reúne CC, CD e CG do STR: traduzi-lo como 1 afirma depósito à vista sem saber.
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["ted_lerian_recebidas"], "tipo_conta_od")["case"]["when"]["CACC"] = {
+            "constant": "1"}
         self.assertEqual(["origem-destino: 'ted_lerian_recebidas' traduz sender_bank_account_type como {'CACC': '1', "
-                          "'SVGS': '2', 'SLRY': '1', 'TRAN': 'TRAN'}, e a decisão é {'CACC': '1', 'SVGS': '2', "
+                          "'SVGS': '2', 'SLRY': 'SLRY', 'TRAN': 'TRAN'}, e a decisão é {'CACC': 'CACC', 'SVGS': '2', "
                           "'SLRY': 'SLRY', 'TRAN': 'TRAN'} (resto '-')"],
                          pix_account_type_off(found, TED_LERIAN_ACCOUNT_QUERIES))
 

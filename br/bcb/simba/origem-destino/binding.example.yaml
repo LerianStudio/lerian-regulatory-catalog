@@ -437,7 +437,8 @@ queries:
   # sai pela outra perna interna. O tipo de conta (CACC, SVGS, SLRY, TRAN, os que o plugin
   # aceita) vira o codigo do campo 8 (IN :209) so onde a IN casa: CACC conta corrente, SVGS
   # poupanca; SLRY e TRAN ficam com o proprio codigo, e o template deixa o campo 8 em branco
-  # com o motivo.
+  # com o motivo. Na TED recebida o CACC tambem fica com o proprio codigo: o plugin grava como
+  # CACC a conta corrente, a de deposito e a garantida do STR (CC, CD, CG), e so a corrente e 1.
   - name: ted_lerian_enviadas
     description: TEDs enviadas pelo TED Lerian; a contraparte é o recebedor.
     dataSource: plugin-br-ted-lerian
@@ -468,7 +469,7 @@ queries:
         case:
           column: sender_bank_account_type
           when:
-            CACC: {constant: "1"}
+            CACC: {constant: "CACC"}
             SVGS: {constant: "2"}
             SLRY: {constant: "SLRY"}
             TRAN: {constant: "TRAN"}
