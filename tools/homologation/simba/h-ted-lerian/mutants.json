@@ -1,0 +1,145 @@
+[
+  {
+    "name": "chave da TED Lerian enviada pelo aggregateId, que o plugin nao grava",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "{% with chaveTE=l.tedEnvio|default:\"\"|stringformat:\"tedEnvio:%s\" %}",
+    "new": "{% with chaveTE=l.agregado|default:\"\"|stringformat:\"tedEnvio:%s\" %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 1,
+      "field": 5
+    }
+  },
+  {
+    "name": "chave da TED Lerian recebida pelo aggregateId, que o plugin nao grava",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "{% with chaveTR=l.tedRecebimento|default:\"\"|stringformat:\"tedRecebimento:%s\" %}",
+    "new": "{% with chaveTR=l.agregado|default:\"\"|stringformat:\"tedRecebimento:%s\" %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 2,
+      "field": 5
+    }
+  },
+  {
+    "name": "conjunto da TED Lerian recebida le o recebedor (recipient_) e nao o remetente (sender_)",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "binding-edits.json",
+    "old": "sender_",
+    "new": "recipient_",
+    "count": 13,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 2,
+      "field": 5
+    }
+  },
+  {
+    "name": "TED Lerian fora do gate do trilho",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": " or (l.natureza == \"D\" and (lte or ltr)) or (l.natureza == \"C\" and ltr) %}",
+    "new": " %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 1,
+      "field": 5
+    }
+  },
+  {
+    "name": "TED Lerian recebida fora do ramo do debito (a devolucao dela perde o remetente)",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "(l.natureza == \"D\" and (lte or ltr))",
+    "new": "(l.natureza == \"D\" and lte)",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 6,
+      "field": 5
+    }
+  },
+  {
+    "name": "TED Lerian enviada tambem no gate do credito: com a guarda do debito no laco, a linha da devolucao some em vez de herdar o recebedor",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "(l.natureza == \"C\" and ltr)",
+    "new": "(l.natureza == \"C\" and (ltr or lte))",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 7,
+      "field": 2
+    }
+  },
+  {
+    "name": "naturezas invertidas no gate da TED Lerian enviada",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "(l.natureza == \"D\" and (lte or ltr)) or (l.natureza == \"C\" and ltr)",
+    "new": "(l.natureza == \"D\" and ltr) or (l.natureza == \"C\" and (ltr or lte))",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 1,
+      "field": 5
+    }
+  },
+  {
+    "name": "prefixos iguais: a chave da recebida no campo da enviada",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "stringformat:\"tedRecebimento:%s\"",
+    "new": "stringformat:\"tedEnvio:%s\"",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 2,
+      "field": 5
+    }
+  },
+  {
+    "name": "chave unica: a recebida casa pelo id da enviada",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "{% with chaveTR=l.tedRecebimento|default:\"\"|",
+    "new": "{% with chaveTR=l.tedRecebimento|default:l.tedEnvio|default:\"\"|",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 7,
+      "field": 5
+    }
+  },
+  {
+    "name": "CPF/CNPJ fora da TED Lerian enviada",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "pte.conta, \"\", pte.documento, pte.nome",
+    "new": "pte.conta, \"\", \"\", pte.nome",
+    "count": 5,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 1,
+      "field": 9
+    }
+  },
+  {
+    "name": "SLRY com codigo no campo 8 da TED Lerian enviada",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "{% if pte.tipoConta == \"1\" or pte.tipoConta == \"2\" %}",
+    "new": "{% if pte.tipoConta == \"1\" or pte.tipoConta == \"2\" or pte.tipoConta == \"SLRY\" %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 3,
+      "field": 8
+    }
+  }
+]

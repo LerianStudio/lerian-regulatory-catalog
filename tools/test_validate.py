@@ -3647,6 +3647,47 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"conjunto declarado vazio deveria validar:\n{out}")
 
+    def test_another_binding_example_is_checked_like_the_reference(self) -> None:
+        """`binding.<nome>.example.yaml` ao lado do `binding.example.yaml`: outro mapeamento inteiro do mesmo
+        documento (a receita de outra pilha de fontes), que o cliente aplica no lugar do de referência.
+
+        Ele passa pelas mesmas conferências, e a reprovação nomeia o arquivo: um exemplo alternativo que
+        ninguém confere apodrece e ensina errado. Uma cópia fiel do de referência valida.
+        """
+        root = self._write(fixtures.bundle())
+        reference = root / PLANO / "binding.example.yaml"
+        other = root / PLANO / "binding.jd.example.yaml"
+        other.write_text(reference.read_text(encoding="utf-8"), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 0, f"a cópia fiel do binding de exemplo deveria validar:\n{out}")
+
+        broken = yaml.safe_load(reference.read_text(encoding="utf-8"))
+        broken["contract"] = "zz.fixture.outro"
+        broken["datasets"].pop("saldos")
+        other.write_text(yaml.safe_dump(broken, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"o binding alternativo quebrado deveria reprovar:\n{out}")
+        self.assertIn(f"{PLANO}/binding.jd.example.yaml: binding.jd.example aponta para 'zz.fixture.outro'", out)
+        self.assertIn(f"{PLANO}/binding.jd.example.yaml: binding.jd.example não resolve o conjunto 'saldos'", out)
+        # O de referência está inteiro: nenhuma reprovação o nomeia.
+        self.assertNotIn(f"{PLANO}: binding.example", out)
+
+    def test_a_query_check_in_another_binding_example_names_the_file(self) -> None:
+        """As conferências das consultas (as mesmas do binding de referência) também nomeiam o arquivo
+        alternativo, e não só a pasta do documento."""
+        root = self._write(fixtures.bundle())
+        reference = root / PLANO / "binding.example.yaml"
+        broken = yaml.safe_load(reference.read_text(encoding="utf-8"))
+        source = next(q for q in broken["queries"] if q.get("dataSource"))
+        source.pop("dataSource")
+        (root / PLANO / "binding.jd.example.yaml").write_text(
+            yaml.safe_dump(broken, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"a consulta sem fonte no binding alternativo deveria reprovar:\n{out}")
+        named = [line for line in out.splitlines() if line.startswith("erro: ")]
+        self.assertTrue(named, out)
+        self.assertTrue(all(f"{PLANO}/binding.jd.example.yaml: " in line for line in named), out)
+
     def test_rows_written_by_hand_are_valid(self) -> None:
         """`rows` num conjunto aberto pendurado no singleton de topo: as linhas do cliente.
 
