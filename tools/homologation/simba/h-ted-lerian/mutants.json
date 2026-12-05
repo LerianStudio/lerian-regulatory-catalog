@@ -141,5 +141,18 @@
       "line": 3,
       "field": 8
     }
+  },
+  {
+    "name": "CACC da TED Lerian recebida como conta corrente: o plugin reune CC, CD e CG do STR, e o campo 8 sairia 1",
+    "document": "br/bcb/simba/origem-destino",
+    "file": "template.tpl",
+    "old": "\"tipo de conta do remetente CACC no plugin reune conta corrente, de deposito e garantida do STR, sem codigo unico na IN\", \"\",",
+    "new": "\"\", \"1\",",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/simba/origem-destino",
+      "line": 6,
+      "field": 8
+    }
   }
 ]
