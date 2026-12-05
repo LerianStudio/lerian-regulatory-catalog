@@ -1,0 +1,58 @@
+[
+  {
+    "id": "o1",
+    "description": "TED enviada",
+    "descricao_transacao": "TED enviada",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o2",
+    "description": "TED recebida",
+    "descricao_transacao": "TED recebida",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o3",
+    "description": "TED enviada",
+    "descricao_transacao": "TED enviada",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o4",
+    "description": "Transferencia interna",
+    "descricao_transacao": "Transferencia interna",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o5",
+    "description": "TED enviada",
+    "descricao_transacao": "TED enviada",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o6",
+    "description": "Devolucao de TED recebida",
+    "descricao_transacao": "Devolucao de TED recebida",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o7",
+    "description": "Devolucao de TED enviada",
+    "descricao_transacao": "Devolucao de TED enviada",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  },
+  {
+    "id": "o8",
+    "description": "Devolucao de TED enviada",
+    "descricao_transacao": "Devolucao de TED enviada",
+    "on_hold_balance_after": "0.00",
+    "snapshot.overdraftUsedAfter": null
+  }
+]

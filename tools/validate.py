@@ -618,19 +618,35 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     Ele orienta o cliente, então um exemplo incompleto ensina errado. Também
     confere que campo resolvido por consulta nomeia uma consulta que existe: um
     nome trocado renderiza célula vazia num arquivo que parece completo.
+
+    Um `binding.<nome>.example.yaml` ao lado é outro mapeamento inteiro do mesmo
+    documento, que o cliente de outra pilha de fontes aplica no lugar do de
+    referência (o da receita JD do SIMBA): passa pelas mesmas conferências, e as
+    mensagens dele nomeiam o arquivo. Só a falta do `binding.example.yaml` avisa.
     """
     example = doc_dir / "binding.example.yaml"
     if not example.exists():
         warn(f"{doc_dir.relative_to(ROOT)}: sem binding.example.yaml para orientar o cliente")
-        return
+    else:
+        _check_binding_file(doc_dir, contract, example)
 
+    for other in sorted(doc_dir.glob("binding.*.example.yaml")):
+        _check_binding_file(other, contract, other)
+
+
+def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
+    """As conferências de um binding de exemplo. `doc_dir` é para onde as mensagens
+    apontam: a pasta do documento no `binding.example.yaml` (as mensagens de sempre),
+    o próprio arquivo num `binding.<nome>.example.yaml`."""
+    label = example.name.removesuffix(".yaml")
     binding = load(example)
-    if binding is None:
+    if not isinstance(binding, dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: {label} não é um mapa YAML na raiz")
         return
 
     if binding.get("contract") != contract.get("metadata", {}).get("id"):
         fail(
-            f"{doc_dir.relative_to(ROOT)}: binding.example aponta para "
+            f"{doc_dir.relative_to(ROOT)}: {label} aponta para "
             f"'{binding.get('contract')}', não para este contrato"
         )
 
@@ -719,7 +735,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     for dataset, fields in declared.items():
         entry = bound.get(dataset)
         if entry is None:
-            fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o conjunto '{dataset}'")
+            fail(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o conjunto '{dataset}'")
             continue
 
         # `emptyReason`: o conjunto não tem linha, de propósito, e o texto diz por
@@ -768,7 +784,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # que o mapeasse. Pela PRESENÇA da chave, como no derivado.
                 if isinstance(resolved, dict) and field in resolved:
                     fail(
-                        f"{doc_dir.relative_to(ROOT)}: binding.example mapeia {dataset}.{field}, que o "
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"motor gera (generate); tire o campo do binding"
                     )
                 continue
@@ -778,7 +794,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # PRESENÇA da chave: `cnpj8:` sem valor também é um mapeamento.
                 if isinstance(resolved, dict) and field in resolved:
                     fail(
-                        f"{doc_dir.relative_to(ROOT)}: binding.example mapeia {dataset}.{field}, que o "
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"contrato deriva de '{derived[(dataset, field)]}' (prefixOf); mapeie a origem"
                     )
                 continue
@@ -789,9 +805,9 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # terminalProprio fixo em 0) — mas fica em aviso, para o exemplo ser
                 # omisso por decisão e não por esquecimento.
                 if field in required_by_dataset.get(dataset, set()):
-                    fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve {dataset}.{field}, que é obrigatório incondicional")
+                    fail(f"{doc_dir.relative_to(ROOT)}: {label} não resolve {dataset}.{field}, que é obrigatório incondicional")
                 else:
-                    warn(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
+                    warn(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
                 continue
 
             valid = {"query", "constant", "parameter", "manual", "rowSet"}

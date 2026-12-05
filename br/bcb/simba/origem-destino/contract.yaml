@@ -15,7 +15,8 @@
 # por TAB, linha terminada em CR LF, valores em centavos sem separador (IN :73).
 #
 # DE ONDE VEM A CONTRAPARTE, nesta ordem: a propria instituicao na perna de tarifa;
-# a linha do plugin da transacao (Pix lerian, Pix JD, TED), lida no banco do plugin;
+# a linha do plugin da transacao (Pix lerian, Pix JD, TED via JD, TED Lerian), lida no
+# banco do plugin;
 # a outra perna da mesma transacao, de natureza oposta e mesmo valor, quando e conta
 # de cliente no CRM; senao uma linha vazia com a observacao "contraparte nao identificada pelo trilho".
 
@@ -32,7 +33,7 @@ metadata:
   summary: >-
     Origem e destino dos recursos de cada lançamento do EXTRATO: a contraparte pelo plugin
     Pix ou TED da transação, pela outra perna interna, ou a própria instituição na tarifa.
-  version: 1.4.0
+  version: 1.5.0
   status: draft
   output: txt
   timezone: America/Sao_Paulo
@@ -132,7 +133,8 @@ datasets:
                 dataLancamento: first, horaLancamento: first, descricao: first, descricaoTransacao: first,
                 valor: first, natureza: first, naturezaOposta: first, tipoOperacao: first, saldoApos: first, rail: first, fluxo: first, direcao: first,
                 agregado: first, tipoPagamento: first, tipoIniciacao: first, e2eEnvio: first,
-                iniciacao: first, e2eRecebimento: first, devolucao: first, e2eOriginal: first, nomeDocIdentificacaoOd: first, numeroDocIdentificacaoOd: first, codigoBarras: first, nomeEndossante: first, docEndossante: first, beneficiarioBoleto: first, pagadorBoleto: first, cnpjEmissoraBoleto: first, nomeEmissoraBoleto: first, valorNominalBoleto: first}
+                iniciacao: first, e2eRecebimento: first, devolucao: first, e2eOriginal: first, tedEnvio: first,
+                tedRecebimento: first, nomeDocIdentificacaoOd: first, numeroDocIdentificacaoOd: first, codigoBarras: first, nomeEndossante: first, docEndossante: first, beneficiarioBoleto: first, pagadorBoleto: first, cnpjEmissoraBoleto: first, nomeEmissoraBoleto: first, valorNominalBoleto: first}
     fields:
       - name: operacaoId
         type: string
@@ -253,6 +255,18 @@ datasets:
         type: string
         required: false
         description: original_end_to_end_id da devolução do Pix lerian.
+      - name: tedEnvio
+        type: string
+        required: false
+        description: >-
+          tedTransferId da metadata: o id da TED enviada pelo TED Lerian (a linha em transfers). Liga a contraparte
+          do ORIGEM-DESTINO.
+      - name: tedRecebimento
+        type: string
+        required: false
+        description: >-
+          tedIncomingTransferId da metadata: o id da TED recebida pelo TED Lerian (a linha em incoming_transfers).
+          Liga a contraparte do ORIGEM-DESTINO.
       - name: nomeDocIdentificacaoOd
         type: string
         required: false
@@ -428,8 +442,9 @@ datasets:
 
   # A contraparte pela linha do plugin que liquidou a transacao: um conjunto por
   # plugin e sentido (cada um le uma consulta que espera a metadata da transacao). A
-  # referencia e o E2E (Pix lerian) ou o id da linha no plugin (Pix JD, TED: o
-  # aggregateId da metadata); um lancamento acha no maximo uma linha.
+  # referencia e o E2E (Pix lerian) ou o id da linha no plugin (Pix JD, TED via JD: o
+  # aggregateId da metadata; TED Lerian: o tedTransferId ou o tedIncomingTransferId, cada
+  # um no seu campo); um lancamento acha no maximo uma linha.
   - name: trilho_pix_lerian_envios
     description: Os Pix enviados pelo Pix lerian; a contraparte é o destino.
     grain: [referencia]
@@ -814,6 +829,131 @@ datasets:
         required: false
         description: O tipo de conta como o plugin o grava. Só distingue o tipo ausente do fora do domínio; não vai ao arquivo.
 
+  # O TED Lerian (a TED pelo STR da stack Lerian) grava a contraparte em claro, o CPF/CNPJ
+  # incluido: o recebedor na TED enviada (transfers), o remetente na TED recebida
+  # (incoming_transfers). A transacao do Midaz leva o id da linha na metadata,
+  # tedTransferId na enviada e tedIncomingTransferId na recebida; cada conjunto tem a chave
+  # no seu campo (tedEnvio, tedRecebimento), e um id de um nunca acha linha do outro.
+  - name: trilho_ted_lerian_enviadas
+    description: O recebedor das TEDs enviadas pelo TED Lerian (o CPF/CNPJ em claro).
+    grain: [tedEnvio]
+    consolidation:
+      key: [tedEnvio]
+      whenKeyRepeats: refuse
+      columns: {ispb: first, agencia: first, conta: first, tipoConta: first, tipoContaInformado: first, documento: first, nome: first}
+    fields:
+      - name: tedEnvio
+        type: string
+        required: true
+        description: O id da TED enviada no TED Lerian (transfers.id), o tedTransferId da metadata. Não vai ao arquivo.
+      - name: ispb
+        type: string
+        required: false
+        pattern: '^[0-9A-Z]{8}$'
+        description: >-
+          ISPB da instituição do recebedor, oito caracteres como texto (dígitos ou letras maiúsculas, como o plugin
+          aceita); o template o converte no Compe (IN 636, Anexo I, ORIGEM-DESTINO, campo 5).
+      - name: agencia
+        type: string
+        required: false
+        normalize: digits
+        pattern: '^[0-9]{1,4}$'
+        description: Agência do recebedor sem o dígito, como o plugin a grava, até quatro dígitos (IN 636, Anexo I, ORIGEM-DESTINO, campo 6).
+      - name: conta
+        type: string
+        required: false
+        normalize: digits
+        pattern: '^[0-9]{1,20}$'
+        description: >-
+          Conta do recebedor como o plugin a grava e o STR a leva, com o dígito verificador junto, só dígitos (IN 636,
+          Anexo I, ORIGEM-DESTINO, campo 7).
+      - name: tipoConta
+        type: string
+        required: true
+        pattern: '^([12]|SLRY|TRAN|-)$'
+        description: >-
+          Tipo da conta do recebedor no código do campo 8 do ORIGEM-DESTINO (IN 636, Anexo I): 1 para CACC e 2 para SVGS,
+          os tipos que o plugin aceita. SLRY e TRAN não têm código literal na IN e ficam com o próprio código; "-"
+          para tipo ausente ou fora do domínio. Nesses casos o campo 8 sai em branco e o campo 18 diz por quê.
+      - name: tipoContaInformado
+        type: string
+        required: false
+        description: O tipo de conta como o plugin o grava. Só distingue o tipo ausente do fora do domínio; não vai ao arquivo.
+      - name: documento
+        type: string
+        required: false
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: >-
+          CPF ou CNPJ do recebedor, em claro no plugin, só dígitos (IN 636, Anexo I, ORIGEM-DESTINO, campo 10). O tamanho
+          decide o campo 9.
+      - name: nome
+        type: string
+        required: false
+        pattern: '^[\x20-\x7E\t\r\nªºÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜàáâãäçèéêëìíîïñòóôõöùúûü]*$'
+        description: Nome do recebedor (IN 636, Anexo I, ORIGEM-DESTINO, campo 11). O template o corta em 80 posições.
+
+  - name: trilho_ted_lerian_recebidas
+    description: O remetente das TEDs recebidas pelo TED Lerian (o CPF/CNPJ em claro).
+    grain: [tedRecebimento]
+    consolidation:
+      key: [tedRecebimento]
+      whenKeyRepeats: refuse
+      columns: {ispb: first, agencia: first, conta: first, tipoConta: first, tipoContaInformado: first, documento: first, nome: first}
+    fields:
+      - name: tedRecebimento
+        type: string
+        required: true
+        description: O id da TED recebida no TED Lerian (incoming_transfers.id), o tedIncomingTransferId da metadata. Não vai ao arquivo.
+      - name: ispb
+        type: string
+        required: false
+        pattern: '^[0-9A-Z]{8}$'
+        description: >-
+          ISPB da instituição do remetente, oito caracteres como texto (dígitos ou letras maiúsculas, como o plugin
+          aceita); o template o converte no Compe (IN 636, Anexo I, ORIGEM-DESTINO, campo 5).
+      - name: agencia
+        type: string
+        required: false
+        normalize: digits
+        pattern: '^[0-9]{1,4}$'
+        description: Agência do remetente sem o dígito, como o plugin a grava, até quatro dígitos (IN 636, Anexo I, ORIGEM-DESTINO, campo 6).
+      - name: conta
+        type: string
+        required: false
+        normalize: digits
+        pattern: '^[0-9]{1,20}$'
+        description: >-
+          Conta do remetente como o plugin a grava e o STR a leva, com o dígito verificador junto, só dígitos (IN 636,
+          Anexo I, ORIGEM-DESTINO, campo 7).
+      - name: tipoConta
+        type: string
+        required: true
+        pattern: '^(2|CACC|SLRY|TRAN|-)$'
+        description: >-
+          Tipo da conta do remetente no código do campo 8 do ORIGEM-DESTINO (IN 636, Anexo I): 2 para SVGS. CACC fica
+          com o próprio código: na TED recebida o plugin grava como CACC a conta corrente, a de depósito e a garantida
+          do STR (CC, CD e CG), e só a corrente é 1 na IN. SLRY e TRAN não têm código literal na IN e ficam com o
+          próprio código; "-" para tipo ausente ou fora do domínio. Nesses casos o campo 8 sai em branco e o campo 18
+          diz por quê.
+      - name: tipoContaInformado
+        type: string
+        required: false
+        description: O tipo de conta como o plugin o grava. Só distingue o tipo ausente do fora do domínio; não vai ao arquivo.
+      - name: documento
+        type: string
+        required: false
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: >-
+          CPF ou CNPJ do remetente, em claro no plugin, só dígitos (IN 636, Anexo I, ORIGEM-DESTINO, campo 10). O tamanho
+          decide o campo 9.
+      - name: nome
+        type: string
+        required: false
+        pattern: '^[\x20-\x7E\t\r\nªºÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜàáâãäçèéêëìíîïñòóôõöùúûü]*$'
+        description: Nome do remetente (IN 636, Anexo I, ORIGEM-DESTINO, campo 11). O template o corta em 80 posições.
+
 knownGaps:
   - id: numeracao-entre-geracoes
     description: >-
@@ -821,7 +961,8 @@ knownGaps:
       números (campo 2); gere os dois de novo e confira que o número de lançamentos é o mesmo.
   - id: ted-cifrada
     description: >-
-      O plugin de TED grava cifrados o documento do recebedor e os dados do pagador da TED recebida. Na TED enviada saem
+      O plugin de TED da JD grava cifrados o documento do recebedor e os dados do pagador da TED recebida (o TED Lerian
+      os grava em claro, e a TED dele sai com todos os campos da contraparte). Na TED enviada saem
       banco, agência, conta e nome; o CPF/CNPJ (campo 10) e o tipo de pessoa (campo 9) em branco, com o motivo no campo
       18. Na TED recebida sai só o banco (campo 5); agência, conta, tipo de pessoa, CPF/CNPJ e nome (campos 6, 7, 9, 10
       e 11) em branco, com o motivo no campo 18 (OBSERVACAO), e não o 00001, que diz que não há agência física (IN 636,
@@ -838,14 +979,20 @@ knownGaps:
       lidas nesta versão: a devolução e o revert do Midaz saem com a outra perna interna ou com a linha vazia. Exceção:
       o débito com a metadata de uma TED recebida, a devolução (revert do Midaz) ou o estorno pedido pelo banco
       remetente (lançamento novo com a mesma metadata), sai com o remetente da TED recebida (banco, e o mesmo motivo dos
-      dados cifrados), porque o dinheiro volta a ele. A cobrança de dívida de tarifa (FEE_SETTLEMENT) que o Midaz grava
-      na mesma transação do crédito é tarifa, não contraparte.
+      dados cifrados), porque o dinheiro volta a ele. No TED Lerian vale o mesmo: o débito com o tedIncomingTransferId
+      (o revert do Midaz copia a metadata da TED recebida) sai com o remetente, todos os campos. A devolução de uma TED
+      enviada pelo TED Lerian não herda o recebedor: o plugin a faz por dois caminhos (o revert do Midaz, com o
+      tedTransferId, só quando devolve também a tarifa; senão um lançamento novo, sem ele), e o mesmo fato sairia de dois
+      jeitos; ela sai com a outra perna interna ou com a linha vazia. A cobrança de dívida de tarifa (FEE_SETTLEMENT) que
+      o Midaz grava na mesma transação do crédito é tarifa, não contraparte.
   - id: tipo-de-conta-do-trilho
     description: >-
       O tipo da conta da contraparte de outra instituição (IN 636, Anexo I, ORIGEM-DESTINO, campo 8) só sai com código
       onde o tipo que o plugin grava casa com a IN ao pé da letra: conta corrente (1), poupança (2), investimento (3, só
       na TED). Conta de pagamento e de depósito (mais de um código possível na IN; a de pagamento é 6 só quando
       pré-paga), garantida, salário e PI, e o tipo ausente ou fora do domínio, saem em branco com o motivo no campo 18.
+      Na TED Lerian recebida a conta corrente também sai em branco: o plugin grava CC, CD e CG do STR como CACC e não
+      guarda o tipo original, e o catálogo não tem como separar a corrente das outras duas.
   - id: cnpj-da-instituicao-externa
     description: >-
       O campo 19 da contraparte de outra instituição sai do ISPB pela lista de participantes ativos do Pix
