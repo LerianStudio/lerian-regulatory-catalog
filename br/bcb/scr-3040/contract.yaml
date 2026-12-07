@@ -7,7 +7,7 @@
 # XSD OFICIAL: schema/scr3040.202607.xsd (origem em schema/README.md). O motor não confere o arquivo contra ele em tempo de execução.
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
-# Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0304,
+# Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
 # 0310, 0311, 0316, 0317). Ficam fora Agreg, Sicor, ConIpocs, ContInstFinRes4966,
 # Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
@@ -31,7 +31,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.1.0
+  version: 1.2.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -284,23 +284,23 @@ datasets:
       - name: exitType
         type: string
         required: false          # vazio no contrato vivo
-        domain: ["0301", "0302", "0304", "0310", "0311", "0316", "0317"]
+        domain: ["0301", "0302", "0303", "0304", "0310", "0311", "0316", "0317"]
         description: Tipo do Inf de saída da operação que deixou a instituição no mês (Anexo 26; I p.88-95). Vazio no contrato vivo.
       - name: exitCd
         type: string
         required: false
         pattern: '^[^\r\n|"]{1,67}$'   # tipoCodCdInfoAdiconal (schema/scr3040.202607.xsd:571-577)
-        description: Cd do Inf de saída. 0304, dia da cessão; 0311, código de portabilidade da CIP; 0316, código do contrato sucessor (I p.88).
+        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP; 0316, código do contrato sucessor (I p.88).
       - name: exitIdent
         type: string
         required: false
         pattern: '^[0-9A-Za-z-]{1,14}$'  # tipoIdentInf (schema/scr3040.202607.xsd:811-818)
-        description: Ident do Inf de saída. 0304, raiz do CNPJ do fundo; 0316, modalidade de 4 dígitos do sucessor, que compõe o IPOC novo.
+        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário; 0316, modalidade de 4 dígitos do sucessor, que compõe o IPOC novo.
       - name: exitValue
         type: decimal
         required: false
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
-        description: Valor do Inf de saída. 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+        description: Valor do Inf de saída. 0303 e 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -551,7 +551,7 @@ knownGaps:
       de saída (I p.88-95) e sem ProvConsttd nem Venc (I p.89). O que o Lender não entrega fica declarado e a remessa mantém a lacuna, sem
       recusar o contrato: 0311 Ident (o Lender guarda o código COMPE do destino, não a raiz do CNPJ) e 0311 Cd até a efetivada chegar; 0316
       Valor da renegociação do art. 22 (candidatos: principal baixado, saldo contábil ou principal mais juros baixados; I p.95 diz só
-      "valor renegociado") e, sem contrato ou modalidade do sucessor, 0316 Cd; 0304 Ident quando o fundo não tem CNPJ. Responde: a Lerian, com o BACEN.
+      "valor renegociado") e, sem contrato ou modalidade do sucessor, 0316 Cd; 0303 e 0304 Ident quando o cessionário não tem CNPJ. Responde: a Lerian, com o BACEN.
   - id: verba-rescisoria
     description: >-
       A fração de verbas rescisórias da garantia do consignado não tem subtipo no Anexo 12: nenhuma linha Gar sai para ela, e a leitura é do
