@@ -23,10 +23,11 @@ de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, 
 `ContInstFinRes4966`, `Estagio`, `Perda` e os demais `Inf`.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
-0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`
+0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`
 (Instruções p.89, "Informações proibidas"); `Cd`, `Ident` e `Valor` só saem quando têm valor (p.88-95). No 0316,
 `Cd` é o IPOC novo, composto como o `IPOC` da operação, e `Qtd="02"` é o motivo renegociação (Anexo 34, p.95). Lacunas
-declaradas em `saida-do-mes`: 0311 `Ident` e `Cd`, 0316 `Valor` do art. 22 e 0304 `Ident` de fundo sem CNPJ.
+declaradas em `saida-do-mes`: 0311 `Ident` e `Cd`, 0316 `Valor` do art. 22 e 0303 e 0304 `Ident` de cessionário sem CNPJ.
+Na cessão, o Lender manda 0303 quando o cadastro do fundo diz que o cessionário é integrante do SFN e 0304 quando não diz (o FIDC).
 
 O arquivo **não é particionado**: `Parte="1"` e `TpArq="F"` (Instruções p.8). `TotalCli` é a
 contagem de `Cli` do arquivo; ver a lacuna `cli-por-holder`.
