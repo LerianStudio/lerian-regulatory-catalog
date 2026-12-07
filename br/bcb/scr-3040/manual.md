@@ -27,7 +27,12 @@ de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, 
 (Instruções p.89, "Informações proibidas"); `Cd`, `Ident` e `Valor` só saem quando têm valor (p.88-95). No 0316,
 `Cd` é o IPOC novo, composto como o `IPOC` da operação, e `Qtd="02"` é o motivo renegociação (Anexo 34, p.95). Lacunas
 declaradas em `saida-do-mes`: 0311 `Ident` e `Cd`, 0316 `Valor` do art. 22 e 0303 e 0304 `Ident` de cessionário sem CNPJ.
-Na cessão, o Lender manda 0303 quando o cadastro do fundo diz que o cessionário é integrante do SFN e 0304 quando não diz (o FIDC).
+Na cessão, o Lender manda 0303 quando o cadastro do fundo traz a marca "integrante do SFN" e 0304 quando não traz;
+sem marca é o padrão, e nada muda para quem já envia. Dois textos do BCB sustentam a escolha: as Instruções de Preenchimento
+do Doc3040, item 2 "Instruções gerais para os FIDCs" (para a interpretação de todo manual, leiaute e instrução, o FIDC conta
+como "pessoa integrante do SFN"), e a instrução da "natureza da operação" (a instituição usa as naturezas 03, 15 e 16 nas
+negociações com FIDCs, sendo a 03 a aquisição de quem não é integrante). Cada cliente marca cada fundo pela sua própria
+leitura de conformidade desses textos.
 
 O arquivo **não é particionado**: `Parte="1"` e `TpArq="F"` (Instruções p.8). `TotalCli` é a
 contagem de `Cli` do arquivo; ver a lacuna `cli-por-holder`.
