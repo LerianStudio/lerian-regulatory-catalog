@@ -69,7 +69,7 @@
 # tarefa 4.4.9. As operações são lidas pelas contas que a parte alcança
 # (`narrowBy` em account_id ou transaction_id), a marca de tarifa delas pelo id da
 # operação (`marcasDeTarifa`), os titulares das contrapartes pelo `_id`
-# (`niDaPerna`) e a transação estornada pelo id dela (`originaisAnteriores`).
+# (`niDaPerna`) e a transação estornada pelo id dela (`originaisAnterioresLidas`).
 #
 # O MOTOR NÃO EXECUTA anyOf NUM FILTRO. Por isso "aberta no fim do mês OU encerrada
 # dentro dele" é escrito como a leitura das contas menos as encerradas antes do mês
@@ -137,7 +137,7 @@
 # leituras. A prontidão lista como aviso (NarrowedEvidenceNote) as leituras
 # estreitadas que os conjuntos de fora da entrega leem — as do limite e as dos avisos
 # (contas, contasEncerradasAntes, instrumentosDeInvestimento, todasContasDosTitulares,
-# fluxoMes, estoqueConta, estornosDoMes, originaisAnteriores): é o esperado.
+# fluxoMes, estoqueConta, estornosDoMes, originaisAnterioresLidas): é o esperado.
 #
 # O LEDGER. Toda leitura de `operation` filtra `ledger_id` pelos ledgers da
 # organização, também os apagados (`livros`, lida inteira uma vez; o Midaz apaga um
@@ -175,7 +175,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-mov-op-fin
-contractVersion: 1.0.0
+contractVersion: 1.0.1
 
 queries:
   # ---------------------------------------------------------------------------
@@ -1633,8 +1633,8 @@ queries:
         - {as: valorEstornado, fn: sum, of: amount}
 
   # As transações estornadas criadas antes do mês, com o mês delas.
-  - name: originaisAnteriores
-    description: As transações estornadas no mês que são de um mês anterior, com o mês delas.
+  - name: originaisAnterioresLidas
+    description: As transações estornadas no mês que são de um mês anterior, como o banco as guarda.
     dataSource: midaz_transaction
     table: transaction
     narrowBy: {column: id, query: estornosDoMes, as: estornaDe}
@@ -1643,12 +1643,20 @@ queries:
     compute:
       - as: idOriginal
         case: {column: status, when: {APPROVED: {column: id}}, otherwise: {column: id}}
-      - as: marca
-        case: {column: status, when: {APPROVED: {constant: "1"}}, otherwise: {constant: "1"}}
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, status, created_at]
+
+  # A soma da marca fica numa composição: no PostgreSQL, um CASE só de constantes é
+  # texto e SUM(texto) não roda; em memória a constante soma como o número que é.
+  - name: originaisAnteriores
+    description: As transações estornadas no mês que são de um mês anterior, com o mês delas.
+    from: originaisAnterioresLidas
+    compute:
+      - as: marca
+        case: {column: status, when: {APPROVED: {constant: "1"}}, otherwise: {constant: "1"}}
     aggregate:
       groupBy: [idOriginal, mesOriginal]
       measures:

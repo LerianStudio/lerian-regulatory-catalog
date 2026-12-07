@@ -3,7 +3,13 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.0.0.
+**Versão do documento:** 1.0.1. A 1.0.1 corrige o mapeamento de referência: o mês com o
+estorno de um lançamento de mês anterior não gerava, porque a leitura que soma os originais
+estornados (`originaisAnteriores`) somava, no banco, uma marca que o PostgreSQL lê como
+texto. A leitura agora traz os originais (`originaisAnterioresLidas`) e a soma é feita em
+memória. O contrato e o template não mudam. Adotar a 1.0.1 mantém o mapeamento que está em
+vigor: quem copiou o de referência da 1.0.0 troca nele essa leitura pelas duas da 1.0.1, ou
+recomeça do mapeamento de referência.
 
 **Versão mínima do Reporter:** a que traz a geração do mês dividida por declarado
 (`filing.splitBy`), o id do evento (`filing.eventId`), as regras que mantêm e zeram linhas
