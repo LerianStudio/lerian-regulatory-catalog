@@ -291,6 +291,24 @@ def _cnpj_reason_without_guard() -> str:
     return ("{# ISPB_CNPJ_REASON: ispb observacao #}" + reason[len(guard):-len("{% endif %}")]
             + ispb_cnpj.END_REASON)
 
+ORIGINAL = "br/bcb/scr-3040"
+TWIN = "br/bcb/scr-3042"
+
+
+def _with_twins(bundle: dict, mutate: Callable[[dict], object]) -> None:
+    """Junta o par de gêmeos ao bundle e quebra uma coisa nele."""
+    bundle.update(fixtures.twins())
+    mutate(bundle)
+
+
+def _original_op(bundle: dict) -> dict:
+    return dataset(bundle[ORIGINAL]["contract"], "Op")
+
+
+def _twin_cli(bundle: dict) -> dict:
+    return dataset(bundle[TWIN]["contract"], "Cli")
+
+
 MUTATIONS: list[Mutation] = [
     # ---------------------------------------------------------------- template
     Mutation(
@@ -3203,6 +3221,26 @@ MUTATIONS: list[Mutation] = [
         lambda b: chained_filter(b, query="base_titulares", column="_id"),
         "lê a coluna '_id' de 'base_titulares', que não seleciona nem agrega",
     ),
+    # ------------------------------------------------------------------ gêmeos
+    Mutation(
+        "gemeos-op-so-no-original",
+        "uma propriedade de campo do Op muda só no 3040, e o 3042 deixa de repeti-lo",
+        lambda b: _with_twins(b, lambda t: _original_op(t)["fields"][2].update(pattern="^[0-9]{5}$")),
+        "o conjunto 'Op' difere",
+    ),
+    Mutation(
+        "gemeos-atributo-so-no-original",
+        "a linha <Op do template do 3040 ganha um atributo que o 3042 não escreve",
+        lambda b: _with_twins(b, lambda t: _mutate_template(
+            t, ORIGINAL, '<Op IPOC="{{ op.contract_id }}"', '<Op IPOC="{{ op.contract_id }}" Seg="{{ cli.Seg }}"')),
+        "o bloco <Op> do template não repete",
+    ),
+    Mutation(
+        "gemeos-acao-nao-e-o-ultimo",
+        "TipoAcao deixa de ser o último campo do Cli do 3042",
+        lambda b: _with_twins(b, lambda t: _twin_cli(t)["fields"].insert(0, _twin_cli(t)["fields"].pop())),
+        "o campo TipoAcao tem de ser o último",
+    ),
 ]
 
 
@@ -3804,6 +3842,13 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(root)
         self.assertNotEqual(code, 0, f"a tabela editada à mão deveria reprovar:\n{out}")
         self.assertIn("não é a que tools/tabelas_receita.py gera", out)
+
+    def test_twins_that_repeat_each_other_are_valid(self) -> None:
+        """O 3042 que repete o corpo do 3040 e só acrescenta a ação passa na conferência."""
+        data = fixtures.bundle()
+        data.update(fixtures.twins())
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"o par de gêmeos deveria validar:\n{out}")
 
     def test_real_catalog_is_valid(self) -> None:
         """E o catálogo de verdade também: a suíte não substitui a conferência dele."""
