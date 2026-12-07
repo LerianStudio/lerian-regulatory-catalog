@@ -3,10 +3,11 @@
 Evento de Fechamento da e-Financeira, leiaute v1.5.0 (ADE Cofis 10/2026), em produção
 desde 01/09/2026.
 
-**Versão do documento:** 1.1.0. A 1.1 deriva os indicadores das entregas do próprio
-Reporter, importa o resultado da Receita pelo id do evento e toma o recibo guardado na
-retificação. Quem assinou a 1.0.0 adota a 1.1.0 quando quiser; o que foi preenchido no
-mapeamento (o `tpAmb`) é levado junto.
+**Versão do documento:** 1.2.0. A 1.2 só gera o fechamento de um semestre já encerrado
+(ver "O semestre"). A 1.1 deriva os indicadores das entregas do próprio Reporter, importa o
+resultado da Receita pelo id do evento e toma o recibo guardado na retificação. Quem assinou
+uma versão anterior adota a 1.2.0 quando quiser; o que foi preenchido no mapeamento (o
+`tpAmb`) é levado junto.
 
 **Versão mínima do Reporter:** a que traz os períodos de parâmetro (`span`, `within`,
 `notBefore`), o parâmetro derivado das entregas (`fromFilings`), o id do evento
@@ -48,6 +49,14 @@ Como na abertura, a geração pede o parâmetro `semestre`, pelo **último mês*
 Outro mês é recusado na hora. Cada semestre é uma entrega: um fechamento original e,
 depois, retificações.
 
+**Só um semestre encerrado.** O fechamento diz à Receita que a movimentação do semestre
+terminou, e o indicador de movimento é derivado das movimentações entregues nele: gerado
+antes do fim, ele fecharia um semestre que ainda tem meses por declarar. Por isso o semestre
+só é gerável depois que o último mês dele termina no calendário do Reporter
+(`REPORT_TIMEZONE`, o de Brasília): `2026-06` a partir de 01/07/2026, `2026-12` a partir de
+01/01/2027. Antes disso, a geração é recusada na hora (`400 RPT-0140`), dizendo que o
+período não fechou e quando fecha. Vale para o original e para a retificação.
+
 ### Abertura ou encerramento no meio do semestre
 
 A Receita aceita um período menor que o semestre só quando a instituição **foi aberta
@@ -65,6 +74,11 @@ comum: o arquivo leva as datas do semestre.
 **Encerramento no meio do semestre pede situação especial.** Com `dtFim` antes do último
 dia do semestre, a Receita exige `sitEspecial` diferente de `0` (MS1045). O Reporter
 ainda não confere essa combinação: escolha a situação especial ao informar `dtFim`.
+
+**A instituição que encerrou no meio do semestre também espera o fim dele.** O Reporter
+ainda não sabe dizer "o semestre encerrado, salvo quando `dtFim` vem": com o `dtFim`
+informado, o fechamento continua só gerável depois do último mês do semestre. Se o prazo da
+instituição encerrada vence antes disso, envie o fechamento por outra ferramenta.
 
 ## Os indicadores
 
@@ -258,8 +272,8 @@ aprovado nem baixado.
 
 ## O que o Reporter confere
 
-- O `semestre` em junho ou dezembro; `dtInicio` e `dtFim` dentro dele, o fim não antes do
-  início — ao gerar.
+- O `semestre` em junho ou dezembro, já encerrado; `dtInicio` e `dtFim` dentro dele, o fim
+  não antes do início — ao gerar.
 - Cada indicador num dos valores do XSD, derivado ou informado, e o `fechamentoMovOpFin`
   sempre presente — ao gerar.
 - O formato do recibo, recusado no original; na retificação, digitado ou tomado do último
@@ -281,6 +295,9 @@ aprovado nem baixado.
 - **Original enviado por outra ferramenta** no mesmo semestre (MS1212): só a Receita vê.
 - **Situação especial e data final** (MS1045): `dtFim` no meio do semestre pede
   `sitEspecial` diferente de `0`, e o Reporter ainda não cruza os dois parâmetros.
+- **Fechamento antes do fim do semestre**: o semestre tem de ter terminado, mesmo para a
+  instituição que encerrou no meio dele (com `dtFim`); quando o prazo dela vence antes, o
+  fechamento vai por outra ferramenta.
 - **Abertura ou encerramento de fato no meio do semestre** (MS1008) e **data final que
   corta eventos enviados** (MS1011): o Reporter confere só que as datas caem no semestre.
 - **GIIN e categoria no cadastro do declarante** com `contasAReportarFATCA` (MS1181,

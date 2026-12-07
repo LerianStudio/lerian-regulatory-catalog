@@ -122,7 +122,7 @@ documents:
     document: evtFechamentoeFinanceira
     family: e-financeira
     title: e-Financeira — Fechamento
-    version: 1.1.0
+    version: 1.2.0
     status: draft
     periodicity: semiannual
     appliesTo:

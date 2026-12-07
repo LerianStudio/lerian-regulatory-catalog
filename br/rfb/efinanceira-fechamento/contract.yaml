@@ -17,7 +17,8 @@
 # O SEMESTRE é o período da entrega, como na abertura (br.rfb.efinanceira-abertura):
 # o parâmetro `semestre` (junho ou dezembro) dá as datas do arquivo, e uma instituição
 # aberta ou encerrada DENTRO do semestre informa a data no lugar (dtInicio, dtFim),
-# que o motor confere dentro do semestre.
+# que o motor confere dentro do semestre. Diferente da abertura, o fechamento só se
+# gera com o semestre ENCERRADO (`closed`, 1.2).
 #
 # OS INDICADORES SÃO DERIVADOS (1.1): o de movimento (fechamentoMovOpFin) sai das
 # movimentações (br.rfb.efinanceira-mov-op-fin) que o Reporter entregou no
@@ -75,7 +76,7 @@ metadata:
   title: e-Financeira — Fechamento
   summary: >-
     Fechamento da e-Financeira de um semestre: as datas do período, a situação especial e os indicadores de movimento de operações financeiras e de inexistência de contas CRS e FATCA, derivados das movimentações e do cadastro do declarante entregues pelo Reporter e editáveis na geração. Um fechamento original por semestre; reenviado como retificação quando muda, com o recibo do último aceito.
-  version: 1.1.0
+  version: 1.2.0
   status: draft
   output: xml
   appliesTo:
@@ -93,14 +94,23 @@ parameters:
   # O semestre, pelo último mês dele: 2026-06 é janeiro a junho de 2026, 2026-12 é
   # julho a dezembro. `span: 6` faz o mês nomear os seis meses que terminam nele, e o
   # template lê o primeiro e o último dia em system.periods.semestre (A II p.37,
-  # campos 12 e 13: "a data do primeiro/último dia do semestre"). Não exige o
-  # semestre encerrado: uma instituição extinta no meio dele fecha antes do fim.
+  # campos 12 e 13: "a data do primeiro/último dia do semestre").
+  #
+  # Só um semestre já encerrado no calendário do Reporter (`closed`): o mês que o
+  # nomeia fecha à meia-noite do primeiro dia do mês seguinte, e com ele o semestre
+  # (2026-12 é gerável a partir de 01/01/2027). O fechamento diz à Receita que a
+  # movimentação do semestre terminou, e o indicador de movimento é derivado das
+  # movimentações entregues nele: gerado no meio do semestre, ele fecharia um
+  # período que ainda tem meses por declarar. Vale também para a instituição que
+  # encerrou no meio do semestre (dtFim): ela fecha depois do fim dele (ver
+  # knownGaps, encerramento-antes-do-fim-do-semestre).
   - name: semestre
     type: month
     required: true
     allowedMonths: ["06", "12"]
     span: 6
-    description: Semestre do fechamento, pelo último mês dele (AAAA-06 para janeiro a junho, AAAA-12 para julho a dezembro).
+    closed: true
+    description: Semestre do fechamento, pelo último mês dele (AAAA-06 para janeiro a junho, AAAA-12 para julho a dezembro), já encerrado.
 
   # A data de abertura da instituição, quando ela abriu DENTRO do semestre (A II
   # p.37, campo 12, REGRA_VALIDA_INI_MOVIMENTO, MS1008). Ausente, o arquivo leva o
@@ -349,6 +359,9 @@ knownGaps:
   - id: situacao-especial-no-meio-do-semestre
     description: >-
       Com a data final antes do último dia do semestre, a situação especial tem de ser diferente de 0 (REGRA_VALIDA_SITUACAO_ESPECIAL, A II p.47, MS1045), e com situação especial a data final é a da extinção, fusão, incorporação ou cisão (A II p.37-38, campo 14). O motor ainda não declara "obrigatório quando outro parâmetro vem" (requiredWhen): um dtFim no meio do semestre com sitEspecial 0 passa daqui e é recusado pela Receita.
+  - id: encerramento-antes-do-fim-do-semestre
+    description: >-
+      O fechamento só se gera depois do fim do semestre (o parâmetro semestre é `closed`): o mês que o nomeia tem de ter terminado no calendário do Reporter. A instituição que encerrou no meio do semestre (extinção, fusão, incorporação ou cisão total, com dtFim e sitEspecial) também espera o fim dele para gerar o fechamento por este documento. O motor ainda não declara "encerrado, salvo quando outro parâmetro vem" (o semestre encerrado, ou o dia de dtFim encerrado quando ele é informado); quando o prazo dela vence antes do fim do semestre, o fechamento vai por outra ferramenta.
   - id: datas-no-meio-do-semestre
     description: >-
       O período informado tem de ser o semestre, salvo quando a instituição foi aberta ou encerrada dentro dele; então se informa a data de abertura ou de encerramento (REGRA_VALIDA_INI_MOVIMENTO, A II p.46, MS1008). O motor confere que dtInicio e dtFim caem dentro do semestre e que o fim não vem antes do início (MS1010); que a instituição de fato abriu ou encerrou naquelas datas, e que a data final não deixa de fora eventos já enviados (REGRA_VALIDA_FIM_MOVIMENTO, A II p.47, MS1011), só a Receita sabe.
