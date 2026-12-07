@@ -29,6 +29,8 @@ from pathlib import Path
 
 import yaml
 
+import gemeos
+
 APIV = "reporter.lerian.io/v1alpha1"
 
 
@@ -516,8 +518,8 @@ DOCS = {
 # conferência (tools/gemeos.py) os nomeia. Fica fora de DOCS: só a conferência o usa.
 # ---------------------------------------------------------------------------
 
-ORIGINAL_ID = "br.bcb.scr-3040"
-TWIN_ID = "br.bcb.scr-3042"
+ORIGINAL_ID = gemeos.ORIGINAL
+TWIN_ID = gemeos.TWIN
 
 _ORIGINAL_CONTRACT = {
     "apiVersion": APIV,
@@ -546,7 +548,7 @@ _ORIGINAL_TEMPLATE = """{# Fixture do 3040. #}
 {%- for cli in Cli %}
   <Cli Cd="{{ cli.holder_id }}" Seg="{{ cli.Seg }}">
 {%- for op in cli.Op %}
-    <Op IPOC="{{ op.contract_id }}" Mod="{{ op.Mod }}">
+    <Op IPOC="{{ op.contract_id }}" Mod="{{ op.Mod }}" Cnpj="{{ Doc3040.cnpj8 }}">
     </Op>
 {%- endfor %}
   </Cli>
@@ -577,9 +579,6 @@ _ORIGINAL_BINDING = {
     "manualOverrides": [],
 }
 
-_CLI_ACTION = ' TipoAcao="{% if cli.TipoAcao == "E" %}A{% else %}{{ cli.TipoAcao }}{% endif %}"'
-_OP_ACTION = ' TipoAcao="{{ op.TipoAcao }}"'
-
 
 def twins() -> dict:
     """O par de bundle: o 3042 sai do 3040 por código, como o contrato real o repete."""
@@ -595,16 +594,13 @@ def twins() -> dict:
         ds["fields"].append(deepcopy(action))
     contract["datasets"][1]["consolidation"]["columns"]["TipoAcao"] = "first"
 
-    template = (_ORIGINAL_TEMPLATE.replace("Doc3040", "Doc3042").replace("<Cli", "<Cli" + _CLI_ACTION, 1)
-                .replace("<Op", "<Op" + _OP_ACTION, 1))
+    template = (_ORIGINAL_TEMPLATE.replace("Doc3040", "Doc3042").replace("<Cli", "<Cli" + gemeos.CLI_SNIPPET, 1)
+                .replace("<Op", "<Op" + gemeos.OP_SNIPPET, 1))
 
     binding = deepcopy(_ORIGINAL_BINDING)
     binding["contract"] = TWIN_ID
-    binding["datasets"]["Doc3042"] = binding["datasets"].pop("Doc3040")
     binding = {**binding, "datasets": {("Doc3042" if k == "Doc3040" else k): v
                                        for k, v in binding["datasets"].items()}}
-    for name in ("Cli", "Op"):
-        binding["datasets"][name]["fields"]["TipoAcao"] = {"from": "query", "column": "acao"}
 
     twin = {"contract": contract, "template": template, "binding": binding, "contas": None, "natureza": None}
 

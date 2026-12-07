@@ -301,6 +301,10 @@ def _with_twins(bundle: dict, mutate: Callable[[dict], object]) -> None:
     mutate(bundle)
 
 
+def _with_all_twins() -> dict:
+    return {**fixtures.bundle(), **fixtures.twins()}
+
+
 def _original_op(bundle: dict) -> dict:
     return dataset(bundle[ORIGINAL]["contract"], "Op")
 
@@ -3241,6 +3245,32 @@ MUTATIONS: list[Mutation] = [
         lambda b: _with_twins(b, lambda t: _twin_cli(t)["fields"].insert(0, _twin_cli(t)["fields"].pop())),
         "o campo TipoAcao tem de ser o último",
     ),
+    Mutation(
+        "gemeos-conjunto-falta-no-gemeo",
+        "o 3040 ganha um conjunto e o 3042 não, e cada alteração apagaria esses dados no BACEN",
+        lambda b: _with_twins(b, lambda t: t[TWIN]["contract"]["datasets"].pop()),
+        "falta o conjunto 'Op'",
+    ),
+    Mutation(
+        "gemeos-conjunto-so-no-gemeo",
+        "o 3042 ganha um conjunto que o 3040 não tem",
+        lambda b: _with_twins(b, lambda t: t[TWIN]["contract"]["datasets"].append(
+            {"name": "Extra", "description": "Sobra.", "grain": "singleton", "fields": []})),
+        "o conjunto 'Extra' não existe",
+    ),
+    Mutation(
+        "gemeos-cli-so-no-original",
+        "a linha <Cli do 3040 ganha um atributo que o 3042 não escreve",
+        lambda b: _with_twins(b, lambda t: _mutate_template(
+            t, ORIGINAL, '<Cli Cd="{{ cli.holder_id }}"', '<Cli Cd="{{ cli.holder_id }}" X="{{ cli.Seg }}"')),
+        "a linha <Cli do template não repete",
+    ),
+    Mutation(
+        "gemeos-original-sem-linha-cli",
+        "o template do 3040 perde a linha <Cli que a conferência compara",
+        lambda b: _with_twins(b, lambda t: _mutate_template(t, ORIGINAL, "<Cli ", "<Cliente ")),
+        "o template não tem a linha <Cli",
+    ),
 ]
 
 
@@ -3925,16 +3955,16 @@ class ValidatorSuite(unittest.TestCase):
 
         crashes: list[str] = []
 
-        for doc in (PLANO, FECHADO, HIER, JANELAS):
+        for doc in (PLANO, FECHADO, HIER, JANELAS, ORIGINAL, TWIN):
             # A árvore é escrita UMA vez e só o contrato mutado (e o índice, que
             # deriva dele) é reescrito por combinação. Escrever as cinco fixturas
             # inteiras mil e seiscentas vezes levava a suíte a mais de um minuto, e
             # suíte que ninguém espera é suíte que ninguém roda.
-            root = self._write(fixtures.bundle())
+            root = self._write(_with_all_twins())
 
-            for path in sorted(_value_paths(fixtures.bundle()[doc]["contract"])):
+            for path in sorted(_value_paths(_with_all_twins()[doc]["contract"])):
                 for name, shape in shapes.items():
-                    data = fixtures.bundle()
+                    data = _with_all_twins()
 
                     if not _set_at(data[doc]["contract"], path, copy.deepcopy(shape)):
                         continue
@@ -3947,7 +3977,7 @@ class ValidatorSuite(unittest.TestCase):
                     if crash is not None:
                         crashes.append(f"{doc} :: {path} = {name} -> {crash}")
 
-            _rewrite_contract(root, doc, fixtures.bundle())
+            _rewrite_contract(root, doc, _with_all_twins())
 
         self.assertEqual(
             [], crashes,

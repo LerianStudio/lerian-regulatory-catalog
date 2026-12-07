@@ -13,38 +13,49 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-TWINS = [{
-    "twin": "br.bcb.scr-3042",
-    "original": "br.bcb.scr-3040",
-    "twinHeader": "Doc3042",
-    "originalHeader": "Doc3040",
-    "action": "TipoAcao",
-    "cliSnippet": ' TipoAcao="{% if cli.TipoAcao == "E" %}A{% else %}{{ cli.TipoAcao }}{% endif %}"',
-    "opSnippet": ' TipoAcao="{{ op.TipoAcao }}"',
-}]
+TWIN = "br.bcb.scr-3042"
+ORIGINAL = "br.bcb.scr-3040"
+TWIN_HEADER = "Doc3042"
+ORIGINAL_HEADER = "Doc3040"
+ACTION = "TipoAcao"
+CLI_SNIPPET = ' TipoAcao="{% if cli.TipoAcao == "E" %}A{% else %}{{ cli.TipoAcao }}{% endif %}"'
+OP_SNIPPET = ' TipoAcao="{{ op.TipoAcao }}"'
 
 WHY = ("o 3042 repete o corpo do 3040 (uma alteração substitui todos os dados do IPOC, manual do "
        "3042, item 6 f): aplique a mesma mudança em br/bcb/scr-3042 e suba a versão dos dois")
 
 
-def _body(contract: dict, header: str, action: str | None, problems: list[str], who: str) -> list[dict]:
-    sets = []
+def _datasets(contract: dict, header: str) -> list[dict]:
+    """Os conjuntos bem formados, sem o cabeçalho; a forma errada é de check_dataset_shapes."""
+    datasets = contract.get("datasets")
+    if not isinstance(datasets, list):
+        return []
+    return [d for d in datasets if isinstance(d, dict) and isinstance(d.get("name"), str) and d["name"] != header]
 
-    for ds in contract.get("datasets") or []:
-        if ds.get("name") == header:
+
+def _fields(ds: dict) -> list[dict]:
+    fields = ds.get("fields")
+    return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
+
+
+def _body(contract: dict, header: str) -> list[dict]:
+    return [deepcopy(ds) for ds in _datasets(contract, header)]
+
+
+def _twin_body(contract: dict, problems: list[str]) -> list[dict]:
+    """O corpo do 3042 sem a ação, que só ele tem; a ação tem de ser o último campo."""
+    sets = _body(contract, TWIN_HEADER)
+
+    for ds in sets:
+        names = [f.get("name") for f in _fields(ds)]
+        if ACTION not in names:
             continue
-        ds = deepcopy(ds)
-
-        if action is not None:
-            fields = ds.get("fields") or []
-            names = [f.get("name") for f in fields]
-
-            if action in names:
-                if names[-1] != action:
-                    problems.append(f"{who}: no conjunto '{ds['name']}', o campo {action} tem de ser o último")
-                ds["fields"] = [f for f in fields if f.get("name") != action]
-                (ds.get("consolidation") or {}).get("columns", {}).pop(action, None)
-        sets.append(ds)
+        if names[-1] != ACTION:
+            problems.append(f"{TWIN}: no conjunto '{ds['name']}', o campo {ACTION} tem de ser o último")
+        ds["fields"] = [f for f in _fields(ds) if f.get("name") != ACTION]
+        columns = (ds.get("consolidation") or {}).get("columns") if isinstance(ds.get("consolidation"), dict) else None
+        if isinstance(columns, dict):
+            columns.pop(ACTION, None)
 
     return sets
 
@@ -58,51 +69,45 @@ def _op_block(template: str) -> str | None:
     return None if end is None else "\n".join(lines[start:end + 1])
 
 
-def _template_problems(t: dict, original: str, twin: str) -> list[str]:
+def _template_problems(original: str, twin: str) -> list[str]:
     cli = next((l for l in original.split("\n") if l.lstrip().startswith("<Cli ")), None)
     op = _op_block(original)
     if cli is None or op is None:
-        return [f"{t['original']}: o template não tem a linha <Cli ...> ou o bloco <Op>...</Op> que o "
+        return [f"{ORIGINAL}: o template não tem a linha <Cli ...> ou o bloco <Op>...</Op> que o "
                 f"3042 repete; a conferência dos gêmeos precisa ser atualizada"]
 
     cleaned = twin
-    for snippet in (t["cliSnippet"], t["opSnippet"]):
+    for snippet in (CLI_SNIPPET, OP_SNIPPET):
         cleaned = cleaned.replace(snippet, "", 1)
+    cleaned = cleaned.replace(f"{TWIN_HEADER}.", f"{ORIGINAL_HEADER}.")
 
     problems = []
     if cli not in cleaned:
-        problems.append(f"{t['twin']}: a linha <Cli do template não repete a do {t['original']}; {WHY}")
+        problems.append(f"{TWIN}: a linha <Cli do template não repete a do {ORIGINAL}; {WHY}")
     if op not in cleaned:
-        problems.append(f"{t['twin']}: o bloco <Op> do template não repete o do {t['original']}; {WHY}")
+        problems.append(f"{TWIN}: o bloco <Op> do template não repete o do {ORIGINAL}; {WHY}")
     return problems
 
 
 def twin_problems(contracts: dict, dirs: dict) -> list[str]:
+    if TWIN not in contracts or ORIGINAL not in contracts:
+        return []
+
     problems: list[str] = []
+    mine = {s["name"]: s for s in _twin_body(contracts[TWIN], problems)}
+    theirs = {s["name"]: s for s in _body(contracts[ORIGINAL], ORIGINAL_HEADER)}
 
-    for t in TWINS:
-        if t["twin"] not in contracts or t["original"] not in contracts:
-            continue
+    for name in theirs.keys() - mine.keys():
+        problems.append(f"{TWIN}: falta o conjunto '{name}' do {ORIGINAL}; {WHY}")
+    for name in mine.keys() - theirs.keys():
+        problems.append(f"{TWIN}: o conjunto '{name}' não existe no {ORIGINAL}; {WHY}")
+    for name in theirs.keys() & mine.keys():
+        if mine[name] != theirs[name]:
+            problems.append(f"{TWIN}: o conjunto '{name}' difere do {ORIGINAL}; {WHY}")
 
-        who = t["twin"]
-        mine = _body(contracts[who], t["twinHeader"], t["action"], problems, who)
-        theirs = _body(contracts[t["original"]], t["originalHeader"], None, problems, t["original"])
-        mine_by = {s["name"]: s for s in mine}
-        theirs_by = {s["name"]: s for s in theirs}
+    try:
+        tpl = {k: (dirs[k] / "template.tpl").read_text(encoding="utf-8") for k in (TWIN, ORIGINAL)}
+    except OSError:
+        return problems
 
-        for name in theirs_by.keys() - mine_by.keys():
-            problems.append(f"{who}: falta o conjunto '{name}' do {t['original']}; {WHY}")
-        for name in mine_by.keys() - theirs_by.keys():
-            problems.append(f"{who}: o conjunto '{name}' não existe no {t['original']}; {WHY}")
-        for name in [s["name"] for s in theirs if s["name"] in mine_by]:
-            if mine_by[name] != theirs_by[name]:
-                problems.append(f"{who}: o conjunto '{name}' difere do {t['original']}; {WHY}")
-
-        try:
-            tpl = {k: (dirs[k] / "template.tpl").read_text(encoding="utf-8") for k in (who, t["original"])}
-        except OSError:
-            continue
-
-        problems += _template_problems(t, tpl[t["original"]], tpl[who])
-
-    return problems
+    return problems + _template_problems(tpl[ORIGINAL], tpl[TWIN])
