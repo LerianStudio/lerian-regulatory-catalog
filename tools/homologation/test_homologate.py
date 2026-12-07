@@ -290,8 +290,41 @@ class ApprovedOriginal(unittest.TestCase):
                     self.assertEqual(spec.get("original"), (remittance["parameter"], remittance["original"]))
                     self.assertEqual(tuple(spec.get("period") or ()), tuple(filing.get("period") or ()))
                 self.assertEqual(bool(spec.get("split")), bool(filing.get("splitBy")))
+                # `closed` is the period parameter's own `closed: true`: without it an
+                # open period would be generated and judged, and fail as a refusal.
+                period = (filing.get("period") or [None])[0]
+                declared = {p["name"]: p for p in contract.get("parameters") or []}
+                self.assertEqual(bool(spec.get("closed")), bool((declared.get(period) or {}).get("closed")))
         if missing:
             self.skipTest("este checkout não tem %s (HOMOLOGATION_CATALOG aponta outro)" % ", ".join(missing))
+
+
+class OpenPeriod(unittest.TestCase):
+    """A `closed` period still open is an expected refusal; the same entry is judged once it closes."""
+
+    BRASILIA = __import__("zoneinfo").ZoneInfo("America/Sao_Paulo")
+
+    def at(self, *moment):
+        import datetime
+        return datetime.datetime(*moment, tzinfo=self.BRASILIA)
+
+    def test_the_closing_of_a_semester_still_open_expects_has_not_closed(self):
+        doc = {"documentId": FECHAMENTO, "label": "x", "parameters": {"semestre": "2026-12", "indRetificacao": "1"}}
+        pending = homologate.open_period_refusal(FECHAMENTO, doc, self.at(2026, 12, 31, 23, 59))
+        self.assertEqual(pending["refused"], {"status": 400, "code": "RPT-0140", "detailContains": ["has not closed"]})
+        self.assertEqual(pending["parameters"], doc["parameters"])
+        self.assertNotIn("refused", doc, "the gabarito entry itself is left as written")
+        self.assertIsNone(homologate.open_period_refusal(FECHAMENTO, doc, self.at(2027, 1, 1, 0, 0)))
+
+    def test_the_opening_is_generated_before_its_semester_ends(self):
+        doc = {"documentId": ABERTURA, "label": "x", "parameters": {"semestre": "2026-12", "indRetificacao": "1"}}
+        self.assertIsNone(homologate.open_period_refusal(ABERTURA, doc, self.at(2026, 8, 1, 0, 0)))
+
+    def test_the_movement_of_the_current_month_expects_has_not_closed(self):
+        doc = {"documentId": "br.rfb.efinanceira-mov-op-fin", "label": "x",
+               "parameters": {"anoMesCaixa": "2026-12", "indRetificacao": "1"}}
+        self.assertIsNotNone(homologate.open_period_refusal(doc["documentId"], doc, self.at(2026, 12, 7, 12, 0)))
+        self.assertIsNone(homologate.open_period_refusal(doc["documentId"], doc, self.at(2027, 1, 1, 0, 0)))
 
 
 class EventRun(unittest.TestCase):
@@ -351,6 +384,17 @@ class EventRun(unittest.TestCase):
                                   dict(base, id="typed")]
         got = homologate.approved_event_filing(rep, EXCLUSIONS[0], "EF9J2K7A000114", {"nrReciboEvento": "1-01-001-2026-1"})
         self.assertEqual(got["id"], "typed")
+
+    def test_a_closing_of_an_open_semester_is_refused_and_never_generated(self):
+        doc = {"documentId": FECHAMENTO, "label": "aberto", "approve": True,
+               "parameters": {"semestre": "2999-12", "indRetificacao": "1"}, "elements": {}}
+        answer = (400, {"code": "RPT-0140", "detail": "parameter semestre names a period that has not closed"})
+        failures, lookup, request, approve, _ = self.run_entry(FECHAMENTO, doc, answer=answer)
+        self.assertEqual(failures, 0, self.stdout)
+        self.assertIn("recusa esperada", self.stdout)
+        lookup.assert_not_called()
+        request.assert_not_called()
+        approve.assert_not_called()
 
     def test_the_registration_original_still_judges_the_approved_one(self):
         doc = {"documentId": DOCUMENT, "label": "original", "approve": True,

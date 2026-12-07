@@ -970,9 +970,8 @@ def generation_entry(rep, lg, args, doc, institution, run):
     # The contract declares `closed: true`: a month that has not closed in Brasília
     # is refused today, and the same entry is generated and judged once it closes
     # (the month Midaz wrote a close or a hold in, {runMonth}).
-    period = [doc["parameters"].get(p) for p in h.EVENT_DOCUMENTS[document_id].get("period") or ()]
-    if period and period[0] and not h.period_closed(period[0]):
-        pending = dict(doc, refused={"status": 400, "code": "RPT-0140", "detailContains": ["has not closed"]})
+    pending = h.open_period_refusal(document_id, doc)
+    if pending:
         return h.expect_generation_refusal(rep, subscription, pending, name, path, body)
 
     # An approved original is judged in place in a later run (a second one would
@@ -1532,6 +1531,11 @@ def preview_entry(rep, lg, args, doc, institution, run):
     body = {"parameters": doc.get("parameters") or {}}
     if doc.get("refused"):
         return h.expect_generation_refusal(rep, subscription, doc, name, path, body)
+    # The preview resolves the request as the generation does: a `closed` period
+    # still open is refused the same way, and previewed once it closes.
+    pending = h.open_period_refusal(document_id, doc)
+    if pending:
+        return h.expect_generation_refusal(rep, subscription, pending, name, path, body)
     _, answer = rep.call("POST", path, body, ok=(200,))
     answer = answer or {}
     problems = derived_problems(answer.get("derivedParameters"), resolve_derived(doc.get("derivedParameters") or [], run))

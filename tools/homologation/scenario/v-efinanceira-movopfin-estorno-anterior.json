@@ -1,0 +1,99 @@
+{
+ "_about": "Cenário V — o estorno de um lançamento de mês anterior no evtMovOpFin (D12, aviso estorno-de-mes-anterior). Sintético. Uma organização só deste cenário. Vera, com titular, recebe em novembro de 2026 dois depósitos retrodatados (3.000,00 e 500,00); o de 500,00 é estornado pelo Midaz no dia da chamada (o estorno não se retrodata: fica no mês da execução, {runMonth}). Novembro, gerado hoje, já deixa o depósito estornado fora dos totais. O mês do estorno lê os originais estornados de mês anterior (originaisAnterioresLidas e a composição originaisAnteriores do mapeamento de referência): é a leitura que, na 1.0.0, somava no PostgreSQL uma marca de texto e derrubava a geração do mês.",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Estorno Anterior (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Estorno Anterior",
+  "legalDocument": "61547310000115",
+  "address": {
+   "line1": "Rua da Bahia 1200",
+   "zipCode": "30160011",
+   "city": "Belo Horizonte",
+   "state": "MG",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Estorno Anterior",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "vera",
+   "type": "NATURAL_PERSON",
+   "document": "72130101070",
+   "name": "Vera Estorno Anterior",
+   "birthDate": "1988-03-14",
+   "address": {
+    "line1": "Av. Afonso Pena 500",
+    "zipCode": "30130001",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@v-vera",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Vera — conta",
+   "holder": "vera",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "V1",
+   "date": "2026-11-10T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Vera: depósito de novembro",
+   "debit": "@caixa",
+   "credit": "@v-vera"
+  },
+  {
+   "key": "V2",
+   "date": "2026-11-12T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Vera: depósito de novembro, estornado depois",
+   "debit": "@caixa",
+   "credit": "@v-vera"
+  },
+  {
+   "key": "V3",
+   "kind": "revert",
+   "of": "V2",
+   "description": "Estorno do V2, no dia da chamada (mês da execução)"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61547310000115",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ }
+}

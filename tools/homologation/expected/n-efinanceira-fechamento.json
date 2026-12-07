@@ -1,5 +1,5 @@
 {
-  "_about": "Gabarito ESCRITO À MÃO a partir de scenario/n-efinanceira-fechamento.json e do XSD evtFechamentoeFinanceira-v1_5_0. Caminho debaixo de evtFechamentoeFinanceira, sem o namespace; texto, null para ausente; o id pela forma e maior que os anteriores da execução. As datas: semestre 2026-06 = 2026-01-01 a 2026-06-30, 2026-12 = 2026-07-01 a 2026-12-31, salvo dtInicio/dtFim informados. sitEspecial sai sempre (0 quando não informado). Os indicadores são DERIVADOS no Fechamento 1.1.0 (fromFilings), e o valor informado prevalece: FechamentoMovOpFin das movimentações (evtMovOpFin) que o Reporter entregou para a declarante no semestre (nenhuma nesta organização: 0); ContasAReportarCRS e ContasAReportarFATCA do cadastro do declarante mais novo que o Reporter entregou, o do cenário J (aprovado, sem resultado importado: base approved), com inDeclaranteCRS 1 e inDeclaranteFATCA 1, que derivam 0 e 0. Por isso toda entrada gerada sob a 1.1.0 traz os dois em 0, informados ou não: o 0 derivado não se tira na geração (knownGap contas-crs-enviadas). O N depende do J (roda depois dele, na mesma organização). nadaADeclarar, FechamentoPP, EntPatDecExterior e FechamentoMovOpFinAnual nunca (o nadaADeclarar não é parâmetro do contrato: knownGap nada-a-declarar-fora). A ordem importa: o original de 2026-06 é julgado e SÓ ENTÃO aprovado; depois dele, outro original de 2026-06 é recusado (RPT-0197), e a outra entrada gerada de 2026-06 é retificação. As de 2026-12 ficam em rascunho (nenhuma é aprovada), então se geram de novo a cada execução. As recusas de parâmetro são de 2026-12, onde não há original aprovado: só a regra do parâmetro responde.",
+  "_about": "Gabarito ESCRITO À MÃO a partir de scenario/n-efinanceira-fechamento.json e do XSD evtFechamentoeFinanceira-v1_5_0. Caminho debaixo de evtFechamentoeFinanceira, sem o namespace; texto, null para ausente; o id pela forma e maior que os anteriores da execução. As datas: semestre 2026-06 = 2026-01-01 a 2026-06-30, 2026-12 = 2026-07-01 a 2026-12-31, salvo dtInicio/dtFim informados. sitEspecial sai sempre (0 quando não informado). Os indicadores são DERIVADOS no Fechamento 1.1.0 (fromFilings), e o valor informado prevalece: FechamentoMovOpFin das movimentações (evtMovOpFin) que o Reporter entregou para a declarante no semestre (nenhuma nesta organização: 0); ContasAReportarCRS e ContasAReportarFATCA do cadastro do declarante mais novo que o Reporter entregou, o do cenário J (aprovado, sem resultado importado: base approved), com inDeclaranteCRS 1 e inDeclaranteFATCA 1, que derivam 0 e 0. Por isso toda entrada gerada sob a 1.1.0 traz os dois em 0, informados ou não: o 0 derivado não se tira na geração (knownGap contas-crs-enviadas). O N depende do J (roda depois dele, na mesma organização). nadaADeclarar, FechamentoPP, EntPatDecExterior e FechamentoMovOpFinAnual nunca (o nadaADeclarar não é parâmetro do contrato: knownGap nada-a-declarar-fora). A ordem importa: o original de 2026-06 é julgado e SÓ ENTÃO aprovado; depois dele, outro original de 2026-06 é recusado (RPT-0197), e a outra entrada gerada de 2026-06 é retificação. As de 2026-12 ficam em rascunho (nenhuma é aprovada), então se geram de novo a cada execução. As recusas de parâmetro são de 2026-12, onde não há original aprovado: só a regra do parâmetro responde; a de datas (within) é de 2025-12, porque um semestre em curso é recusado antes, por não ter fechado. O SEMESTRE ENCERRADO (Fechamento 1.2.0, semestre `closed`): toda entrada de 2026-12 que não traz `refused` espera, até 31/12/2026, a recusa 400 RPT-0140 `has not closed` (a ferramenta decide pela data de hoje em Brasília) e, a partir de 01/01/2027, é gerada e julgada contra os elementos daqui, sem mudar o gabarito; `semestre-em-curso` prova a recusa num semestre sempre à frente.",
   "documents": [
     {
       "documentId": "br.rfb.efinanceira-fechamento",
@@ -170,11 +170,11 @@
     {
       "documentId": "br.rfb.efinanceira-fechamento",
       "label": "fim-depois-do-semestre",
-      "parameters": {"semestre": "2026-12", "indRetificacao": "1", "fechamentoMovOpFin": "0",
-                     "dtFim": "2027-01-01", "sitEspecial": "1"},
+      "parameters": {"semestre": "2025-12", "indRetificacao": "1", "fechamentoMovOpFin": "0",
+                     "dtFim": "2026-01-01", "sitEspecial": "1"},
       "refused": {"status": 400, "code": "RPT-0140",
-                  "detailContains": ["dtFim", "outside semestre 2026-12 (2026-07-01 to 2026-12-31)"]},
-      "_note": "O primeiro dia de 2027 como data de encerramento do segundo semestre de 2026: recusado na hora (within), com o parâmetro e as datas do semestre na recusa."
+                  "detailContains": ["dtFim", "outside semestre 2025-12 (2025-07-01 to 2025-12-31)"]},
+      "_note": "O primeiro dia de 2026 como data de encerramento do segundo semestre de 2025: recusado na hora (within), com o parâmetro e as datas do semestre na recusa. Num semestre já encerrado, porque o de um semestre em curso é recusado antes, por não ter fechado (1.2.0); 2025-12 não tem original nesta organização."
     },
     {
       "documentId": "br.rfb.efinanceira-fechamento",
@@ -183,6 +183,13 @@
                      "fechamentoMovOpFin": "0"},
       "refused": {"status": 400, "code": "RPT-0140", "detailContains": ["indRetificacao"]},
       "_note": "A regra MS1119 cita o 3 (retificação a pedido), o XSD do fechamento não: vale o XSD, e o domínio do parâmetro é 1 ou 2."
+    },
+    {
+      "documentId": "br.rfb.efinanceira-fechamento",
+      "label": "semestre-em-curso",
+      "parameters": {"semestre": "2099-12", "indRetificacao": "1", "fechamentoMovOpFin": "0"},
+      "refused": {"status": 400, "code": "RPT-0140", "detailContains": ["semestre", "has not closed", "2100-01-01 00:00"]},
+      "_note": "Um semestre que não terminou não fecha (1.2.0, semestre `closed`): recusado na hora, com o dia em que o semestre fecha (o primeiro dia do mês seguinte ao último dele). Um semestre sempre à frente, para a recusa valer em qualquer data; as entradas de 2026-12 acima provam o mesmo sobre o semestre da execução enquanto ele não termina."
     }
   ]
 }

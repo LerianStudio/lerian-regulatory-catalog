@@ -1147,13 +1147,16 @@ EVENT_DOCUMENTS = {
         "original": ("indRetificacao", "1"),
         "period": ("semestre",),
     },
-    # O fechamento, como a abertura: um original por semestre.
+    # O fechamento, como a abertura: um original por semestre. Diferente dela, só de
+    # um semestre encerrado (`closed`, o do parâmetro do período no contrato): a
+    # entrada de um semestre que ainda não terminou espera a recusa `has not closed`.
     "br.rfb.efinanceira-fechamento": {
         "schema": "schema/evtFechamentoeFinanceira-v1_5_0.xsd",
         "namespace": "http://www.eFinanceira.gov.br/schemas/evtFechamentoeFinanceira/v1_5_0",
         "event": "evtFechamentoeFinanceira",
         "original": ("indRetificacao", "1"),
         "period": ("semestre",),
+        "closed": True,
     },
     # As exclusões não declaram filing.remittance: sem `original`, nenhuma entrada
     # é tratada como original (nem procurada aprovada, nem julgada antes de outra).
@@ -1176,9 +1179,24 @@ EVENT_DOCUMENTS = {
         "event": "evtMovOpFin",
         "original": ("indRetificacao", "1"),
         "period": ("anoMesCaixa",),
+        "closed": True,
         "split": True,
     },
 }
+
+
+def open_period_refusal(document_id, doc, now=None):
+    """The refusal an entry expects today when its document's period is `closed`
+    and has not ended in Brasília, or None when it is generated and judged.
+
+    The period is the first parameter of the document's `period` (the contract's
+    filing.period); `closed` mirrors that parameter's `closed: true`.
+    """
+    spec = EVENT_DOCUMENTS[document_id]
+    period = [(doc.get("parameters") or {}).get(p) for p in spec.get("period") or ()]
+    if not spec.get("closed") or not period or not period[0] or period_closed(period[0], now):
+        return None
+    return dict(doc, refused={"status": 400, "code": "RPT-0140", "detailContains": ["has not closed"]})
 
 
 def is_event_original(document_id, parameters):
@@ -1833,6 +1851,12 @@ def run_event(rep, lg, args, doc, institution, run):
 
     if doc.get("refused"):
         return expect_generation_refusal(rep, subscription, doc, name)
+
+    # Um período `closed` que ainda não terminou em Brasília é recusado hoje, e a
+    # mesma entrada é gerada e julgada quando ele fecha, sem mudar o gabarito.
+    pending = open_period_refusal(document_id, doc)
+    if pending:
+        return expect_generation_refusal(rep, subscription, pending, name)
 
     started = datetime.datetime.now(datetime.timezone.utc)
     # UM ORIGINAL POR DECLARANTE: aprovado, não se gera outro (RPT-0197). Numa
