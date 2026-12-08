@@ -11,8 +11,9 @@
 # 0310, 0311, 0316, 0317). Ficam fora Agreg, Sicor, ConIpocs, ContInstFinRes4966,
 # Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
-# DE ONDE VÊM AS LINHAS: Op, Venc e Gar são as três visões *_current que o Lender publica
-# (docs/contracts/lender-reporting-dataset.md do Lender). O Lender nunca publica CPF,
+# DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
+# (a quarta, scr_connected_counterparty_current, é o vínculo do titular a um conglomerado;
+# docs/contracts/lender-reporting-dataset.md do Lender). O Lender nunca publica CPF,
 # CNPJ ou nome: o documento do cliente e o do garantidor chegam do CRM do Midaz pelo
 # junte de consultas do binding. Os nomes dos campos-chave (holder_id, contract_id,
 # guarantee_source, guarantee_id) são os das colunas das visões, porque é por coluna que
@@ -31,7 +32,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.2.0
+  version: 1.4.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -183,6 +184,7 @@ datasets:
       - name: CongEcon
         type: string
         required: false
+        pattern: '^([^\r\n|0]|[^\r\n|]{2,40})$'   # tipoCodConglomerado (schema/scr3040.202607.xsd:579-586) sem "0" (schema/SCR3040_Criticas.xls)
         description: Código interno do conglomerado econômico; ausente diz que o cliente não pertence a nenhum (L Doc3040 l.27).
 
   # ─── Op: uma por operação do cliente (I p.17-72; L Doc3040 l.39-65) ──────────────────────
@@ -529,7 +531,7 @@ knownGaps:
   # ── Campos sem fonte viva, marcados como pendência no binding ──
   - id: cli-sem-fonte
     description: >-
-      Cli.Autorzc, Cli.TpCtrl, Cli.FatAnual, Cli.PorteCli e Cli.CongEcon não têm fonte viva (fontes planejadas no catálogo do Lender).
+      Cli.Autorzc, Cli.TpCtrl, Cli.FatAnual e Cli.PorteCli não têm fonte viva (fontes planejadas no catálogo do Lender).
       PorteCli é derivado pelo Reporter na data-base, que ainda não o executa.
   - id: gar-sem-valor-original
     description: >-
