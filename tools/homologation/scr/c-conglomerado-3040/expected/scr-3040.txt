@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Doc3040 DtBase="2026-11" CNPJ="11222333" Remessa="1" Parte="1" TpArq="F" NomeResp="" EmailResp="" TelResp="" TotalCli="3" MetodApPE="" MetodDifTJE="">
+  <Cli Cd="11444777" Tp="2" Autorzc="" PorteCli="" IniRelactCli="2026-02-10" FatAnual="" CongEcon="GRUPO-A">
+    <Op DetCli="11444777000161" IPOC="112223330216211444777CCB-0001" Contrt="CCB-0001" Mod="0216" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="26.8241795" DtContr="2026-03-02" VlrContr="6000000.00" NatuOp="01" DtVencOp="2028-03-02" ProvConsttd="30000.00" QtdParcelas="24">
+    </Op>
+  </Cli>
+  <Cli Cd="34028316" Tp="2" Autorzc="" PorteCli="" IniRelactCli="2026-03-05" FatAnual="" CongEcon="GRUPO-A">
+    <Op DetCli="34028316000103" IPOC="112223330215234028316CCB-0002" Contrt="CCB-0002" Mod="0215" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="23.8720532" DtContr="2026-04-15" VlrContr="250000.00" NatuOp="01" DtVencOp="2027-04-15" ProvConsttd="1250.00" QtdParcelas="12">
+    </Op>
+  </Cli>
+  <Cli Cd="11144477735" Tp="1" Autorzc="" PorteCli="" IniRelactCli="2026-04-20" FatAnual="">
+    <Op IPOC="112223330203111144477735CCB-0004" Contrt="CCB-0004" Mod="0203" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="42.5760887" DtContr="2026-05-04" VlrContr="15000.00" NatuOp="01" DtVencOp="2027-03-04" ProvConsttd="75.00" QtdParcelas="10">
+    </Op>
+  </Cli>
+</Doc3040>
