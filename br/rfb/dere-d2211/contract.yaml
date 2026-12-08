@@ -12,8 +12,9 @@
 # alíquotas) está em manual.md.
 #
 # SÓ O ORIGINAL (finEvt 11). Devolução (31) e cancelamento (41) pedem a chave e a sequência do original já
-# enviado, que o Reporter ainda não guarda; ficam em knownGaps. Por isso o contrato não declara `remittance`:
-# uma segunda original do mesmo subperíodo e adquirente é recusada (RPT-0197), que é o que a Receita faz.
+# enviado, que o Reporter ainda não guarda; ficam em knownGaps. Por isso o contrato não declara `remittance`, e o Reporter NÃO
+# recusa a regeração de um subperíodo já enviado: gerar de novo declara de novo todos os recebimentos dele
+# (knownGaps serie-0001).
 #
 # O ARQUIVO SAI SEM ASSINATURA. O XSD exige `ds:Signature`; cada evento é assinado individualmente pelo
 # cliente (e-CNPJ da matriz, e-CPF do representante legal ou procurador eletrônico), em lote de até 50
@@ -115,21 +116,20 @@ datasets:
       Um adquirente e um código de base de cálculo com recebimento no subperíodo. É o conjunto do evento:
       cada linha vira um arquivo.
     grain: [holder_id, cod_bc]
-    nonEmpty: true
     consolidation:
       key: [holder_id, cod_bc]
       whenKeyRepeats: combine
       columns: {eventId: first, document: first, tp_insc_adq: first}
     fields:
-      # O id do evento (LEI campo 3, MS1050): DeRE22111 + raiz do CNPJ em 14 posições + AAAAMMDDHHMMSS de
-      # Brasília + sequência de 5 dígitos. O motor o gera a cada geração, o guarda no relatório sob índice
-      # único e o congela com o rascunho. Nenhum binding o mapeia.
+      # O fim do id do evento (LEI campo 3, MS1050): AAAAMMDDHHMMSS no fuso do documento + sequência de 5
+      # dígitos. O template escreve o começo, DeRE22111 e a raiz do CNPJ em 14 posições. O motor o gera a cada
+      # geração, o guarda no relatório sob índice único e o congela com o rascunho. Nenhum binding o mapeia.
       - name: eventId
         type: string
-        length: 42
+        length: 19
         required: true
-        generate: dereEventId
-        description: Id do evento (atributo id de evtOperFinanc).
+        generate: instantSequence
+        description: Instante da geração e sequência, as 19 últimas posições do id do evento (atributo id de evtOperFinanc).
       - name: holder_id
         type: string
         required: true
@@ -224,11 +224,21 @@ knownGaps:
       cancelamento vai no bloco do estorno (MOD II 4.2.3.2). O Reporter não guarda hoje a chave e a sequência
       de cada recebimento no arquivo enviado. Um recebimento estornado depois do envio não tem como sair daqui.
       Responde: a Lerian.
+  - id: estorno-antes-do-envio
+    description: >-
+      O binding descarta a linha de estorno (`reverses_receipt_id`), mas não o recebimento original estornado
+      antes da geração: ele sai no arquivo, com base e crédito sobre um dinheiro devolvido. Cabe ao Lender
+      publicar a linha corrente sem o recebimento estornado, ou à Lerian definir se o estorno é abatido antes
+      do envio ou declarado como devolução (finEvt 31). Responde: a Lerian.
   - id: serie-0001
     description: >-
       A série da chave (GGGG) é sempre 0001: um evento é um adquirente, um código de base e as datas reais do
-      primeiro e do último recebimento do subperíodo. Um recebimento tardio no mesmo subperíodo seria outro
-      grupo com a série seguinte, e o Reporter recusa a segunda original (RPT-0197). Responde: a Lerian.
+      primeiro e do último recebimento do subperíodo. O Reporter NÃO recusa gerar de novo um subperíodo já
+      enviado (o contrato não declara `remittance`, RPT-0197 não dispara). Um recebimento tardio que muda D1
+      ou D2 produz outra chave de agrupamento com série 0001, que a Receita aceita: regerar declara os dias já
+      enviados outra vez e dobra a base de crédito. Até o F6, um recebimento tardio num subperíodo já enviado
+      não é suportado, e o cliente não transmite arquivos regerados de adquirentes já enviados.
+      Responde: a Lerian.
   - id: mais-de-999-recebimentos
     description: >-
       O XSD admite 999 detOper por evento. Um adquirente com mais recebimentos num subperíodo recusa o arquivo

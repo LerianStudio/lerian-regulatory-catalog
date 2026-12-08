@@ -4,7 +4,7 @@ Evento D-2211 da Declaração de Regimes Específicos (DeRE), leiaute v1.4.0 (At
 XSD `evtOperFinanc-v1_0_0`. Obrigatório a partir de **01/01/2027** (Ato Conjunto RFB/CGIBS 7/2026, art. 1º,
 XVII, d). O leiaute ainda é **preliminar**.
 
-**Versão mínima do Reporter:** a que traz o filtro `dere_dv` e o gerador `dereEventId`. Um Reporter anterior
+**Versão mínima do Reporter:** a que traz o filtro `mod11_alnum` e o gerador `instantSequence`. Um Reporter anterior
 recusa este contrato ao assinar o documento.
 
 ## O que é
@@ -52,8 +52,11 @@ prorrogação** quando o último dia cai em sábado, domingo ou feriado:
 
 A geração pede `perApur` (AAAA-MM) e `subPer` (1 a 5). O Reporter não calcula os blocos: o Lender escreve o
 `sub_per` de cada recebimento, e o binding filtra por ele. Cada par `perApur` e `subPer` é uma entrega, e
-cada adquirente com código de base é um arquivo dela. Uma segunda original do mesmo adquirente e código no
-mesmo subperíodo é recusada (`409 RPT-0197`), como a Receita recusa.
+cada adquirente com código de base é um arquivo dela. **Cada subperíodo é gerado e
+enviado uma vez.** O Reporter não recusa gerar de novo um subperíodo já enviado: um arquivo regerado leva
+novo `id` e, se mudou o primeiro ou o último dia de recebimento do adquirente, outra chave de agrupamento
+que a Receita aceita, e declara os dias já enviados outra vez. **Não transmita arquivos regerados de
+adquirentes já enviados.**
 
 ## A linha do dataset que o documento lê
 
@@ -78,7 +81,7 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 | `v_bc_apur` | sim | A base apurada: (`gross` menos `selic_amount`, no mínimo zero, menos ISS e PIS/Cofins) dividido por 1 mais as alíquotas, meio para o par (etapas 3 e 4). |
 | `p_ibs_mun`, `p_ibs_uf`, `p_cbs` | sim | As alíquotas em percentual, seis casas. Em 2027 e 2028: 0,05, 0,05 e 10,75 (8,75 de CBS nos serviços com ISS). |
 | `v_ibs_mun`, `v_ibs_uf`, `v_cbs` | sim | Os tributos, `v_bc_apur` vezes alíquota por 100, duas casas, meio para o par. |
-| `reverses_receipt_id` | filtro | O recebimento que esta linha estorna. O documento só lê as linhas **sem** estorno. |
+| `reverses_receipt_id` | filtro | O recebimento que esta linha estorna. O documento só lê as linhas **sem** estorno. O recebimento original estornado antes da geração sai no arquivo: ver "O que este documento não faz". |
 | `version`, `dataset_digest` | versão | A versão da competência e o resumo dela. |
 
 O **Lender calcula** a base, os tributos e a Selic; o Reporter **monta o arquivo** e não os recalcula nem os
@@ -89,8 +92,9 @@ leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.
 
 - **Um evento por adquirente e código de base.** O conjunto `adquirente` é o do `splitBy`; o `detOper` é um
   recebimento, na ordem de `dh_oper`, com `seq` de 001.
-- **`id` do evento** (`DeRE22111` e o resto, 42 posições): gerado pelo Reporter a cada geração, com a raiz do
-  CNPJ da instituição, a hora de Brasília e uma sequência de cinco dígitos. É novo a cada geração.
+- **`id` do evento** (42 posições): `DeRE22111`, a raiz do CNPJ da instituição em 14 posições (o template) e
+  as 19 posições que o Reporter gera a cada geração, a hora de Brasília e uma sequência de cinco dígitos. É
+  novo a cada geração.
 - **`chAgrup`** (50 posições): raiz do declarante, `BR`, tipo de inscrição (1 CNPJ, 2 CPF), a inscrição em 20
   posições com zeros à esquerda, `codBC`, `AAAAMM`, **D1 e D2** (o dia do primeiro e o do último recebimento do
   arquivo, não os limites do bloco), a série `0001` e o dígito verificador módulo 11 alfanumérico (MOD Tabela 13).
@@ -101,8 +105,11 @@ leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.
 
 - **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
   enviado, que o Reporter ainda não guarda. Um recebimento estornado depois do envio não sai daqui.
-- **Um recebimento tardio** de um subperíodo já gerado cairia em outro grupo da mesma chave (série seguinte); o
-  Reporter recusa a segunda original.
+- **Recebimento estornado antes do envio.** O binding descarta a linha de estorno, não o recebimento original:
+  ele sai no arquivo, com base e crédito sobre um dinheiro devolvido. Abater o estorno ou declarar a devolução
+  (31) é definição tributária pendente; até lá, o Lender não deve publicar o recebimento estornado.
+- **Um recebimento tardio** de um subperíodo já enviado não é suportado: regerar o subperíodo declara os dias
+  já enviados outra vez (acima), e o Reporter não recusa.
 - **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding
   recusa o titular do CRM que não seja pessoa física ou jurídica.
 - **cMun** (município do adquirente) é cadastral e opcional; não sai.

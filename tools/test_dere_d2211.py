@@ -4,16 +4,16 @@
 # that can be found in the LICENSE file.
 """O evento D-2211 da DeRE (br/rfb/dere-d2211): o arquivo contra o XSD e contra as regras de cálculo.
 
-Cada `testdata/*.xml` é a saída do renderer do Reporter (pongo2, com o filtro dere_dv e o gerador de
-id do evento) para o template e para as linhas de `testdata/*.rows.json`, que são as linhas do
-dataset do Lender como o motor as entrega ao template. Os quatro primeiros são os exemplos do Manual
+Cada `testdata/*.xml` é a saída do renderer do Reporter (pongo2, com o filtro mod11_alnum) para o template e para as
+linhas de `testdata/*.rows.json`, que são as linhas do dataset do Lender como o motor as entrega ao template. Os quatro primeiros são os exemplos do Manual
 do Usuário v1.4.0 (item 2.4.3): 108,25 / 11,64, 115,92 / 12,46, 721,70 / 77,58 e 1.578,71 / 169,71.
 
 Estes testes não renderizam: conferem o arquivo, e que o template não mudou desde que ele foi gerado
 (`testdata/template.sha256`). Mudou o template: gere de novo os XML e grave o sha256 novo.
 
 O XSD oficial exige ds:Signature, que o Reporter não escreve (schema/README.md); o arquivo é validado
-contra uma cópia do XSD sem a assinatura. Sem xmllint no PATH, a validação contra o XSD é pulada.
+contra uma cópia do XSD sem a assinatura. Sem xmllint no PATH a validação é pulada, salvo na CI (variável
+CI), onde a falta do xmllint reprova o teste.
 
     python3 tools/test_dere_d2211.py
 """
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -101,7 +102,7 @@ class Arquivos(unittest.TestCase):
             "o template mudou: gere de novo os XML de testdata e grave o sha256 novo em template.sha256",
         )
 
-    @unittest.skipUnless(shutil.which("xmllint"), "sem xmllint no PATH")
+    @unittest.skipUnless(shutil.which("xmllint") or os.environ.get("CI"), "sem xmllint no PATH")
     def test_o_xsd_oficial_aceita_o_arquivo_sem_a_assinatura(self) -> None:
         schema = homologate.relaxed_schema(str(DOC / "schema" / "evtOperFinanc-v1_0_0.xsd"))
         for rows in self.fixtures:
@@ -120,8 +121,9 @@ class Arquivos(unittest.TestCase):
         adq = fx["rows"]["adquirente"][0]
         root = fx["institution_cnpj"][:8]
 
-        # id (MS1050): DeRE + 2211 + 1 + raiz em 14 posições + AAAAMMDDHHMMSS + sequência.
+        # id (MS1050): DeRE + 2211 + 1 + raiz em 14 posições (o template) + AAAAMMDDHHMMSS + sequência (o gerador).
         self.assertRegex(event.get("id"), rf"^DeRE22111{'0' * 6}{root}[0-9]{{14}}[0-9]{{5}}$")
+        self.assertEqual(42, len(event.get("id")))
         self.assertEqual("11", text("d:ideEvento/d:finEvt"))
         self.assertEqual(root, text("d:ideContrib/d:nrInsc"))
         self.assertEqual(fx["params"]["perApur"], text("d:idePeriodo/d:perApur"))

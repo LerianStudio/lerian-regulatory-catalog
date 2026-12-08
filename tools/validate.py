@@ -2797,8 +2797,8 @@ NORMALIZATIONS = {"digits", "alphanumeric"}
 CHECK_DIGITS = {"cnpj"}
 # Cada gerador e as posições que o campo declara. O número ordenado (59 bits) tem 18 dígitos no
 # maior valor, e o preenchimento é escrito a cada geração, então nenhum arquivo precisa de mais de 64.
-# O id de evento da DeRE tem as 42 posições do leiaute (MS1050).
-GENERATORS = {"timeOrderedId": (18, 64), "dereEventId": (42, 42)}
+# O instante e a sequência têm as 19 posições que o gerador escreve.
+GENERATORS = {"timeOrderedId": (18, 64), "instantSequence": (19, 19)}
 # O identificador da instituição que o motor confere contra a declarante.
 MAX_SCALE = 34
 MONTHS_OF_YEAR = {f"{m:02d}" for m in range(1, 13)}

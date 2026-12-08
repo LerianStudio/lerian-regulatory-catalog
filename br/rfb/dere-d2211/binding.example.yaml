@@ -68,6 +68,8 @@ queries:
         operator: eq
         values: [{parameter: subPer}]
       # Só o original: o estorno de um recebimento (reverses_receipt_id) é correção, fora deste documento.
+      # O recebimento original estornado antes da geração continua na visão e sai no arquivo: a visão corrente
+      # não deve publicá-lo (knownGaps estorno-antes-do-envio).
       - field: reverses_receipt_id
         operator: isNull
     aggregate:

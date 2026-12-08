@@ -3922,10 +3922,10 @@ class ValidatorSuite(unittest.TestCase):
     def test_a_generated_field_lives_on_the_split_set(self) -> None:
         """O motor aceita o campo gerado no conjunto de `splitBy` (um valor por arquivo entregue).
 
-        `dereEventId` tem as 42 posições do leiaute e nenhuma outra; `timeOrderedId` vai de 18 a 64.
+        `instantSequence` tem as 19 posições do gerador e nenhuma outra; `timeOrderedId` vai de 18 a 64.
         """
         for generate, length, accepted in (
-            ("timeOrderedId", 18, True), ("dereEventId", 42, True), ("dereEventId", 18, False),
+            ("timeOrderedId", 18, True), ("instantSequence", 19, True), ("instantSequence", 18, False),
         ):
             with self.subTest(generate=generate, length=length):
                 data = fixtures.bundle()
@@ -3940,7 +3940,7 @@ class ValidatorSuite(unittest.TestCase):
                     self.assertEqual(code, 0, f"{generate} de {length} posições deveria validar:\n{out}")
                 else:
                     self.assertNotEqual(code, 0)
-                    self.assertIn("exige length de 42 a 42", out)
+                    self.assertIn("exige length de 19 a 19", out)
 
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""
