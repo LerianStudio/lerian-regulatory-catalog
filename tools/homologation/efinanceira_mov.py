@@ -22,7 +22,8 @@ Holds, annotations (NOTED), blocks and plain transfers are posted by
 `homologate.Ledger.post_one`, dated as before (a hold at the call). Everything created is recorded in
 the scenario's state, so a second `setup` creates nothing. The day of each entry
 Midaz writes at the call (hold, commit, cancel, revert, fee, collect, close) is recorded
-as `runDate`: an expected file names it `{runDay}` / `{runMonth}`.
+as `runDate`: an expected file names it `{runDay}` / `{runMonth}`, and `{runMonthCompact}`
+(AAAAMM) where the event file writes the month, as in mesCaixa/anoMesCaixa.
 """
 
 import base64
@@ -551,7 +552,10 @@ def verify(lg):
 def run_dates(state):
     """The tokens an expected file uses for the day Midaz wrote the undated entries."""
     day = state.get("runDate")
-    return {"{runDay}": day, "{runMonth}": day[:7]} if day else {}
+    if not day:
+        return {}
+    # The parameter is AAAA-MM; the event file writes the month AAAAMM.
+    return {"{runDay}": day, "{runMonth}": day[:7], "{runMonthCompact}": day[:4] + day[5:7]}
 
 
 # ===========================================================================

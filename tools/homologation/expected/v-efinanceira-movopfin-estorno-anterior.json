@@ -1,5 +1,5 @@
 {
- "_about": "Gabarito ESCRITO À MÃO a partir de scenario/v-efinanceira-movopfin-estorno-anterior.json, das regras do estorno (D12: o estorno e o lançamento que ele estornou ficam fora dos totais e do limite, em qualquer mês em que estejam; o aviso estorno-de-mes-anterior quando o original é de um mês anterior) e do XSD evtMovOpFin-v1_5_0. Novembro de 2026 é gerado e julgado hoje; o mês do estorno ({runMonth}, o dia em que o setup chamou o estorno no Midaz) é uma recusa esperada até fechar e, do primeiro dia do mês seguinte em diante, é gerado e julgado com isto. O mês do estorno é o que prova a leitura dos originais estornados (originaisAnterioresLidas e a composição originaisAnteriores): na 1.0.0 do mapeamento de referência, a soma da marca rodava no PostgreSQL sobre um CASE de constantes, que ele tipa como texto, e a geração do mês terminava em erro. Escrito para o setup de 07/12/2026 ({runMonth} = 2026-12, um dezembro: a conta vai com o saldo do fim do mês, e o arquivo escreve o mês 202612, AAAAMM; o {runMonth} da ferramenta é AAAA-MM, o do parâmetro). Sem a abertura de 2026-12 nesta organização: os dois meses avisam sem-abertura.",
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/v-efinanceira-movopfin-estorno-anterior.json, das regras do estorno (D12: o estorno e o lançamento que ele estornou ficam fora dos totais e do limite, em qualquer mês em que estejam; o aviso estorno-de-mes-anterior quando o original é de um mês anterior) e do XSD evtMovOpFin-v1_5_0. Novembro de 2026 é gerado e julgado hoje; o mês do estorno ({runMonth}, o dia em que o setup chamou o estorno no Midaz) é uma recusa esperada até fechar e, do primeiro dia do mês seguinte em diante, é gerado e julgado com isto. O mês do estorno é o que prova a leitura dos originais estornados (originaisAnterioresLidas e a composição originaisAnteriores): na 1.0.0 do mapeamento de referência, a soma da marca rodava no PostgreSQL sobre um CASE de constantes, que ele tipa como texto, e a geração do mês terminava em erro. Escrito para o setup de 07/12/2026 ({runMonth} = 2026-12, um dezembro: a conta vai com o saldo do fim do mês; o arquivo escreve o mês AAAAMM, {runMonthCompact}). Sem a abertura de 2026-12 nesta organização: os dois meses avisam sem-abertura.",
  "documents": [
   {
    "documentId": "br.rfb.efinanceira-mov-op-fin",
@@ -143,7 +143,7 @@
       "ideDeclarado/Endereco/tpEndereco": null,
       "ideDeclarado/Endereco/EnderecoLivre": "Av. Afonso Pena 500/30130001/Belo Horizonte/MG",
       "ideDeclarado/Endereco/Pais": "BR",
-      "mesCaixa/anoMesCaixa": "202612",
+      "mesCaixa/anoMesCaixa": "{runMonthCompact}",
       "mesCaixa/movOpFin/Cambio": null,
       "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
        "BR"

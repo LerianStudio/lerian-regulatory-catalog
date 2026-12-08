@@ -219,7 +219,9 @@ não retrodata traz data. As chaves, além das de um cenário comum:
 O que o Midaz não retrodata é gravado no dia em que o `setup` roda. Esse dia (no
 horário de Brasília) fica no estado como `runDate`, em cada lançamento e encerramento
 e no cenário, e o gabarito o escreve `{runDay}` (`AAAA-MM-DD`) e `{runMonth}`
-(`AAAA-MM`), como o `{crossDay}` do cenário G.
+(`AAAA-MM`, o do parâmetro `anoMesCaixa`), como o `{crossDay}` do cenário G; onde o
+arquivo escreve o mês (`mesCaixa/anoMesCaixa`, `AAAAMM`), o gabarito escreve
+`{runMonthCompact}`.
 
 Idempotente como o resto: titular, conta, pacote, lançamento e encerramento ficam no
 estado, e o segundo `setup` não cria nada (titulares e pacotes também são achados
@@ -428,7 +430,7 @@ resultado ou prévia), um filho só é nomeado de uma geração dividida e entre
   `has not closed`, e do primeiro dia do mês seguinte em diante é gerada e julgada como
   qualquer outra, sem mudar o gabarito. É assim que o mês da execução (`{runMonth}`), onde o
   Midaz grava encerramentos, retenções e tarifas, entra num gabarito: os `parameters` e os
-  `elements` de uma entrada aceitam `{runDay}` e `{runMonth}`, trocados pelo dia que o `setup`
+  `elements` de uma entrada aceitam `{runDay}`, `{runMonth}` e `{runMonthCompact}`, trocados pelo dia que o `setup`
   registrou (sem ele, a execução para antes de pedir qualquer coisa).
 - **A instituição de um cenário com `holders`** leva no escopo, além do de todo cenário, o
   CRM (`plugin_crm`: `holders` e `aliases` com `organization_id`), as contas e os ledgers

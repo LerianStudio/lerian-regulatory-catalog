@@ -574,7 +574,7 @@
       "ideDeclarado/Endereco/tpEndereco": null,
       "ideDeclarado/Endereco/EnderecoLivre": "Av. Norte-Sul 200, sala 3/13025320/Campinas/SP",
       "ideDeclarado/Endereco/Pais": "BR",
-      "mesCaixa/anoMesCaixa": "{runMonth}",
+      "mesCaixa/anoMesCaixa": "{runMonthCompact}",
       "mesCaixa/movOpFin/Cambio": null,
       "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
        "BR"
@@ -648,7 +648,7 @@
       "ideDeclarado/Endereco/tpEndereco": null,
       "ideDeclarado/Endereco/EnderecoLivre": "Rua Dr. Quirino 500/13015081/Campinas/SP",
       "ideDeclarado/Endereco/Pais": "BR",
-      "mesCaixa/anoMesCaixa": "{runMonth}",
+      "mesCaixa/anoMesCaixa": "{runMonthCompact}",
       "mesCaixa/movOpFin/Cambio": null,
       "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
        "BR"

@@ -1739,6 +1739,21 @@ class RunDayTokens(unittest.TestCase):
         self.assertEqual(doc["parameters"]["anoMesCaixa"], "2026-11")
         self.assertEqual(doc["children"]["1|11111111111"]["elements"]["x/dtEncerramentoConta"], ["2026-11-25"])
 
+    def test_the_file_month_is_filled_as_the_file_writes_it(self):
+        entry = self.entry()
+        entry["children"]["1|11111111111"]["elements"]["mesCaixa/anoMesCaixa"] = "{runMonthCompact}"
+        dates = efinanceira_mov.run_dates({"runDate": "2026-11-25"})
+        doc = self.load(entry, dates)["documents"][0]
+        self.assertEqual(doc["parameters"]["anoMesCaixa"], "2026-11")
+        self.assertEqual(doc["children"]["1|11111111111"]["elements"]["mesCaixa/anoMesCaixa"], "202611")
+
+    def test_the_file_month_without_a_recorded_run_day_stops_the_run(self):
+        entry = {"documentId": MOV, "label": "mes", "parameters": {"anoMesCaixa": "2026-11"},
+                 "children": {"1|11111111111": {"elements": {"mesCaixa/anoMesCaixa": "{runMonthCompact}"}}}}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            self.load(entry, {})
+
     def test_a_token_without_a_recorded_run_day_stops_the_run(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):

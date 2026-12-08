@@ -465,7 +465,7 @@
       "ideDeclarado/Endereco/tpEndereco": null,
       "ideDeclarado/Endereco/EnderecoLivre": "Rua da Bahia 100, apto 801/30160011/Belo Horizonte/MG",
       "ideDeclarado/Endereco/Pais": "BR",
-      "mesCaixa/anoMesCaixa": "{runMonth}",
+      "mesCaixa/anoMesCaixa": "{runMonthCompact}",
       "mesCaixa/movOpFin/Cambio": null,
       "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
        "BR",
@@ -569,7 +569,7 @@
       "ideDeclarado/Endereco/tpEndereco": null,
       "ideDeclarado/Endereco/EnderecoLivre": "Rua Espírito Santo 200/30160030/Belo Horizonte/MG",
       "ideDeclarado/Endereco/Pais": "BR",
-      "mesCaixa/anoMesCaixa": "{runMonth}",
+      "mesCaixa/anoMesCaixa": "{runMonthCompact}",
       "mesCaixa/movOpFin/Cambio": null,
       "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
        "BR"
