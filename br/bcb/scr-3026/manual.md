@@ -56,8 +56,8 @@ O **Lender nunca publica CPF, CNPJ ou nome**: o binding junta as consultas em me
 4. **Job do Lender ligado e a data-base publicada.** O dataset só existe depois que o job diário de publicação roda
    para a competência de dezembro, e a competência só existe se a instituição tinha operações no livro em 31/12.
 5. **Os vínculos registrados.** Cada titular dos conglomerados é vinculado a um código pela Console, com vigência.
-   **Vincule uma PJ uma vez por raiz de CNPJ**: matriz e filial vinculadas ao mesmo código saem como dois `Part` com o
-   mesmo `Cd` (lacuna `part-por-holder`).
+   **Vincule todo titular que tem operação**, matriz e filial inclusive: o conglomerado só qualifica pelo titular da
+   operação. Matriz e filial vinculadas ao mesmo código saem como dois `Part` com o mesmo `Cd` (lacuna `part-por-holder`).
 
 ## O que este documento ainda não entrega
 

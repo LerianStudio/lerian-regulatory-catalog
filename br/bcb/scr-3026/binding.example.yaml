@@ -74,7 +74,15 @@ queries:
       - field: competencia
         operator: eq
         values: [{parameter: dataBase}]
-    select: [contract_id, holder_id, scr_modality]
+    # O piso é em reais e o Lender publica cada operação na moeda dela: outra moeda recusa a geração (como no 3040), nunca fica de fora.
+    compute:
+      - as: moeda
+        case:
+          column: currency
+          when:
+            BRL: {constant: "BRL"}
+          otherwise: refuse
+    select: [contract_id, holder_id, scr_modality, moeda]
 
   - name: vinculos
     description: O conglomerado de cada titular vinculado na data-base (o vínculo em vigor no último dia dela).

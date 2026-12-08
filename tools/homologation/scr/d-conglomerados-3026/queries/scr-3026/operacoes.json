@@ -3,60 +3,70 @@
     "contract_id": "0192b001-0001-7000-8000-000000000001",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-1111-7000-8000-000000000001",
-    "scr_modality": "0216"
+    "scr_modality": "0216",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0002-7000-8000-000000000002",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-2222-7000-8000-000000000002",
-    "scr_modality": "0215"
+    "scr_modality": "0215",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0004-7000-8000-000000000004",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-4444-7000-8000-000000000004",
-    "scr_modality": "0203"
+    "scr_modality": "0203",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0005-7000-8000-000000000005",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-5555-7000-8000-000000000005",
-    "scr_modality": "1905"
+    "scr_modality": "1905",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0006-7000-8000-000000000006",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-6666-7000-8000-000000000006",
-    "scr_modality": "0216"
+    "scr_modality": "0216",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0071-7000-8000-000000000071",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-7777-7000-8000-000000000007",
-    "scr_modality": "0203"
+    "scr_modality": "0203",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0072-7000-8000-000000000072",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-7777-7000-8000-000000000007",
-    "scr_modality": "0203"
+    "scr_modality": "0203",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0008-7000-8000-000000000008",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-8888-7000-8000-000000000008",
-    "scr_modality": "0216"
+    "scr_modality": "0216",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0009-7000-8000-000000000009",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-9999-7000-8000-000000000009",
-    "scr_modality": "0203"
+    "scr_modality": "0203",
+    "currency": "BRL"
   },
   {
     "contract_id": "0192b001-0010-7000-8000-000000000010",
     "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
     "holder_id": "0192a001-aaaa-7000-8000-000000000010",
-    "scr_modality": "0203"
+    "scr_modality": "0203",
+    "currency": "BRL"
   }
 ]
