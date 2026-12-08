@@ -1793,6 +1793,30 @@ MUTATIONS: list[Mutation] = [
         "não nomeia período que feche",
     ),
     Mutation(
+        "parametro-limite-de-meses-nao-positivo",
+        "maxMonthsBack zero ou negativo recusaria toda data-base, inclusive a do último mês fechado",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"maxMonthsBack": 0}),
+        "é um inteiro positivo",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-em-texto",
+        "maxMonthsBack escrito como texto não é número de meses que o motor leia",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"maxMonthsBack": "24"}),
+        "é um inteiro positivo",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-sem-fechamento",
+        "maxMonthsBack conta a partir do último mês fechado, e um mês aberto não o tem",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"closed": False}),
+        "declara maxMonthsBack e não é um month closed",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-em-tipo-errado",
+        "maxMonthsBack fora de um parâmetro month não conta mês de nada",
+        lambda b: parameter(b[PLANO]["contract"], "tipoRemessa").update({"maxMonthsBack": 24}),
+        "declara maxMonthsBack e não é um month closed",
+    ),
+    Mutation(
         "parametro-fechado-nao-booleano",
         "closed escrito como texto passaria por verdadeiro sem ninguém ter decidido",
         lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"closed": "sim"}),
