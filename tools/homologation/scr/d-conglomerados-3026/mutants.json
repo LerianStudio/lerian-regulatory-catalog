@@ -1,0 +1,29 @@
+[
+  {
+    "name": "o piso exclui a operacao de exatamente 5.000.000,00",
+    "document": "br/bcb/scr-3026",
+    "file": "binding-edits.json",
+    "old": "        operator: gte\n",
+    "new": "        operator: gt\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3026", "line": 11, "field": 1}
+  },
+  {
+    "name": "a modalidade 1901 deixa de ficar fora",
+    "document": "br/bcb/scr-3026",
+    "file": "binding-edits.json",
+    "old": "        values: [\"1901\"]\n",
+    "new": "        values: [\"1902\"]\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3026", "line": 8, "field": 1}
+  },
+  {
+    "name": "o participante PJ leva o CNPJ inteiro e nao a raiz",
+    "document": "br/bcb/scr-3026",
+    "file": "template.tpl",
+    "old": "{% if p.Tp == \"2\" %}",
+    "new": "{% if p.Tp == \"3\" %}",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3026", "line": 4, "field": 1}
+  }
+]
