@@ -44,7 +44,7 @@ Leiaute (`SCR3026_Leiaute.xls`, planilha `Doc 3026`):
 | Cabeçalho (`Doc3026`: `DtBase`, `CNPJ` de 8 dígitos) | 9-10 |
 | `CongEcon` e `Cd` (A40, "Não devem ser informados caracteres de acentuação") | 14-15 |
 | `Part`, `Cd` (A14: CPF, CNPJ de 8 dígitos ou outro código) e `Tp` (A1, Anexo 11 do 3040) | 19-21 |
-| Nota 1: o limite de crédito (modalidade 1901) está fora do cálculo | 24 |
+| Nota 1: o limite de crédito (modalidade 19, na origem 1901) está fora do cálculo | 24 |
 
 As Instruções dizem "acima de" R$ 5.000.000,00 e o leiaute diz "igual ou maior": os dois arquivos oficiais divergem
 só no valor exato de R$ 5.000.000,00 (ver `valor-exato-do-piso` em `contract.yaml`).

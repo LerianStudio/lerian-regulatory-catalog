@@ -11,7 +11,7 @@
 # A REGRA DOS R$ 5 MILHÕES É DO CATÁLOGO, NUNCA DO LENDER. O Lender publica quem está em qual
 # conglomerado (scr_connected_counterparty_current) e os vencimentos de cada operação
 # (scr_maturity_current); o binding soma os vencimentos de cada operação, fica com as de
-# R$ 5.000.000,00 ou mais, tira a modalidade 1901 e leva ao arquivo o conglomerado de cada
+# R$ 5.000.000,00 ou mais, tira a modalidade 19 (limites) e leva ao arquivo o conglomerado de cada
 # titular delas e todos os participantes desse conglomerado (I p.2 item A.2; L l.3 e l.24).
 # O Lender nunca publica CPF, CNPJ ou nome: o documento do participante chega do CRM do Midaz
 # pelo junte de consultas do binding.
@@ -148,7 +148,7 @@ knownGaps:
     description: >-
       A medida é a soma dos vencimentos (Venc, todos os códigos) da operação na data-base, o que o 3040 reporta como responsabilidade da
       operação; uma operação que saiu no mês não tem Venc e não qualifica. Se o regulatório lê o valor contratado, a soma vira a coluna
-      `contracted_amount` (pergunta 33 d). A modalidade 1901 fica fora (L l.24); o Lender não a produz hoje.
+      `contracted_amount` (pergunta 33 d). A modalidade 19 (limites) fica fora (L l.24, nota 1: cita a 1901; a 3040 atual tem 1901-1910 e 1999); o Lender não a produz hoje.
   - id: valor-exato-do-piso
     description: >-
       O leiaute diz operação "igual ou maior" a R$ 5 milhões (L l.3) e as Instruções dizem "acima de" (I p.2 item A.2). O binding segue o leiaute

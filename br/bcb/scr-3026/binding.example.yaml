@@ -97,12 +97,12 @@ queries:
         values: ["5000000.00"]
 
   - name: operacoes_qualificadas
-    description: As operações acima do piso, fora a modalidade 1901 (limite de crédito, L l.24).
+    description: As operações acima do piso, fora a modalidade 19 (limites de crédito, L l.24).
     from: operacoes
     filters:
       - field: scr_modality
-        operator: nin
-        values: ["1901"]
+        operator: notStartsWith
+        values: ["19"]
       - field: contract_id
         operator: in
         values: [{query: operacoes_acima_do_piso, column: contract_id}]

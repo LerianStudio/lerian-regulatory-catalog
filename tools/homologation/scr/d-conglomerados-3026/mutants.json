@@ -9,11 +9,11 @@
     "expect": {"document": "br/bcb/scr-3026", "line": 11, "field": 1}
   },
   {
-    "name": "a modalidade 1901 deixa de ficar fora",
+    "name": "a modalidade 19 (limites) deixa de ficar fora",
     "document": "br/bcb/scr-3026",
     "file": "binding-edits.json",
-    "old": "        values: [\"1901\"]\n",
-    "new": "        values: [\"1902\"]\n",
+    "old": "        values: [\"19\"]\n",
+    "new": "        values: [\"20\"]\n",
     "count": 1,
     "expect": {"document": "br/bcb/scr-3026", "line": 8, "field": 1}
   },

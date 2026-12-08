@@ -23,7 +23,7 @@ O código do conglomerado é o mesmo que o 3040 imprime em `Cli.CongEcon`: o cli
 A regra dos R$ 5 milhões é **deste catálogo**, no binding de referência, nunca do Lender:
 
 1. Soma os vencimentos (`Venc`, todos os códigos) de cada operação na data-base.
-2. Fica com as operações de **R$ 5.000.000,00 ou mais**, fora a modalidade 1901 (limite de crédito).
+2. Fica com as operações de **R$ 5.000.000,00 ou mais**, fora a modalidade 19 (limites de crédito).
 3. Leva ao arquivo o código do conglomerado de cada titular dessas operações.
 4. Escreve um `Part` para todo titular vinculado a esse código na data-base.
 
