@@ -99,9 +99,8 @@ mapeamento sem a declaração, e a remessa não é marcada.
 
 A versão 1.3.0 lê o IPOC do Lender em vez de compô-lo. Adote-a só depois que o Lender do ambiente
 publicar `ipoc`: sem a coluna, a leitura da visão falha. Quem personalizou o mapeamento acrescenta
-`IPOC` e `exitIpoc` ao `Op`. Num rascunho, corrigir `Cli.document` ou `Cli.Tp` corrige também o `IPOC`
-de cada operação do cliente e o `exitIpoc` de cada saída 0316 dele, porque a crítica do BACEN recusa o
-IPOC que não bate com o `Cli`.
+`IPOC` e `exitIpoc` ao `Op`. Num rascunho, ao corrigir `Cli.document` ou `Cli.Tp`, corrija também o `IPOC` de cada operação do cliente e o
+`exitIpoc` de cada saída 0316 dele: a correção não os recompõe, e a crítica do BACEN recusa o IPOC que não bate com o `Cli`.
 
 ## Rascunho até a instituição completar
 

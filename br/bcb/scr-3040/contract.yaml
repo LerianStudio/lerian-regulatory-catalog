@@ -298,12 +298,12 @@ datasets:
         type: string
         required: false
         pattern: '^[^\r\n|"]{1,67}$'   # tipoCodCdInfoAdiconal (schema/scr3040.202607.xsd:571-577)
-        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP; 0316, código do contrato sucessor (I p.88).
+        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP (I p.88).
       - name: exitIdent
         type: string
         required: false
         pattern: '^[0-9A-Za-z-]{1,14}$'  # tipoIdentInf (schema/scr3040.202607.xsd:811-818)
-        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário; 0316, modalidade de 4 dígitos do sucessor, de onde o Lender compõe o exitIpoc.
+        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário.
       - name: exitValue
         type: decimal
         required: false
