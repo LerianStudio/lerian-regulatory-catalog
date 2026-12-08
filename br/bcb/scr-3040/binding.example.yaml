@@ -14,8 +14,9 @@
 # schema das consultas, cada uma com a condição `midaz_organization_id = <organização da
 # instituição>`. Sem isso o Reporter recusa a leitura de tabela que o escopo não cobre.
 #
-# SEM DADO PESSOAL NO LENDER. O Lender publica o titular por holder_id e midaz_organization_id.
-# O documento do cliente e o do garantidor chegam pelo junte da consulta `holders` (o CRM),
+# O Lender publica o titular por holder_id e midaz_organization_id e o IPOC, que leva o CPF
+# inteiro da PF, nas colunas ipoc e exit_ipoc da visão (D07.18). O documento do cliente e o do
+# garantidor chegam pelo junte da consulta `holders` (o CRM),
 # que o Reporter executa em memória depois das leituras. O CRM tem uma coleção por organização,
 # e a leitura traz a organização de cada linha em `organization_id`.
 #
@@ -26,7 +27,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.scr-3040
-contractVersion: 1.2.0
+contractVersion: 1.3.0
 
 # Os campos abaixo não têm fonte viva e o leiaute os obriga: a remessa sai como rascunho, e
 # a instituição os informa (manualOverrides) ou liga a fonte antes de enviar.
@@ -216,6 +217,7 @@ datasets:
     fields:
       holder_id: {from: query, column: holder_id}
       contract_id: {from: query, column: contract_id}
+      IPOC: {from: query, column: ipoc}
       Contrt: {from: query, column: contract_code}
       Mod: {from: query, column: scr_modality}
       currency: {from: query, column: currency}
@@ -235,6 +237,7 @@ datasets:
       exitCd: {from: query, column: exit_cd}
       exitIdent: {from: query, column: exit_ident}
       exitValue: {from: query, column: exit_value}
+      exitIpoc: {from: query, column: exit_ipoc}
       OrigemRec:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).
