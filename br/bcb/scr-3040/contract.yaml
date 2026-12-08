@@ -8,8 +8,8 @@
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
 # Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
-# 0310, 0311, 0316, 0317). Ficam fora Agreg, Sicor, ConIpocs, ContInstFinRes4966,
-# Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
+# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só o atributo CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
+# o resto de ContInstFinRes4966, Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
 # DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
 # (a quarta, scr_connected_counterparty_current, é o vínculo do titular a um conglomerado;
@@ -32,7 +32,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.4.0
+  version: 1.5.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -303,6 +303,13 @@ datasets:
         required: false
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: Valor do Inf de saída. 0303 e 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+      - name: CartProvMin
+        type: string
+        required: false          # ausente na operação que saiu no mês (crítica C74 a isenta) e na sem medição de provisão
+        domain: ["C1", "C2", "C3", "C4", "C5"]
+        description: >-
+          Carteira da provisão mínima (Res. BCB 352/2023 art. 81), a do contrato: a da versão do produto sem garantia, baixada pelas
+          garantias vinculadas no dia à de menor provisão (art. 81 §1º). Sai em ContInstFinRes4966/CartProvMin (XSD tipoCarteira).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -559,7 +566,12 @@ knownGaps:
       A fração de verbas rescisórias da garantia do consignado não tem subtipo no Anexo 12: nenhuma linha Gar sai para ela, e a leitura é do
       compliance do cliente.
   - id: fora-do-escopo
-    description: Agreg, Sicor, ConIpocs, ContInstFinRes4966, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
+    description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
+  - id: cont-inst-fin-res4966
+    description: >-
+      De ContInstFinRes4966 sai só CartProvMin. ClasAtFin (crítica C70), VlrContBr (C79) e, quando a instituição informa MetodDifTJE="N",
+      TJE (C73) também são obrigatórios e não são produzidos: o arquivo é recusado por essas críticas até que o contrato os traga.
+      A C74 (CartProvMin) e a C70 isentam a operação de saída (Inf 03xx).
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft
