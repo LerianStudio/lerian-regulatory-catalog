@@ -4251,6 +4251,14 @@ def check_parameters(doc_dir: Path, contract: dict) -> None:
         elif closed and ptype not in ("month", "date"):
             fail(f"{where} declara closed e não é do tipo month nem date, então não nomeia período que feche")
 
+        # O limite conta meses para trás a partir do último mês fechado (RPT-0140).
+        back = optional_at(where, param, "maxMonthsBack")
+        if back is not None:
+            if ptype != "month" or closed is not True:
+                fail(f"{where} declara maxMonthsBack e não é um month closed, então não há último mês fechado de onde contar")
+            elif isinstance(back, bool) or not isinstance(back, int) or back < 1:
+                fail(f"{where} tem maxMonthsBack {back!r}; é um inteiro positivo, o número de meses antes do último mês fechado")
+
         # `periods` é a chave sob a qual o motor publica ao template os limites dos
         # períodos (system.periods.<nome>.start/end); um parâmetro com esse nome
         # sombrearia os períodos ou seria sombreado por eles.

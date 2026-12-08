@@ -1,5 +1,5 @@
 # Binding do SCR 3040 - QUEM PREENCHE É O CLIENTE.
-# Exemplo contra o Lender (as três visões *_current do dataset de reporte), a organização do
+# Exemplo contra o Lender (as quatro visões *_current do dataset de reporte), a organização do
 # Midaz e o CRM do Midaz.
 #
 # O QUE É DESTE EXEMPLO e não do documento: o nome das fontes (lender, midaz_onboarding,
@@ -9,8 +9,9 @@
 #
 # O ESCOPO DA FONTE `lender` É ESCRITO À MÃO. A proposta automática de instituições só cobre
 # a tabela de organização do Midaz e tabela com coluna `organization_id`, e as visões têm
-# `midaz_organization_id`. No escopo da instituição, a fonte `lender` lista as TRÊS visões
-# (scr_operation_current, scr_maturity_current, scr_guarantee_current), pelo mesmo nome sem
+# `midaz_organization_id`. No escopo da instituição, a fonte `lender` lista as QUATRO visões
+# (scr_operation_current, scr_maturity_current, scr_guarantee_current,
+# scr_connected_counterparty_current), pelo mesmo nome sem
 # schema das consultas, cada uma com a condição `midaz_organization_id = <organização da
 # instituição>`. Sem isso o Reporter recusa a leitura de tabela que o escopo não cobre.
 #
@@ -26,7 +27,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.scr-3040
-contractVersion: 1.2.0
+contractVersion: 1.4.0
 
 # Os campos abaixo não têm fonte viva e o leiaute os obriga: a remessa sai como rascunho, e
 # a instituição os informa (manualOverrides) ou liga a fonte antes de enviar.
@@ -71,6 +72,17 @@ queries:
           otherwise: refuse
     select: [_id, organization_id, document, created_at, tp_cli]
 
+  - name: conglomerados
+    description: O código do conglomerado econômico de cada titular vinculado na data-base, como o operador do cliente o gravou no Lender.
+    dataSource: lender
+    table: scr_connected_counterparty_current
+    sourceVersion: {column: version, digest: dataset_digest}
+    filters:
+      - field: competencia
+        operator: eq
+        values: [{parameter: dataBase}]
+    select: [holder_id, midaz_organization_id, code]
+
   - name: clientes
     description: Um cliente por titular com operação na data-base, com o documento, o tipo e a criação lidos do CRM.
     dataSource: lender
@@ -93,6 +105,9 @@ queries:
     join:
       - query: holders
         match: {holder_id: _id, midaz_organization_id: organization_id}
+      # De esquerda: o titular sem vínculo na data-base continua cliente, sem CongEcon.
+      - query: conglomerados
+        match: {holder_id: holder_id, midaz_organization_id: midaz_organization_id}
 
   - name: operacoes
     description: As operações do dataset na data-base.
@@ -203,9 +218,7 @@ datasets:
       FatAnual:
         from: manual
         pendingReason: Sem fonte viva; o CRM guarda o faturamento e a renda, e o Reporter ainda não os lê aqui.
-      CongEcon:
-        from: manual
-        pendingReason: Sem fonte viva; ausente diz que o cliente não pertence a conglomerado.
+      CongEcon: {from: query, column: code}
 
   Op:
     from:
