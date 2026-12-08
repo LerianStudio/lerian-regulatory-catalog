@@ -150,6 +150,22 @@ documents:
       de todo evento de movimento ou de repasse enviado depois dela, pelo recibo de
       entrega da abertura. A Receita confere que a abertura existe e está ativa.
 
+  - id: br.bcb.scr-3026
+    path: br/bcb/scr-3026
+    country: BR
+    regulator: BCB
+    document: "3026"
+    family: scr
+    title: SCR Documento 3026 - Dados Individualizados Complementares de Risco de Crédito
+    version: 1.0.0
+    status: draft
+    periodicity: annual
+    appliesTo:
+      institutionTypes: [SCD, SCFI]
+    summary: >-
+      Remessa anual ao SCR com cada conglomerado econômico que tem uma operação de R$ 5 milhões ou mais
+      e todos os participantes dele, a partir do dataset que o Lender publica.
+
   - id: br.bcb.scr-3040
     path: br/bcb/scr-3040
     country: BR
