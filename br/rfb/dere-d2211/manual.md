@@ -1,0 +1,117 @@
+# DeRE — D-2211, operações de crédito (evtOperFinanc)
+
+Evento D-2211 da Declaração de Regimes Específicos (DeRE), leiaute v1.4.0 (Ato Técnico Conjunto 13/2026) e
+XSD `evtOperFinanc-v1_0_0`. Obrigatório a partir de **01/01/2027** (Ato Conjunto RFB/CGIBS 7/2026, art. 1º,
+XVII, d). O leiaute ainda é **preliminar**.
+
+**Versão mínima do Reporter:** a que traz o filtro `dere_dv` e o gerador `dereEventId`. Um Reporter anterior
+recusa este contrato ao assinar o documento.
+
+## O que é
+
+O D-2211 individualiza, por operação e parcela, a base sobre a qual o contribuinte do **regime regular**
+apropria o crédito de IBS e CBS: as operações de crédito de que ele é **tomador** (arts. 194 e 195, caput, da
+LC 214/2025) e o desconto de títulos (art. 196). Desde a v1.4.0 (02/12/2026) o evento **não** leva o tomador
+pessoa física que não seja contribuinte do regime regular: crédito de consumo a pessoa física fica fora.
+
+- A operação entra por **recebimento** (regime de caixa): cada pagamento de juros e encargos é um `detOper`,
+  informado no período de apuração em que o dinheiro entrou.
+- Tarifa avulsa não vem aqui (D-2201 e D-2202), nem dívida com oferta pública (D-2101), antecipação de
+  recebíveis (D-2221) ou câmbio. Tarifa vinculada ao crédito ou amortizada pela taxa efetiva (TJEO) pertence ao
+  D-2211.
+- Quem o declarante é: a instituição, pela raiz do CNPJ. Quem o Lender não sabe: se o tomador é do regime
+  regular. O cliente decide quais titulares entram (ver "O que o cliente faz").
+
+## O que o cliente faz
+
+1. **Antes do primeiro D-2211**, o cliente tem o evento de informações do contribuinte (D-1001) ativo para o
+   período e o plano de contas aceito (D-1011). Sem o D-1001 a Receita recusa o D-2211 (MS1127).
+2. **Gera o evento** por este documento, uma vez por subperíodo (abaixo). Sai **um arquivo por adquirente e
+   código de base**, sem assinatura.
+3. **Assina cada evento** (XMLDSig enveloped, RSA-SHA256, certificado ICP-Brasil e-CNPJ, e-PJ, e-CPF, e-PF ou
+   e-Aplicação; assina o CNPJ da matriz, o CPF do representante legal ou o procurador eletrônico habilitado).
+4. **Monta o lote**, de até **50 eventos**, sem assinar o envelope (`envioLoteDere-v1_0_1`), e **transmite** à
+   Receita (REST, OAuth2 client credentials; produção restrita em `.../prr-dere`).
+5. **Lê o D-9209**, o evento de retorno, na consulta do protocolo do lote: `cdRetorno` e o número do recibo.
+   O Reporter não vê a resposta da Receita.
+
+O Reporter não assina, não monta o lote e não transmite: é a borda do cliente, como na e-Financeira.
+
+## Os subperíodos e os prazos
+
+Cinco por mês (MOD II 2.5.3, Tabela 11), contados em dias corridos a partir do fim de cada bloco, **sem
+prorrogação** quando o último dia cai em sábado, domingo ou feriado:
+
+| `subPer` | Dias do recebimento | Prazo |
+|---|---|---|
+| 1 | 1 a 7 | dia 14 do mesmo mês |
+| 2 | 8 a 14 | dia 21 |
+| 3 | 15 a 21 | dia 28 |
+| 4 | 22 até o dia anterior ao subperíodo 5 | dia 4 do mês seguinte |
+| 5 | os três últimos dias do mês | dia 7 do mês seguinte |
+
+A geração pede `perApur` (AAAA-MM) e `subPer` (1 a 5). O Reporter não calcula os blocos: o Lender escreve o
+`sub_per` de cada recebimento, e o binding filtra por ele. Cada par `perApur` e `subPer` é uma entrega, e
+cada adquirente com código de base é um arquivo dela. Uma segunda original do mesmo adquirente e código no
+mesmo subperíodo é recusada (`409 RPT-0197`), como a Receita recusa.
+
+## A linha do dataset que o documento lê
+
+O Lender publica a visão **`dere_d2211_receipt_current`**, uma linha por recebimento, e nunca o CPF, o CNPJ
+ou o nome: o adquirente é o titular do CRM do Midaz (`borrower_holder_id`), e o documento chega pelo junte do
+binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <organização da instituição>`.
+
+| Coluna | Lê | O que é |
+|---|---|---|
+| `receipt_id` | sim | Id do recebimento no Lender. Desempata o grão. |
+| `loan_account_id` | não | A conta do empréstimo. Controle do Lender. |
+| `borrower_holder_id` | sim | O titular tomador no CRM do Midaz. Amarra o recebimento ao adquirente e o junta ao CRM. |
+| `midaz_organization_id` | sim | A organização do Midaz. Escopo da leitura e junte com o CRM, que tem uma coleção por organização. |
+| `competencia` | sim | O `perApur`, AAAA-MM. |
+| `sub_per` | sim | O subperíodo, 1 a 5. |
+| `cod_bc` | sim | 1005 (com ISS), 1010 (sem ISS) ou 2220 (recursos do FGTS). |
+| `dh_oper` | sim | AAAA-MM-DDThh:mm:ss.sss±hh:00, o dia do recebimento (os dez primeiros caracteres definem o subperíodo) com a hora e o deslocamento locais. **Texto pronto**, na forma do arquivo, e o mesmo deslocamento em toda linha, para que a ordem do texto seja a do tempo. |
+| `gross` | não | Juros, multa e mora recebidos: a remuneração bruta (etapa 1). |
+| `selic_from` | não | Início da janela da Selic. |
+| `selic_to` | não | Fim da janela da Selic, o dia do pagamento. |
+| `selic_amount` | não | A Selic do período sobre o saldo devedor (etapa 2). |
+| `v_bc_apur` | sim | A base apurada: (`gross` menos `selic_amount`, no mínimo zero, menos ISS e PIS/Cofins) dividido por 1 mais as alíquotas, meio para o par (etapas 3 e 4). |
+| `p_ibs_mun`, `p_ibs_uf`, `p_cbs` | sim | As alíquotas em percentual, seis casas. Em 2027 e 2028: 0,05, 0,05 e 10,75 (8,75 de CBS nos serviços com ISS). |
+| `v_ibs_mun`, `v_ibs_uf`, `v_cbs` | sim | Os tributos, `v_bc_apur` vezes alíquota por 100, duas casas, meio para o par. |
+| `reverses_receipt_id` | filtro | O recebimento que esta linha estorna. O documento só lê as linhas **sem** estorno. |
+| `version`, `dataset_digest` | versão | A versão da competência e o resumo dela. |
+
+O **Lender calcula** a base, os tributos e a Selic; o Reporter **monta o arquivo** e não os recalcula nem os
+confere contra a regra (MS1186 a MS1189): quem recusa um valor errado é a Receita. As colunas que o arquivo não
+leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.3).
+
+## Como o arquivo é montado
+
+- **Um evento por adquirente e código de base.** O conjunto `adquirente` é o do `splitBy`; o `detOper` é um
+  recebimento, na ordem de `dh_oper`, com `seq` de 001.
+- **`id` do evento** (`DeRE22111` e o resto, 42 posições): gerado pelo Reporter a cada geração, com a raiz do
+  CNPJ da instituição, a hora de Brasília e uma sequência de cinco dígitos. É novo a cada geração.
+- **`chAgrup`** (50 posições): raiz do declarante, `BR`, tipo de inscrição (1 CNPJ, 2 CPF), a inscrição em 20
+  posições com zeros à esquerda, `codBC`, `AAAAMM`, **D1 e D2** (o dia do primeiro e o do último recebimento do
+  arquivo, não os limites do bloco), a série `0001` e o dígito verificador módulo 11 alfanumérico (MOD Tabela 13).
+- `vBCTrib` repete `vBCApur` (MS1186). `indMoedaEstr` é sempre 0.
+- **Sem `ds:Signature`**: o cliente assina (acima).
+
+## O que este documento não faz
+
+- **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
+  enviado, que o Reporter ainda não guarda. Um recebimento estornado depois do envio não sai daqui.
+- **Um recebimento tardio** de um subperíodo já gerado cairia em outro grupo da mesma chave (série seguinte); o
+  Reporter recusa a segunda original.
+- **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding
+  recusa o titular do CRM que não seja pessoa física ou jurídica.
+- **cMun** (município do adquirente) é cadastral e opcional; não sai.
+- **A regra de quem entra** (tomador do regime regular) não é do Reporter nem do dataset deste contrato: o
+  Lender publica só os recebimentos dos tomadores que o cliente marcou, e o tomador pessoa física só entra
+  quando contribuinte do regime regular (por exemplo, produtor rural acima do limite do art. 164 da LC 214).
+
+## Fontes
+
+Manual do Usuário v1.4.0 (itens II 2.1, 2.5.3, 4.2 e IV 2.4), Leiautes v1.4.0 (4.3.2), Anexo II (MS1050,
+MS1127, MS1186 a MS1204), `schema/evtOperFinanc-v1_0_0.xsd`. Tudo em
+https://cgibs.gov.br/declaracao-de-regimes-especificos-dere.

@@ -3919,6 +3919,29 @@ class ValidatorSuite(unittest.TestCase):
                 code, out = _run(self._write(data))
                 self.assertEqual(code, 0, f"filing.eventId.prefix {prefix!r} deveria validar:\n{out}")
 
+    def test_a_generated_field_lives_on_the_split_set(self) -> None:
+        """O motor aceita o campo gerado no conjunto de `splitBy` (um valor por arquivo entregue).
+
+        `dereEventId` tem as 42 posições do leiaute e nenhuma outra; `timeOrderedId` vai de 18 a 64.
+        """
+        for generate, length, accepted in (
+            ("timeOrderedId", 18, True), ("dereEventId", 42, True), ("dereEventId", 18, False),
+        ):
+            with self.subTest(generate=generate, length=length):
+                data = fixtures.bundle()
+                titulares = dataset(data[HIER]["contract"], "titulares")
+                titulares["fields"].append(
+                    {"name": "eventoId", "type": "string", "length": length, "required": True,
+                     "generate": generate, "description": "Id do evento."})
+                if isinstance(titulares.get("consolidation"), dict):
+                    titulares["consolidation"].setdefault("columns", {})["eventoId"] = "first"
+                code, out = _run(self._write(data))
+                if accepted:
+                    self.assertEqual(code, 0, f"{generate} de {length} posições deveria validar:\n{out}")
+                else:
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("exige length de 42 a 42", out)
+
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""
         code, out = _run(self._write(fixtures.bundle()))

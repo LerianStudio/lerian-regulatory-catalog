@@ -1,0 +1,43 @@
+{
+  "name": "02-parcela-em-atraso",
+  "_about": "MOD IV 2.4.3.2, 2a parcela vencida em 01/04 e paga em 10/04/2027: juros 270,00 mais multa 25,00 menos Selic 166,50 = 128,50.",
+  "params": {
+    "perApur": "2027-04",
+    "subPer": "2"
+  },
+  "generated_at": "2027-04-15T15:00:00Z",
+  "institution_cnpj": "11222333000181",
+  "rows": {
+    "declarante": [
+      {
+        "cnpj": "11222333000181",
+        "tpAmb": "2",
+        "aplicEmi": "1",
+        "verAplic": "Lerian Reporter"
+      }
+    ],
+    "adquirente": [
+      {
+        "holder_id": "holder-1",
+        "cod_bc": "1010",
+        "document": "12345678000195",
+        "tp_insc_adq": "1"
+      }
+    ],
+    "detOper": [
+      {
+        "holder_id": "holder-1",
+        "cod_bc": "1010",
+        "receipt_id": "receipt-2",
+        "dh_oper": "2027-04-10T09:30:00.000-03:00",
+        "v_bc_apur": "115.92",
+        "p_ibs_mun": "0.050000",
+        "v_ibs_mun": "0.06",
+        "p_ibs_uf": "0.050000",
+        "v_ibs_uf": "0.06",
+        "p_cbs": "10.750000",
+        "v_cbs": "12.46"
+      }
+    ]
+  }
+}

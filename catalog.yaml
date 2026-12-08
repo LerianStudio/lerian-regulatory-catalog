@@ -78,6 +78,24 @@ documents:
       situação no CRS e no FATCA, tipos de entidade e residências fiscais. Primeiro
       evento da e-Financeira; reenviado como retificação quando o cadastro muda.
 
+  - id: br.rfb.dere-d2211
+    path: br/rfb/dere-d2211
+    country: BR
+    regulator: RFB
+    document: evtOperFinanc
+    family: dere
+    title: DeRE D-2211 — Operações de Crédito
+    version: 1.0.0
+    status: draft
+    periodicity: weekly
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Identificação dos adquirentes e base de cálculo do crédito de IBS e CBS de cada
+      recebimento de juros e encargos de operações de crédito cujo tomador é contribuinte
+      do regime regular. Um evento por adquirente e código de base, por subperíodo de sete
+      dias; só o original.
+
   - id: br.rfb.efinanceira-abertura
     path: br/rfb/efinanceira-abertura
     country: BR

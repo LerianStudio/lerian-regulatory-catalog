@@ -1,0 +1,251 @@
+# Contrato do evtOperFinanc, evento D-2211 da DeRE (Declaração de Regimes Específicos): a
+# identificação dos adquirentes e a base de cálculo do crédito de IBS e CBS nas operações de crédito.
+#
+# QUEM CURA: a Lerian, a partir do Manual do Usuário (MOD), dos Leiautes (LEI, item 4.3.2) e do Anexo II
+# (AII, regras de validação), todos v1.4.0, e do XSD evtOperFinanc-v1_0_0 (schema/README.md tem a origem e
+# o sha256). O leiaute é "Preliminar".
+#
+# O QUE É: um evento por adquirente (o tomador do crédito) e por codBC, por subperíodo de recebimento. Cada
+# recebimento de juros e encargos é um detOper (regime de caixa, MOD IV 2.4.2.1). A base de cada recebimento
+# (vBCApur e os tributos) NÃO é calculada aqui: o Lender a calcula e a publica na linha do dataset; o Reporter
+# monta o arquivo. O cálculo (juros menos a Selic do período, menos ISS e PIS/Cofins, dividido por 1 mais as
+# alíquotas) está em manual.md.
+#
+# SÓ O ORIGINAL (finEvt 11). Devolução (31) e cancelamento (41) pedem a chave e a sequência do original já
+# enviado, que o Reporter ainda não guarda; ficam em knownGaps. Por isso o contrato não declara `remittance`:
+# uma segunda original do mesmo subperíodo e adquirente é recusada (RPT-0197), que é o que a Receita faz.
+#
+# O ARQUIVO SAI SEM ASSINATURA. O XSD exige `ds:Signature`; cada evento é assinado individualmente pelo
+# cliente (e-CNPJ da matriz, e-CPF do representante legal ou procurador eletrônico), em lote de até 50
+# eventos, e transmitido pela borda do cliente (MOD II 2.1). O motor não valida o XSD em runtime.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.rfb.dere-d2211
+  country: BR
+  regulator: RFB
+  document: evtOperFinanc
+  family: dere
+  title: DeRE D-2211 — Operações de Crédito
+  summary: >-
+    Identificação dos adquirentes e base de cálculo do crédito de IBS e CBS de cada recebimento de juros e
+    encargos de operações de crédito cujo tomador é contribuinte do regime regular. Um evento por adquirente
+    e código de base, por subperíodo de sete dias; só o original.
+  version: 1.0.0
+  status: draft
+  output: xml
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  # Cinco subperíodos por mês (dias 1-7, 8-14, 15-21, 22 até o dia anterior ao 5 e os três últimos dias).
+  periodicity: weekly
+  layout:
+    version: "1.4.0"
+    mandatoryFrom: "2027-01-01"
+  # O dia civil de um instante: o fuso das datas brasileiras.
+  timezone: America/Sao_Paulo
+  sourceOfTruth:
+    layoutManual: https://cgibs.gov.br/declaracao-de-regimes-especificos-dere
+    schema: schema/evtOperFinanc-v1_0_0.xsd
+
+parameters:
+  # O período de apuração (LEI campo 12). Não exige o mês encerrado: o subperíodo 1 vence no dia 14 do próprio mês.
+  - name: perApur
+    type: month
+    required: true
+    description: Período de apuração, AAAA-MM, o mês dos recebimentos.
+  # O subperíodo (LEI campo 13, MOD II Tabela 11). O motor não conhece os limites dos blocos: o Lender os
+  # publica na coluna sub_per de cada recebimento e o binding filtra por ela.
+  - name: subPer
+    type: string
+    required: true
+    domain: ["1", "2", "3", "4", "5"]
+    description: >-
+      Subperíodo de recebimento: 1 dias 1 a 7, 2 dias 8 a 14, 3 dias 15 a 21, 4 do dia 22 ao dia anterior ao
+      subperíodo 5, 5 os três últimos dias do mês.
+
+# A entrega: um subperíodo de um mês, e um evento por adquirente e código de base dentro dele.
+filing:
+  period: [perApur, subPer]
+  splitBy: adquirente
+
+datasets:
+  # ─── A declarante e o emissor (LEI campos 6 a 10) ───────────────────────────────────────────
+  - name: declarante
+    description: A entidade declarante e o aplicativo emissor — uma linha, copiada em todo evento.
+    grain: singleton
+    fields:
+      - name: cnpj
+        type: string
+        length: 14
+        required: true
+        normalize: alphanumeric
+        # O CNPJ da declarante é dado, lido da organização do Midaz, e conferido contra o cadastro da
+        # instituição da entrega (RPT-0196).
+        identifiesInstitution: true
+        pattern: '^[0-9A-Z]{14}$'
+        description: CNPJ da instituição declarante, as quatorze posições.
+      - name: nrInsc
+        type: string
+        length: 8
+        required: true
+        prefixOf: cnpj
+        pattern: '^[0-9A-Z]{8}$'
+        description: Raiz do CNPJ, o nrInsc do evento (LEI campo 10).
+      - name: tpAmb
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Ambiente de destino, 1 produção e 2 produção restrita (LEI campo 6).
+      - name: aplicEmi
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Emissor do evento, 1 aplicativo da empresa e 2 aplicativo governamental (LEI campo 7).
+      - name: verAplic
+        type: string
+        required: true
+        pattern: '^[^"''#]{1,20}$'
+        description: Versão do aplicativo emissor, de 1 a 20 posições (LEI campo 8).
+
+  # ─── O adquirente: o grupo gOper, um evento por linha (LEI campos 15 a 28) ─────────────────────
+  - name: adquirente
+    description: >-
+      Um adquirente e um código de base de cálculo com recebimento no subperíodo. É o conjunto do evento:
+      cada linha vira um arquivo.
+    grain: [holder_id, cod_bc]
+    nonEmpty: true
+    consolidation:
+      key: [holder_id, cod_bc]
+      whenKeyRepeats: combine
+      columns: {eventId: first, document: first, tp_insc_adq: first}
+    fields:
+      # O id do evento (LEI campo 3, MS1050): DeRE22111 + raiz do CNPJ em 14 posições + AAAAMMDDHHMMSS de
+      # Brasília + sequência de 5 dígitos. O motor o gera a cada geração, o guarda no relatório sob índice
+      # único e o congela com o rascunho. Nenhum binding o mapeia.
+      - name: eventId
+        type: string
+        length: 42
+        required: true
+        generate: dereEventId
+        description: Id do evento (atributo id de evtOperFinanc).
+      - name: holder_id
+        type: string
+        required: true
+        description: Titular no CRM do Midaz. Amarra os recebimentos ao adquirente; não vai ao arquivo.
+      - name: cod_bc
+        type: string
+        length: 4
+        required: true
+        domain: ["1005", "1010", "2220"]
+        description: Código da base de cálculo (MOD Tabela 12), 1005 com ISS, 1010 sem ISS, 2220 crédito com recursos do FGTS.
+      - name: document
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9A-Z]{11}|[0-9A-Z]{14})$'
+        description: CPF (11) ou CNPJ (14) do adquirente, lido do CRM. Vai ao arquivo e à chave de agrupamento.
+      - name: tp_insc_adq
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo de inscrição do adquirente na chave (MOD Tabela 13), 1 CNPJ e 2 CPF. NIF e PDV não saem deste documento.
+
+  # ─── O recebimento: um detOper (LEI campos 30 a 45) ───────────────────────────────────────────
+  - name: detOper
+    description: Um recebimento de juros e encargos do adquirente, uma linha do dataset do Lender.
+    childOf: {dataset: adquirente}
+    # A ordem de dhOper é a da sequência (LEI campo 31: seq crescente, sem saltos, dhOper não decrescente): o
+    # motor ordena as linhas pelo grão, em texto, e dh_oper vem primeiro, com o mesmo deslocamento em todas.
+    grain: [dh_oper, receipt_id]
+    fields:
+      - name: holder_id
+        type: string
+        required: true
+        description: Titular do recebimento; amarra o recebimento ao adquirente. Não vai ao arquivo.
+      - name: cod_bc
+        type: string
+        length: 4
+        required: true
+        description: Código de base do recebimento; amarra o recebimento ao adquirente. Não vai ao arquivo.
+      - name: receipt_id
+        type: string
+        required: true
+        description: Id do recebimento no Lender. Desempata o grão; não vai ao arquivo.
+      # A data da operação, os dez primeiros caracteres, define o subperíodo (AII 4.2.2.3), sem conversão de
+      # fuso. O Lender publica o texto pronto, com a hora local e o deslocamento: um instante seria reescrito.
+      - name: dh_oper
+        type: string
+        length: 29
+        required: true
+        pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{3}[-+](0[0-9]|1[0-2]):00$'
+        description: Data e hora do recebimento, AAAA-MM-DDThh:mm:ss.sss±hh:00, no fuso local (LEI campo 33).
+      - name: v_bc_apur
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Base de cálculo apurada, líquida da Selic, do ISS e do PIS/Cofins e sem o IBS e a CBS (vBCApur; vBCTrib é igual, MS1186).
+      - name: p_ibs_mun
+        type: decimal
+        required: true
+        format: {scale: 6, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Alíquota do IBS municipal, em percentual (pIBSMunTrib).
+      - name: v_ibs_mun
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: IBS municipal, v_bc_apur x alíquota / 100 arredondado a duas casas (vIBSMunTrib, MS1187).
+      - name: p_ibs_uf
+        type: decimal
+        required: true
+        format: {scale: 6, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Alíquota do IBS estadual, em percentual (pIBSUFTrib).
+      - name: v_ibs_uf
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: IBS estadual, arredondado a duas casas (vIBSUFTrib, MS1188).
+      - name: p_cbs
+        type: decimal
+        required: true
+        format: {scale: 6, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Alíquota da CBS, em percentual (pCBSTrib).
+      - name: v_cbs
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: CBS, arredondada a duas casas (vCBSTrib, MS1189).
+
+knownGaps:
+  - id: so-original
+    description: >-
+      Só finEvt 11. Devolução (31) e cancelamento (41) levam chAgrupRef e seqRef do original já enviado, e o
+      cancelamento vai no bloco do estorno (MOD II 4.2.3.2). O Reporter não guarda hoje a chave e a sequência
+      de cada recebimento no arquivo enviado. Um recebimento estornado depois do envio não tem como sair daqui.
+      Responde: a Lerian.
+  - id: serie-0001
+    description: >-
+      A série da chave (GGGG) é sempre 0001: um evento é um adquirente, um código de base e as datas reais do
+      primeiro e do último recebimento do subperíodo. Um recebimento tardio no mesmo subperíodo seria outro
+      grupo com a série seguinte, e o Reporter recusa a segunda original (RPT-0197). Responde: a Lerian.
+  - id: mais-de-999-recebimentos
+    description: >-
+      O XSD admite 999 detOper por evento. Um adquirente com mais recebimentos num subperíodo recusa o arquivo
+      na Receita. Não acontece com a carteira de crédito de operações de prestação (uma parcela por mês).
+  - id: moeda-estrangeira
+    description: >-
+      indMoedaEstr é sempre 0. A operação referenciada em moeda estrangeira (art. 197 II) leva 1, alíquotas
+      e tributos zero (LEI campo 35); o Lender não a origina.
+  - id: adquirente-exterior-nif-pdv
+    description: >-
+      Só adquirente com CPF ou CNPJ brasileiro. O grupo adqExterior, o NIF e o ponto de venda (tipos de
+      inscrição 3, 4, 5 e 9 da chave) não são produzidos; o binding recusa um titular que não seja pessoa
+      física ou jurídica do CRM.
+  - id: validacao-dos-tributos
+    description: >-
+      O Reporter não confere vBCTrib, vIBSMunTrib, vIBSUFTrib e vCBSTrib contra a base e as alíquotas
+      (MS1186 a MS1189): confia no Lender, que os calcula com o arredondamento ABNT. Quem recusa é a Receita.
+  - id: cmun
+    description: >-
+      cMun (município do adquirente) é opcional e de finalidade cadastral (MOD 4.2.4.1); não é produzido.
