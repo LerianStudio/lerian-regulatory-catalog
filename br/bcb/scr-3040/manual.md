@@ -20,7 +20,13 @@ O validador oficial (Java) não está neste repositório: **rode-o sobre o arqui
 Cabeçalho (`Doc3040`), `Cli`, `Op`, `Venc`, `Gar` e dois `Inf`: 1002 (adquirida de pessoa não
 integrante do SFN, hoje só a recompra de consignado) e 1701 (reestruturação), mais o `Inf`
 de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, `Sicor`, `ConIpocs`,
-`ContInstFinRes4966`, `Estagio`, `Perda` e os demais `Inf`.
+`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `CartProvMin`.
+
+**`CartProvMin`.** Sai em `ContInstFinRes4966`, depois dos `Inf`, quando o Lender traz a coluna `provision_carteira`: a carteira
+(C1 a C5, Res. BCB 352 art. 81) da provisão do contrato, que uma garantia vinculada baixa para a de menor provisão. Fica ausente na
+operação que saiu no mês e na sem medição de provisão. `ClasAtFin`, `VlrContBr` e, com `MetodDifTJE="N"`, `TJE` seguem fora (lacuna
+`cont-inst-fin-res4966`): o validador do BACEN recusa o arquivo pelas críticas C70, C79 e C73 até que entrem. Antes de adotar esta versão,
+a instituição precisa do Lender com a migration 000540 aplicada, senão o binding lê uma coluna que não existe.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`

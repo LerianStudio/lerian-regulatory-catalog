@@ -235,6 +235,7 @@ datasets:
       exitCd: {from: query, column: exit_cd}
       exitIdent: {from: query, column: exit_ident}
       exitValue: {from: query, column: exit_value}
+      CartProvMin: {from: query, column: provision_carteira}
       OrigemRec:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).
