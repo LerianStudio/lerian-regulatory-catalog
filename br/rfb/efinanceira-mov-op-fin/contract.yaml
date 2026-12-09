@@ -81,7 +81,7 @@ metadata:
   title: e-Financeira — Movimento de Operações Financeiras
   summary: >-
     Movimentação mensal de cada CPF ou CNPJ declarado: as contas, os totais de créditos e de débitos do mês, os de mesma titularidade e, em dezembro e no encerramento, o saldo. Uma entrega por declarado, agrupadas na geração do mês; quem é declarado sai do limite da IN 1571 no semestre.
-  version: 1.0.1
+  version: 1.0.2
   status: draft
   output: xml
   appliesTo:

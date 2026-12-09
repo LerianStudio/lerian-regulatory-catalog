@@ -3,7 +3,16 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.0.1. A 1.0.1 corrige o mapeamento de referência: o mês com o
+**Versão do documento:** 1.0.2. A 1.0.2 corrige a data de encerramento no mapeamento de
+referência: ela era calculada respondendo, na conta que não encerrou no mês, a marca
+numérica `encerradaNoMes`, e o Reporter que confere o tipo de cada coluna calculada recusa
+uma coluna que mistura data e número. Agora a data vem das leituras das contas encerradas
+no mês (`encerradaNoMes` e `vinculadaEncerradaNoMes`, coluna `dtEncerramento`), e a conta
+que não encerrou no mês fica sem ela, como antes. O arquivo gerado não muda. Quem copiou o
+mapeamento de referência troca nele essas leituras e tira o cálculo de `dtEncerramento` de
+`contaTitular` e `contaVinculado`, ou recomeça do mapeamento de referência.
+
+A 1.0.1 corrige o mapeamento de referência: o mês com o
 estorno de um lançamento de mês anterior não gerava, porque a leitura que soma os originais
 estornados (`originaisAnteriores`) somava, no banco, uma marca que o PostgreSQL lê como
 texto. A leitura agora traz os originais (`originaisAnterioresLidas`) e a soma é feita em

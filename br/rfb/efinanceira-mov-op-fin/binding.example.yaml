@@ -175,7 +175,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-mov-op-fin
-contractVersion: 1.0.1
+contractVersion: 1.0.2
 
 queries:
   # ---------------------------------------------------------------------------
@@ -307,17 +307,21 @@ queries:
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
       - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
-    select: [id, asset_code]
+    select: [id, asset_code, closed_at]
 
   - name: encerradaNoMes
     from: contasEncerradasNoMes
     compute:
       - as: contaEncerradaNoMes
         case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      # A data de encerramento, uma coluna de data: a conta que não encerrou no mês
+      # não acha linha aqui, e a junção a deixa ausente (o campo não sai).
+      - as: dtEncerramento
+        case: {column: asset_code, when: {BRL: {column: closed_at}}, otherwise: {column: closed_at}}
       - as: marca
         case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
     aggregate:
-      groupBy: [contaEncerradaNoMes]
+      groupBy: [contaEncerradaNoMes, dtEncerramento]
       measures:
         - {as: encerradaNoMes, fn: sum, of: marca}
 
@@ -613,9 +617,8 @@ queries:
             SAVINGS: {constant: OECD602}
             NON_RESIDENT: {constant: OECD602}
           otherwise: {constant: OECD602}
-      # A data de encerramento só na conta encerrada dentro do mês.
-      - as: dtEncerramento
-        case: {column: encerradaNoMes, when: {"1": {column: closed_at}}, otherwise: {column: encerradaNoMes}}
+      # A data de encerramento (dtEncerramento) vem de `encerradaNoMes`: só a conta
+      # encerrada dentro do mês a tem; nas outras a junção a deixa ausente.
       # O titular mais os cotitulares vigentes; sem cotitular, 1.
       - as: noTitulares
         case: {column: temCotitular, when: {"1": {column: titularesComCotitulares}}, otherwise: {constant: "1"}}
@@ -800,17 +803,21 @@ queries:
       - {field: asset_code, operator: eq, values: [BRL]}
       - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
       - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
-    select: [id, asset_code]
+    select: [id, asset_code, closed_at]
 
   - name: vinculadaEncerradaNoMes
     from: contasVinculadasEncerradasNoMes
     compute:
       - as: contaEncerradaNoMes
         case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      # A data de encerramento, uma coluna de data: a conta que não encerrou no mês
+      # não acha linha aqui, e a junção a deixa ausente (o campo não sai).
+      - as: dtEncerramento
+        case: {column: asset_code, when: {BRL: {column: closed_at}}, otherwise: {column: closed_at}}
       - as: marca
         case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
     aggregate:
-      groupBy: [contaEncerradaNoMes]
+      groupBy: [contaEncerradaNoMes, dtEncerramento]
       measures:
         - {as: encerradaNoMes, fn: sum, of: marca}
 
@@ -906,8 +913,7 @@ queries:
             SAVINGS: {constant: OECD602}
             NON_RESIDENT: {constant: OECD602}
           otherwise: {constant: OECD602}
-      - as: dtEncerramento
-        case: {column: encerradaNoMes, when: {"1": {column: closed_at}}, otherwise: {column: encerradaNoMes}}
+      # dtEncerramento vem de `vinculadaEncerradaNoMes`, ausente se não encerrou no mês.
       - as: noTitulares
         case: {column: temCotitular, when: {"1": {column: titularesComCotitulares}}, otherwise: {constant: "1"}}
       # A chave com os nomes dos campos do contrato, como em `contaTitular`.

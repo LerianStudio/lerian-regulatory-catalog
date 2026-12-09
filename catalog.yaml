@@ -104,7 +104,7 @@ documents:
     document: evtMovOpFin
     family: e-financeira
     title: e-Financeira — Movimento de Operações Financeiras
-    version: 1.0.1
+    version: 1.0.2
     status: draft
     periodicity: monthly
     appliesTo:
