@@ -6,7 +6,7 @@
       "label": "original-com-movimento",
       "parameters": {"semestre": "2026-06", "indRetificacao": "1", "fechamentoMovOpFin": "1"},
       "approve": true,
-      "_note": "O fechamento do primeiro semestre de 2026 com movimento de operações financeiras, sem datas nem situação especial informadas: as datas do semestre e sitEspecial 0 (o padrão do contrato). Sem CRS nem FATCA: o aprovado deste ambiente foi gerado sob o Fechamento 1.0.0, antes da derivação, e uma execução seguinte julga o aprovado no lugar. ATENÇÃO num banco novo: gerado sob a 1.1.0 depois do J, este original deriva ContasAReportarCRS e ContasAReportarFATCA 0 (como o original-sem-movimento) e o gabarito destes dois elementos muda.",
+      "_note": "O fechamento do primeiro semestre de 2026 com movimento de operações financeiras, sem datas nem situação especial informadas: as datas do semestre e sitEspecial 0 (o padrão do contrato). Com ContasAReportarCRS e ContasAReportarFATCA 0, derivados do cadastro do J (aprovado, inDeclaranteCRS e inDeclaranteFATCA 1), como em toda entrada gerada desde a 1.1.0: o N roda depois do J. Até 07/12/2026 o gabarito dizia os dois ausentes, o do aprovado gerado sob o Fechamento 1.0.0 no ambiente antigo; num Reporter novo, o original é gerado de novo e os traz.",
       "elements": {
         "ideEvento/indRetificacao": "1",
         "ideEvento/nrRecibo": null,
@@ -20,8 +20,8 @@
         "infoFechamento/nadaADeclarar": null,
         "FechamentoPP": null,
         "FechamentoMovOpFin/FechamentoMovOpFin": "1",
-        "FechamentoMovOpFin/ContasAReportarCRS": null,
-        "FechamentoMovOpFin/ContasAReportarFATCA": null,
+        "FechamentoMovOpFin/ContasAReportarCRS": "0",
+        "FechamentoMovOpFin/ContasAReportarFATCA": "0",
         "FechamentoMovOpFin/EntPatDecExterior": null,
         "FechamentoMovOpFinAnual": null
       }

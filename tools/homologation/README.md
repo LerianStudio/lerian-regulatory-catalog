@@ -376,9 +376,9 @@ novo (o do J, com os dois em 1, deriva 0 e 0, e o 0 derivado não se tira). O N 
 depois do J, na mesma organização. Como há um original por semestre, as entradas originais
 ficam em semestres diferentes: o de 2026-06 (com movimento) é o aprovado, e os de
 2026-12 (sem movimento) ficam em rascunho. As recusas
-de domínio são de 2026-12, onde não há original aprovado. O original de 2026-06
-aprovado neste ambiente foi gerado sob a 1.0.0 e não traz CRS nem FATCA; num banco
-novo, gerado sob a 1.1.0 depois do J, ele os traz em 0 e o gabarito muda.
+de domínio são de 2026-12, onde não há original aprovado. O original de 2026-06 traz
+CRS e FATCA em 0, derivados do cadastro do J (o N roda depois dele); até 07/12/2026 o
+gabarito o dizia sem os dois, o do aprovado sob a 1.0.0 no ambiente antigo.
 
 ## O lado do Reporter: gerações divididas, resultados da Receita, exclusões e prévia
 
