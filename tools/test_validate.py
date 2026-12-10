@@ -3959,7 +3959,6 @@ class ValidatorSuite(unittest.TestCase):
                      "generate": generate, "description": "Id do evento."})
                 if isinstance(titulares.get("consolidation"), dict):
                     titulares["consolidation"].setdefault("columns", {})["eventoId"] = "first"
-                data[HIER]["contract"]["metadata"]["timezone"] = "America/Sao_Paulo"
                 code, out = _run(self._write(data))
                 if accepted:
                     self.assertEqual(code, 0, f"{generate} de {length} posições deveria validar:\n{out}")
