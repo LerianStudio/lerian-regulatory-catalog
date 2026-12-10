@@ -1,0 +1,8 @@
+1	1	150000	1	237	1234	0012345678	1	1	11144477735	Jose da Silva Conceicao						0		60746948000112									
+2	2	250000	2	341	0350	98765432	2	2	11444777000161	Comercio Exemplo Ltda						0		60701190000104									
+3	3	30000	3	747	0001	4455667		1	52998224725	Maria Salario						0	tipo de conta do recebedor SLRY sem codigo correspondente na IN; CNPJ da instituicao da contraparte nao informado: ISPB ausente ou fora da lista de participantes ativos do Pix										
+4	4	40000	4	123	00001	7777779	1	1	98765432100	Lia Contraparte						0		11222333000181									
+5	5	5000	5													0	contraparte nao identificada pelo trilho										
+6	6	90000	6	104	0012	1122334		1	39053344705	Pedro Remetente						0	tipo de conta do remetente CACC no plugin reune conta corrente, de deposito e garantida do STR, sem codigo unico na IN	00360305000104									
+7	7	70000	7													0	contraparte nao identificada pelo trilho										
+8	8	80000	8													0	contraparte nao identificada pelo trilho										

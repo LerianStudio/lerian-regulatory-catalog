@@ -1,0 +1,42 @@
+[
+  {
+    "account_id": "c1",
+    "document": "12345678909",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555551",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "banking_details.type": "CHECKING",
+    "banking_details.opening_date": "2024-01-02",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c3",
+    "document": "11444777000161",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555553",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "banking_details.type": "CHECKING",
+    "banking_details.opening_date": "2023-02-01",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c4",
+    "document": "33445566000186",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555554",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "banking_details.type": "CHECKING",
+    "banking_details.opening_date": "2022-03-15",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c5",
+    "document": "12ABC34501DE35",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555555",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "banking_details.type": "CHECKING",
+    "banking_details.opening_date": "2025-07-20",
+    "banking_details.closing_date": null
+  }
+]

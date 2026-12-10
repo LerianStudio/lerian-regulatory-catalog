@@ -46,10 +46,49 @@ conferências que o validador, documento a documento, não faz:
     da IN onde o domínio TpCt do STR e a IN casam ao pé da letra (CC 1, PP 2, CI 3); os
     outros valores do domínio ficam com o próprio código, e o resto vira "-" (a TED enviada
     traduz no template, porque o tipo dela vem de um subcaminho JSON); no Pix lerian,
-    pelo domínio do SPI (CACC 1, SVGS 2); no Pix JD, o código do fornecedor nunca vira
+    pelo domínio do SPI (CACC 1, SVGS 2); no TED Lerian, pelo tipo que o plugin aceita (CACC 1,
+    SVGS 2; SLRY e TRAN com o próprio código; na recebida o CACC também, porque o plugin grava
+    CC, CD e CG do STR como CACC); no Pix JD, o código do fornecedor nunca vira
     código da IN;
   * nenhum `case` de fonte Postgres lê um subcaminho JSON (`a.b`): o motor o recusa na
-    carga, e o documento inteiro deixaria de gerar.
+    carga, e o documento inteiro deixaria de gerar;
+  * o manual do TITULARES traz, na seção da receita, a receita dos campos 10 e 11 lidos de
+    uma base do cliente (a consulta `documentos_banco` e a junção pelo documento com
+    `normalize: alphanumeric`), que não entra no binding de exemplo porque lê a base inteira,
+    e cada bloco yaml da seção é o texto que o cenário de gabarito da receita roda, com o recuo
+    de cada linha contado a partir da primeira do bloco; a seção diz também que a fonte e a
+    tabela da base entram no escopo da instituição (RPT-0181 sem isso) e como ele se edita;
+  * a seção da receita no manual do TITULARES existe e nunca diz "só dígitos" (nem "só os
+    dígitos", "somente números", "apenas algarismos" sem as letras): o CNPJ alfanumérico tem
+    letras, e a chave da receita as aceita;
+  * todo contrato do SIMBA declara o nome da entrega em `filing.fileName`, `{caso}_<ARQUIVO>.txt`:
+    o memorando de leiaute do MPF fixa o prefixo do número do caso e a forma
+    `999-XXX-999999-99_arquivo.txt` (MI 001 - ASSPA/PGR v2.2, item 1.5, b; o formato escreve
+    `.txt`, os exemplos dele, `.TXT`); o arquivo em maiúsculas, ORIGEM_DESTINO com sublinhado, é
+    escolha do catálogo. O arquivo baixado já sai com o nome que o órgão recebe;
+  * nenhum binding de exemplo lê a metadata pelo nome antigo, `midaz_metadata`: a fonte é
+    `midaz_transaction_mongodb`, o nome que o Reporter dá ao grant;
+  * o binding de referência lê a stack Lerian: o Pix pelo `spi` (nunca pelo nome antigo,
+    `pix_lerian`), a TED do ORIGEM-DESTINO pelo `plugin-br-ted-lerian`, e nenhuma fonte JD; o
+    `binding.jd.example.yaml` do EXTRATO e do ORIGEM-DESTINO lê o Pix JD (`pix_jd`) e a TED via
+    JD (`bank_transfer`), e nenhuma fonte da stack Lerian;
+  * a receita JD do IMPLANTACAO.md, aplicada ao binding de referência (entram as consultas e os
+    conjuntos JD do exemplo, os conjuntos do Pix Lerian e do TED Lerian ficam vazios e as
+    consultas do `spi` e do `plugin-br-ted-lerian` saem), dá exatamente o
+    `binding.jd.example.yaml`: uma consulta do Midaz mudada só num dos dois é pega;
+  * as conferências de estrutura (mesmo texto, contas do caso, cotitular, investigados,
+    reservas, valor zero, `case` em Postgres, nome da metadata, fontes e tabelas do manual)
+    valem para os dois bindings que um cliente roda: o de referência e o da receita JD;
+  * a seção "Fontes de dados" de cada manual cita, entre crases, toda fonte que o binding de
+    exemplo lê;
+  * o item de cada fonte, nessa seção, cita as tabelas (no MongoDB, as coleções) que o binding
+    lê dela;
+  * o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO trazem o passo de adoção:
+    trocar `midaz_metadata` por `midaz_transaction_mongodb` em `metadados_transacao` e
+    `taxas_lancamento`, que a adoção não troca no mapeamento gravado;
+  * o checklist "Antes de assinar os arquivos" do IMPLANTACAO.md e a seção "Fontes de dados"
+    de cada manual dizem que toda tabela lida, inclusive por junção, entra no escopo da
+    instituição (RPT-0181 sem isso; no CRM, filtrada por `organization_id`).
 
 Só a biblioteca padrão e o pyyaml do validador:
 
@@ -60,6 +99,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import json
 import shutil
 import tempfile
 import unittest
@@ -87,6 +127,36 @@ def bindings(root: Path) -> dict[str, dict]:
     for path in sorted((root / FAMILY).glob("*/binding.example.yaml")):
         found[path.parent.name] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return found
+
+
+# O binding de referência lê a stack Lerian; a instituição que liquida o Pix pelo Pix JD e a TED
+# pelo plugin de TED da JD aplica, no EXTRATO e no ORIGEM-DESTINO, o binding da receita JD.
+JD_EXAMPLE = "binding.jd.example.yaml"
+REFERENCE_STACK, JD_STACK = "referência", "receita JD"
+# O Pix Lerian é a fonte `spi` (o nome antigo, `pix_lerian`, não existe mais); o Pix JD e a TED via
+# JD são `pix_jd` e `bank_transfer`, só no binding da receita JD.
+LERIAN_PIX_SOURCES = {"spi"}
+# A TED da stack Lerian é o TED Lerian, fonte `plugin-br-ted-lerian`; só o ORIGEM-DESTINO lê TED.
+LERIAN_TED_SOURCES = {"plugin-br-ted-lerian"}
+# As fontes da stack Lerian que a receita JD tira do binding de referência.
+LERIAN_SOURCES = LERIAN_PIX_SOURCES | LERIAN_TED_SOURCES
+OLD_PIX_SOURCE = "pix_lerian"
+JD_SOURCES = {"pix_jd", "bank_transfer"}
+
+
+def jd_bindings(root: Path) -> dict[str, dict]:
+    """O binding da receita JD de cada documento do SIMBA que o tem, pelo nome da pasta."""
+    found = {}
+    for path in sorted((root / FAMILY).glob(f"*/{JD_EXAMPLE}")):
+        found[path.parent.name] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return found
+
+
+def binding_stacks(root: Path) -> dict[str, dict[str, dict]]:
+    """Os bindings que um cliente roda: o de referência e o da receita JD, em que o EXTRATO e o
+    ORIGEM-DESTINO são o binding.jd.example.yaml (os outros documentos não leem Pix nem TED)."""
+    reference = bindings(root)
+    return {REFERENCE_STACK: reference, JD_STACK: {**reference, **jd_bindings(root)}}
 
 
 ENTRIES = "lancamentos"
@@ -302,8 +372,9 @@ TED_ACCOUNT_TYPES = {"CACC": "1", "SVGS": "2", "PP": "2", "CI": "3", "CPAY": "CP
 TED_ACCOUNT_QUERIES = {"ted_recebidas": ("sender_account_type", "tipo_conta_pagador")}
 # As fontes Postgres do SIMBA: nelas o motor só aceita `case` sobre coluna da tabela ou trazida
 # por join, nunca sobre um subcaminho (`a.b`) de uma coluna JSON. As fontes Mongo (CRM,
-# metadata do Midaz) aceitam o caminho do documento.
-POSTGRES_SOURCES = {"bank_transfer", "midaz_onboarding", "midaz_transaction", "pix_jd", "pix_lerian"}
+# metadata do Midaz) aceitam o caminho do documento. As da stack Lerian (Midaz, `spi` do Pix
+# Lerian, `plugin-br-ted-lerian` da TED Lerian) e as da receita JD (`pix_jd`, `bank_transfer`).
+POSTGRES_SOURCES = {"midaz_onboarding", "midaz_transaction", "spi", "plugin-br-ted-lerian", "pix_jd", "bank_transfer"}
 
 
 # Domínio do tipo de conta do SPI -> código do campo 8, só os casamentos literais.
@@ -311,19 +382,30 @@ PIX_LERIAN_ACCOUNT_TYPES = {"CACC": "1", "SVGS": "2", "TRAN": "TRAN", "SLRY": "S
 # O tpConta da JDPI (ListaAPIs 5.5.0) tem as descrições do domínio do SPI: 0 e 2 viram 1 e 2,
 # e 1, 3 e 4 ficam com o código SPI equivalente.
 PIX_JD_ACCOUNT_TYPES = {"0": "1", "1": "SLRY", "2": "2", "3": "TRAN", "4": "OTHR"}
+# Por binding: as consultas do Pix Lerian estão no de referência; as do Pix JD, no da receita JD.
 PIX_ACCOUNT_QUERIES = {
-    "pix_lerian_envios": ("destination_account_type", PIX_LERIAN_ACCOUNT_TYPES),
-    "pix_lerian_recebimentos": ("source_account_type", PIX_LERIAN_ACCOUNT_TYPES),
-    "pix_jd_envios": ("payee_account_type", PIX_JD_ACCOUNT_TYPES),
-    "pix_jd_recebimentos": ("payer_account_type", PIX_JD_ACCOUNT_TYPES),
+    REFERENCE_STACK: {"pix_lerian_envios": ("destination_account_type", PIX_LERIAN_ACCOUNT_TYPES),
+                      "pix_lerian_recebimentos": ("source_account_type", PIX_LERIAN_ACCOUNT_TYPES)},
+    JD_STACK: {"pix_jd_envios": ("payee_account_type", PIX_JD_ACCOUNT_TYPES),
+               "pix_jd_recebimentos": ("payer_account_type", PIX_JD_ACCOUNT_TYPES)},
 }
 
 
-def pix_account_type_off(found: dict[str, dict]) -> list[str]:
-    """Onde a tradução do tipo de conta da contraparte do Pix deixa de ser a decidida."""
+# O tipo de conta que o TED Lerian aceita (CACC, SVGS, SLRY, TRAN; o CHECK da tabela) -> código do campo 8,
+# só os casamentos literais: CACC conta corrente, SVGS poupança; SLRY e TRAN ficam com o próprio código.
+TED_LERIAN_ACCOUNT_TYPES = {"CACC": "1", "SVGS": "2", "SLRY": "SLRY", "TRAN": "TRAN"}
+# Na recebida o CACC fica com o próprio código: o plugin grava CC, CD e CG do STR como CACC, e só CC é 1.
+TED_LERIAN_RECEIVED_ACCOUNT_TYPES = {**TED_LERIAN_ACCOUNT_TYPES, "CACC": "CACC"}
+# O TED Lerian está só no binding de referência: o recebedor na enviada, o remetente na recebida.
+TED_LERIAN_ACCOUNT_QUERIES = {"ted_lerian_enviadas": ("recipient_bank_account_type", TED_LERIAN_ACCOUNT_TYPES),
+                              "ted_lerian_recebidas": ("sender_bank_account_type", TED_LERIAN_RECEIVED_ACCOUNT_TYPES)}
+
+
+def pix_account_type_off(found: dict[str, dict], wanted: dict[str, tuple]) -> list[str]:
+    """Onde a tradução do tipo de conta da contraparte do Pix (ou do TED Lerian) deixa de ser a decidida."""
     queries = queries_of(found.get("origem-destino", {}))
     problems = []
-    for name, (column, expected) in sorted(PIX_ACCOUNT_QUERIES.items()):
+    for name, (column, expected) in sorted(wanted.items()):
         case = _compute(queries.get(name) or {}, "tipo_conta_od").get("case") or {}
         when = {str(k): (v or {}).get("constant") for k, v in (case.get("when") or {}).items()}
         if case.get("column") != column or when != expected or case.get("otherwise") != {"constant": "-"}:
@@ -337,22 +419,24 @@ def pix_account_type_off(found: dict[str, dict]) -> list[str]:
 # 4 aleatória). Fora do domínio, "-".
 PIX_LERIAN_KEY_TYPES = {"CPF": "1", "CNPJ": "1", "PHONE": "2", "EMAIL": "3", "EVP": "4"}
 PIX_JD_KEY_TYPES = {"0": "1", "1": "1", "2": "3", "3": "2", "4": "4"}
-# Por consulta: a coluna do tipo, a tradução e a coluna da chave que o trilho escreve.
+# Por binding e consulta: a coluna do tipo, a tradução e a coluna da chave que o trilho escreve.
 PIX_KEY_QUERIES = {
-    "extrato": {"pix_lerian_envios_txid": ("chave_tipo_informado", PIX_LERIAN_KEY_TYPES, "chave"),
-                "pix_jd_envios_txid": ("payee_key_type", PIX_JD_KEY_TYPES, "payee_key"),
-                "pix_jd_recebimentos_txid": ("payee_key_type", PIX_JD_KEY_TYPES, "payee_key")},
-    "origem-destino": {"pix_lerian_envios": ("chave_tipo_informado", PIX_LERIAN_KEY_TYPES, "chave"),
-                       "pix_jd_envios": ("payee_key_type", PIX_JD_KEY_TYPES, "payee_key"),
-                       "pix_jd_recebimentos": ("payer_key_type", PIX_JD_KEY_TYPES, "payer_key")},
+    REFERENCE_STACK: {
+        "extrato": {"pix_lerian_envios_txid": ("chave_tipo_informado", PIX_LERIAN_KEY_TYPES, "chave")},
+        "origem-destino": {"pix_lerian_envios": ("chave_tipo_informado", PIX_LERIAN_KEY_TYPES, "chave")}},
+    JD_STACK: {
+        "extrato": {"pix_jd_envios_txid": ("payee_key_type", PIX_JD_KEY_TYPES, "payee_key"),
+                    "pix_jd_recebimentos_txid": ("payee_key_type", PIX_JD_KEY_TYPES, "payee_key")},
+        "origem-destino": {"pix_jd_envios": ("payee_key_type", PIX_JD_KEY_TYPES, "payee_key"),
+                           "pix_jd_recebimentos": ("payer_key_type", PIX_JD_KEY_TYPES, "payer_key")}},
 }
 
 
-def pix_key_type_off(found: dict[str, dict]) -> list[str]:
+def pix_key_type_off(found: dict[str, dict], by_document: dict[str, dict]) -> list[str]:
     """Onde a tradução do tipo da chave Pix deixa de ser a decidida, a chave sai de outra coluna, ou a chave do
     Pix lerian não vem da iniciação."""
     problems = []
-    for document, wanted in sorted(PIX_KEY_QUERIES.items()):
+    for document, wanted in sorted(by_document.items()):
         queries = queries_of(found.get(document, {}))
         datasets = (found.get(document, {}).get("datasets") or {}).values()
         for name, (column, expected, key) in sorted(wanted.items()):
@@ -422,6 +506,22 @@ def contracts(root: Path) -> dict[str, dict]:
     for path in sorted((root / FAMILY).glob("*/contract.yaml")):
         found[path.parent.name] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return found
+
+
+def delivery_file_name_off(found: dict[str, dict]) -> list[str]:
+    """Os contratos cujo `filing.fileName` não é o nome da entrega: `{caso}_<ARQUIVO>.txt`.
+
+    O memorando de leiaute do MPF (MI 001 - ASSPA/PGR v2.2, item 1.5, b) pede o número do caso
+    como prefixo, no formato `999-XXX-999999-99_arquivo.txt`; o arquivo é o nome da pasta em
+    maiúsculas, com sublinhado no lugar do hífen (ORIGEM_DESTINO).
+    """
+    problems = []
+    for document, contract in found.items():
+        filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+        expected = "{caso}_" + document.upper().replace("-", "_") + ".txt"
+        if filing.get("fileName") != expected:
+            problems.append(f"{document}: filing.fileName é {filing.get('fileName')!r}, e o da entrega é {expected!r}")
+    return problems
 
 
 # Campos que o Midaz nao possui e so o ORIGEM-DESTINO escreve (documento da contraparte, boleto e
@@ -632,7 +732,8 @@ ASCII_FIELDS = {
                | {("instituicao", "nomeUnicad")},
     "origem-destino": {(ds, "nome") for ds in ("trilho_pix_lerian_envios", "trilho_pix_lerian_recebimentos",
                                                "trilho_pix_jd_envios", "trilho_pix_jd_recebimentos",
-                                               "trilho_ted_enviadas", "titulares_od")}
+                                               "trilho_ted_enviadas", "trilho_ted_lerian_enviadas",
+                                               "trilho_ted_lerian_recebidas", "titulares_od")}
                       | {("lancamentos", f) for f in ("nomeDocIdentificacaoOd", "numeroDocIdentificacaoOd",
                                                       "codigoBarras", "nomeEndossante", "docEndossante",
                                                       "beneficiarioBoleto", "pagadorBoleto", "nomeEmissoraBoleto")}
@@ -693,9 +794,10 @@ def reversed_period_allowed(found: dict[str, dict]) -> list[str]:
     return problems
 
 
-# Os identificadores da metadata (EndToEndId de envio e de recebimento) chegam crus ao template,
-# que liga por eles o lançamento ao trilho: a metadata do Midaz aceita TAB, CR e LF.
-RAW_METADATA_FIELDS = ("e2eEnvio", "e2eRecebimento")
+# Os identificadores da metadata (EndToEndId de envio e de recebimento, id da TED do TED Lerian)
+# chegam crus ao template, que liga por eles o lançamento ao trilho: a metadata do Midaz aceita TAB,
+# CR e LF.
+RAW_METADATA_FIELDS = ("e2eEnvio", "e2eRecebimento", "tedEnvio", "tedRecebimento")
 # Uma transação é uma sessão do EXTRATO (campo 27): o motor ordena cada conjunto pelo grão, e
 # só com a transação na frente as operações dela ficam juntas.
 ENTRY_GRAIN = ["transacaoId", "operacaoId"]
@@ -885,34 +987,486 @@ def unscoped_queries(found: dict[str, dict]) -> list[str]:
     return problems
 
 
+# A receita dos campos 10 e 11 do TITULARES lidos de uma base do cliente fica só no manual: a consulta
+# lê a base inteira, sem filtro pelos `documentos`, e por isso não entra no binding de exemplo (ver
+# unscoped_queries). O manual tem de mostrar a consulta, a junção pelo documento e o normalize da chave.
+CLIENT_BASE_RECIPE = ("documentos_banco", "match: {document: cpf}", "normalize: alphanumeric")
+# A consulta da base, mesmo só juntada pelas consultas de pessoas, é lida pela geração: a fonte e a tabela dela
+# entram no escopo da instituição, ou toda geração e toda prévia do TITULARES são recusadas com RPT-0181, sem
+# que salvar o mapeamento ou a readiness mostrem a falta. A receita diz o passo e como se edita o escopo.
+RECIPE_SCOPE_LITERALS = ("escopo da instituição", "RPT-0181", "`PUT /v1/institutions/{institutionId}`")
+RECIPE_HEADING = "## Documento de identificação de uma base sua"
+RECIPE_MANUAL = FAMILY / "titulares" / "manual.md"
+# O cenário de gabarito que roda a receita no motor (scenario.json diz o binding e as edições dele).
+RECIPE_SCENARIO = Path("tools") / "homologation" / "simba" / "g-documento-de-base-do-cliente"
+
+
+def apply_edits(text: str, edits: list[dict]) -> str:
+    """O texto com as edições de um cenário, na ordem, como o motor as aplica: cada `old` ocorre exatamente
+    `count` vezes, e toda ocorrência vira `new`."""
+    for edit in edits:
+        found = text.count(edit["old"])
+        if found != edit["count"]:
+            raise ValueError(f"a edição ocorre {found} vezes, e não {edit['count']}: {edit['old'][:60]!r}")
+        text = text.replace(edit["old"], edit["new"])
+    return text
+
+
+def recipe_binding(root: Path) -> str:
+    """O binding do TITULARES que o cenário da receita gera: o de exemplo com as edições do cenário, lidas
+    agora (o cenário muda junto com a receita)."""
+    bound = json.loads((root / RECIPE_SCENARIO / "scenario.json").read_text(encoding="utf-8"))["bindings"]
+    spec = bound[str(FAMILY / "titulares")]
+    base = (root / FAMILY / "titulares" / spec["from"]).read_text(encoding="utf-8")
+    return apply_edits(base, json.loads((root / RECIPE_SCENARIO / spec["edits"]).read_text(encoding="utf-8")))
+
+
+def _recipe_lines(text: str) -> list[tuple[int, str]]:
+    """As linhas de YAML que a conferência compara, cada uma com o recuo (em espaços) e o conteúdo: sem o
+    comentário depois de `#`, sem as vazias e sem as `description:`. A descrição é texto livre: a do passo 1
+    no manual explica a consulta, e a do cenário descreve o gabarito; as duas podem diferir sem a receita
+    mudar. O recuo é medido antes de tirar o comentário, que come o espaço do começo da linha."""
+    import re
+
+    lines = []
+    for line in text.split("\n"):
+        content = re.sub(r"(?:^|\s)#.*$", "", line).strip()
+        if content and not content.startswith("description:"):
+            lines.append((len(line) - len(line.lstrip(" ")), content))
+    return lines
+
+
+def _relative(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """As linhas com o recuo contado a partir da primeira: um bloco do manual fica com o recuo do binding
+    (o item da junção dentro de `join`), mas só a estrutura interna dele é a do binding. A mesma chave um
+    nível acima ou abaixo é outro YAML: o `select` recuado para dentro do último item da junção deixa de ser
+    da consulta e passa a ser da junção."""
+    return [(indent - lines[0][0], content) for indent, content in lines] if lines else []
+
+
+def recipe_off(manual: str, bound: str) -> list[str]:
+    """O que da receita da base do cliente o manual do TITULARES não cita, ou cita diferente do binding que
+    o cenário da receita gera.
+
+    Na seção da receita: os três literais, e cada bloco ```yaml``` como trecho seguido do binding do cenário
+    (o de exemplo com as edições do cenário aplicadas, o texto que o motor carrega). O binding, e não um
+    `new` das edições: o bloco de `titulares_dados` junta duas edições (a junção e o `document` que uma
+    edição acrescenta no começo do `select`), e nenhum `new` sozinho o contém. A alternativa da base acima
+    do teto (filtrar `documentos_banco`) fica em texto corrido, sem bloco: o cenário lê a base inteira.
+    """
+    import re
+
+    section = section_of(manual, RECIPE_HEADING)
+    if section is None:
+        return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
+    heading = manual.count("\n", 0, manual.index("\n" + RECIPE_HEADING + "\n")) + 2
+    # O literal de mais de uma palavra pode quebrar de linha no texto: compara-se com os espaços colapsados.
+    flat = " ".join(section.split())
+    problems = [f"titulares: o manual não cita {literal!r}"
+                for literal in CLIENT_BASE_RECIPE + RECIPE_SCOPE_LITERALS if literal not in flat]
+    target = _recipe_lines(bound)
+    for block in re.finditer(r"^[ \t]*```yaml[ \t]*\n(.*?)^[ \t]*```", section, re.MULTILINE | re.DOTALL):
+        lines = _relative(_recipe_lines(block.group(1)))
+        if not lines or not any(_relative(target[i:i + len(lines)]) == lines
+                                for i in range(len(target) - len(lines) + 1)):
+            problems.append(f"titulares/manual.md:{heading + section.count(chr(10), 0, block.start())}: "
+                            f"o bloco yaml não está no binding de {RECIPE_SCENARIO.name}")
+    return problems
+
+
+def recipe_missing_from_manual(root: Path) -> list[str]:
+    """recipe_off sobre o manual e o binding do cenário da receita."""
+    return recipe_off((root / RECIPE_MANUAL).read_text(encoding="utf-8"), recipe_binding(root))
+
+
+# "só dígitos" e as variantes: só/somente/apenas, com ou sem "com" e "o(s)", dígito(s) com ou sem acento,
+# algarismos, números. Não pega algarismos seguidos de letras ("apenas os algarismos e as letras
+# maiúsculas"), que é a chave certa.
+ONLY_DIGITS = (r"\b(?:s[óo]|somente|apenas)\s+(?:com\s+)?(?:os?\s+)?(?:d[ií]gitos?|algarismos|n[úu]meros)\b"
+               r"(?!\s+e\s+(?:as\s+)?letras)")
+
+
+def only_digits_in(manual: str) -> list[str]:
+    """Onde a seção da receita do manual do TITULARES diz que o documento vai "só dígitos" (ou "só os
+    dígitos", "somente números", "apenas algarismos" sem as letras), ou a seção que falta.
+
+    O CNPJ alfanumérico tem letras (IN RFB 2.229/2024), e a chave da receita compara A-Z e 0-9: o texto que
+    manda guardar só dígitos faz o cliente tirar as letras do CNPJ, e a pessoa não pareia. Só a seção: o
+    parágrafo dos parâmetros é o mesmo nos cinco manuais e nos contratos, e muda junto com eles.
+    """
+    import re
+
+    section = section_of(manual, RECIPE_HEADING)
+    if section is None:
+        return [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
+    heading = manual.count("\n", 0, manual.index("\n" + RECIPE_HEADING + "\n")) + 2
+    return [f"titulares/manual.md:{heading + section.count(chr(10), 0, m.start())}: {' '.join(m.group(0).split())!r}"
+            for m in re.finditer(ONLY_DIGITS, section, re.IGNORECASE)]
+
+
+def only_digits_in_recipe(root: Path) -> list[str]:
+    """only_digits_in sobre o manual do TITULARES."""
+    return only_digits_in((root / RECIPE_MANUAL).read_text(encoding="utf-8"))
+
+
+# A metadata das transações do Midaz: no multi-tenant, a fonte embutida pelo grant do Tenant Manager é o
+# módulo (`midaz_transaction`) mais o motor (`_mongodb`), e é por esse nome que a assinatura a encontra.
+METADATA_SOURCE = "midaz_transaction_mongodb"
+OLD_METADATA_SOURCE = "midaz_metadata"
+
+
+def metadata_source_off(found: dict[str, dict]) -> list[str]:
+    """As consultas de um binding de exemplo que ainda leem a metadata pelo nome antigo."""
+    return [f"{document}: '{name}' lê `{OLD_METADATA_SOURCE}`; a metadata é `{METADATA_SOURCE}`, o nome que o "
+            f"Reporter dá ao grant"
+            for document, binding in found.items()
+            for name, query in queries_of(binding).items() if query.get("dataSource") == OLD_METADATA_SOURCE]
+
+
+def old_pix_source_off(found: dict[str, dict]) -> list[str]:
+    """As consultas de um binding de exemplo que leem o Pix Lerian pelo nome antigo."""
+    return [f"{document}: '{name}' lê `{OLD_PIX_SOURCE}`; o Pix Lerian é `{sorted(LERIAN_PIX_SOURCES)[0]}`"
+            for document, binding in found.items()
+            for name, query in queries_of(binding).items() if query.get("dataSource") == OLD_PIX_SOURCE]
+
+
+def stack_sources_off(stacks: dict[str, dict[str, dict]]) -> list[str]:
+    """O binding de referência que lê uma fonte JD ou deixa de ler o Pix Lerian (e, no ORIGEM-DESTINO, o TED
+    Lerian), e o da receita JD que lê uma fonte da stack Lerian ou deixa de ler as fontes JD (só no EXTRATO e no
+    ORIGEM-DESTINO, que leem Pix e TED)."""
+    problems = []
+    for document in MOVEMENT_DOCUMENTS:
+        reference = binding_sources(stacks[REFERENCE_STACK].get(document, {}))
+        jd = binding_sources(stacks[JD_STACK].get(document, {}))
+        problems += [f"{document}: o binding de referência lê `{s}`, fonte da receita JD"
+                     for s in sorted(reference & JD_SOURCES)]
+        problems += [f"{document}: o binding de referência não lê o Pix Lerian (`{s}`)"
+                     for s in sorted(LERIAN_PIX_SOURCES - reference)]
+        if document == "origem-destino":
+            problems += [f"{document}: o binding de referência não lê o TED Lerian (`{s}`)"
+                         for s in sorted(LERIAN_TED_SOURCES - reference)]
+        problems += [f"{document}: o {JD_EXAMPLE} lê `{s}`, da stack Lerian" for s in sorted(jd & LERIAN_SOURCES)]
+        if not jd & JD_SOURCES:
+            problems.append(f"{document}: o {JD_EXAMPLE} não lê fonte JD nenhuma")
+    return problems
+
+
+def apply_jd_recipe(reference: dict, jd: dict) -> dict:
+    """O binding de referência de um documento com a receita JD do IMPLANTACAO.md aplicada: entram as
+    consultas do binding.jd.example.yaml que leem uma fonte JD; cada conjunto que a referência declara vazio
+    e que o exemplo JD preenche passa a ler como ele (`from` e `fields`); os conjuntos que liam a stack Lerian
+    (o Pix Lerian e o TED Lerian) ficam vazios, com o motivo do exemplo, e as consultas dela saem. O resto
+    (Midaz, CRM) fica como está na referência."""
+    result = copy.deepcopy(reference)
+    lerian = {name for name, q in queries_of(reference).items() if q.get("dataSource") in LERIAN_SOURCES}
+    added = [copy.deepcopy(q) for q in jd.get("queries") or [] if isinstance(q, dict)
+             and q.get("dataSource") in JD_SOURCES]
+    result["queries"] = [q for q in result.get("queries") or [] if q.get("name") not in lerian] + added
+    example = jd.get("datasets") or {}
+    for name, entry in (result.get("datasets") or {}).items():
+        if "emptyReason" in entry and "emptyReason" not in example.get(name, {"emptyReason": None}):
+            result["datasets"][name] = copy.deepcopy(example[name])
+        elif (entry.get("from") or {}).get("query") in lerian:
+            result["datasets"][name] = {"emptyReason": (example.get(name) or {}).get("emptyReason")}
+    return result
+
+
+def jd_recipe_off(document: str, reference: dict, jd: dict) -> list[str]:
+    """Onde a referência com a receita JD aplicada deixa de ser o binding.jd.example.yaml do documento: a
+    consulta, o conjunto ou a chave de topo que difere; e a receita que não moveria nada (nenhum conjunto JD
+    preenchido, nenhum conjunto da stack Lerian esvaziado)."""
+    result = apply_jd_recipe(reference, jd)
+    problems = []
+    got, want = queries_of(result), queries_of(jd)
+    problems += [f"{document}: a consulta '{name}' da referência com a receita não é a do {JD_EXAMPLE}"
+                 for name in sorted(set(got) | set(want)) if got.get(name) != want.get(name)]
+    got, want = result.get("datasets") or {}, jd.get("datasets") or {}
+    problems += [f"{document}: o conjunto '{name}' da referência com a receita não é o do {JD_EXAMPLE}"
+                 for name in sorted(set(got) | set(want)) if got.get(name) != want.get(name)]
+    rest = sorted(k for k in set(result) | set(jd) if k not in ("queries", "datasets") and result.get(k) != jd.get(k))
+    problems += [f"{document}: '{k}' da referência não é o do {JD_EXAMPLE}" for k in rest]
+    # A receita move os dois lados: os conjuntos JD passam a ler uma consulta JD, os da stack Lerian ficam vazios.
+    jd_read = {name for name, q in queries_of(result).items() if q.get("dataSource") in JD_SOURCES}
+    lerian_read = {name for name, q in queries_of(reference).items() if q.get("dataSource") in LERIAN_SOURCES}
+    before = reference.get("datasets") or {}
+    filled = [n for n, e in before.items()
+              if "emptyReason" in e and ((got.get(n) or {}).get("from") or {}).get("query") in jd_read]
+    emptied = [n for n, e in before.items() if (e.get("from") or {}).get("query") in lerian_read]
+    if not filled:
+        problems.append(f"{document}: a receita não preenche nenhum conjunto JD")
+    if not emptied:
+        problems.append(f"{document}: a receita não esvazia nenhum conjunto da stack Lerian")
+    problems += [f"{document}: o conjunto da stack Lerian '{n}' não fica só com emptyReason"
+                 for n in emptied if set(got.get(n) or {}) != {"emptyReason"} or not got[n]["emptyReason"]]
+    return problems
+
+
+# A seção do manual que diz de que fontes o documento lê. É o manual que o tenant vê no Console: uma fonte
+# que falta nele é uma fonte que ninguém cadastra antes de assinar, e a consulta sai `dataSourceUnknown`.
+SOURCES_HEADING = "## Fontes de dados"
+# O checklist da implantação, compartilhado pelos cinco documentos. Fica fora das pastas de documento:
+# não entra no pacote da release (tools/release.py, collect), então os manuais do EXTRATO e do
+# ORIGEM-DESTINO levam também o passo de adoção.
+IMPLANTATION = FAMILY / "IMPLANTACAO.md"
+# Quem já assinou e adota a versão que lê a metadata pelo nome novo: a adoção mantém o mapeamento gravado,
+# então as duas consultas da metadata continuam no nome antigo até alguém trocar a fonte.
+ADOPTION_HEADING = "## Quem vem de uma versão anterior"
+ADOPTION_FILES = (IMPLANTATION, FAMILY / "extrato" / "manual.md", FAMILY / "origem-destino" / "manual.md")
+# A geração regulatória corta o escopo da instituição pelas tabelas que o plano lê, pelo nome da fonte, e
+# recusa com RPT-0181 a tabela de uma fonte que o escopo não cobre. Trocar a fonte sem pôr a nova no escopo
+# recusa toda geração, e nem salvar o mapeamento nem a readiness mostram a falta.
+ADOPTION_LITERALS = ("`metadados_transacao`", "`taxas_lancamento`", f"`{OLD_METADATA_SOURCE}`",
+                     f"`{METADATA_SOURCE}`", "escopo da instituição", "RPT-0181")
+# Os passos de adoção, da lista numerada ao fim da seção: as três cópias têm de dizer a mesma coisa. A
+# introdução de cada uma fica livre (o IMPLANTACAO.md fala dos dois documentos, cada manual do seu).
+ADOPTION_STEPS_START = "\n1. "
+
+
+def section_of(text: str, heading: str) -> str | None:
+    """A seção de um markdown, do título até o próximo `## `; None quando o texto não a tem."""
+    start = text.find("\n" + heading + "\n")
+    if start < 0:
+        return None
+    end = text.find("\n## ", start + len(heading) + 1)
+    return text[start + 1:] if end < 0 else text[start + 1:end + 1]
+
+
+def binding_sources(binding: dict) -> set[str]:
+    """Os `dataSource` das consultas de um binding (a que compõe, `from`, não tem fonte)."""
+    return {q["dataSource"] for q in queries_of(binding).values() if isinstance(q.get("dataSource"), str)}
+
+
+def sources_off(found: dict[str, dict], manuals: dict[str, str]) -> list[str]:
+    """Para cada documento, as fontes do binding de exemplo que a seção "Fontes de dados" do manual não
+    cita entre crases, ou a seção que falta."""
+    import re
+
+    problems = []
+    for document, binding in sorted(found.items()):
+        part = section_of(manuals.get(document, ""), SOURCES_HEADING)
+        if part is None:
+            problems.append(f"{document}: o manual não tem a seção {SOURCES_HEADING!r}")
+            continue
+        cited = set(re.findall(r"`([^`\n]+)`", part))
+        problems += [f"{document}: a seção {SOURCES_HEADING!r} do manual não cita a fonte `{source}`"
+                     for source in sorted(binding_sources(binding) - cited)]
+    return problems
+
+
+def sources_missing_from_manuals(root: Path) -> list[str]:
+    """sources_off sobre os bindings de exemplo e os manuais do SIMBA, nos dois bindings que um cliente roda (o
+    da receita JD lê o mesmo manual)."""
+    problems: list[str] = []
+    for found in binding_stacks(root).values():
+        problems += sources_off(found, {document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                                        for document in found})
+    return list(dict.fromkeys(problems))
+
+
+def binding_tables(binding: dict) -> dict[str, set[str]]:
+    """As tabelas que as consultas de um binding leem, por fonte (nas fontes MongoDB, as coleções): a `table`
+    da consulta e a de cada junção com tabela. A junção com outra consulta (`join[].query`) não lê tabela."""
+    tables: dict[str, set[str]] = {}
+    for query in queries_of(binding).values():
+        if not isinstance(query.get("dataSource"), str):
+            continue
+        joined = [j.get("table") for j in query.get("join") or [] if isinstance(j, dict)]
+        tables.setdefault(query["dataSource"], set()).update(
+            t for t in [query.get("table"), *joined] if isinstance(t, str))
+    return tables
+
+
+def source_items(part: str) -> dict[str, str]:
+    """Os itens de lista de uma seção, pela fonte que abre cada um entre crases (`` - `fonte` ``), com as linhas
+    de continuação do item."""
+    import re
+
+    items: dict[str, str] = {}
+    for m in re.finditer(r"^- `([^`\n]+)`.*(?:\n(?!- |\n).*)*", part, re.MULTILINE):
+        items.setdefault(m.group(1), m.group(0))
+    return items
+
+
+def tables_off(found: dict[str, dict], manuals: dict[str, str]) -> list[str]:
+    """Para cada documento, as tabelas que o binding de exemplo lê de uma fonte e que o item dessa fonte, na
+    seção "Fontes de dados" do manual, não cita entre crases. Só o item da própria fonte vale: `transaction`
+    citada no item de outra fonte não diz que a consulta a lê desta. A seção ou a fonte que falta ficam com
+    sources_off."""
+    import re
+
+    problems = []
+    for document, binding in sorted(found.items()):
+        part = section_of(manuals.get(document, ""), SOURCES_HEADING)
+        if part is None:
+            continue
+        cited = set(re.findall(r"`([^`\n]+)`", part))
+        items = source_items(part)
+        for source, tables in sorted(binding_tables(binding).items()):
+            if source not in cited:
+                continue
+            if source not in items:
+                problems.append(f"{document}: a seção {SOURCES_HEADING!r} do manual não tem um item da fonte "
+                                f"`{source}`")
+                continue
+            listed = set(re.findall(r"`([^`\n]+)`", items[source]))
+            problems += [f"{document}: o item da fonte `{source}` na seção {SOURCES_HEADING!r} do manual não cita "
+                         f"a tabela `{table}`" for table in sorted(tables - listed)]
+    return problems
+
+
+def tables_missing_from_manuals(root: Path) -> list[str]:
+    """tables_off sobre os bindings de exemplo e os manuais do SIMBA, nos dois bindings que um cliente roda."""
+    problems: list[str] = []
+    for found in binding_stacks(root).values():
+        problems += tables_off(found, {document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                                       for document in found})
+    return list(dict.fromkeys(problems))
+
+
+def adoption_off(texts: dict[str, str | None]) -> list[str]:
+    """Os arquivos cujo passo de adoção não manda trocar a fonte de `metadados_transacao` e de
+    `taxas_lancamento` para o nome novo, nem pôr a fonte nova no escopo da instituição antes (RPT-0181): o
+    arquivo que falta, a seção que falta, o literal que falta."""
+    problems = []
+    for name, text in texts.items():
+        if text is None:
+            problems.append(f"{name}: não existe")
+            continue
+        part = section_of(text, ADOPTION_HEADING)
+        if part is None:
+            problems.append(f"{name}: não tem a seção {ADOPTION_HEADING!r}")
+            continue
+        # O literal de mais de uma palavra pode quebrar de linha no texto: compara-se com os espaços colapsados.
+        flat = " ".join(part.split())
+        problems += [f"{name}: o passo de adoção não cita {literal}" for literal in ADOPTION_LITERALS
+                     if literal not in flat]
+    return problems
+
+
+def adoption_missing(root: Path) -> list[str]:
+    """adoption_off sobre o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO."""
+    return adoption_off(adoption_texts(root))
+
+
+def adoption_texts(root: Path) -> dict[str, str | None]:
+    """O texto de cada arquivo que leva o passo de adoção, ou None quando o arquivo falta."""
+    return {str(path): (root / path).read_text(encoding="utf-8") if (root / path).is_file() else None
+            for path in ADOPTION_FILES}
+
+
+def adoption_steps(text: str | None) -> str | None:
+    """Os passos da seção de adoção, da lista numerada ao fim da seção; None sem a seção ou sem a lista."""
+    part = section_of(text or "", ADOPTION_HEADING)
+    start = -1 if part is None else part.find(ADOPTION_STEPS_START)
+    return None if start < 0 else part[start + 1:]
+
+
+def adoption_copies_off(texts: dict[str, str | None]) -> list[str]:
+    """As cópias cujos passos de adoção não são, byte a byte, os do IMPLANTACAO.md: o manual do EXTRATO ou do
+    ORIGEM-DESTINO que diz outra coisa, ou a cópia sem a lista numerada."""
+    steps = {name: adoption_steps(text) for name, text in texts.items()}
+    problems = [f"{name}: a seção {ADOPTION_HEADING!r} não tem a lista numerada dos passos"
+                for name, found in steps.items() if found is None]
+    reference = steps.get(str(IMPLANTATION))
+    if reference is None:
+        return problems
+    return problems + [f"{name}: os passos de adoção diferem dos de {IMPLANTATION}"
+                       for name, found in steps.items() if found is not None and found != reference]
+
+
+def adoption_copies_differ(root: Path) -> list[str]:
+    """adoption_copies_off sobre o IMPLANTACAO.md e os manuais do EXTRATO e do ORIGEM-DESTINO."""
+    return adoption_copies_off(adoption_texts(root))
+
+
+# O checklist da implantação, antes de assinar. A geração e a prévia de consulta cortam o escopo da instituição
+# por TODA tabela que o plano lê, inclusive a lida por junção (`transfer_initiations` do Pix lerian) e a consulta
+# só juntada por outra, e recusam com RPT-0181 a que ele não cobre; no CRM, o escopo nomeia a organização por
+# `organization_id`. Nem salvar o mapeamento nem a readiness mostram a falta, então o checklist diz o item.
+CHECKLIST_HEADING = "## Antes de assinar os arquivos"
+CHECKLIST_SCOPE_LITERALS = ("escopo da instituição", "RPT-0181", "lidas por junção", "`transfer_initiations`",
+                            "`organization_id`")
+# A seção "Fontes de dados" de cada manual aponta para a mesma regra: cada fonte da lista entra no escopo, e
+# como ele se edita (o AGENCIAS e o CONTAS não têm outro texto sobre o escopo, e o checklist não vai na release).
+SOURCES_SCOPE_LITERALS = ("escopo da instituição", "RPT-0181", "`organization_id`",
+                          "`PUT /v1/institutions/{institutionId}`")
+
+
+def checklist_scope_off(text: str | None) -> list[str]:
+    """O que o checklist "Antes de assinar os arquivos" do IMPLANTACAO.md não diz do escopo da instituição: o
+    arquivo que falta, a seção que falta, o literal que falta."""
+    if text is None:
+        return [f"{IMPLANTATION}: não existe"]
+    part = section_of(text, CHECKLIST_HEADING)
+    if part is None:
+        return [f"{IMPLANTATION}: não tem a seção {CHECKLIST_HEADING!r}"]
+    flat = " ".join(part.split())
+    return [f"{IMPLANTATION}: o checklist não cita {literal}" for literal in CHECKLIST_SCOPE_LITERALS
+            if literal not in flat]
+
+
+def checklist_scope_missing(root: Path) -> list[str]:
+    """checklist_scope_off sobre o IMPLANTACAO.md."""
+    path = root / IMPLANTATION
+    return checklist_scope_off(path.read_text(encoding="utf-8") if path.is_file() else None)
+
+
+def sources_scope_off(manuals: dict[str, str]) -> list[str]:
+    """Os manuais cuja seção "Fontes de dados" não diz que as fontes entram no escopo da instituição. A seção
+    que falta fica com sources_off."""
+    problems = []
+    for document, manual in sorted(manuals.items()):
+        part = section_of(manual, SOURCES_HEADING)
+        if part is None:
+            continue
+        flat = " ".join(part.split())
+        problems += [f"{document}: a seção {SOURCES_HEADING!r} do manual não cita {literal}"
+                     for literal in SOURCES_SCOPE_LITERALS if literal not in flat]
+    return problems
+
+
+def sources_scope_missing(root: Path) -> list[str]:
+    """sources_scope_off sobre os manuais do SIMBA."""
+    return sources_scope_off({document: (root / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                              for document in bindings(root)})
+
+
 class SimbaBindings(unittest.TestCase):
+    def _in_every_stack(self, check) -> None:
+        """A conferência vale para os dois bindings que um cliente roda: o de referência e o da receita JD."""
+        for stack, found in binding_stacks(ROOT).items():
+            with self.subTest(binding=stack):
+                self.assertEqual([], check(found))
+
     def test_o_catalogo_tem_documentos_do_simba(self) -> None:
         # Controle positivo: sem documento nenhum, as conferências abaixo passariam vazias.
         self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(bindings(ROOT)))
+        # Sem o binding da receita JD, as conferências da receita passariam sobre a referência.
+        self.assertEqual(set(MOVEMENT_DOCUMENTS), set(jd_bindings(ROOT)))
 
     def test_a_mesma_consulta_tem_o_mesmo_texto(self) -> None:
-        self.assertEqual([], divergent_queries(bindings(ROOT)))
+        self._in_every_stack(divergent_queries)
 
     def test_todo_documento_declara_as_contas_do_caso(self) -> None:
-        self.assertEqual([], missing_case_accounts(bindings(ROOT)))
+        self._in_every_stack(missing_case_accounts)
 
     def test_so_entra_a_cotitularidade_que_cruza_o_periodo(self) -> None:
-        self.assertEqual([], coholder_period_off(bindings(ROOT)))
+        self._in_every_stack(coholder_period_off)
 
     def test_parte_sem_inicio_do_vinculo_nao_recusa_o_titulares(self) -> None:
         self.assertEqual([], part_start_required(contracts(ROOT)))
 
     def test_quem_le_as_contas_do_caso_le_as_de_cotitular(self) -> None:
-        self.assertEqual([], coholder_accounts_missing(bindings(ROOT)))
+        self._in_every_stack(coholder_accounts_missing)
 
     def test_toda_consulta_de_cliente_chega_aos_investigados(self) -> None:
-        self.assertEqual([], unscoped_queries(bindings(ROOT)))
+        self._in_every_stack(unscoped_queries)
 
     def test_reservas_e_liberacoes_ficam_fora(self) -> None:
-        self.assertEqual([], holds_not_excluded(bindings(ROOT)))
+        self._in_every_stack(holds_not_excluded)
 
     def test_operacao_de_valor_zero_vira_linha(self) -> None:
-        self.assertEqual([], zero_entries_dropped(bindings(ROOT)))
+        self._in_every_stack(zero_entries_dropped)
 
     def test_o_saldo_do_contas_conta_o_cheque_especial(self) -> None:
         self.assertEqual([], overdraft_left_out(bindings(ROOT)))
@@ -937,16 +1491,38 @@ class SimbaBindings(unittest.TestCase):
         self.assertEqual([], empty_case_rules_off(contracts(ROOT)))
 
     def test_tipo_de_conta_da_ted_recebida_so_onde_a_in_casa(self) -> None:
-        self.assertEqual([], ted_account_type_off(bindings(ROOT)))
+        # A TED recebida da JD está só no binding da receita JD.
+        self.assertEqual([], ted_account_type_off(binding_stacks(ROOT)[JD_STACK]))
 
     def test_case_em_fonte_postgres_le_coluna_simples(self) -> None:
-        self.assertEqual([], plain_computes_off(bindings(ROOT)))
+        self._in_every_stack(plain_computes_off)
+
+    def test_tipo_de_conta_da_ted_lerian_so_onde_a_in_casa(self) -> None:
+        # O TED Lerian está só no binding de referência.
+        self.assertEqual([], pix_account_type_off(binding_stacks(ROOT)[REFERENCE_STACK], TED_LERIAN_ACCOUNT_QUERIES))
 
     def test_tipo_de_conta_do_pix_so_onde_a_in_casa(self) -> None:
-        self.assertEqual([], pix_account_type_off(bindings(ROOT)))
+        for stack, found in binding_stacks(ROOT).items():
+            with self.subTest(binding=stack):
+                self.assertEqual([], pix_account_type_off(found, PIX_ACCOUNT_QUERIES[stack]))
 
     def test_tipo_da_chave_pix_no_codigo_da_in(self) -> None:
-        self.assertEqual([], pix_key_type_off(bindings(ROOT)))
+        for stack, found in binding_stacks(ROOT).items():
+            with self.subTest(binding=stack):
+                self.assertEqual([], pix_key_type_off(found, PIX_KEY_QUERIES[stack]))
+
+    def test_referencia_le_a_stack_lerian_e_a_receita_jd_as_fontes_jd(self) -> None:
+        self.assertEqual([], stack_sources_off(binding_stacks(ROOT)))
+
+    def test_nenhum_binding_le_o_pix_lerian_pelo_nome_antigo(self) -> None:
+        self._in_every_stack(old_pix_source_off)
+
+    def test_a_receita_jd_reproduz_o_binding_jd(self) -> None:
+        reference, jd = bindings(ROOT), jd_bindings(ROOT)
+        self.assertEqual(set(MOVEMENT_DOCUMENTS), set(jd))
+        for document in MOVEMENT_DOCUMENTS:
+            with self.subTest(document=document):
+                self.assertEqual([], jd_recipe_off(document, reference[document], jd[document]))
 
     def test_os_lancamentos_do_od_sao_os_do_extrato(self) -> None:
         self.assertEqual([], entries_mismatch(contracts(ROOT)))
@@ -1009,6 +1585,50 @@ class SimbaBindings(unittest.TestCase):
     def test_so_o_cambio_declarado_sim_le_o_campo_da_pessoa(self) -> None:
         self.assertEqual([], exchange_refusal_off(ROOT))
 
+    def test_titulares_manual_carries_the_client_base_recipe(self) -> None:
+        self.assertEqual([], recipe_missing_from_manual(ROOT))
+
+    def test_titulares_recipe_never_says_only_digits(self) -> None:
+        self.assertEqual([], only_digits_in_recipe(ROOT))
+
+    def test_every_simba_contract_declares_its_delivery_file_name(self) -> None:
+        found = contracts(ROOT)
+        self.assertEqual({"agencias", "contas", "titulares", "extrato", "origem-destino"}, set(found))
+        self.assertEqual([], delivery_file_name_off(found))
+
+    def test_no_simba_binding_reads_midaz_metadata(self) -> None:
+        self._in_every_stack(metadata_source_off)
+
+    def test_every_manual_cites_the_sources_of_its_binding(self) -> None:
+        self.assertEqual([], sources_missing_from_manuals(ROOT))
+
+    def test_every_manual_cites_the_tables_of_each_source(self) -> None:
+        self.assertEqual([], tables_missing_from_manuals(ROOT))
+
+    def test_adoption_tells_to_switch_the_metadata_source(self) -> None:
+        self.assertEqual([], adoption_missing(ROOT))
+
+    def test_adoption_steps_are_the_same_in_every_copy(self) -> None:
+        # Controle positivo: as três cópias têm a lista, senão a comparação passaria vazia.
+        self.assertTrue(all(adoption_steps(text) for text in adoption_texts(ROOT).values()))
+        self.assertEqual([], adoption_copies_differ(ROOT))
+
+    def test_checklist_puts_every_read_table_in_the_institution_scope(self) -> None:
+        self.assertEqual([], checklist_scope_missing(ROOT))
+
+    def test_every_manual_points_its_sources_to_the_institution_scope(self) -> None:
+        self.assertEqual([], sources_scope_missing(ROOT))
+
+    def test_a_chave_certa_da_receita_nao_e_pega(self) -> None:
+        # Algarismos COM as letras é a chave certa (a seção diz isso duas vezes, na chave e na base acima
+        # do teto): o padrão de "só dígitos" não pode pegar essas frases.
+        section = " ".join(section_of((ROOT / RECIPE_MANUAL).read_text(encoding="utf-8"), RECIPE_HEADING).split())
+        right = ("apenas os algarismos e as letras maiúsculas", "apenas algarismos e letras maiúsculas")
+        for phrase in right:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
+        self.assertEqual([], only_digits_in(f"\n{RECIPE_HEADING}\n\n" + "\n".join(right) + "\n"))
+
 
 class Mutations(unittest.TestCase):
     """Cada conferência acima, vista recusando: uma quebra deliberada numa cópia."""
@@ -1016,24 +1636,229 @@ class Mutations(unittest.TestCase):
     def setUp(self) -> None:
         self.found = bindings(ROOT)
         self.assertIn("contas", self.found)
+        # O binding da receita JD: as consultas do Pix JD e da TED via JD estão só nele.
+        self.jd = binding_stacks(ROOT)[JD_STACK]
+        self.assertIn("pix_jd_envios", queries_of(self.jd["origem-destino"]))
+
+    def test_nome_da_entrega_com_extensao_maiuscula_e_pego(self) -> None:
+        found = {"contas": {"filing": {"fileName": "{caso}_CONTAS.TXT"}}}
+        self.assertEqual(["contas: filing.fileName é '{caso}_CONTAS.TXT', e o da entrega é '{caso}_CONTAS.txt'"],
+                         delivery_file_name_off(found))
+
+    def test_nome_da_entrega_com_hifen_no_origem_destino_e_pego(self) -> None:
+        found = {"origem-destino": {"filing": {"fileName": "{caso}_ORIGEM-DESTINO.txt"}}}
+        self.assertEqual(["origem-destino: filing.fileName é '{caso}_ORIGEM-DESTINO.txt', e o da entrega é "
+                          "'{caso}_ORIGEM_DESTINO.txt'"], delivery_file_name_off(found))
+
+    def test_contrato_sem_nome_da_entrega_e_pego(self) -> None:
+        found = {"agencias": {"filing": {"period": ["caso"]}}}
+        self.assertEqual(["agencias: filing.fileName é None, e o da entrega é '{caso}_AGENCIAS.txt'"],
+                         delivery_file_name_off(found))
+
+    def test_metadata_lida_pelo_nome_antigo_e_pega(self) -> None:
+        found = copy.deepcopy(self.found)
+        queries_of(found["origem-destino"])["taxas_lancamento"]["dataSource"] = OLD_METADATA_SOURCE
+        self.assertEqual(["origem-destino: 'taxas_lancamento' lê `midaz_metadata`; a metadata é "
+                          "`midaz_transaction_mongodb`, o nome que o Reporter dá ao grant"],
+                         metadata_source_off({"origem-destino": found["origem-destino"]}))
+
+    def test_pix_lerian_lido_pelo_nome_antigo_e_pego(self) -> None:
+        found = copy.deepcopy(self.found)
+        queries_of(found["extrato"])["pix_lerian_envios_txid"]["dataSource"] = OLD_PIX_SOURCE
+        self.assertEqual(["extrato: 'pix_lerian_envios_txid' lê `pix_lerian`; o Pix Lerian é `spi`"],
+                         old_pix_source_off(found))
+
+    def test_consulta_jd_de_volta_na_referencia_e_pega(self) -> None:
+        stacks = copy.deepcopy(binding_stacks(ROOT))
+        stacks[REFERENCE_STACK]["origem-destino"]["queries"].append(queries_of(self.jd["origem-destino"])["ted_enviadas"])
+        self.assertEqual(["origem-destino: o binding de referência lê `bank_transfer`, fonte da receita JD"],
+                         stack_sources_off(stacks))
+
+    def test_consulta_do_midaz_mudada_so_na_referencia_e_pega(self) -> None:
+        # A receita copia da referência tudo o que não é Pix nem TED: uma consulta do Midaz que muda só num dos
+        # dois arquivos faz o cliente JD ler outra coisa que o cliente Lerian.
+        reference = copy.deepcopy(self.found["origem-destino"])
+        queries_of(reference)["pernas_lancamento"]["filters"].append({"field": "status", "operator": "eq",
+                                                                      "values": ["APPROVED"]})
+        self.assertEqual(["origem-destino: a consulta 'pernas_lancamento' da referência com a receita não é a do "
+                          f"{JD_EXAMPLE}"], jd_recipe_off("origem-destino", reference, self.jd["origem-destino"]))
+
+    def test_conjunto_do_pix_lerian_preenchido_no_exemplo_jd_e_pego(self) -> None:
+        jd = copy.deepcopy(self.jd["extrato"])
+        jd["datasets"]["trilho_pix_lerian_recebimentos"] = copy.deepcopy(
+            self.found["extrato"]["datasets"]["trilho_pix_lerian_recebimentos"])
+        problems = jd_recipe_off("extrato", self.found["extrato"], jd)
+        self.assertIn("extrato: o conjunto da stack Lerian 'trilho_pix_lerian_recebimentos' não fica só com emptyReason",
+                      problems)
+
+    def _manuals(self) -> dict[str, str]:
+        return {document: (ROOT / FAMILY / document / "manual.md").read_text(encoding="utf-8")
+                for document in self.found}
+
+    def test_fonte_que_a_secao_do_manual_nao_cita_e_pega(self) -> None:
+        # O `pix_jd` é lido pelo binding da receita JD, que usa o mesmo manual.
+        manuals = self._manuals()
+        part = section_of(manuals["origem-destino"], SOURCES_HEADING)
+        self.assertIn("`pix_jd`", part)
+        manuals["origem-destino"] = manuals["origem-destino"].replace(part, part.replace("`pix_jd`", "pix_jd"), 1)
+        self.assertEqual([f"origem-destino: a seção {SOURCES_HEADING!r} do manual não cita a fonte `pix_jd`"],
+                         sources_off(self.jd, manuals))
+
+    def test_fonte_citada_so_fora_da_secao_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["extrato"], SOURCES_HEADING)
+        self.assertIn("`spi`", part)
+        # A fonte continua citada no item 6 do mapeamento, fora da seção: só a da seção vale.
+        manuals["extrato"] = manuals["extrato"].replace(part, part.replace("`spi`", "o Pix da Lerian"), 1)
+        self.assertIn("`spi`", manuals["extrato"])
+        self.assertEqual([f"extrato: a seção {SOURCES_HEADING!r} do manual não cita a fonte `spi`"],
+                         sources_off(self.found, manuals))
+
+    def test_manual_sem_a_secao_das_fontes_e_pego(self) -> None:
+        manuals = self._manuals()
+        manuals["agencias"] = manuals["agencias"].replace(SOURCES_HEADING + "\n", "## Fontes\n", 1)
+        self.assertEqual([f"agencias: o manual não tem a seção {SOURCES_HEADING!r}"], sources_off(self.found, manuals))
+
+    def test_fonte_nova_no_binding_sem_o_manual_e_pega(self) -> None:
+        found = copy.deepcopy(self.found)
+        queries_of(found["titulares"])["contas_do_caso"]["dataSource"] = "fonte_nova"
+        self.assertEqual([f"titulares: a seção {SOURCES_HEADING!r} do manual não cita a fonte `fonte_nova`"],
+                         sources_off(found, self._manuals()))
+
+    def test_tabela_lida_por_juncao_que_o_item_nao_cita_e_pega(self) -> None:
+        self.assertIn("transfer_initiations", {j.get("table") for q in queries_of(self.found["extrato"]).values()
+                                               if q.get("dataSource") == "spi" for j in q.get("join") or []})
+        manuals = self._manuals()
+        part = section_of(manuals["extrato"], SOURCES_HEADING)
+        item = source_items(part)["spi"]
+        self.assertIn("`transfer_initiations`", item)
+        mutated = part.replace(item, item.replace("`transfer_initiations`", "transfer_initiations"), 1)
+        manuals["extrato"] = manuals["extrato"].replace(part, mutated, 1)
+        self.assertEqual([f"extrato: o item da fonte `spi` na seção {SOURCES_HEADING!r} do manual não cita a "
+                          "tabela `transfer_initiations`"], tables_off(self.found, manuals))
+
+    def test_tabela_citada_so_no_item_de_outra_fonte_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["origem-destino"], SOURCES_HEADING)
+        item = source_items(part)["midaz_transaction"]
+        self.assertIn("`transaction`", item)
+        mutated = part.replace(item, item.replace("`transaction`", "transaction"), 1)
+        # `transaction` continua citada na seção, nos itens de `midaz_transaction_mongodb` e de `pix_jd`.
+        self.assertIn("`transaction`", mutated)
+        manuals["origem-destino"] = manuals["origem-destino"].replace(part, mutated, 1)
+        self.assertEqual([f"origem-destino: o item da fonte `midaz_transaction` na seção {SOURCES_HEADING!r} do "
+                          "manual não cita a tabela `transaction`"], tables_off(self.found, manuals))
+
+    def test_fonte_sem_item_proprio_na_secao_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["agencias"], SOURCES_HEADING)
+        self.assertIn("\n- `plugin_crm` ", part)
+        mutated = part.replace("\n- `plugin_crm` ", "\n- O CRM do Midaz, em `plugin_crm` ", 1)
+        manuals["agencias"] = manuals["agencias"].replace(part, mutated, 1)
+        self.assertEqual([], sources_off(self.found, manuals))
+        self.assertEqual([f"agencias: a seção {SOURCES_HEADING!r} do manual não tem um item da fonte `plugin_crm`"],
+                         tables_off(self.found, manuals))
+
+    def test_passo_de_adocao_sem_uma_das_consultas_e_pego(self) -> None:
+        texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
+        name = str(IMPLANTATION)
+        part = section_of(texts[name], ADOPTION_HEADING)
+        self.assertIn("`taxas_lancamento`", part)
+        texts[name] = texts[name].replace(part, part.replace("`taxas_lancamento`", "a outra consulta"), 1)
+        self.assertEqual([f"{name}: o passo de adoção não cita `taxas_lancamento`"], adoption_off(texts))
+
+    def test_passo_de_adocao_sem_o_nome_antigo_e_pego(self) -> None:
+        texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
+        name = str(FAMILY / "origem-destino" / "manual.md")
+        part = section_of(texts[name], ADOPTION_HEADING)
+        self.assertIn(f"`{OLD_METADATA_SOURCE}`", part)
+        texts[name] = texts[name].replace(part, part.replace(f"`{OLD_METADATA_SOURCE}`", "o nome antigo"), 1)
+        self.assertEqual([f"{name}: o passo de adoção não cita `{OLD_METADATA_SOURCE}`"], adoption_off(texts))
+
+    def test_manual_sem_o_passo_de_adocao_e_pego(self) -> None:
+        texts = {str(path): (ROOT / path).read_text(encoding="utf-8") for path in ADOPTION_FILES}
+        name = str(FAMILY / "extrato" / "manual.md")
+        texts[name] = texts[name].replace(ADOPTION_HEADING + "\n", "## Versões anteriores\n", 1)
+        self.assertEqual([f"{name}: não tem a seção {ADOPTION_HEADING!r}"], adoption_off(texts))
+
+    def test_implantacao_que_falta_e_pega(self) -> None:
+        self.assertEqual([f"{IMPLANTATION}: não existe"], adoption_off({str(IMPLANTATION): None}))
+
+    def test_passo_de_adocao_sem_o_escopo_da_instituicao_e_pego(self) -> None:
+        texts = adoption_texts(ROOT)
+        name = str(FAMILY / "extrato" / "manual.md")
+        part = section_of(texts[name], ADOPTION_HEADING)
+        self.assertIn("RPT-0181", part)
+        texts[name] = texts[name].replace(part, part.replace("RPT-0181", "um erro"), 1)
+        self.assertEqual([f"{name}: o passo de adoção não cita RPT-0181"], adoption_off(texts))
+
+    def test_passos_de_adocao_diferentes_numa_copia_sao_pegos(self) -> None:
+        texts = adoption_texts(ROOT)
+        name = str(FAMILY / "origem-destino" / "manual.md")
+        steps = adoption_steps(texts[name])
+        self.assertIn("RPT-0181", steps)
+        # A cópia continua citando tudo o que adoption_off exige: só a identidade das cópias a pega.
+        texts[name] = texts[name].replace(steps, steps.replace("RPT-0181", "RPT-0181 (ou outro erro)"), 1)
+        self.assertEqual([], adoption_off(texts))
+        self.assertEqual([f"{name}: os passos de adoção diferem dos de {IMPLANTATION}"], adoption_copies_off(texts))
+
+    def test_copia_sem_a_lista_de_passos_de_adocao_e_pega(self) -> None:
+        texts = adoption_texts(ROOT)
+        name = str(FAMILY / "extrato" / "manual.md")
+        steps = adoption_steps(texts[name])
+        texts[name] = texts[name].replace(steps, steps.replace("1. ", "- ", 1), 1)
+        self.assertEqual([f"{name}: a seção {ADOPTION_HEADING!r} não tem a lista numerada dos passos"],
+                         adoption_copies_off(texts))
+
+    def test_checklist_sem_o_escopo_da_instituicao_e_pego(self) -> None:
+        text = (ROOT / IMPLANTATION).read_text(encoding="utf-8")
+        part = section_of(text, CHECKLIST_HEADING)
+        self.assertIn("RPT-0181", part)
+        # O RPT-0181 segue citado nas outras seções do arquivo (ordem, adoção): só a do checklist conta.
+        mutated = text.replace(part, part.replace("RPT-0181", "um erro"), 1)
+        self.assertIn("RPT-0181", mutated)
+        self.assertEqual([f"{IMPLANTATION}: o checklist não cita RPT-0181"], checklist_scope_off(mutated))
+
+    def test_checklist_sem_a_tabela_lida_por_juncao_e_pego(self) -> None:
+        text = (ROOT / IMPLANTATION).read_text(encoding="utf-8")
+        part = section_of(text, CHECKLIST_HEADING)
+        mutated = text.replace(part, part.replace("`transfer_initiations`", "a iniciação do Pix"), 1)
+        self.assertEqual([f"{IMPLANTATION}: o checklist não cita `transfer_initiations`"],
+                         checklist_scope_off(mutated))
+
+    def test_implantacao_sem_o_checklist_e_pega(self) -> None:
+        text = (ROOT / IMPLANTATION).read_text(encoding="utf-8").replace(
+            CHECKLIST_HEADING + "\n", "## Antes de assinar\n", 1)
+        self.assertEqual([f"{IMPLANTATION}: não tem a seção {CHECKLIST_HEADING!r}"], checklist_scope_off(text))
+        self.assertEqual([f"{IMPLANTATION}: não existe"], checklist_scope_off(None))
+
+    def test_fontes_sem_o_escopo_da_instituicao_e_pega(self) -> None:
+        manuals = self._manuals()
+        part = section_of(manuals["contas"], SOURCES_HEADING)
+        self.assertIn("escopo da instituição", part)
+        manuals["contas"] = manuals["contas"].replace(part, part.replace("escopo da instituição", "cadastro"), 1)
+        self.assertEqual([f"contas: a seção {SOURCES_HEADING!r} do manual não cita escopo da instituição"],
+                         sources_scope_off(manuals))
 
     def test_telefone_e_email_trocados_na_chave_do_pix_jd_sao_pegos(self) -> None:
-        found = copy.deepcopy(self.found)
+        found = copy.deepcopy(self.jd)
         when = _compute(queries_of(found["origem-destino"])["pix_jd_envios"], "tipo_chave")["case"]["when"]
         when["2"], when["3"] = when["3"], when["2"]
-        self.assertEqual(1, len(pix_key_type_off(found)))
+        self.assertEqual(1, len(pix_key_type_off(found, PIX_KEY_QUERIES[JD_STACK])))
 
     def test_chave_do_pix_jd_lida_da_outra_parte_e_pega(self) -> None:
-        found = copy.deepcopy(self.found)
+        found = copy.deepcopy(self.jd)
         queries_of(found["origem-destino"])["pix_jd_envios"]["select"].append("payer_key")
         found["origem-destino"]["datasets"]["trilho_pix_jd_envios"]["fields"]["chave"]["column"] = "payer_key"
-        self.assertEqual(["origem-destino: a chave de 'pix_jd_envios' não sai de payee_key"], pix_key_type_off(found))
+        self.assertEqual(["origem-destino: a chave de 'pix_jd_envios' não sai de payee_key"],
+                         pix_key_type_off(found, PIX_KEY_QUERIES[JD_STACK]))
 
     def test_chave_do_pix_lerian_sem_a_iniciacao_e_pega(self) -> None:
         found = copy.deepcopy(self.found)
         queries_of(found["extrato"])["pix_lerian_envios_txid"]["join"] = []
         self.assertEqual(["extrato: 'pix_lerian_envios_txid' não traz a chave da iniciação do Pix "
-                          "(transfer_initiations por initiation_id, left)"], pix_key_type_off(found))
+                          "(transfer_initiations por initiation_id, left)"],
+                         pix_key_type_off(found, PIX_KEY_QUERIES[REFERENCE_STACK]))
 
     def test_um_filtro_a_menos_numa_copia_da_consulta_e_pego(self) -> None:
         found = copy.deepcopy(self.found)
@@ -1397,30 +2222,90 @@ class Mutations(unittest.TestCase):
                          empty_case_rules_off(found))
 
     def test_pg_traduzido_por_interpretacao_e_pego(self) -> None:
-        found = copy.deepcopy(self.found)
+        found = copy.deepcopy(self.jd)
         _compute(queries_of(found["origem-destino"])["ted_recebidas"], "tipo_conta_pagador")["case"]["when"]["CPAY"] = {
             "constant": "6"}
         self.assertTrue(any("'ted_recebidas'" in p and "a decisão é" in p for p in ted_account_type_off(found)))
 
     def test_case_sobre_subcaminho_json_em_postgres_e_pego(self) -> None:
-        found = copy.deepcopy(self.found)
+        found = copy.deepcopy(self.jd)
         queries_of(found["origem-destino"])["ted_enviadas"].setdefault("compute", []).append(
             {"as": "tipo_conta_recebedor", "case": {"column": "recipient_details.accountType",
                                                     "when": {"CACC": {"constant": "1"}}, "otherwise": {"constant": "-"}}})
         self.assertEqual(["origem-destino: 'ted_enviadas' (bank_transfer) calcula sobre recipient_details.accountType, "
                           "um subcaminho JSON que o motor recusa numa fonte Postgres"], plain_computes_off(found))
 
+    def test_case_sobre_subcaminho_json_no_spi_e_pego(self) -> None:
+        # O `spi` é Postgres: o Pix Lerian do binding de referência também só calcula sobre coluna simples.
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["pix_lerian_envios"], "tipo_conta_od")["case"]["column"] = \
+            "destination_details.account_type"
+        self.assertEqual(["origem-destino: 'pix_lerian_envios' (spi) calcula sobre destination_details.account_type, "
+                          "um subcaminho JSON que o motor recusa numa fonte Postgres"], plain_computes_off(found))
+
+    def test_case_sobre_subcaminho_json_na_ted_lerian_e_pego(self) -> None:
+        # O `plugin-br-ted-lerian` é Postgres: o TED Lerian só calcula sobre coluna simples.
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["ted_lerian_enviadas"], "tipo_conta_od")["case"]["column"] = \
+            "recipient_details.accountType"
+        self.assertEqual(["origem-destino: 'ted_lerian_enviadas' (plugin-br-ted-lerian) calcula sobre "
+                          "recipient_details.accountType, um subcaminho JSON que o motor recusa numa fonte Postgres"],
+                         plain_computes_off(found))
+
+    def test_slry_da_ted_lerian_traduzido_por_interpretacao_e_pego(self) -> None:
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["ted_lerian_recebidas"], "tipo_conta_od")["case"]["when"]["SLRY"] = {
+            "constant": "1"}
+        self.assertEqual(["origem-destino: 'ted_lerian_recebidas' traduz sender_bank_account_type como {'CACC': 'CACC', "
+                          "'SVGS': '2', 'SLRY': '1', 'TRAN': 'TRAN'}, e a decisão é {'CACC': 'CACC', 'SVGS': '2', "
+                          "'SLRY': 'SLRY', 'TRAN': 'TRAN'} (resto '-')"],
+                         pix_account_type_off(found, TED_LERIAN_ACCOUNT_QUERIES))
+
+    def test_cacc_da_ted_lerian_recebida_como_conta_corrente_e_pego(self) -> None:
+        # Na recebida o CACC reúne CC, CD e CG do STR: traduzi-lo como 1 afirma depósito à vista sem saber.
+        found = copy.deepcopy(self.found)
+        _compute(queries_of(found["origem-destino"])["ted_lerian_recebidas"], "tipo_conta_od")["case"]["when"]["CACC"] = {
+            "constant": "1"}
+        self.assertEqual(["origem-destino: 'ted_lerian_recebidas' traduz sender_bank_account_type como {'CACC': '1', "
+                          "'SVGS': '2', 'SLRY': 'SLRY', 'TRAN': 'TRAN'}, e a decisão é {'CACC': 'CACC', 'SVGS': '2', "
+                          "'SLRY': 'SLRY', 'TRAN': 'TRAN'} (resto '-')"],
+                         pix_account_type_off(found, TED_LERIAN_ACCOUNT_QUERIES))
+
+    def test_ted_lerian_fora_da_referencia_e_pego(self) -> None:
+        stacks = copy.deepcopy(binding_stacks(ROOT))
+        od = stacks[REFERENCE_STACK]["origem-destino"]
+        od["queries"] = [q for q in od["queries"] if q.get("dataSource") not in LERIAN_TED_SOURCES]
+        self.assertEqual(["origem-destino: o binding de referência não lê o TED Lerian (`plugin-br-ted-lerian`)"],
+                         stack_sources_off(stacks))
+
+    def test_conjunto_do_ted_lerian_preenchido_no_exemplo_jd_e_pego(self) -> None:
+        jd = copy.deepcopy(self.jd["origem-destino"])
+        jd["datasets"]["trilho_ted_lerian_recebidas"] = copy.deepcopy(
+            self.found["origem-destino"]["datasets"]["trilho_ted_lerian_recebidas"])
+        problems = jd_recipe_off("origem-destino", self.found["origem-destino"], jd)
+        self.assertIn("origem-destino: o conjunto da stack Lerian 'trilho_ted_lerian_recebidas' não fica só com "
+                      "emptyReason", problems)
+
+    def test_id_da_ted_lerian_lido_so_no_od_e_pego(self) -> None:
+        # A metadados_transacao é a mesma consulta no EXTRATO e no ORIGEM-DESTINO: a coluna nova só num deles
+        # faz os dois lerem lançamentos diferentes.
+        found = copy.deepcopy(self.found)
+        query = queries_of(found["extrato"])["metadados_transacao"]
+        query["select"] = [c for c in query["select"] if c != "metadata.tedTransferId"]
+        self.assertTrue(any(p.startswith("metadados_transacao") for p in divergent_queries(found)))
+
     def test_tran_traduzido_por_interpretacao_e_pego(self) -> None:
         found = copy.deepcopy(self.found)
         _compute(queries_of(found["origem-destino"])["pix_lerian_recebimentos"], "tipo_conta_od")["case"]["when"]["TRAN"] = {
             "constant": "6"}
-        self.assertTrue(any("'pix_lerian_recebimentos'" in p for p in pix_account_type_off(found)))
+        self.assertTrue(any("'pix_lerian_recebimentos'" in p
+                            for p in pix_account_type_off(found, PIX_ACCOUNT_QUERIES[REFERENCE_STACK])))
 
     def test_conta_de_pagamento_do_fornecedor_traduzida_e_pega(self) -> None:
-        found = copy.deepcopy(self.found)
+        found = copy.deepcopy(self.jd)
         _compute(queries_of(found["origem-destino"])["pix_jd_envios"], "tipo_conta_od")["case"]["when"]["3"] = {
             "constant": "6"}
-        self.assertTrue(any("'pix_jd_envios'" in p for p in pix_account_type_off(found)))
+        self.assertTrue(any("'pix_jd_envios'" in p for p in pix_account_type_off(found, PIX_ACCOUNT_QUERIES[JD_STACK])))
 
     def test_extrato_com_nonempty_e_pego(self) -> None:
         found = copy.deepcopy(contracts(ROOT))
@@ -1429,6 +2314,88 @@ class Mutations(unittest.TestCase):
                 d["nonEmpty"] = True
         self.assertEqual([f"extrato: '{ENTRIES}' é nonEmpty; conta sem lançamento no período deixa o arquivo sem linha"],
                          empty_case_rules_off(found))
+
+    def test_receita_sem_o_titulo_da_secao_e_pega(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8").replace(
+            RECIPE_HEADING + "\n", "## Documento de uma base sua\n", 1)
+        missing = [f"titulares: o manual não tem a seção {RECIPE_HEADING!r}"]
+        self.assertEqual(missing, recipe_off(manual, recipe_binding(ROOT)))
+        self.assertEqual(missing, only_digits_in(manual))
+
+    def test_so_digitos_na_secao_da_receita_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        anchor = "**Guarde o documento como texto.**"
+        self.assertEqual(1, section_of(manual, RECIPE_HEADING).count(anchor))
+        line = manual.count("\n", 0, manual.index(anchor)) + 1
+        for phrase in ("só dígitos", "só os dígitos", "apenas os dígitos", "somente digitos", "só dígito",
+                       "só com dígitos", "só algarismos", "somente números", "Só os Dígitos"):
+            with self.subTest(phrase=phrase):
+                mutated = manual.replace(anchor, f"Guarde {phrase}. {anchor}", 1)
+                self.assertEqual([f"titulares/manual.md:{line}: {phrase!r}"], only_digits_in(mutated))
+
+    def test_so_digitos_fora_da_secao_da_receita_nao_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        mutated = manual.replace("## Período\n\n", "## Período\n\nO documento vai só dígitos, apenas os dígitos. ", 1)
+        self.assertNotEqual(manual, mutated)
+        self.assertEqual([], only_digits_in(mutated))
+
+    def test_bloco_yaml_da_receita_diferente_do_manual_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        old = "    select: [account_id, holder_id, document, banking_details.branch, tipo_conta,"
+        self.assertEqual(1, section_of(manual, RECIPE_HEADING).count(old))
+        line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index(old))) + 1
+        mutated = manual.replace(old, old.replace("document, ", ""), 1)
+        self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
+                         recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_bloco_yaml_da_receita_com_outro_recuo_e_pego(self) -> None:
+        # Só o recuo muda: o `select` desce para dentro do último item da junção (`documentos_banco`) e deixa
+        # de ser da consulta. O YAML continua válido, as palavras são as mesmas, e a estrutura é outra.
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        old = "\n    select: [account_id, holder_id, document, banking_details.branch, tipo_conta,"
+        self.assertEqual(1, section_of(manual, RECIPE_HEADING).count(old))
+        line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index(old))) + 1
+        mutated = manual.replace(old, old.replace("\n    select:", "\n        select:"), 1)
+        self.assertNotEqual(manual, mutated)
+        self.assertEqual(manual.split(), mutated.split())
+        self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
+                         recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_bloco_yaml_da_receita_recuado_por_inteiro_nao_e_pego(self) -> None:
+        # O recuo conta a partir da primeira linha do bloco: o bloco inteiro dois espaços à direita é o mesmo YAML.
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        block = "```yaml\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n```"
+        self.assertEqual(1, manual.count(block))
+        shifted = block.replace("\n      -", "\n        -").replace("\n        m", "\n          m").replace(
+            "\n        n", "\n          n")
+        self.assertEqual([], recipe_off(manual.replace(block, shifted, 1), recipe_binding(ROOT)))
+
+    def test_receita_sem_o_passo_do_escopo_e_pega(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        part = section_of(manual, RECIPE_HEADING)
+        self.assertIn("RPT-0181", part)
+        mutated = manual.replace(part, part.replace("RPT-0181", "um erro"), 1)
+        self.assertEqual(["titulares: o manual não cita 'RPT-0181'"], recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_escopo_da_receita_quebrado_de_linha_nao_e_pego(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        part = section_of(manual, RECIPE_HEADING)
+        self.assertIn("escopo da instituição", part)
+        mutated = manual.replace(part, part.replace("escopo da instituição", "escopo da\ninstituição"), 1)
+        self.assertEqual([], recipe_off(mutated, recipe_binding(ROOT)))
+
+    def test_edicao_do_cenario_diferente_do_bloco_yaml_e_pega(self) -> None:
+        manual = (ROOT / RECIPE_MANUAL).read_text(encoding="utf-8")
+        spec = json.loads((ROOT / RECIPE_SCENARIO / "scenario.json").read_text(encoding="utf-8"))["bindings"][
+            str(FAMILY / "titulares")]
+        edits = json.loads((ROOT / RECIPE_SCENARIO / spec["edits"]).read_text(encoding="utf-8"))
+        for edit in edits:
+            edit["new"] = edit["new"].replace("select: [cpf, tipo, numero]", "select: [cpf, tipo, numero, emissor]")
+        bound = apply_edits((ROOT / FAMILY / "titulares" / spec["from"]).read_text(encoding="utf-8"), edits)
+        self.assertNotEqual(recipe_binding(ROOT), bound)
+        line = manual.count("\n", 0, manual.rindex("```yaml", 0, manual.index("  - name: documentos_banco\n"))) + 1
+        self.assertEqual([f"titulares/manual.md:{line}: o bloco yaml não está no binding de {RECIPE_SCENARIO.name}"],
+                         recipe_off(manual, bound))
 
 
 if __name__ == "__main__":

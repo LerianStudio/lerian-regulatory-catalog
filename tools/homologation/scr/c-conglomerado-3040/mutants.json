@@ -1,0 +1,20 @@
+[
+  {
+    "name": "CongEcon lido de outra coluna e nao do codigo que o Lender publica",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "      CongEcon: {from: query, column: code}\n",
+    "new": "      CongEcon: {from: query, column: holder_id}\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 3, "field": 1}
+  },
+  {
+    "name": "template sem o atributo CongEcon",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if cli.CongEcon %} CongEcon=\"{{ cli.CongEcon }}\"{% endif %}",
+    "new": "",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 3, "field": 1}
+  }
+]

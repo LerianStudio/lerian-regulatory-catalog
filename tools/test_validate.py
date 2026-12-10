@@ -80,6 +80,7 @@ JANELAS = "zz/fixture/janelas"
 SPLIT = "zz/fixture/split"
 SEMESTRAL = "zz/fixture/semestral"
 EXCLUSAO = "zz/fixture/exclusao"
+COMPARA = "zz/fixture/compara"
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +168,43 @@ def nifs_by_hand(bundle: dict, rows: list, **entry) -> dict:
     return bundle
 
 
+def nifs_from_query(bundle: dict) -> dict:
+    """FECHADO com `nifs` lido da consulta `estoque`, sem `parentMatch`.
+
+    `nifs` pende de `institution`, o singleton de topo: a única linha do pai é dona de
+    toda linha filha, e o motor dispensa o par (`checkParentShape`, `topLevelOneRow`).
+    """
+    bundle[FECHADO]["binding"]["datasets"]["nifs"] = {
+        "from": {"query": "estoque"},
+        "fields": {"numero": {"from": "query", "column": "rota"}},
+    }
+    return bundle
+
+
+def nested_singleton_parent(bundle: dict) -> dict:
+    """FECHADO com um singleton (`sede`) pendurado em `institution` e um filho dele lendo consulta.
+
+    O pai do filho é singleton mas é ele mesmo filho: o motor mantém a exigência do
+    `parentMatch` (nada prova uma linha por linha do pai de cima).
+    """
+    datasets = bundle[FECHADO]["contract"]["datasets"]
+    datasets.append(
+        {"name": "sede", "description": "Sede da entidade.", "grain": "singleton",
+         "childOf": {"dataset": "institution"},
+         "fields": [{"name": "cidade", "type": "string", "required": False, "description": "Cidade."}]})
+    datasets.append(
+        {"name": "filiais", "description": "Filiais da sede.", "grain": ["numero"],
+         "childOf": {"dataset": "sede"},
+         "fields": [{"name": "numero", "type": "string", "required": True, "description": "Número."}]})
+    bundle[FECHADO]["binding"]["datasets"]["sede"] = {
+        "fields": {"cidade": {"from": "constant", "value": "Recife"}}}
+    bundle[FECHADO]["binding"]["datasets"]["filiais"] = {
+        "from": {"query": "estoque"},
+        "fields": {"numero": {"from": "query", "column": "rota"}},
+    }
+    return bundle
+
+
 def fechado_generatable(bundle: dict) -> dict:
     """FECHADO sem nada que bloqueie: a classe de fluxo lê a consulta, e o binding gera."""
     binding = bundle[FECHADO]["binding"]
@@ -175,6 +213,59 @@ def fechado_generatable(bundle: dict) -> dict:
     binding.pop("incompleteFields")
     binding["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][1] = {
         "when": {"rowSet": "measure", "equals": "flow"}, "from": "query", "column": "valor"}
+    return bundle
+
+
+def file_name(bundle: dict, doc: str, template: object, **filing) -> dict:
+    """O documento `doc` com `filing.fileName` (e as outras chaves de `filing` dadas).
+
+    PLANO e HIER saem em `xml`; os parâmetros escalares do PLANO são `dataBase` e
+    `tipoRemessa`, e o HIER tem a lista `titularesPedidos`.
+    """
+    bundle[doc]["contract"]["filing"].update({"fileName": template, **filing})
+    return bundle
+
+
+def excludes(bundle: dict, **block) -> dict:
+    """FECHADO com `filing.excludes` trocado: as chaves dadas sobre o da fixture.
+
+    O da fixture é o que o motor aceita: `reciboExcluido`, string, no período, e
+    `documents: [zz.fixture.plano]`.
+    """
+    bundle[FECHADO]["contract"]["filing"]["excludes"].update(block)
+    return bundle
+
+
+def hier_excluding(bundle: dict) -> dict:
+    """HIER, que é dividido (`splitBy: titulares`), com um `excludes` que valeria sem a divisão."""
+    contract = bundle[HIER]["contract"]
+    contract["parameters"].append(
+        {"name": "reciboExcluido", "type": "string", "required": False, "description": "Recibo excluído."})
+    contract["filing"]["period"].append("reciboExcluido")
+    contract["filing"]["excludes"] = {"parameter": "reciboExcluido", "documents": ["zz.fixture.plano"]}
+    return bundle
+
+
+def split_by(bundle: dict, doc: str, name: object) -> dict:
+    """O documento `doc` dividido pelo conjunto `name`; JANELAS, sem bloco `filing`, ganha um."""
+    bundle[doc]["contract"].setdefault("filing", {})["splitBy"] = name
+    return bundle
+
+
+def hier_with_no_period_to_derive(bundle: dict) -> dict:
+    """HIER sem `period` e sem parâmetro de onde derivá-lo; o template deixa de ler `system`, que não há."""
+    hier = bundle[HIER]
+    hier["contract"]["filing"].pop("period")
+    hier["contract"]["parameters"] = []
+    header = "|H|{{ system.dataBase }}|{{ system.periods.dataBase.start }}|{{ system.periods.dataBase.end }}|"
+    assert hier["template"].count(header) == 1
+    hier["template"] = hier["template"].replace(header, "|H|")
+    return bundle
+
+
+def event_id(bundle: dict, **block) -> dict:
+    """FECHADO com `filing.eventId` trocado: as chaves dadas sobre o da fixture."""
+    bundle[FECHADO]["contract"]["filing"]["eventId"].update(block)
     return bundle
 
 
@@ -190,7 +281,7 @@ def chained_filter(bundle: dict, **value) -> dict:
     return bundle
 
 
-def excludes(bundle: dict) -> dict:
+def exclusion_excludes(bundle: dict) -> dict:
     """O bloco `filing.excludes` de EXCLUSAO, para a mutação editar no lugar."""
     return bundle[EXCLUSAO]["contract"]["filing"]["excludes"]
 
@@ -231,6 +322,79 @@ CATALOG_ONLY_READINESS_WARNING = (
     "o motor aceita no plano e avisa na prontidão: um binding assim gerou antes no Reporter, "
     "e recusá-lo no Build quebraria o binding e o rascunho congelado sobre ele; o catálogo, "
     "que não tem binding publicado nessa forma, continua recusando")
+
+
+def compara(bundle: dict) -> dict:
+    """O contrato de COMPARA, o documento que compara com a entrega aceita."""
+    return bundle[COMPARA]["contract"]
+
+
+def mark(bundle: dict, ds_name: str = "operacoes") -> dict:
+    """O campo de marca (`acao`) de um conjunto de COMPARA."""
+    return field(compara(bundle), ds_name, "acao")
+
+
+def removal(bundle: dict, **change) -> dict:
+    """COMPARA com o `change` da marca de `operacoes` trocado: as chaves dadas sobre as da fixture."""
+    mark(bundle)["change"].update(change)
+    return bundle
+
+
+def operacoes_remove_when(bundle: dict, **when) -> dict:
+    """COMPARA com a condição de exclusão de `operacoes` (modo explícito) trocada: `when` sobre a da fixture."""
+    mark(bundle)["change"]["removedWhen"].update(when)
+    return bundle
+
+
+def by_absence(bundle: dict) -> dict:
+    """COMPARA em que `operacoes` exclui pela ausência, como `clientes`: sem `removedWhen`."""
+    mark(bundle)["change"].pop("removedWhen")
+    return bundle
+
+
+def never_removes(bundle: dict) -> dict:
+    """COMPARA em que nenhum dos dois conjuntos marcados exclui: a marca só tem added e changed."""
+    for name in ("clientes", "operacoes"):
+        mark(bundle, name)["change"].pop("removed")
+    mark(bundle)["change"].pop("removedWhen")
+    return bundle
+
+
+def derived_from(bundle: dict, ds_name: str, source: str) -> dict:
+    """COMPARA com um campo `curto` de um conjunto, cortado de `source`."""
+    dataset(compara(bundle), ds_name)["fields"].append(
+        {"name": "curto", "type": "string", "required": False, "length": 1, "prefixOf": source,
+         "description": "Primeira posição."})
+    return bundle
+
+
+def second_mark(bundle: dict) -> dict:
+    dataset(compara(bundle), "clientes")["fields"].append(
+        {"name": "acao2", "type": "string", "required": False, "domain": ["I", "A"],
+         "change": {"added": "I", "changed": "A"}, "description": "Segunda marca."})
+    return bundle
+
+
+def contains_on(bundle: dict, target: str) -> dict:
+    compara(bundle)["rules"] = [
+        {"id": "tem-titular", "severity": "error", "appliesTo": target,
+         "check": {"contains": {"field": "titular" if target == "clientes" else "contrato", "values": ["1"]}}}]
+    return bundle
+
+
+def extra_period(bundle: dict) -> dict:
+    """COMPARA com um período de entrega que o PLANO, do alcance, não declara."""
+    contract = compara(bundle)
+    contract["parameters"].append(
+        {"name": "ano", "type": "string", "required": False, "description": "Ano."})
+    contract["filing"]["period"] = ["dataBase", "ano"]
+    return bundle
+
+
+def mapped_mark(bundle: dict) -> dict:
+    """COMPARA com o binding mapeando a marca de `clientes` a uma coluna."""
+    bundle[COMPARA]["binding"]["datasets"]["clientes"]["fields"]["acao"] = {"from": "query", "column": "acao"}
+    return bundle
 
 
 class Mutation:
@@ -869,6 +1033,12 @@ MUTATIONS: list[Mutation] = [
         "filha sem chave de aninhamento sai sob a linha errada do pai",
         lambda b: b[HIER]["binding"]["datasets"]["detalhes"].pop("parentMatch"),
         "não declara parentMatch",
+    ),
+    Mutation(
+        "childof-de-singleton-aninhado-sem-parentmatch",
+        "pai singleton que é ele mesmo filho não prova uma linha por linha de cima: o par segue exigido",
+        nested_singleton_parent,
+        "filiais é childOf de sede e o binding não declara parentMatch",
     ),
     Mutation(
         "parentmatch-campo-inexistente-no-pai",
@@ -1565,6 +1735,347 @@ MUTATIONS: list[Mutation] = [
         lambda b: b[PLANO]["contract"]["filing"].update({"allowEmpty": "true"}),
         "allowEmpty é 'true'; é true ou false",
     ),
+    # filing.fileName: as recusas do motor na carga (filing_file_name.go). Só daqui, mais estritas:
+    # `fileName: ~` (optional_at) e o default ou valor do domain que o PyYAML já converteu.
+    Mutation(
+        "filing-file-name-lista",
+        "uma lista no lugar do nome não diz com que nome o arquivo é entregue",
+        lambda b: file_name(b, PLANO, ["{dataBase}_PLANO.xml"]),
+        "fileName é ['{dataBase}_PLANO.xml'], que não é texto",
+    ),
+    Mutation(
+        "filing-file-name-escrito-e-vazio",
+        "fileName: sem nada embaixo começou a declarar um nome e parou",
+        lambda b: file_name(b, PLANO, None),
+        "filing.fileName foi escrita e está vazia",
+    ),
+    Mutation(
+        "filing-file-name-vazio",
+        "um nome vazio não é nome; o motor o recusa em vez de lê-lo como nenhum",
+        lambda b: file_name(b, PLANO, ""),
+        "fileName está vazio",
+    ),
+    Mutation(
+        "filing-file-name-longo",
+        "um nome de mais de 200 bytes não cabe num nome de arquivo",
+        lambda b: file_name(b, PLANO, "{dataBase}_" + "P" * 190 + ".xml"),
+        "tem 205 bytes; um nome de arquivo tem no máximo 200",
+    ),
+    Mutation(
+        "filing-file-name-marcador-dentro-de-marcador",
+        "um marcador é o nome de um parâmetro só",
+        lambda b: file_name(b, PLANO, "{data{Base}}_PLANO.xml"),
+        "abre um marcador dentro de outro",
+    ),
+    Mutation(
+        "filing-file-name-fecha-sem-abrir",
+        "um '}' solto não é texto de nome de arquivo nem fim de marcador",
+        lambda b: file_name(b, PLANO, "dataBase}_PLANO.xml"),
+        "fecha com '}' um marcador que não abriu",
+    ),
+    Mutation(
+        "filing-file-name-marcador-vazio",
+        "{} não nomeia parâmetro nenhum",
+        lambda b: file_name(b, PLANO, "{}_PLANO.xml"),
+        "tem um marcador vazio {}",
+    ),
+    Mutation(
+        "filing-file-name-marcador-aberto",
+        "um '{' sem fim deixa o resto do nome dentro do marcador",
+        lambda b: file_name(b, PLANO, "{dataBase_PLANO.xml"),
+        "abre um marcador com '{' e não o fecha",
+    ),
+    Mutation(
+        "filing-file-name-barra",
+        "uma barra no texto do nome é um caminho, não um nome de arquivo",
+        lambda b: file_name(b, PLANO, "{dataBase}/PLANO.xml"),
+        "'/' não cabe num nome de arquivo",
+    ),
+    Mutation(
+        "filing-file-name-espaco",
+        "espaço no texto do nome quebra o nome no download",
+        lambda b: file_name(b, PLANO, "{dataBase} PLANO.xml"),
+        "' ' não cabe num nome de arquivo",
+    ),
+    Mutation(
+        "filing-file-name-parametro-inexistente",
+        "um marcador de parâmetro que não existe nunca se preenche",
+        lambda b: file_name(b, PLANO, "{competencia}_PLANO.xml"),
+        "fileName nomeia '{competencia}', e 'competencia' não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "filing-file-name-parametro-multiple",
+        "uma lista de valores não cabe num nome de arquivo",
+        lambda b: file_name(b, HIER, "{titularesPedidos}_HIER.xml"),
+        "'titularesPedidos' é multiple; um nome de arquivo leva um valor só",
+    ),
+    Mutation(
+        "filing-file-name-default-inseguro",
+        "um default que não cabe num nome de arquivo nunca se preenche",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update(
+            {"default": "-I", "domain": ["I", "S", "-I"]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o default de 'tipoRemessa' é '-I', que um nome de arquivo não leva",
+    ),
+    Mutation(
+        "filing-file-name-domain-inseguro",
+        "um valor do domain que não cabe num nome de arquivo nunca se preenche",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update({"domain": ["I", "S", "S/2"]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o domain de 'tipoRemessa' lista 'S/2', que um nome de arquivo não leva",
+    ),
+    Mutation(
+        "filing-file-name-default-nao-texto",
+        "um default que o YAML leu como número já não é o texto que o motor lê no contrato",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update(
+            {"default": 0.5, "domain": ["I", "S", 0.5]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o default de 'tipoRemessa' é 0.5, que não é texto; escreva entre aspas",
+    ),
+    Mutation(
+        "filing-file-name-domain-nao-texto",
+        "um valor do domain que o YAML leu como número já não é o texto que o motor lê no contrato",
+        lambda b: (parameter(b[PLANO]["contract"], "tipoRemessa").update({"domain": ["I", "S", 1]}),
+                   file_name(b, PLANO, "{tipoRemessa}_PLANO.xml")),
+        "o domain de 'tipoRemessa' lista 1, que não é texto; escreva entre aspas",
+    ),
+    Mutation(
+        "filing-file-name-comeca-com-ponto",
+        "um nome que começa com '.' é um arquivo oculto",
+        lambda b: file_name(b, PLANO, ".{dataBase}_PLANO.xml"),
+        "começa com '.'",
+    ),
+    Mutation(
+        "filing-file-name-comeca-com-hifen",
+        "um nome que começa com '-' é lido como opção",
+        lambda b: file_name(b, PLANO, "-{dataBase}_PLANO.xml"),
+        "começa com '-'",
+    ),
+    Mutation(
+        "filing-file-name-extensao-de-outro-formato",
+        "o arquivo sai no formato de metadata.output, e o nome tem de dizer o mesmo",
+        lambda b: file_name(b, PLANO, "{dataBase}_PLANO.txt"),
+        "não termina em '.xml'",
+    ),
+    Mutation(
+        "filing-file-name-com-split-by",
+        "uma entrega dividida sai em um arquivo por linha, e um nome só não os distingue",
+        lambda b: file_name(b, PLANO, "{dataBase}_PLANO.xml", splitBy="saldos"),
+        "fileName num documento dividido por 'saldos'",
+    ),
+    # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
+    # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
+    # resolveSplit, filing_event_id.go, filing_excludes.go).
+    Mutation(
+        "filing-split-by-vazio",
+        "splitBy vazio não nomeia o conjunto dividido",
+        lambda b: b[PLANO]["contract"]["filing"].update({"splitBy": ""}),
+        "splitBy é ''; nomeia o conjunto",
+    ),
+    Mutation(
+        "filing-split-by-lista",
+        "splitBy nomeia um conjunto, não vários",
+        lambda b: b[PLANO]["contract"]["filing"].update({"splitBy": ["saldos"]}),
+        "splitBy é ['saldos']; nomeia o conjunto",
+    ),
+    Mutation(
+        "filing-split-by-conjunto-inexistente",
+        "um conjunto que o contrato não declara não tem linha para dividir",
+        lambda b: split_by(b, HIER, "contas"),
+        "filing.splitBy nomeia 'contas', que não é conjunto deste contrato",
+    ),
+    Mutation(
+        "filing-split-by-sem-periodo",
+        "o período de cada entrega dividida estende o do documento, e `period: []` o junta num só",
+        lambda b: b[HIER]["contract"]["filing"].update({"period": []}),
+        "filing.splitBy está declarado com `period: []`",
+    ),
+    Mutation(
+        "filing-split-by-sem-parametro-de-periodo",
+        "sem period e sem parâmetro, nenhum período há para a entrega dividida estender",
+        hier_with_no_period_to_derive,
+        "filing.splitBy está declarado e nenhum parâmetro faz o período da entrega",
+    ),
+    Mutation(
+        "filing-split-by-singleton",
+        "um singleton é uma linha só: dividido, seria a mesma entrega",
+        lambda b: split_by(b, PLANO, "institution"),
+        "filing.splitBy nomeia 'institution', um singleton",
+    ),
+    Mutation(
+        "filing-split-by-conjunto-fechado",
+        "as linhas de um conjunto fechado são do catálogo, iguais para todo cliente",
+        lambda b: split_by(b, JANELAS, "linhas"),
+        "filing.splitBy nomeia 'linhas', um conjunto fechado",
+    ),
+    Mutation(
+        "filing-split-by-conjunto-filho",
+        "um conjunto pendurado em outro dá muitas linhas por linha do pai, e parte de uma entrega não é entrega",
+        lambda b: split_by(b, HIER, "detalhes"),
+        "filing.splitBy nomeia 'detalhes', que pende de 'resumos'",
+    ),
+    Mutation(
+        "filing-split-by-sem-grain",
+        "sem grain, nada distingue uma entrega dividida da outra",
+        lambda b: dataset(b[HIER]["contract"], "titulares").pop("grain"),
+        "filing.splitBy nomeia 'titulares', que não declara grain",
+    ),
+    Mutation(
+        "filing-event-id-texto",
+        "eventId é um mapeamento de field e prefix",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"eventId": "institution.eventoId"}),
+        "eventId é 'institution.eventoId'; eventId é um mapeamento",
+    ),
+    Mutation(
+        "filing-event-id-chave-desconhecida",
+        "uma chave que o motor não lê em eventId é recusada na carga",
+        lambda b: event_id(b, campo="x"),
+        "filing.eventId declara 'campo', que o motor não conhece",
+    ),
+    Mutation(
+        "filing-event-id-sem-field",
+        "eventId sem field não diz qual campo gerado a resposta do regulador nomeia",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"eventId": {"prefix": "ID"}}),
+        "eventId.field é None",
+    ),
+    Mutation(
+        "filing-event-id-prefixo-lista",
+        "o prefixo é um texto só, que a resposta do regulador escreve antes do valor",
+        lambda b: event_id(b, prefix=["ID"]),
+        "filing.eventId.prefix é ['ID']; é o texto que a resposta do regulador escreve",
+    ),
+    Mutation(
+        "filing-event-id-prefixo-longo",
+        "o prefixo são poucos caracteres antes do valor, nunca um valor à parte",
+        lambda b: event_id(b, prefix="P" * 17),
+        "filing.eventId.prefix tem 17 caracteres; um prefixo tem no máximo 16",
+    ),
+    Mutation(
+        "filing-event-id-prefixo-com-espaco",
+        "a resposta do regulador grafa prefixo e valor juntos, então o prefixo não tem espaço",
+        lambda b: event_id(b, prefix="I D"),
+        "filing.eventId.prefix tem um espaço, um caractere de controle ou um caractere fora do ASCII",
+    ),
+    Mutation(
+        "filing-event-id-field-sem-ponto",
+        "field é <conjunto>.<campo>; sem o ponto não nomeia campo nenhum",
+        lambda b: event_id(b, field="eventoId"),
+        "filing.eventId.field é 'eventoId', que não é <conjunto>.<campo>",
+    ),
+    Mutation(
+        "filing-event-id-conjunto-inexistente",
+        "um conjunto que o contrato não declara não tem campo gerado",
+        lambda b: event_id(b, field="declarante.eventoId"),
+        "filing.eventId.field nomeia 'declarante.eventoId', e 'declarante' não é conjunto deste contrato",
+    ),
+    Mutation(
+        "filing-event-id-campo-inexistente",
+        "um campo que o conjunto não declara nunca é gerado",
+        lambda b: event_id(b, field="institution.evento"),
+        "filing.eventId.field nomeia 'institution.evento', e o conjunto 'institution' não declara o campo 'evento'",
+    ),
+    Mutation(
+        "filing-event-id-campo-nao-gerado",
+        "a resposta do regulador nomeia o evento pelo valor que o motor gerou, e este campo vem do cliente",
+        lambda b: event_id(b, field="institution.cnpj8"),
+        "filing.eventId.field nomeia 'institution.cnpj8', que o motor não gera",
+    ),
+    Mutation(
+        "filing-excludes-texto",
+        "excludes é um mapeamento de parameter e documents",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"excludes": "reciboExcluido"}),
+        "excludes é 'reciboExcluido'; excludes é um mapeamento",
+    ),
+    Mutation(
+        "filing-excludes-chave-desconhecida",
+        "uma chave que o motor não lê em excludes é recusada na carga",
+        lambda b: excludes(b, documentos=["zz.fixture.plano"]),
+        "filing.excludes declara 'documentos', que o motor não conhece",
+    ),
+    Mutation(
+        "filing-excludes-sem-parameter",
+        "excludes sem parameter não diz onde vem o recibo da entrega excluída",
+        lambda b: b[FECHADO]["contract"]["filing"]["excludes"].pop("parameter"),
+        "excludes.parameter é None",
+    ),
+    Mutation(
+        "filing-excludes-parametro-inexistente",
+        "o recibo excluído vem num parâmetro, e o contrato não declara este",
+        lambda b: excludes(b, parameter="nrRecibo"),
+        "filing.excludes.parameter nomeia 'nrRecibo', que não é parâmetro deste contrato",
+    ),
+    Mutation(
+        "filing-excludes-parametro-nao-texto",
+        "um recibo é texto, e uma data não o carrega",
+        lambda b: excludes(b, parameter="dataBase"),
+        "filing.excludes.parameter nomeia 'dataBase', do tipo 'date'",
+    ),
+    Mutation(
+        "filing-excludes-parametro-da-remessa",
+        "a remessa diz qual entrega do período esta é, não o recibo de outra",
+        lambda b: excludes(b, parameter="tipoRemessa"),
+        "filing.excludes.parameter nomeia 'tipoRemessa', o parâmetro da remessa",
+    ),
+    Mutation(
+        "filing-excludes-referencia-da-remessa",
+        "a referência carrega o que a substituição substitui, não o recibo da entrega excluída",
+        lambda b: excludes(b, parameter="recibo"),
+        "filing.excludes.parameter nomeia 'recibo', a referência da remessa",
+    ),
+    Mutation(
+        "filing-excludes-sem-periodo",
+        "uma exclusão é uma entrega por recibo excluído, e `period: []` junta todas numa só",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"period": []}),
+        "filing.excludes.parameter nomeia 'reciboExcluido', e filing.period é []",
+    ),
+    Mutation(
+        "filing-excludes-fora-do-periodo",
+        "com o recibo fora do período, toda exclusão do período seria a mesma entrega",
+        lambda b: b[FECHADO]["contract"]["filing"].update({"period": ["dataBase"]}),
+        "filing.excludes.parameter nomeia 'reciboExcluido', que filing.period deixa de fora",
+    ),
+    Mutation(
+        "filing-excludes-documents-texto",
+        "documents é a lista dos documentos cujas entregas este pode excluir",
+        lambda b: excludes(b, documents="zz.fixture.plano"),
+        "filing.excludes.documents é 'zz.fixture.plano'; documents é a lista",
+    ),
+    Mutation(
+        "filing-excludes-sem-documentos",
+        "uma exclusão que não nomeia documento não pode excluir entrega nenhuma",
+        lambda b: excludes(b, documents=[]),
+        "filing.excludes.documents não nomeia documento nenhum",
+    ),
+    Mutation(
+        "filing-excludes-sem-a-chave-documents",
+        "excludes sem `documents` não nomeia o que exclui, e o motor o lê como a lista vazia",
+        lambda b: b[FECHADO]["contract"]["filing"]["excludes"].pop("documents"),
+        "filing.excludes.documents não nomeia documento nenhum",
+    ),
+    Mutation(
+        "filing-excludes-documento-vazio",
+        "um nome vazio não é id de documento",
+        lambda b: excludes(b, documents=["zz.fixture.plano", ""]),
+        "filing.excludes.documents lista um nome vazio",
+    ),
+    Mutation(
+        "filing-excludes-documento-repetido",
+        "o mesmo documento duas vezes é cópia, não outro documento",
+        lambda b: excludes(b, documents=["zz.fixture.plano", "zz.fixture.plano"]),
+        "filing.excludes.documents nomeia 'zz.fixture.plano' duas vezes",
+    ),
+    Mutation(
+        "filing-excludes-o-proprio-documento",
+        "uma exclusão exclui as entregas de outro documento, não as próprias",
+        lambda b: excludes(b, documents=["zz.fixture.fechado"]),
+        "filing.excludes.documents nomeia 'zz.fixture.fechado', o próprio documento deste contrato",
+    ),
+    Mutation(
+        "filing-excludes-com-split-by",
+        "uma exclusão é uma entrega por recibo excluído, então sai inteira, sem divisão",
+        hier_excluding,
+        "filing.excludes num documento dividido por 'titulares'",
+    ),
     Mutation(
         "filing-period-vazio",
         "period sem lista não diz se o documento tem período ou não",
@@ -1748,6 +2259,30 @@ MUTATIONS: list[Mutation] = [
         "closed num parâmetro que não é mês nem data não nomeia período que feche",
         lambda b: parameter(b[PLANO]["contract"], "tipoRemessa").update({"closed": True}),
         "não nomeia período que feche",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-nao-positivo",
+        "maxMonthsBack zero ou negativo recusaria toda data-base, inclusive a do último mês fechado",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"maxMonthsBack": 0}),
+        "é um inteiro positivo",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-em-texto",
+        "maxMonthsBack escrito como texto não é número de meses que o motor leia",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"maxMonthsBack": "24"}),
+        "é um inteiro positivo",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-sem-fechamento",
+        "maxMonthsBack conta a partir do último mês fechado, e um mês aberto não o tem",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"closed": False}),
+        "declara maxMonthsBack e não é um month closed",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-em-tipo-errado",
+        "maxMonthsBack fora de um parâmetro month não conta mês de nada",
+        lambda b: parameter(b[PLANO]["contract"], "tipoRemessa").update({"maxMonthsBack": 24}),
+        "declara maxMonthsBack e não é um month closed",
     ),
     Mutation(
         "parametro-fechado-nao-booleano",
@@ -2077,14 +2612,14 @@ MUTATIONS: list[Mutation] = [
         "split-sem-nome",
         "splitBy escrito e vazio não é \"sem divisão\": o curador começou e não terminou",
         lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": ""}),
-        "filing.splitBy não nomeia conjunto",
+        "filing.splitBy é ''; nomeia o conjunto cuja linha é entregue uma a uma",
         engine=True,
     ),
     Mutation(
         "split-nao-texto",
         "o conjunto dividido é nomeado por texto",
         lambda b: b[SPLIT]["contract"]["filing"].update({"splitBy": ["pessoa"]}),
-        "filing.splitBy é ['pessoa']; é o nome, em texto",
+        "filing.splitBy é ['pessoa']; nomeia o conjunto cuja linha é entregue uma a uma",
         engine=True,
     ),
     Mutation(
@@ -2098,7 +2633,7 @@ MUTATIONS: list[Mutation] = [
         "split-sem-periodo",
         "com `period: []` toda geração é a mesma entrega, e a entrega dividida estende o período",
         lambda b: b[SPLIT]["contract"]["filing"].update({"period": []}),
-        "filing.splitBy está num documento declarado com `period: []`",
+        "filing.splitBy está declarado com `period: []`",
         engine=True,
     ),
     Mutation(
@@ -3954,6 +4489,274 @@ MUTATIONS: list[Mutation] = [
         "filtro 'titular' de 'por_titular': lê o parâmetro 'titularesPedidos', que é uma lista (multiple), com 'gte'",
     ),
 
+    # ---------------------------------------------------------- compare, newestBy e change (FC-16.2)
+    Mutation(
+        "compare-chave-desconhecida",
+        "uma chave que o motor não conhece no bloco compare",
+        lambda b: compara(b)["compare"].update({"extra": 1}),
+        "declara 'extra', que o motor não conhece; compare aceita",
+    ),
+    Mutation(
+        "compare-documentos-vazio",
+        "sem documento nenhum não há de onde tirar a base",
+        lambda b: compara(b)["compare"].update({"documents": []}),
+        "compare.documents é []",
+    ),
+    Mutation(
+        "compare-documentos-repetido",
+        "o mesmo documento duas vezes na lista",
+        lambda b: compara(b)["compare"].update({"documents": ["zz.fixture.compara", "zz.fixture.compara"]}),
+        "compare.documents nomeia 'zz.fixture.compara' duas vezes",
+    ),
+    Mutation(
+        "compare-sem-whennone",
+        "whenNone ausente decidiria em silêncio entre recusar e mandar o arquivo inteiro",
+        lambda b: compara(b)["compare"].pop("whenNone"),
+        "compare.whenNone é None",
+    ),
+    Mutation(
+        "compare-periodo-fora-do-vocabulario",
+        "um período que não é same nem any",
+        lambda b: compara(b)["compare"].update({"period": "all"}),
+        "compare.period é 'all'",
+    ),
+    Mutation(
+        "compare-any-com-outro-documento",
+        "entre períodos a trava da aprovação cobre só o próprio documento",
+        lambda b: compara(b)["compare"].update({"period": "any"}),
+        "com `period: any`; entre períodos só o próprio documento",
+    ),
+    Mutation(
+        "compare-documento-fora-do-catalogo",
+        "a base nomeia um documento que o catálogo não tem",
+        lambda b: compara(b)["compare"].update({"documents": ["zz.fixture.compara", "zz.fixture.nada"]}),
+        "'zz.fixture.nada', que não é documento do catálogo",
+    ),
+    Mutation(
+        "compare-periodo-com-outro-nome",
+        "o `same` casa pelo período gravado: com outro nome o documento do alcance nunca acha a base",
+        extra_period,
+        "declaram os mesmos parâmetros de período, com os mesmos nomes",
+    ),
+    Mutation(
+        "compare-sem-filing",
+        "sem filing não há entrega de que tirar a base",
+        lambda b: compara(b).pop("filing"),
+        "compare precisa de um bloco `filing` que não seja dividido",
+    ),
+    Mutation(
+        "compare-com-split-by",
+        "uma entrega dividida tem várias entregas por período: a base não é uma",
+        lambda b: compara(b)["filing"].update({"splitBy": "clientes"}),
+        "compare precisa de um bloco `filing` que não seja dividido",
+    ),
+    Mutation(
+        "compare-sem-campo-de-marca",
+        "compare sem nenhum conjunto que leve a marca",
+        lambda b: [mark(b, n).pop("change") for n in ("clientes", "operacoes")],
+        "nenhum conjunto tem um campo com `change`",
+    ),
+    Mutation(
+        "marca-sem-compare",
+        "um campo de marca sem bloco compare não tem base",
+        lambda b: compara(b).pop("compare"),
+        "o contrato não tem bloco `compare`",
+    ),
+    Mutation(
+        "change-nulo",
+        "change escrito e vazio",
+        lambda b: mark(b).update({"change": None}),
+        "change é None",
+    ),
+    Mutation(
+        "change-chave-desconhecida",
+        "uma chave que o motor não conhece em change",
+        lambda b: removal(b, extra="x"),
+        "declara 'extra', que o motor não conhece; change aceita",
+    ),
+    Mutation(
+        "change-sem-added",
+        "sem o texto da inclusão a linha nova sairia sem marca",
+        lambda b: mark(b)["change"].pop("added"),
+        ".change.added é None",
+    ),
+    Mutation(
+        "change-sem-changed",
+        "sem o texto da alteração a linha alterada sairia sem marca",
+        lambda b: mark(b)["change"].pop("changed"),
+        ".change.changed é None",
+    ),
+    Mutation(
+        "change-escreve-valor-fora-do-dominio",
+        "a marca escreve um texto que o domain do campo não lista",
+        lambda b: removal(b, added="X"),
+        "escreve 'X', que o `domain` do campo não lista",
+    ),
+    Mutation(
+        "marca-que-nao-e-texto",
+        "a marca é escrita como texto",
+        lambda b: mark(b).update({"type": "decimal"}),
+        "está num campo do tipo 'decimal'; a marca é escrita como texto",
+    ),
+    Mutation(
+        "marca-obrigatoria",
+        "uma linha que a comparação deixa sem marca não teria o que escrever",
+        lambda b: mark(b).update({"required": True}),
+        "está num campo required",
+    ),
+    Mutation(
+        "marca-derivada",
+        "uma posição, uma resposta: o contrato corta o campo e o motor o marca",
+        lambda b: mark(b).update({"prefixOf": "nome"}),
+        "que o contrato deriva (prefixOf) ou que o motor gera (generate)",
+    ),
+    Mutation(
+        "marca-gerada",
+        "uma posição, uma resposta: o motor gera o campo e o marca",
+        lambda b: mark(b).update({"generate": "timeOrderedId"}),
+        "que o contrato deriva (prefixOf) ou que o motor gera (generate)",
+    ),
+    Mutation(
+        "removedwhen-sem-removed",
+        "a condição de excluir precisa da marca com que exclui",
+        lambda b: mark(b)["change"].pop("removed"),
+        "removedWhen está declarado sem `removed`",
+    ),
+    Mutation(
+        "removedwhen-chave-desconhecida",
+        "uma chave que o motor não conhece em removedWhen",
+        lambda b: operacoes_remove_when(b, extra="x"),
+        "declara 'extra', que o motor não conhece; removedWhen aceita",
+    ),
+    Mutation(
+        "removedwhen-sem-equals",
+        "a condição sem o texto que a cumpre",
+        lambda b: operacoes_remove_when(b, equals=None),
+        ".removedWhen.equals é None",
+    ),
+    Mutation(
+        "removedwhen-campo-inexistente",
+        "a condição lê um campo que o conjunto não declara",
+        lambda b: operacoes_remove_when(b, field="nada"),
+        "é outro campo de 'operacoes' que uma origem preenche",
+    ),
+    Mutation(
+        "removedwhen-campo-e-a-propria-marca",
+        "a marca não decide a exclusão que ela própria escreve",
+        lambda b: operacoes_remove_when(b, field="acao"),
+        "é outro campo de 'operacoes' que uma origem preenche",
+    ),
+    Mutation(
+        "removedwhen-campo-derivado",
+        "um campo que o contrato deriva não é lido da origem",
+        lambda b: operacoes_remove_when(derived_from(b, "operacoes", "situacao"), field="curto"),
+        "é outro campo de 'operacoes' que uma origem preenche",
+    ),
+    Mutation(
+        "marca-em-conjunto-de-uma-linha",
+        "as linhas casam pelo grain, e um singleton não tem",
+        lambda b: dataset(compara(b), "institution")["fields"].append(
+            {"name": "acao", "type": "string", "required": False, "domain": ["I", "A"],
+             "change": {"added": "I", "changed": "A"}, "description": "Ação."}),
+        "está num conjunto de uma linha, fechado (rowSet) ou sem chaves de grain",
+    ),
+    Mutation(
+        "marca-no-grain",
+        "o motor escreve a marca: ela não identifica a linha",
+        lambda b: dataset(compara(b), "clientes").update({"grain": ["titular", "acao"]}),
+        "está num campo do grain",
+    ),
+    Mutation(
+        "dois-campos-de-marca",
+        "um conjunto tem uma marca",
+        second_mark,
+        "clientes tem dois campos com `change`",
+    ),
+    Mutation(
+        "marca-origem-de-derivado",
+        "o derivado leria a marca escrita depois da linha",
+        lambda b: derived_from(b, "clientes", "acao"),
+        "é a origem de um campo derivado (prefixOf)",
+    ),
+    Mutation(
+        "marcado-sob-pai-nao-marcado",
+        "a linha excluída não teria pai no arquivo",
+        lambda b: mark(b, "clientes").pop("change"),
+        "operacoes é marcado e pende de 'clientes', que não é de uma linha nem marcado",
+    ),
+    Mutation(
+        "ausencia-sob-pai-que-nao-exclui-assim",
+        "a linha de um pai que fica não tem base de onde sair",
+        lambda b: (by_absence(b), mark(b, "clientes")["change"].pop("removed")),
+        "operacoes exclui uma linha pela ausência sob 'clientes'",
+    ),
+    Mutation(
+        "carregado-sem-grain",
+        "as linhas carregadas casam pelo grain",
+        lambda b: dataset(compara(b), "vencimentos").pop("grain"),
+        "vencimentos pende de um conjunto marcado e não declara chaves de grain",
+    ),
+    Mutation(
+        "newestby-em-conjunto-que-a-comparacao-ignora",
+        "a ordem só serve onde a comparação marca ou carrega",
+        lambda b: dataset(compara(b), "institution").update({"newestBy": "cnpj8"}),
+        "institution.newestBy está num conjunto que a comparação nem marca nem carrega",
+    ),
+    Mutation(
+        "newestby-campo-inexistente",
+        "a ordem nomeia um campo que o conjunto não declara",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "nada"}),
+        "nomeia 'nada', que o conjunto não declara",
+    ),
+    Mutation(
+        "newestby-campo-do-grain",
+        "a ordem é um campo que a origem dá, não o que identifica a linha",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "contrato"}),
+        "que o motor preenche ou o grain guarda",
+    ),
+    Mutation(
+        "newestby-campo-de-marca",
+        "a ordem é um campo que a origem dá, não o que o motor escreve",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "acao"}),
+        "que o motor preenche ou o grain guarda",
+    ),
+    Mutation(
+        "newestby-nao-e-data",
+        "a ordem é uma data ou um mês",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "saldo"}),
+        "a ordem é uma data ou um mês",
+    ),
+    Mutation(
+        "newestby-nao-e-nome",
+        "newestBy é o nome de um campo",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": ["competencia"]}),
+        "é ['competencia']; é o nome do campo date ou month",
+    ),
+    Mutation(
+        "contains-sobre-conjunto-marcado",
+        "um arquivo em que nada mudou seria recusado",
+        lambda b: contains_on(b, "clientes"),
+        "tem uma checagem `contains` sobre 'clientes'",
+    ),
+    Mutation(
+        "contains-sobre-conjunto-carregado",
+        "o conjunto carregado também sai vazio quando nada mudou",
+        lambda b: contains_on(b, "vencimentos"),
+        "tem uma checagem `contains` sobre 'vencimentos'",
+    ),
+    Mutation(
+        "binding-mapeia-a-marca",
+        "o motor escreve a marca e recusaria o binding que a mapeia",
+        lambda b: mapped_mark(b),
+        "que o motor escreve da comparação com a entrega aceita (change)",
+    ),
+    Mutation(
+        "linha-a-mao-escreve-a-marca",
+        "uma linha escrita à mão não escreve o que o motor preenche",
+        lambda b: b[COMPARA]["binding"]["datasets"].update(
+            {"clientes": {"rows": [{"titular": "1", "acao": "I"}]}}),
+        "escreve 'acao', que o motor preenche",
+    ),
     # ------------------------------------------- filtro encadeado {query, column}
     Mutation(
         "valor-de-consulta-com-chave-a-mais",
@@ -4621,21 +5424,21 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "exclui-chave-desconhecida",
         "excludes é parameter e documents",
-        lambda b: excludes(b).update({"reason": "x"}),
+        lambda b: exclusion_excludes(b).update({"reason": "x"}),
         "filing.excludes declara 'reason', que o motor não conhece",
         engine=True,
     ),
     Mutation(
         "exclui-sem-parametro",
         "sem o parâmetro, o recibo da entrega excluída não vai a lugar nenhum",
-        lambda b: excludes(b).pop("parameter"),
-        "filing.excludes.parameter é None; parameter nomeia o parâmetro que carrega o recibo",
+        lambda b: exclusion_excludes(b).pop("parameter"),
+        "filing.excludes.parameter é None; parameter é obrigatório em excludes",
         engine=True,
     ),
     Mutation(
         "exclui-parametro-desconhecido",
         "um parâmetro que o contrato não declara nunca tem valor",
-        lambda b: excludes(b).update({"parameter": "numeroRecibo"}),
+        lambda b: exclusion_excludes(b).update({"parameter": "numeroRecibo"}),
         "filing.excludes.parameter nomeia 'numeroRecibo', que não é parâmetro deste contrato",
         engine=True,
     ),
@@ -4650,14 +5453,14 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "exclui-parametro-da-remessa",
         "a remessa diz qual entrega do período esta é, não o recibo excluído",
-        lambda b: with_remittance(b) and excludes(b).update({"parameter": "tipo"}),
+        lambda b: with_remittance(b) and exclusion_excludes(b).update({"parameter": "tipo"}),
         "filing.excludes.parameter nomeia 'tipo', o parâmetro da remessa",
         engine=True,
     ),
     Mutation(
         "exclui-parametro-da-referencia",
         "a referência carrega o que uma substituição substitui, não o que a exclusão exclui",
-        lambda b: with_remittance(b, reference="anterior") and excludes(b).update({"parameter": "anterior"}),
+        lambda b: with_remittance(b, reference="anterior") and exclusion_excludes(b).update({"parameter": "anterior"}),
         "filing.excludes.parameter nomeia 'anterior', a referência da remessa",
         engine=True,
     ),
@@ -4680,49 +5483,49 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "exclui-sem-documentos",
         "uma exclusão nomeia os documentos cujas entregas ela pode excluir",
-        lambda b: excludes(b).pop("documents"),
+        lambda b: exclusion_excludes(b).pop("documents"),
         "filing.excludes.documents não nomeia documento nenhum",
         engine=True,
     ),
     Mutation(
         "exclui-documentos-vazio",
         "uma lista vazia é o mesmo que nenhum documento",
-        lambda b: excludes(b).update({"documents": []}),
+        lambda b: exclusion_excludes(b).update({"documents": []}),
         "filing.excludes.documents não nomeia documento nenhum",
         engine=True,
     ),
     Mutation(
         "exclui-documentos-nao-lista",
         "documents é a lista dos documentos",
-        lambda b: excludes(b).update({"documents": {"id": "zz.fixture.split"}}),
+        lambda b: exclusion_excludes(b).update({"documents": {"id": "zz.fixture.split"}}),
         "documents é a lista dos documentos cujas entregas este documento pode excluir",
         engine=True,
     ),
     Mutation(
         "exclui-documento-em-branco",
         "um nome vazio não é documento nenhum",
-        lambda b: excludes(b)["documents"].append(""),
+        lambda b: exclusion_excludes(b)["documents"].append(""),
         "filing.excludes.documents lista um nome vazio",
         engine=True,
     ),
     Mutation(
         "exclui-documento-repetido",
         "o mesmo documento duas vezes é um descuido",
-        lambda b: excludes(b)["documents"].append("zz.fixture.split"),
+        lambda b: exclusion_excludes(b)["documents"].append("zz.fixture.split"),
         "filing.excludes.documents nomeia 'zz.fixture.split' duas vezes",
         engine=True,
     ),
     Mutation(
         "exclui-o-proprio-documento",
         "uma exclusão exclui as entregas de OUTRO documento",
-        lambda b: excludes(b)["documents"].append("zz.fixture.exclusao"),
-        "nomeia 'zz.fixture.exclusao', o documento deste próprio contrato",
+        lambda b: exclusion_excludes(b)["documents"].append("zz.fixture.exclusao"),
+        "nomeia 'zz.fixture.exclusao', o próprio documento deste contrato",
         engine=True,
     ),
     Mutation(
         "exclui-documento-desconhecido",
         "regra do catálogo: o id nomeado existe no catalog.yaml",
-        lambda b: excludes(b).update({"documents": ["zz.fixture.mensal"]}),
+        lambda b: exclusion_excludes(b).update({"documents": ["zz.fixture.mensal"]}),
         "filing.excludes.documents nomeia 'zz.fixture.mensal', que não é id de documento do catalog.yaml",
         engine=False,
         catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
@@ -4736,7 +5539,7 @@ MUTATIONS: list[Mutation] = [
                    b[SPLIT]["contract"]["filing"].update(
                        {"period": ["mes", "recibo"],
                         "excludes": {"parameter": "recibo", "documents": ["zz.fixture.plano"]}})),
-        "filing.excludes está num documento dividido por 'pessoa'",
+        "filing.excludes num documento dividido por 'pessoa'",
         engine=True,
     ),
     # ------------------------------------------- escrever valores (transform.setUnless)
@@ -4927,7 +5730,8 @@ _NOT_CONTRACT_KEYS = {
     # o texto livre que saiu da gramática: lido só para ser recusado
     "assert",
     "when", "value", "statedIn", "pendingReason", "measures", "contract", "institution",
-    # catalog.yaml
+    # catalog.yaml (`documents` e o `parameter` do binding também são chaves de
+    # `filing.excludes` do contrato, que a fixture FECHADO declara; esta lista não as cobra)
     "documents", "path",
     # contas.yaml — o conjunto fechado
     "rows", "masked",
@@ -4956,6 +5760,11 @@ def _keys_the_validator_reads() -> set[str]:
     conferência passava a afirmar menos do que diz afirmar, em silêncio. A árvore vê
     as três formas e, ao contrário da regular, não confunde prosa com código: esta
     mesma suíte tem um `["a"] in {"string"}` dentro de um comentário.
+
+    A quarta forma é a porta das construções opcionais, `optional_at(onde, nó, "x")`:
+    ela lê a chave por argumento, e sem esta linha `fileName`, `eventId` e `excludes`
+    ficavam de fora. Uma chave que chega por variável de laço continua invisível; por
+    isso o validador lê cada construção de `filing` pelo nome escrito, nunca num laço.
     """
     tree = ast.parse((TOOLS / "validate.py").read_text(encoding="utf-8"))
     keys: set[str] = set()
@@ -4964,6 +5773,10 @@ def _keys_the_validator_reads() -> set[str]:
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "get" and node.args):
             keys.add(_literal(node.args[0]))
+
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "optional_at" and len(node.args) >= 3):
+            keys.add(_literal(node.args[2]))
 
         if isinstance(node, ast.Subscript):
             keys.add(_literal(node.slice))
@@ -5158,6 +5971,29 @@ class ValidatorSuite(unittest.TestCase):
         self.assertEqual(code, 1, f"o contrato de quatro níveis deveria ser conferido:\n{out}")
         self.assertIn(f"{familia}", out)
 
+    def test_a_comparison_in_every_removal_mode_is_valid(self) -> None:
+        """Ausência (sem `removedWhen`), explícito (a fixture) e nunca (sem `removed`) validam.
+
+        Sem isso, uma conferência apertada demais reprovaria o 3044, que exclui só pela
+        condição, e a suíte só veria as recusas.
+        """
+        modes = {
+            "ausência": by_absence,
+            "explícito": lambda b: b,
+            "nunca": never_removes,
+        }
+        for name, apply in modes.items():
+            with self.subTest(mode=name):
+                code, out = _run(self._write(apply(fixtures.bundle())))
+                self.assertEqual(code, 0, f"o modo {name} deveria validar:\n{out}")
+
+    def test_a_comparison_across_periods_of_its_own_document_is_valid(self) -> None:
+        """`period: any` com só o próprio documento: a base do 3044, que atravessa os períodos."""
+        data = fixtures.bundle()
+        compara(data)["compare"].update({"documents": ["zz.fixture.compara"], "period": "any", "whenNone": "empty"})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"a comparação entre períodos do próprio documento deveria validar:\n{out}")
+
     def test_a_filter_read_from_another_query_is_valid(self) -> None:
         """`{query, column}`: o `in` lê os valores de uma coluna de outra consulta.
 
@@ -5213,6 +6049,47 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"filing.allowEmpty booleano deveria validar:\n{out}")
 
+    def test_filing_file_name_is_valid(self) -> None:
+        """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.
+
+        Texto em [A-Za-z0-9._-] e marcadores de parâmetros escalares; a extensão é a de
+        `metadata.output` em qualquer caixa (o PLANO sai em xml). Os limites também
+        passam: 200 bytes exatos e o '_' no começo (o motor recusa só '.' e '-').
+        """
+        for label, template in (
+            ("parâmetros e extensão em maiúscula", "{dataBase}_{tipoRemessa}_PLANO-1.XML"),
+            ("200 bytes", "{dataBase}_" + "P" * 185 + ".xml"),
+            ("começa com '_'", "_{dataBase}_PLANO.xml"),
+        ):
+            with self.subTest(label):
+                data = file_name(fixtures.bundle(), PLANO, template)
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, f"filing.fileName {template!r} deveria validar:\n{out}")
+
+    def test_filing_excludes_over_a_derived_period_is_valid(self) -> None:
+        """`filing.excludes` sem `filing.period`: o período derivado tem o recibo excluído.
+
+        Sem `period`, o período é todo parâmetro menos o da remessa e a referência dela,
+        o que inclui `reciboExcluido`. O motor carrega este contrato (a fixture, com
+        `period` declarado, prova o outro ramo).
+        """
+        data = fixtures.bundle()
+        data[FECHADO]["contract"]["filing"].pop("period")
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"filing.excludes sobre o período derivado deveria validar:\n{out}")
+
+    def test_filing_event_id_prefix_is_read_as_the_engine_reads_it(self) -> None:
+        """`eventId.prefix` é qualquer escalar, lido como texto, de até 16 caracteres ASCII.
+
+        O motor o lê por OptionalString, que aceita qualquer escalar: `prefix: 12` é o
+        texto "12". 16 caracteres é o limite, e cabe; "" é nenhum prefixo.
+        """
+        for prefix in (12, "P" * 16, ""):
+            with self.subTest(prefix=prefix):
+                data = event_id(fixtures.bundle(), prefix=prefix)
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, f"filing.eventId.prefix {prefix!r} deveria validar:\n{out}")
+
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""
         code, out = _run(self._write(fixtures.bundle()))
@@ -5261,6 +6138,7 @@ class ValidatorSuite(unittest.TestCase):
         """
         data = fixtures.bundle()
         data[PLANO]["contract"]["filing"]["period"] = []
+        compara(data)["compare"]["documents"] = ["zz.fixture.compara"]  # o alcance declara o mesmo período
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"period: [] deveria validar:\n{out}")
 
@@ -5340,6 +6218,68 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"conjunto declarado vazio deveria validar:\n{out}")
 
+    def test_another_binding_example_is_checked_like_the_reference(self) -> None:
+        """`binding.<nome>.example.yaml` ao lado do `binding.example.yaml`: outro mapeamento inteiro do mesmo
+        documento (a receita de outra pilha de fontes), que o cliente aplica no lugar do de referência.
+
+        Ele passa pelas mesmas conferências, e a reprovação nomeia o arquivo: um exemplo alternativo que
+        ninguém confere apodrece e ensina errado. Uma cópia fiel do de referência valida.
+        """
+        root = self._write(fixtures.bundle())
+        reference = root / PLANO / "binding.example.yaml"
+        other = root / PLANO / "binding.jd.example.yaml"
+        other.write_text(reference.read_text(encoding="utf-8"), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 0, f"a cópia fiel do binding de exemplo deveria validar:\n{out}")
+
+        broken = yaml.safe_load(reference.read_text(encoding="utf-8"))
+        broken["contract"] = "zz.fixture.outro"
+        broken["datasets"].pop("saldos")
+        other.write_text(yaml.safe_dump(broken, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"o binding alternativo quebrado deveria reprovar:\n{out}")
+        self.assertIn(f"{PLANO}/binding.jd.example.yaml: binding.jd.example aponta para 'zz.fixture.outro'", out)
+        self.assertIn(f"{PLANO}/binding.jd.example.yaml: binding.jd.example não resolve o conjunto 'saldos'", out)
+        # O de referência está inteiro: nenhuma reprovação o nomeia.
+        self.assertNotIn(f"{PLANO}: binding.example", out)
+
+    def test_a_query_check_in_another_binding_example_names_the_file(self) -> None:
+        """As conferências das consultas (as mesmas do binding de referência) também nomeiam o arquivo
+        alternativo, e não só a pasta do documento."""
+        root = self._write(fixtures.bundle())
+        reference = root / PLANO / "binding.example.yaml"
+        broken = yaml.safe_load(reference.read_text(encoding="utf-8"))
+        source = next(q for q in broken["queries"] if q.get("dataSource"))
+        source.pop("dataSource")
+        (root / PLANO / "binding.jd.example.yaml").write_text(
+            yaml.safe_dump(broken, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"a consulta sem fonte no binding alternativo deveria reprovar:\n{out}")
+        named = [line for line in out.splitlines() if line.startswith("erro: ")]
+        self.assertTrue(named, out)
+        self.assertTrue(all(f"{PLANO}/binding.jd.example.yaml: " in line for line in named), out)
+
+    def test_a_binding_example_that_is_not_a_mapping_is_refused(self) -> None:
+        """Um binding de exemplo vazio, `null`, lista ou texto solto reprova nomeando o arquivo.
+
+        O vazio e o `null` passavam calados (nenhuma conferência rodava), e a lista ou o texto estouravam o
+        validador sem mensagem. Vale para o de referência e para o alternativo, que também vai ao cliente.
+        """
+        for text in ("", "null\n", "- contract: zz.fixture.plano\n", "texto solto\n"):
+            with self.subTest(text=text):
+                root = self._write(fixtures.bundle())
+                (root / PLANO / "binding.jd.example.yaml").write_text(text, encoding="utf-8")
+                code, out = _run(root)
+                self.assertEqual(code, 1, f"o binding alternativo {text!r} deveria reprovar:\n{out}")
+                self.assertIn(f"{PLANO}/binding.jd.example.yaml: binding.jd.example não é um mapa YAML na raiz", out)
+                self.assertNotIn("Traceback", out)
+
+        root = self._write(fixtures.bundle())
+        (root / PLANO / "binding.example.yaml").write_text("", encoding="utf-8")
+        code, out = _run(root)
+        self.assertEqual(code, 1, f"o binding de referência vazio deveria reprovar:\n{out}")
+        self.assertIn(f"{PLANO}: binding.example não é um mapa YAML na raiz", out)
+
     def test_rows_written_by_hand_are_valid(self) -> None:
         """`rows` num conjunto aberto pendurado no singleton de topo: as linhas do cliente.
 
@@ -5354,6 +6294,18 @@ class ValidatorSuite(unittest.TestCase):
         data[FECHADO]["binding"]["datasets"]["tipos"] = {"rows": [{"tipo": "1"}, {"tipo": "3"}]}
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"linhas escritas à mão deveriam validar:\n{out}")
+
+    def test_child_of_a_top_level_singleton_reading_a_query_needs_no_parent_match(self) -> None:
+        """Sob o singleton de topo, o filho que lê consulta não precisa de `parentMatch`.
+
+        O pai é publicado como exatamente uma linha e é dono de toda linha filha: o
+        motor dispensa o par (`checkParentShape`, `topLevelOneRow`), e o validador
+        também. Sob um pai com chave ou sob um singleton que é ele mesmo filho, a falta
+        do par continua reprovada: as mutações `childof-sem-parentmatch` e
+        `childof-de-singleton-aninhado-sem-parentmatch`.
+        """
+        code, out = _run(self._write(nifs_from_query(fixtures.bundle())))
+        self.assertEqual(code, 0, f"o filho do singleton de topo lendo consulta deveria validar:\n{out}")
 
     def test_rows_compare_the_grain_as_written(self) -> None:
         """O grão é comparado como escrito; o que só a normalização iguala fica com o motor.

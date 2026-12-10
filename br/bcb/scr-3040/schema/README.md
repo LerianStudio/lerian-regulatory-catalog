@@ -10,8 +10,9 @@ Baixados em 2026-11-10. Prefixo das URLs:
 | `SCR3040_Leiaute.xls` | 2026-10-18 | `0eb74aa1245fd24bed37036d68c69d2045272e53f5fb1d96af336a376f1b1ba2` |
 | `SCR_InstrucoesDePreenchimento_Doc3040.pdf` (138 páginas) | 2026-05-06 | `3a2f9dff406b404b26617ab0dce79b5992cc67ac410ff60047236c73b11daf8b` |
 | `scr3040.202607.xsd` (extraído de `SCR3040_Validador.zip`, `classes/br/gov/bcb/scr2/parsing/util/`; 11679931 bytes, SHA-256 do zip `262d4d155a2bf3100ac27c53add5be911c3d60575e12cb5c9765ef032106ad91`) | 2026-07-31 (data no zip) | `bbaf26f0627dcafbe92ce8d44e99dfd348734a522be36bdf48d39dd8a05f15ec` |
+| `SCR3040_Criticas.xls` (baixado em 2026-12-07; regras de crítica do validador, com a I03 "Cliente informado mais de uma vez", planilha Individualizadas linha 7, erro desde 2011-01-01, e a S01, planilha Semântica linha 5) | n/d | `163b679f018a2215bc062970e250863921c31c8bc3a4ecf4d788a0c14a355b6b` |
 
-Conferir: `sha256sum SCR3040_Leiaute.xls SCR_InstrucoesDePreenchimento_Doc3040.pdf`.
+Conferir: `sha256sum SCR3040_Leiaute.xls SCR_InstrucoesDePreenchimento_Doc3040.pdf SCR3040_Criticas.xls`.
 
 ## XSD
 

@@ -35,7 +35,7 @@ metadata:
   summary: >-
     Lançamentos das contas investigadas no período do afastamento do sigilo, com valor,
     natureza, saldo após o lançamento e o código do tipo de lançamento do Anexo II.
-  version: 1.3.0
+  version: 1.5.0
   status: draft
   output: txt
   timezone: America/Sao_Paulo
@@ -59,8 +59,10 @@ parameters:
     multiple: true
     required: true
     description: >-
-      CPFs e CNPJs da ordem, somente dígitos, sem pontos, traços ou barras: o documento formatado não encontra
-      contas, e o caso sai como resposta vazia para ele, sem erro.
+      CPFs e CNPJs da ordem, sem pontos, traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas,
+      como a Receita o escreve. O documento precisa estar escrito igual no Midaz (no cadastro do titular e nas
+      partes da conta): o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+      dos lados, não encontra contas; o caso sai como resposta vazia para ele, sem erro.
   - name: contas
     type: string
     multiple: true
@@ -90,6 +92,9 @@ filing:
   # tem linha aqui; sem lancamento em nenhuma conta do caso, o arquivo sai vazio (0 byte),
   # sem cabecalho (IN art. 3o, I, :59), e e entregue assim.
   allowEmpty: true
+  # Nome do arquivo entregue: o numero do caso como prefixo, no formato
+  # 999-XXX-999999-99_arquivo.txt (MI 001 - ASSPA/PGR v2.2, item 1.5, b).
+  fileName: "{caso}_EXTRATO.txt"
 
 datasets:
   # Os campos 2, 15, 16 e 17 sao da instituicao e se repetem em toda linha (IN :171,
@@ -139,7 +144,8 @@ datasets:
                 valor: first, natureza: first, naturezaOposta: first, tipoOperacao: first, saldoApos: first, chaveSaldo: first, bloqueadoApos: first,
                 chequeEspecialApos: first, rail: first, fluxo: first, direcao: first,
                 agregado: first, tipoPagamento: first, tipoIniciacao: first, e2eEnvio: first,
-                iniciacao: first, e2eRecebimento: first, devolucao: first, e2eOriginal: first, infoLocal: first, interface: first, codigoCidade: first, codigoUf: first, ip: first, portaIp: first, macAddress: first}
+                iniciacao: first, e2eRecebimento: first, devolucao: first, e2eOriginal: first, tedEnvio: first,
+                tedRecebimento: first, infoLocal: first, interface: first, codigoCidade: first, codigoUf: first, ip: first, portaIp: first, macAddress: first}
     fields:
       - name: operacaoId
         type: string
@@ -280,6 +286,20 @@ datasets:
         type: string
         required: false
         description: original_end_to_end_id da devolução do Pix lerian.
+      - name: tedEnvio
+        type: string
+        required: false
+        pattern: '^[^\t\r\n]*$'
+        description: >-
+          tedTransferId da metadata: o id da TED enviada pelo TED Lerian. Só o ORIGEM-DESTINO o lê (a contraparte);
+          o EXTRATO o declara porque os dois leem o mesmo conjunto.
+      - name: tedRecebimento
+        type: string
+        required: false
+        pattern: '^[^\t\r\n]*$'
+        description: >-
+          tedIncomingTransferId da metadata: o id da TED recebida pelo TED Lerian. Só o ORIGEM-DESTINO o lê (a
+          contraparte); o EXTRATO o declara porque os dois leem o mesmo conjunto.
       - name: infoLocal
         type: string
         required: false

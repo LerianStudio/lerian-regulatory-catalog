@@ -689,6 +689,18 @@ O teste que roda os cenários fica no Reporter (o motor) e lê
 `REGULATORY_CATALOG_HOMOLOGATION_DIR`. Um gabarito novo é escrito à mão a partir das
 linhas e da norma, nunca copiado da saída do motor.
 
+## SCR: o 3040 pelo binding de referência (`scr/`)
+
+Mesma forma do `simba/`, com um passo a mais: o cenário que nomeia um binding
+(`bindings` no `scenario.json`) traz `queries/<documento>/<consulta>.json`, as linhas de
+cada consulta como a leitura as entrega, e `binding-edits.json`, as edições sobre o
+`binding.example.yaml`. O motor junta as consultas e gera, e o resultado é comparado com
+o gabarito escrito à mão.
+
+| Cenário | O que cobre |
+|---|---|
+| `c-conglomerado-3040` | **Sintético.** SCR 3040 com o vínculo de conglomerado do Lender: dois clientes PJ no mesmo grupo (`CongEcon="GRUPO-A"`), titular vinculado sem operação (o vínculo não cria `Cli`) e cliente sem vínculo (junte de esquerda, sem o atributo) |
+
 ## O que esta ferramenta já encontrou
 
 - **Contrato sem `filing.eventId` não casa o retorno da Receita.** Os contratos 1.0.0

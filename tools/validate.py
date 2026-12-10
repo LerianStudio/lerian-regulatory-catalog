@@ -649,14 +649,30 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     Ele orienta o cliente, então um exemplo incompleto ensina errado. Também
     confere que campo resolvido por consulta nomeia uma consulta que existe: um
     nome trocado renderiza célula vazia num arquivo que parece completo.
+
+    Um `binding.<nome>.example.yaml` ao lado é outro mapeamento inteiro do mesmo
+    documento, que o cliente de outra pilha de fontes aplica no lugar do de
+    referência (o da receita JD do SIMBA): passa pelas mesmas conferências, e as
+    mensagens dele nomeiam o arquivo. Só a falta do `binding.example.yaml` avisa.
     """
     example = doc_dir / "binding.example.yaml"
     if not example.exists():
         warn(f"{doc_dir.relative_to(ROOT)}: sem binding.example.yaml para orientar o cliente")
-        return
+    else:
+        _check_binding_file(doc_dir, contract, example)
 
+    for other in sorted(doc_dir.glob("binding.*.example.yaml")):
+        _check_binding_file(other, contract, other)
+
+
+def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
+    """As conferências de um binding de exemplo. `doc_dir` é para onde as mensagens
+    apontam: a pasta do documento no `binding.example.yaml` (as mensagens de sempre),
+    o próprio arquivo num `binding.<nome>.example.yaml`."""
+    label = example.name.removesuffix(".yaml")
     binding = load(example)
-    if binding is None:
+    if not isinstance(binding, dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: {label} não é um mapa YAML na raiz")
         return
     if not isinstance(binding, dict):
         fail(f"{doc_dir.relative_to(ROOT)}: binding.example não é um mapeamento")
@@ -672,7 +688,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
 
     if binding.get("contract") != contract.get("metadata", {}).get("id"):
         fail(
-            f"{doc_dir.relative_to(ROOT)}: binding.example aponta para "
+            f"{doc_dir.relative_to(ROOT)}: {label} aponta para "
             f"'{binding.get('contract')}', não para este contrato"
         )
 
@@ -773,7 +789,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     for dataset, fields in declared.items():
         entry = bound.get(dataset)
         if entry is None:
-            fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o conjunto '{dataset}'")
+            fail(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o conjunto '{dataset}'")
             continue
         if not isinstance(entry, dict):
             fail(f"{doc_dir.relative_to(ROOT)}: o conjunto '{dataset}' do binding é {entry!r}; "
@@ -830,6 +846,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
             resolved = {}
         derived = derived_fields(contract)
         generated = generated_fields(contract)
+        marks = mark_fields(contract)
         for field in sorted(fields):
             spec = resolved.get(field)
             if (dataset, field) in generated:
@@ -837,8 +854,16 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # que o mapeasse. Pela PRESENÇA da chave, como no derivado.
                 if isinstance(resolved, dict) and field in resolved:
                     fail(
-                        f"{doc_dir.relative_to(ROOT)}: binding.example mapeia {dataset}.{field}, que o "
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"motor gera (generate); tire o campo do binding"
+                    )
+                continue
+            if (dataset, field) in marks:
+                # A marca é escrita pelo motor da comparação com a entrega aceita.
+                if isinstance(resolved, dict) and field in resolved:
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
+                        f"motor escreve da comparação com a entrega aceita (change); tire o campo do binding"
                     )
                 continue
             if (dataset, field) in derived:
@@ -847,7 +872,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # PRESENÇA da chave: `cnpj8:` sem valor também é um mapeamento.
                 if isinstance(resolved, dict) and field in resolved:
                     fail(
-                        f"{doc_dir.relative_to(ROOT)}: binding.example mapeia {dataset}.{field}, que o "
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"contrato deriva de '{derived[(dataset, field)]}' (prefixOf); mapeie a origem"
                     )
                 continue
@@ -858,9 +883,9 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # terminalProprio fixo em 0) — mas fica em aviso, para o exemplo ser
                 # omisso por decisão e não por esquecimento.
                 if field in required_by_dataset.get(dataset, set()):
-                    fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve {dataset}.{field}, que é obrigatório incondicional")
+                    fail(f"{doc_dir.relative_to(ROOT)}: {label} não resolve {dataset}.{field}, que é obrigatório incondicional")
                 else:
-                    warn(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
+                    warn(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
                 continue
 
             valid = {"query", "constant", "parameter", "manual", "rowSet"}
@@ -1224,7 +1249,7 @@ def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict,
 
     fields = {f["name"]: f for f in fields_of(declared)}
     derived = {f: s for (d, f), s in derived_fields(contract).items() if d == dataset}
-    generated = {f for (d, f) in generated_fields(contract) if d == dataset}
+    generated = {f for (d, f) in generated_fields(contract) | mark_fields(contract) if d == dataset}
 
     # `raw` é o nó das mesmas `rows`, lido do mesmo arquivo que `rows`, então o
     # comprimento bate sempre; o caso contrário é inalcançável hoje (só se _raw_rows
@@ -1279,8 +1304,8 @@ def _check_manual_row(where: str, dataset: str, row, node, fields: dict, derived
             fail(f"{where} nomeia '{key}', que não é campo de '{dataset}'. Ele declara "
                  f"{', '.join(sorted(fields))}")
         elif key in derived or key in generated:
-            fail(f"{where} escreve '{key}', que o motor preenche (derivado pelo contrato ou gerado "
-                 f"na geração), então uma linha não o escreve")
+            fail(f"{where} escreve '{key}', que o motor preenche (derivado pelo contrato, gerado "
+                 f"na geração ou marcado pela comparação), então uma linha não o escreve")
 
     for name, declared in fields.items():
         if name in derived or name in generated:
@@ -2280,7 +2305,7 @@ def check_template_parses(doc_dir: Path) -> None:
 
 
 def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
-    """Todo conjunto childOf declara COM QUE COLUNA se aninha sob o pai.
+    """Todo filho que lê consulta sob pai que não é singleton de topo declara COM QUE COLUNA se aninha.
 
     Sem isso o motor tem linhas filhas soltas e nenhum critério para colocá-las sob
     a linha certa do pai: o arquivo sai com a hierarquia embaralhada, cada bloco
@@ -2289,6 +2314,7 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
     e nenhuma conferência daqui reclamou.
     """
     declared, _ = declared_names(contract)
+    by_name = {d["name"]: d for d in datasets_of(contract)}
     bound = binding.get("datasets", {})
 
     for ds in datasets_of(contract):
@@ -2307,6 +2333,9 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
         # próprio mapeamento, todas sob a única linha do pai.
         reads = entry.get("from") if isinstance(entry, dict) else None
         if not parent_match and not (isinstance(reads, dict) and reads.get("query")):
+            continue
+        # Como no motor (checkParentShape): um pai singleton de topo é dono de toda linha filha.
+        if not parent_match and _hangs_from_top_singleton(ds, by_name):
             continue
         if not parent_match:
             fail(
@@ -4020,7 +4049,7 @@ def _check_not_after(doc_dir: Path, dataset: str, ds: dict) -> None:
 # O bloco de um campo é fechado (espelha readField, pkg/reporter/contract/load.go).
 FIELD_KEYS = {"name", "type", "required", "length", "pattern", "format", "domain", "normalize",
               "checkDigit", "prefixOf", "notAfter", "identifiesInstitution", "generate",
-              "description", "means", "expects"}
+              "description", "means", "expects", "change"}
 # Da gramática e ainda não executados num campo: o motor recusa o campo que os declara.
 NOT_EXECUTED_FIELD_KEYS = {"refersTo", "equalsSumOf", "requiredWhen", "forbiddenWhen"}
 
@@ -4405,7 +4434,19 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes"}
+# As chaves que o motor lê em `filing` (pkg/reporter/contract/filing.go, filingKeys).
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName"}
+EVENT_ID_KEYS = {"field", "prefix"}
+EXCLUDES_KEYS = {"parameter", "documents"}
+# `filing.fileName`: o tamanho máximo do nome, em bytes, e o que um valor de parâmetro tem de
+# ser para entrar nele (pkg/reporter/contract/filing_file_name.go, maxFileNameBytes e
+# safeFileNamePiece).
+FILE_NAME_MAX_BYTES = 200
+FILE_NAME_PIECE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# Um caractere do texto de `fileName`, fora dos marcadores (isFileNameRune).
+FILE_NAME_CHAR = re.compile(r"[A-Za-z0-9._-]")
+# `filing.eventId.prefix`: no máximo tantos caracteres (filing_event_id.go, maxEventIDPrefix).
+EVENT_ID_PREFIX_MAX = 16
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
 # não escrever) ou só a que nada mais novo da mesma entrega substitui.
 FILING_APPROVE = ("any", "newest")
@@ -4425,14 +4466,12 @@ def check_multiple_period(doc_dir: Path, contract: dict) -> None:
     filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
     params = {p["name"]: p for p in parameters_of(contract)
               if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    if "period" in filing and not isinstance(filing["period"], list):
+        return  # a forma, check_filing a recusa
+    _, period = _period_parameters(filing, params)
     if "period" in filing:
-        named = filing.get("period") if isinstance(filing.get("period"), list) else []
-        period = [n for n in named if isinstance(n, str)]
         how = "filing.period nomeia"
     else:
-        remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
-        outside = {remittance.get("parameter"), remittance.get("reference")}
-        period = [n for n in params if n not in outside]
         how = "sem filing.period, o período é todo parâmetro menos o da remessa, e inclui"
     for name in period:
         if params.get(name, {}).get("multiple") is True:
@@ -4450,13 +4489,18 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     período e da mesma remessa substitui a anterior não aprovada — sobre os
     parâmetros que este bloco nomeia. Um nome errado aqui desliga a regra em
     silêncio, ou a aplica sobre o parâmetro errado; por isso é conferido.
+
+    As outras chaves do motor também são lidas aqui: `fileName` (o nome com que o
+    arquivo é entregue), `splitBy`, `eventId` e `excludes`, com as recusas que o
+    motor faz na carga e que só pedem parâmetros, metadata e conjuntos.
     """
     if "filing" not in contract:
         return
 
     where = f"{doc_dir.relative_to(ROOT)}: filing"
     filing = mapping_at(where, contract.get("filing"),
-                        "filing é um mapeamento de period, remittance, approve e allowEmpty")
+                        "filing é um mapeamento de period, remittance, approve, allowEmpty, splitBy, "
+                        "eventId, excludes e fileName")
     if filing is None:
         return
 
@@ -4473,10 +4517,6 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     # carga um valor que não seja booleano.
     if "allowEmpty" in filing and not isinstance(filing.get("allowEmpty"), bool):
         fail(f"{where}.allowEmpty é {filing.get('allowEmpty')!r}; é true ou false")
-
-    _check_split(where, filing, contract)
-    _check_event_id(where, filing, contract)
-    _check_excludes(where, filing, contract)
 
     params = {}
     for param in parameters_of(contract):
@@ -4506,6 +4546,13 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
             seen.add(name)
             if name not in params:
                 fail(f"{where}.period nomeia {name!r}, que não é parâmetro deste contrato")
+
+    split_by = _read_split_by(where, filing)
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    _check_split_set(where, contract, filing, params, split_by)
+    _check_file_name(where, filing, params, metadata.get("output"), split_by)
+    _check_event_id(where, contract, filing)
+    _check_excludes(where, filing, params, metadata.get("id"), split_by)
 
     if "remittance" not in filing:
         return
@@ -4591,222 +4638,11 @@ def split_set_name(contract: dict) -> str | None:
     """O conjunto dividido do contrato: cada linha dele é uma entrega à parte.
 
     None quando o contrato não nomeia um em texto; a forma errada é recusada em
-    _check_split.
+    _read_split_by e _check_split_set.
     """
     filing = contract.get("filing")
     name = filing.get("splitBy") if isinstance(filing, dict) else None
     return name if isinstance(name, str) and name else None
-
-
-def _check_split(where: str, filing: dict, contract: dict) -> None:
-    """`filing.splitBy` nomeia o conjunto cuja linha é uma entrega à parte.
-
-    Cada linha do conjunto dividido vira uma entrega, com todas as regras de entrega
-    (uma original por período, a substituição, as correções) valendo para cada uma.
-    O motor não sabe o que as linhas são; qual conjunto se divide é do documento, e
-    por isso ele é um conjunto de várias linhas, aberto, de topo, com grão, num
-    documento com período. O motor recusa o mesmo na carga.
-    """
-    if "splitBy" not in filing:
-        return
-
-    at = f"{where}.splitBy"
-    name = filing.get("splitBy")
-
-    # espelha readSplitBy: escrito, nomeia um conjunto; vazio não é "sem divisão"
-    if name is None or name == "":
-        fail(f"{at} não nomeia conjunto; ele nomeia o conjunto cuja linha é uma entrega à parte")
-        return
-    if not isinstance(name, str):
-        fail(f"{at} é {name!r}; é o nome, em texto, do conjunto cuja linha é uma entrega à parte")
-        return
-
-    # espelha Contract.resolveSplit
-    ds = {d["name"]: d for d in datasets_of(contract)}.get(name)
-    grain = ds.get("grain") if ds is not None else None
-    if ds is None:
-        fail(f"{at} nomeia '{name}', que não é conjunto deste contrato; ele nomeia o conjunto cuja linha é "
-             "uma entrega à parte")
-    elif "period" in filing and filing.get("period") == []:
-        fail(f"{at} está num documento declarado com `period: []`; o período de cada entrega dividida estende "
-             "o do documento, então um documento dividido declara período")
-    elif grain == "singleton":
-        fail(f"{at} nomeia '{name}', um singleton; a divisão entrega cada linha à parte, então o conjunto "
-             "dividido é de várias linhas")
-    elif "rowSet" in ds:
-        fail(f"{at} nomeia '{name}', um conjunto fechado cujas linhas são do catálogo; a divisão entrega uma "
-             "linha dos dados do cliente por entrega, então o conjunto dividido é aberto")
-    elif "childOf" in ds:
-        fail(f"{at} nomeia '{name}', que pende de {child_parent(ds)!r}; cada linha do conjunto dividido é uma "
-             "entrega, então ele é um conjunto de topo")
-    elif not isinstance(grain, list) or not grain:
-        fail(f"{at} nomeia '{name}', que não declara grain; os valores do grão distinguem uma entrega dividida "
-             "da outra, então o conjunto dividido declara os campos pelos quais suas linhas são únicas")
-
-
-EVENT_ID_KEYS = {"field", "prefix"}
-# Os poucos caracteres que o regulador escreve antes do valor gerado, nunca um valor.
-MAX_EVENT_ID_PREFIX = 16
-
-
-def _check_event_id(where: str, filing: dict, contract: dict) -> None:
-    """`filing.eventId` nomeia o campo GERADO pelo qual a resposta do regulador nomeia o evento.
-
-    O regulador responde por evento, nomeando-o pelo identificador que a entrega
-    levou; quando esse identificador é um valor gerado pelo motor, o contrato diz qual
-    campo e como a resposta o grafa (`prefix`). Um campo que não é gerado, ou um nome
-    que não é `<conjunto>.<campo>`, faria a importação da resposta nunca casar um
-    evento. O motor recusa o mesmo na carga.
-    """
-    if "eventId" not in filing:
-        return
-
-    at = f"{where}.eventId"
-    # espelha readEventID
-    block = mapping_at(at, filing.get("eventId"),
-                       "eventId é um mapeamento de field e prefix: qual campo gerado a resposta do regulador nomeia")
-    if block is None:
-        return
-
-    for key in sorted(set(block) - EVENT_ID_KEYS, key=str):
-        fail(f"{at} declara {key!r}, que o motor não conhece; eventId aceita {sorted(EVENT_ID_KEYS)}")
-
-    # espelha refuseEventIDPrefix
-    prefix = block.get("prefix")
-    if prefix is not None and not isinstance(prefix, str):
-        fail(f"{at}.prefix é {prefix!r}; é o texto que a resposta do regulador escreve antes do valor gerado")
-    elif isinstance(prefix, str) and len(prefix) > MAX_EVENT_ID_PREFIX:
-        fail(f"{at}.prefix tem {len(prefix)} caracteres; o prefixo são os poucos caracteres que o regulador "
-             f"escreve antes do valor gerado, no máximo {MAX_EVENT_ID_PREFIX}")
-    elif isinstance(prefix, str) and any(char <= " " or char > "~" for char in prefix):
-        fail(f"{at}.prefix tem espaço, caractere de controle ou caractere fora do ASCII imprimível; a resposta "
-             "do regulador grafa o evento como o prefixo e o valor juntos, então o prefixo é ASCII imprimível "
-             "sem espaço")
-
-    written = required_text(f"{at}.field", block.get("field"),
-                            "field nomeia o campo gerado que a resposta do regulador nomeia, como <conjunto>.<campo>")
-    if written is None:
-        return
-
-    # espelha Contract.resolveEventID
-    set_name, dotted, field_name = written.partition(".")
-    if not dotted or not set_name or not field_name or "." in field_name:
-        fail(f"{at}.field é '{written}', que não é <conjunto>.<campo>; ele nomeia o campo gerado pelo conjunto e "
-             "pelo campo, unidos por um ponto")
-        return
-
-    ds = {d["name"]: d for d in datasets_of(contract)}.get(set_name)
-    if ds is None:
-        fail(f"{at}.field nomeia '{written}', e '{set_name}' não é conjunto deste contrato")
-        return
-
-    declared = {f.get("name"): f for f in fields_of(ds) if isinstance(f, dict)}
-    if field_name not in declared:
-        fail(f"{at}.field nomeia '{written}', e o conjunto '{set_name}' não declara o campo '{field_name}'")
-    elif declared[field_name].get("generate") is None:
-        fail(f"{at}.field nomeia '{written}', que o motor não gera; a resposta do regulador nomeia um evento "
-             "pelo valor que o motor gerou para ele, então o campo declara `generate:`")
-
-
-EXCLUDES_KEYS = {"parameter", "documents"}
-
-
-def _check_excludes(where: str, filing: dict, contract: dict) -> None:
-    """`filing.excludes` diz o que a entrega deste documento exclui.
-
-    Há regulador que só retira uma entrega aceita por meio de outra entrega: a
-    exclusão, um documento à parte que leva o recibo da entrega excluída. O contrato
-    da exclusão nomeia o parâmetro que carrega o recibo e os documentos cujas
-    entregas ele pode excluir; o motor não sabe qual documento exclui qual. Uma
-    exclusão é uma entrega por recibo excluído, então nunca se divide, e o recibo faz
-    o período dela. O motor recusa o mesmo na carga (readExcludes); que cada
-    documento nomeado exista no catálogo é conferido em _check_named_documents.
-    """
-    if "excludes" not in filing:
-        return
-
-    at = f"{where}.excludes"
-    # espelha readExcludes
-    block = mapping_at(at, filing.get("excludes"),
-                       "excludes é um mapeamento de parameter e documents: o que a entrega deste documento exclui")
-    if block is None:
-        return
-
-    for key in sorted(set(block) - EXCLUDES_KEYS, key=str):
-        fail(f"{at} declara {key!r}, que o motor não conhece; excludes aceita {sorted(EXCLUDES_KEYS)}")
-
-    name = required_text(f"{at}.parameter", block.get("parameter"),
-                         "parameter nomeia o parâmetro que carrega o recibo da entrega excluída")
-    if name is not None:
-        _check_excludes_parameter(f"{at}.parameter", name, filing, contract)
-
-    _check_excluded_documents(f"{at}.documents", block, contract)
-
-    # espelha a última recusa de readExcludes
-    split = filing.get("splitBy")
-    if isinstance(split, str) and split:
-        fail(f"{at} está num documento dividido por '{split}'; uma exclusão é uma entrega por recibo excluído, "
-             "então é entregue inteira")
-
-
-def _check_excludes_parameter(at: str, name: str, filing: dict, contract: dict) -> None:
-    """espelha refuseExcludesParameter e refuseExcludesOutsidePeriod."""
-    params = {p["name"]: p for p in parameters_of(contract)
-              if isinstance(p, dict) and isinstance(p.get("name"), str)}
-    if name not in params:
-        fail(f"{at} nomeia '{name}', que não é parâmetro deste contrato")
-        return
-    if params[name].get("type") != "string":
-        fail(f"{at} nomeia '{name}', do tipo {params[name].get('type')!r}; ele carrega o recibo da entrega "
-             "excluída, que é um string")
-        return
-
-    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
-    if name == remittance.get("parameter"):
-        fail(f"{at} nomeia '{name}', o parâmetro da remessa; o recibo da entrega excluída é um valor à parte, "
-             "não qual entrega do período esta é")
-        return
-    if name == remittance.get("reference"):
-        fail(f"{at} nomeia '{name}', a referência da remessa; a referência carrega o que uma substituição "
-             "substitui, e o recibo da entrega excluída é um parâmetro à parte")
-        return
-
-    if "period" in filing and filing.get("period") == []:
-        fail(f"{at} nomeia '{name}', e filing.period é []; uma exclusão é uma entrega por recibo excluído, então o "
-             f"recibo faz o período da entrega: nomeie '{name}' em filing.period")
-    elif name not in _period_parameters(contract, params):
-        fail(f"{at} nomeia '{name}', que filing.period deixa de fora; uma exclusão é uma entrega por recibo "
-             f"excluído, então o recibo faz o período da entrega: nomeie '{name}' em filing.period")
-
-
-def _check_excluded_documents(at: str, block: dict, contract: dict) -> None:
-    """espelha readExcludedDocuments: ao menos um, nenhum em branco, nenhum duas vezes, nunca o próprio."""
-    documents = block.get("documents")
-    if documents is not None and not isinstance(documents, list):
-        fail(f"{at} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode excluir")
-        return
-    names = [_scalar_text(d) for d in documents or []]
-    if any(n is None for n in names):
-        fail(f"{at} lista {documents!r}; cada item é o id de um documento cujas entregas este documento pode excluir")
-        return
-    if not names:
-        fail(f"{at} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode excluir")
-        return
-
-    metadata = contract.get("metadata")
-    own = metadata.get("id") if isinstance(metadata, dict) else None
-    for index, name in enumerate(names):
-        if name == "":
-            fail(f"{at} lista um nome vazio; cada item é o id de um documento cujas entregas este documento pode "
-                 "excluir")
-            return
-        if name in names[:index]:
-            fail(f"{at} nomeia '{name}' duas vezes")
-            return
-        if name == own:
-            fail(f"{at} nomeia '{name}', o documento deste próprio contrato; uma exclusão exclui as entregas de "
-                 "outro documento")
-            return
 
 
 def excluded_documents(contract: dict) -> list[str]:
@@ -4844,9 +4680,645 @@ def _replacement_values(where: str, raw) -> list:
 
     return values
 
+
+def _read_split_by(where: str, filing: dict) -> str | None:
+    """`splitBy` na forma que o motor lê: o nome, não vazio, do conjunto dividido.
+
+    Escrita e vazia é recusa, como nas outras construções opcionais. Devolve o nome
+    escrito, ou None.
+    """
+    split_by = optional_at(where, filing, "splitBy")
+    if split_by is not None and (not isinstance(split_by, str) or not split_by):
+        fail(f"{where}.splitBy é {split_by!r}; nomeia o conjunto cuja linha é entregue uma a uma")
+        split_by = None
+
+    return split_by
+
+
+def _period_parameters(filing: dict, params: dict) -> tuple[bool, list]:
+    """O período da entrega como o motor o responde (Contract.PeriodParameters).
+
+    Devolve (sem período, nomes): `period: []` escrito é o documento sem período;
+    `period` com nomes é a lista escrita; sem `period`, todo parâmetro menos o da
+    remessa e a referência dela.
+    """
+    raw = filing.get("period")
+    if isinstance(raw, list):
+        if not raw:
+            return True, []
+        return False, [name for name in raw if isinstance(name, str)]
+
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    outside = [remittance.get("parameter"), remittance.get("reference")]
+
+    return False, [name for name in params if name not in outside]
+
+
+def _check_split_set(where: str, contract: dict, filing: dict, params: dict, split_by: str | None) -> None:
+    """O conjunto de `splitBy` divide a entrega: o resolveSplit do motor, na mesma ordem.
+
+    Um conjunto declarado, num documento com período, de muitas linhas, aberto, de
+    topo e com grain: cada linha dele é uma entrega à parte, e os valores do grain a
+    distinguem da outra. Só a primeira recusa, como o motor.
+    """
+    if split_by is None:
+        return
+
+    at = f"{where}.splitBy"
+    ds = next((d for d in datasets_of(contract) if d["name"] == split_by), None)
+    no_period, period = _period_parameters(filing, params)
+
+    if ds is None:
+        fail(f"{at} nomeia {split_by!r}, que não é conjunto deste contrato; nomeia o conjunto cuja linha "
+             "é entregue uma a uma")
+    elif no_period:
+        fail(f"{at} está declarado com `period: []`; o período de cada entrega dividida estende o período "
+             "do documento, então um documento dividido declara um")
+    elif not period:
+        fail(f"{at} está declarado e nenhum parâmetro faz o período da entrega: `period` foi omitido e o "
+             "contrato não tem parâmetro de onde derivá-lo. O período de cada entrega dividida estende o do "
+             "documento, então um documento dividido o declara em filing.period")
+    elif ds.get("grain") == "singleton":
+        fail(f"{at} nomeia {split_by!r}, um singleton; a divisão entrega cada linha à parte, então o conjunto "
+             "dividido tem muitas linhas")
+    elif ds.get("rowSet") is not None:
+        fail(f"{at} nomeia {split_by!r}, um conjunto fechado, cujas linhas são do catálogo; a divisão entrega "
+             "uma linha dos dados do cliente por entrega, então o conjunto dividido é aberto")
+    elif ds.get("childOf") is not None:
+        parent = child_parent(ds)
+        fail(f"{at} nomeia {split_by!r}, que pende de {parent if parent else 'outro conjunto'!r}; cada linha "
+             "do conjunto dividido é uma entrega à parte, então o conjunto dividido é de topo")
+    elif not (isinstance(ds.get("grain"), list) and ds.get("grain")):
+        fail(f"{at} nomeia {split_by!r}, que não declara grain; os valores do grain distinguem uma entrega "
+             "dividida da outra, então o conjunto dividido declara os campos que fazem a linha única")
+
+
+def _check_event_id(where: str, contract: dict, filing: dict) -> None:
+    """`filing.eventId`: o campo gerado que a resposta do regulador nomeia, e o prefixo dela.
+
+    Um mapeamento de `field` (obrigatório) e `prefix`. O prefixo é qualquer escalar,
+    lido como texto (o motor o lê por OptionalString): até 16 caracteres de ASCII
+    imprimível, sem espaço. O campo é `<conjunto>.<campo>`, de um conjunto e de um
+    campo declarados, e gerado (`generate`). A ordem é a do motor (readEventID,
+    refuseEventIDPrefix, resolveEventID), e só a primeira recusa.
+    """
+    raw = optional_at(where, filing, "eventId")
+    if raw is None:
+        return
+
+    at = f"{where}.eventId"
+    block = mapping_at(at, raw, "eventId é um mapeamento de field e prefix: o campo gerado que a resposta "
+                                "do regulador nomeia")
+    if block is None:
+        return
+
+    unknown = sorted(set(block) - EVENT_ID_KEYS, key=str)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; eventId aceita {sorted(EVENT_ID_KEYS)}")
+    if unknown:
+        return
+
+    written = required_text(f"{at}.field", block.get("field"), "field é obrigatório em eventId")
+    if written is None:
+        return
+
+    prefix = optional_at(at, block, "prefix")
+    if isinstance(prefix, (list, dict)):
+        fail(f"{at}.prefix é {prefix!r}; é o texto que a resposta do regulador escreve antes do valor gerado")
+        return
+    text = "" if prefix is None else str(prefix)
+    if len(text) > EVENT_ID_PREFIX_MAX:
+        fail(f"{at}.prefix tem {len(text)} caracteres; um prefixo tem no máximo {EVENT_ID_PREFIX_MAX}: os "
+             "poucos caracteres que a resposta do regulador escreve antes do valor gerado")
+        return
+    if any(char <= " " or char > "~" for char in text):
+        fail(f"{at}.prefix tem um espaço, um caractere de controle ou um caractere fora do ASCII imprimível; "
+             "a resposta do regulador grafa o id do evento como o prefixo e o valor juntos, então o prefixo "
+             "é ASCII imprimível sem espaço")
+        return
+
+    set_name, dot, field_name = written.partition(".")
+    ds = next((d for d in datasets_of(contract) if d["name"] == set_name), None)
+    if not dot or not set_name or not field_name or "." in field_name:
+        fail(f"{at}.field é {written!r}, que não é <conjunto>.<campo>; nomeia o campo gerado que a resposta "
+             "do regulador nomeia pelo conjunto e pelo campo, unidos por um ponto")
+    elif ds is None:
+        fail(f"{at}.field nomeia {written!r}, e {set_name!r} não é conjunto deste contrato")
+    elif not any(f["name"] == field_name for f in fields_of(ds)):
+        fail(f"{at}.field nomeia {written!r}, e o conjunto {set_name!r} não declara o campo {field_name!r}")
+    elif all(f.get("generate") is None for f in fields_of(ds) if f["name"] == field_name):
+        fail(f"{at}.field nomeia {written!r}, que o motor não gera; a resposta do regulador nomeia um evento "
+             "pelo valor que o motor gerou para ele, então o campo declara `generate:`")
+
+
+def _check_excludes(where: str, filing: dict, params: dict, self_id: object, split_by: str | None) -> None:
+    """`filing.excludes`: o parâmetro com o recibo da entrega excluída e os documentos que ela exclui.
+
+    O readExcludes do motor, na mesma ordem e só a primeira recusa: o parâmetro é
+    declarado, string, nem o da remessa nem a referência dela, e faz o período (uma
+    exclusão é uma entrega por recibo excluído); `documents` lista ao menos um
+    documento, nenhum vazio, nenhum duas vezes, nunca o próprio; e o documento não é
+    dividido. Que os documentos nomeados existem, o motor confere com o catálogo
+    inteiro, e não é refeito aqui.
+    """
+    raw = optional_at(where, filing, "excludes")
+    if raw is None:
+        return
+
+    at = f"{where}.excludes"
+    block = mapping_at(at, raw, "excludes é um mapeamento de parameter e documents: o que a entrega deste "
+                                "documento exclui")
+    if block is None:
+        return
+
+    unknown = sorted(set(block) - EXCLUDES_KEYS, key=str)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; excludes aceita {sorted(EXCLUDES_KEYS)}")
+    if unknown:
+        return
+
+    name = required_text(f"{at}.parameter", block.get("parameter"), "parameter é obrigatório em excludes")
+    if name is None:
+        return
+
+    pat = f"{at}.parameter"
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    no_period, period = _period_parameters(filing, params)
+    if name not in params:
+        fail(f"{pat} nomeia {name!r}, que não é parâmetro deste contrato")
+        return
+    if params[name].get("type") != "string":
+        fail(f"{pat} nomeia {name!r}, do tipo {params[name].get('type')!r}; ele carrega o recibo da entrega "
+             "excluída, que é string")
+        return
+    if remittance and name == remittance.get("parameter"):
+        fail(f"{pat} nomeia {name!r}, o parâmetro da remessa; o recibo da entrega excluída é um valor à parte, "
+             "e não qual entrega do período esta é")
+        return
+    if remittance and name == remittance.get("reference"):
+        fail(f"{pat} nomeia {name!r}, a referência da remessa; a referência carrega o que a substituição "
+             "substitui, e o recibo da entrega excluída é um parâmetro à parte")
+        return
+    if no_period or name not in period:
+        how = "e filing.period é []" if no_period else "que filing.period deixa de fora"
+        fail(f"{pat} nomeia {name!r}, {how}; uma exclusão é uma entrega por recibo excluído, então o recibo "
+             f"faz o período: nomeie {name!r} em filing.period")
+        return
+
+    documents = optional_at(at, block, "documents") if "documents" in block else []
+    if documents is None:
+        return
+    problem = _excludes_documents_refusal(f"{at}.documents", documents, self_id)
+    if problem:
+        fail(problem)
+        return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; uma exclusão é uma entrega por recibo excluído, "
+             "então sai inteira")
+
+
+def _excludes_documents_refusal(dat: str, documents: object, self_id: object) -> str:
+    """A primeira recusa do readExcludes do motor a `excludes.documents`, ou "" quando a lista serve."""
+    if not isinstance(documents, list):
+        return (f"{dat} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode "
+                "excluir")
+    if not documents:
+        return (f"{dat} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode "
+                "excluir")
+    for index, document in enumerate(documents):
+        if document is None or isinstance(document, (list, dict)):
+            return f"{dat} lista {document!r}; cada item é o id de um documento cujas entregas este pode excluir"
+        if document == "":
+            return f"{dat} lista um nome vazio; cada item é o id de um documento cujas entregas este pode excluir"
+        if document in documents[:index]:
+            return f"{dat} nomeia {document!r} duas vezes"
+        if document == self_id:
+            return (f"{dat} nomeia {document!r}, o próprio documento deste contrato; uma exclusão exclui as "
+                    "entregas de outro documento")
+    return ""
+
+
+def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
+    """O nome em pedaços: ("texto", ...) e ("marcador", nome do parâmetro).
+
+    Devolve também o primeiro motivo que impede a leitura, como o resto da frase da
+    recusa, ou "" quando lê. É o parseFileName do motor, na mesma ordem.
+    """
+    parts: list[tuple[str, str]] = []
+    current = ""
+    opened = False
+
+    for char in template:
+        if char == "{" and opened:
+            return [], "abre um marcador dentro de outro; um marcador é o nome de um parâmetro, como {caso}"
+        if char == "{":
+            if current:
+                parts.append(("texto", current))
+            current = ""
+            opened = True
+        elif char == "}" and not opened:
+            return [], "fecha com '}' um marcador que não abriu"
+        elif char == "}":
+            if not current:
+                return [], "tem um marcador vazio {}; um marcador nomeia um parâmetro, como {caso}"
+            parts.append(("marcador", current))
+            current = ""
+            opened = False
+        elif not opened and not FILE_NAME_CHAR.fullmatch(char):
+            return [], (f"{char!r} não cabe num nome de arquivo; o texto é letra, algarismo, '.', '_' e '-', "
+                        "e um parâmetro se escreve {nome}")
+        else:
+            current += char
+
+    if opened:
+        return [], "abre um marcador com '{' e não o fecha"
+    if current:
+        parts.append(("texto", current))
+
+    return parts, ""
+
+
+def _file_name_marker_refusal(at: str, parts: list[tuple[str, str]], params: dict) -> str:
+    """A primeira recusa a um marcador do nome, na ordem dos marcadores, ou "" quando todos servem."""
+    unsafe = ("que um nome de arquivo não leva: um valor num nome de arquivo é uma letra ou um algarismo "
+              "seguido de até 63 letras, algarismos, '.', '_' ou '-'")
+    # O YAML daqui já converteu o que não está entre aspas (`.5` é 0.5, `+1` é 1), e o motor
+    # lê o texto escrito: só um valor escrito como texto é conferido igual nos dois.
+    not_text = ("que não é texto; escreva entre aspas: o motor lê o texto escrito, e o que o YAML "
+                "converteu já não é ele")
+    for kind, name in parts:
+        if kind != "marcador":
+            continue
+        param = params.get(name)
+        if param is None:
+            return f"{at} nomeia '{{{name}}}', e {name!r} não é parâmetro deste contrato"
+        if param.get("multiple") is True:
+            return (f"{at} nomeia '{{{name}}}', e {name!r} é multiple; um nome de arquivo leva um valor só, "
+                    "então o marcador nomeia um parâmetro de um valor")
+        default = param.get("default")
+        if default is not None and not isinstance(default, str):
+            return f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {not_text}"
+        if default is not None and not FILE_NAME_PIECE.fullmatch(default):
+            return f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {unsafe}"
+        domain = param.get("domain") if isinstance(param.get("domain"), list) else []
+        for value in domain:
+            if value is not None and not isinstance(value, str):
+                return f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {not_text}"
+            if value is not None and not FILE_NAME_PIECE.fullmatch(value):
+                return f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {unsafe}"
+    return ""
+
+
+def _check_file_name(where: str, filing: dict, params: dict, output: object, split_by: str | None) -> None:
+    """`filing.fileName`: o nome com que o arquivo é entregue, que o motor sabe preencher.
+
+    Texto e marcadores `{parametro}`. O motor recusa na carga
+    (pkg/reporter/contract/filing_file_name.go) o que não é texto, o vazio, o maior que
+    200 bytes, o marcador mal escrito, o texto fora de [A-Za-z0-9._-], o marcador de
+    parâmetro que não existe ou é `multiple`, o parâmetro cujo default ou valor do
+    domain não cabe num nome de arquivo, o nome que começa com '.' ou '-', o que não
+    termina na extensão de `metadata.output` (sem caixa) e o nome num documento
+    dividido (`splitBy`). Na mesma ordem, e só a primeira recusa, como ele.
+
+    Duas recusas são só daqui, mais estritas que o motor: `fileName: ~`, que ele lê
+    como ausente (optional_at), e o default ou valor do domain do parâmetro de um
+    marcador que não é texto, porque o PyYAML já o converteu e o motor lê o escrito.
+    """
+    template = optional_at(where, filing, "fileName")
+    if template is None:
+        return
+
+    at = f"{where}.fileName"
+    if not isinstance(template, str):
+        fail(f"{at} é {template!r}, que não é texto; é o nome com que o arquivo é entregue, como "
+             "{caso}_CONTAS.txt")
+        return
+    if not template:
+        fail(f"{at} está vazio; é o nome com que o arquivo é entregue, como {{caso}}_CONTAS.txt")
+        return
+
+    size = len(template.encode("utf-8"))
+    if size > FILE_NAME_MAX_BYTES:
+        fail(f"{at} tem {size} bytes; um nome de arquivo tem no máximo {FILE_NAME_MAX_BYTES}")
+        return
+
+    parts, problem = _parse_file_name(template)
+    if problem:
+        fail(f"{at} é {template!r}, e {problem}")
+        return
+
+    problem = _file_name_marker_refusal(at, parts, params)
+    if problem:
+        fail(problem)
+        return
+
+    if template[0] in ".-":
+        fail(f"{at} é {template!r}, e começa com {template[0]!r}; um nome de arquivo começa com letra, "
+             "algarismo, '_' ou um marcador")
+        return
+
+    if isinstance(output, str) and output:
+        extension = "." + output.lower()
+        if not template.lower().endswith(extension):
+            fail(f"{at} é {template!r}, que não termina em {extension!r}; o arquivo é entregue no formato "
+                 f"de metadata.output ({output!r}), e o nome termina nessa extensão")
+            return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha "
+             "do conjunto, e um nome só não os distingue")
+
 CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "columns"}
 CONSOLIDATION_MODES = {"combine", "refuse"}
 CONSOLIDATION_RULES = {"sum", "equal", "first"}
+
+
+COMPARE_KEYS = {"documents", "period", "whenNone"}
+COMPARE_PERIODS = ("same", "any")
+COMPARE_WHEN_NONE = ("refuse", "empty")
+CHANGE_KEYS = {"added", "changed", "removed", "removedWhen"}
+REMOVED_WHEN_KEYS = {"field", "equals"}
+
+
+def mark_fields(contract: dict) -> set[tuple[str, str]]:
+    """Os campos de MARCA de cada conjunto: (conjunto, campo).
+
+    Um campo com `change` não vem de origem nenhuma: o motor escreve o valor da
+    comparação com a entrega aceita. Nenhum binding o mapeia e nenhuma linha à mão o escreve.
+    """
+    return {
+        (ds["name"], f["name"])
+        for ds in datasets_of(contract)
+        for f in fields_of(ds)
+        if "change" in f
+    }
+
+
+def _mark_of(ds: dict) -> dict | None:
+    return next((f for f in fields_of(ds) if "change" in f), None)
+
+
+def _change_of(mark: dict) -> dict:
+    return mark["change"] if isinstance(mark.get("change"), dict) else {}
+
+
+def _removal_mode(mark: dict) -> str:
+    """Como o conjunto exclui: `absence`, `explicit` (removedWhen) ou `never` (sem removed)."""
+    change = _change_of(mark)
+    if not change.get("removed"):
+        return "never"
+    return "explicit" if change.get("removedWhen") is not None else "absence"
+
+
+def _check_change_shape(where: str, mark: dict) -> None:
+    """A forma de `change` e do campo que o carrega: o readChange do motor, na mesma ordem."""
+    at = f"{where}.change"
+    change = mapping_at(at, mark.get("change"), "change é um mapeamento de added, changed, removed e removedWhen")
+    if change is None:
+        return
+
+    for key in sorted(set(change) - CHANGE_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; change aceita {sorted(CHANGE_KEYS)}")
+
+    values = [required_text(f"{at}.{key}", change.get(key), why) for key, why in (
+        ("added", "added é o texto da marca de uma linha que a entrega aceita não tem"),
+        ("changed", "changed é o texto da marca de uma linha que difere da entrega aceita"))]
+    if "removed" in change:
+        values.append(required_text(f"{at}.removed", change.get("removed"),
+                                    "removed é o texto da marca de uma linha excluída"))
+
+    if "removedWhen" in change:
+        _check_removed_when(f"{at}.removedWhen", change)
+
+    ftype = mark.get("type")
+    if ftype != "string":
+        fail(f"{at} está num campo do tipo {ftype!r}; a marca é escrita como texto")
+    elif mark.get("required") is True:
+        fail(f"{at} está num campo required; uma linha que a comparação deixa sem marca não tem o que escrever")
+    elif mark.get("prefixOf") is not None or mark.get("generate") is not None:
+        fail(f"{at} está num campo que o contrato deriva (prefixOf) ou que o motor gera (generate); "
+             "uma posição, uma resposta")
+    else:
+        domain = mark.get("domain")
+        listed = {str(v) for v in domain} if isinstance(domain, list) else set()
+        for value in values:
+            if value is not None and value not in listed:
+                fail(f"{at} escreve {value!r}, que o `domain` do campo não lista")
+
+
+def _check_removed_when(at: str, change: dict) -> None:
+    block = mapping_at(at, change.get("removedWhen"), "removedWhen é um mapeamento de field e equals")
+    if block is None:
+        return
+    if not change.get("removed"):
+        fail(f"{at} está declarado sem `removed`; a condição de excluir precisa da marca com que exclui")
+        return
+    for key in sorted(set(block) - REMOVED_WHEN_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; removedWhen aceita {sorted(REMOVED_WHEN_KEYS)}")
+    required_text(f"{at}.field", block.get("field"), "field nomeia o campo do conjunto que diz que a linha foi excluída")
+    required_text(f"{at}.equals", block.get("equals"), "equals é o texto com que esse campo é escrito numa linha excluída")
+
+
+def _read_compare(rel: str, contract: dict) -> dict | None:
+    """O bloco `compare`: as três chaves são obrigatórias, porque `whenNone` ausente decidiria em silêncio."""
+    if "compare" not in contract:
+        return None
+
+    at = f"{rel}: compare"
+    block = mapping_at(at, contract["compare"], "compare é um mapeamento de documents, period e whenNone")
+    if block is None:
+        return None
+
+    for key in sorted(set(block) - COMPARE_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; compare aceita {sorted(COMPARE_KEYS)}")
+
+    documents = block.get("documents")
+    if not isinstance(documents, list) or not documents:
+        fail(f"{at}.documents é {documents!r}; é a lista, não vazia, dos documentos cujas entregas podem ser a base")
+    else:
+        for index, document in enumerate(documents):
+            if not isinstance(document, str) or not document:
+                fail(f"{at}.documents lista {document!r}; cada item é o id de um documento")
+            elif document in documents[:index]:
+                fail(f"{at}.documents nomeia {document!r} duas vezes")
+
+    for key, options in (("period", COMPARE_PERIODS), ("whenNone", COMPARE_WHEN_NONE)):
+        if block.get(key) not in options:
+            fail(f"{at}.{key} é {block.get(key)!r}; é um de {list(options)}")
+
+    return block
+
+
+def _is_carried(by_name: dict, ds: dict) -> bool:
+    """Sem marca e pendurado, em qualquer fundura, de um conjunto marcado: as linhas viajam com a marcada."""
+    if _mark_of(ds) is not None:
+        return False
+    seen = {ds["name"]}
+    parent = child_parent(ds)
+    while parent in by_name and parent not in seen:
+        seen.add(parent)
+        if _mark_of(by_name[parent]) is not None:
+            return True
+        parent = child_parent(by_name[parent])
+    return False
+
+
+def _has_grain(ds: dict) -> bool:
+    return isinstance(ds.get("grain"), list) and bool(ds["grain"]) and "rowSet" not in ds
+
+
+def check_compare(doc_dir: Path, contract: dict) -> None:
+    """`compare`, `newestBy` e `change`: as regras de carga do motor (resolveCompare), na mesma ordem.
+
+    Um contrato que passa aqui e o motor recusa na primeira geração é o defeito que este
+    validador existe para impedir; por isso cada recusa daqui é uma recusa de
+    pkg/reporter/contract/compare-load.go.
+    """
+    rel = doc_dir.relative_to(ROOT)
+    datasets = datasets_of(contract)
+    by_name = {d["name"]: d for d in datasets}
+
+    for ds in datasets:
+        for f in fields_of(ds):
+            if "change" in f:
+                _check_change_shape(f"{rel}: {ds['name']}.{f['name']}", f)
+
+    compare = _read_compare(rel, contract)
+    marked = [(ds, mark) for ds in datasets if (mark := _mark_of(ds)) is not None]
+
+    if marked and compare is None:
+        ds, mark = marked[0]
+        fail(f"{rel}: {ds['name']}.{mark['name']}.change está declarado e o contrato não tem bloco `compare` "
+             "para dar base a ele")
+    elif compare is not None and not marked:
+        fail(f"{rel}: compare está declarado e nenhum conjunto tem um campo com `change` para levar a marca")
+
+    if compare is not None:
+        _check_compare_filing(rel, contract, compare)
+
+    for ds, mark in marked:
+        _check_mark_placement(rel, ds, mark)
+    for ds, mark in marked:
+        _check_marked_hierarchy(rel, by_name, ds, mark)
+    for ds in datasets:
+        if _is_carried(by_name, ds) and not _has_grain(ds):
+            fail(f"{rel}: {ds['name']} pende de um conjunto marcado e não declara chaves de grain; "
+                 "as linhas dele casam pelo grain")
+    for ds in datasets:
+        _check_newest_by(rel, by_name, ds)
+    _check_contains_on_compared(rel, contract, by_name)
+
+
+def _check_compare_filing(rel: str, contract: dict, compare: dict) -> None:
+    filing = contract.get("filing")
+    if not isinstance(filing, dict) or filing.get("splitBy") is not None:
+        fail(f"{rel}: compare precisa de um bloco `filing` que não seja dividido (splitBy): "
+             "a base é uma entrega de uma entrega")
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    documents = compare.get("documents")
+    if compare.get("period") == "any" and isinstance(documents, list):
+        for document in documents:
+            if document != metadata.get("id"):
+                fail(f"{rel}: compare.documents lista {document!r} com `period: any`; entre períodos só o "
+                     f"próprio documento do contrato ({metadata.get('id')!r}) é coberto")
+
+
+def _check_mark_placement(rel: str, ds: dict, mark: dict) -> None:
+    at = f"{rel}: {ds['name']}.{mark['name']}.change"
+    marks = [f for f in fields_of(ds) if "change" in f]
+    grain = ds.get("grain")
+    if grain == "singleton" or "rowSet" in ds or not _has_grain(ds):
+        fail(f"{at} está num conjunto de uma linha, fechado (rowSet) ou sem chaves de grain; as linhas casam pelo grain")
+    elif mark["name"] in grain:
+        fail(f"{at} está num campo do grain; o motor escreve a marca, então ela não identifica a linha")
+    elif len(marks) > 1:
+        fail(f"{rel}: {ds['name']} tem dois campos com `change`; um conjunto tem uma marca")
+    elif any(f.get("prefixOf") == mark["name"] for f in fields_of(ds)):
+        fail(f"{at} é a origem de um campo derivado (prefixOf), que leria a marca escrita depois da linha")
+
+    when = _change_of(mark).get("removedWhen")
+    if isinstance(when, dict) and isinstance(when.get("field"), str):
+        named = next((f for f in fields_of(ds) if f["name"] == when["field"]), None)
+        if named is None or named is mark or any(
+                named.get(key) is not None for key in ("prefixOf", "generate", "change")):
+            fail(f"{at}.removedWhen.field é {when['field']!r}; é outro campo de '{ds['name']}' que uma origem preenche")
+
+
+def _check_marked_hierarchy(rel: str, by_name: dict, ds: dict, mark: dict) -> None:
+    parent = by_name.get(child_parent(ds) or "")
+    if parent is None:
+        return
+    parent_mark = _mark_of(parent)
+    if parent_mark is None and parent.get("grain") != "singleton":
+        fail(f"{rel}: {ds['name']} é marcado e pende de {parent['name']!r}, que não é de uma linha nem marcado; "
+             "as linhas que ele exclui não teriam pai no arquivo")
+    elif parent_mark is not None and _removal_mode(mark) == "absence" and _removal_mode(parent_mark) != "absence":
+        fail(f"{rel}: {ds['name']} exclui uma linha pela ausência sob {parent['name']!r}, que não exclui assim; "
+             "a linha de um pai que fica não tem base de onde sair")
+
+
+def _check_newest_by(rel: str, by_name: dict, ds: dict) -> None:
+    if "newestBy" not in ds:
+        return
+    at = f"{rel}: {ds['name']}.newestBy"
+    newest = optional_at(f"{rel}: {ds['name']}", ds, "newestBy")
+    if not isinstance(newest, str) or not newest:
+        if newest is not None:
+            fail(f"{at} é {newest!r}; é o nome do campo date ou month que ordena as linhas do conjunto")
+        return
+    field = next((f for f in fields_of(ds) if f["name"] == newest), None)
+    if _mark_of(ds) is None and not _is_carried(by_name, ds):
+        fail(f"{at} está num conjunto que a comparação nem marca nem carrega")
+    elif field is None:
+        fail(f"{at} nomeia {newest!r}, que o conjunto não declara")
+    elif any(field.get(key) is not None for key in ("prefixOf", "generate", "change")) or newest in (
+            ds.get("grain") if isinstance(ds.get("grain"), list) else []):
+        fail(f"{at} nomeia {newest!r}, que o motor preenche ou o grain guarda; a ordem é um campo que a origem dá")
+    elif field.get("type") not in ("date", "month"):
+        fail(f"{at} nomeia {newest!r}, do tipo {field.get('type')!r}; a ordem é uma data ou um mês")
+
+
+def _check_contains_on_compared(rel: str, contract: dict, by_name: dict) -> None:
+    """Uma regra `contains` sobre conjunto comparado recusaria o arquivo em que nada mudou."""
+    for rule in rules_of(contract):
+        if not isinstance(rule, dict) or not isinstance(rule.get("appliesTo"), str):
+            continue
+        check = rule.get("check")
+        target = by_name.get(rule["appliesTo"])
+        if isinstance(check, dict) and "contains" in check and target is not None and (
+                _mark_of(target) is not None or _is_carried(by_name, target)):
+            fail(f"{rel}: a regra {rule.get('id')!r} tem uma checagem `contains` sobre {target['name']!r}, que a "
+                 "comparação preenche com o que mudou; um arquivo em que nada mudou seria recusado")
+
+
+def check_compare_scope(contracts: dict[str, dict]) -> None:
+    """Os documentos de `compare.documents` existem e declaram o mesmo período de entrega.
+
+    O `same` do motor casa pelo `filingPeriod` gravado ("nome=valor"): com outro nome o
+    documento não acha a base, e com `whenNone: empty` o arquivo sairia inteiro sem aviso.
+    """
+    for doc_id, contract in contracts.items():
+        compare = contract.get("compare")
+        documents = compare.get("documents") if isinstance(compare, dict) else None
+        if not isinstance(documents, list):
+            continue
+        own = _filing_period(contract)
+        for other in documents:
+            if not isinstance(other, str) or other == doc_id:
+                continue
+            if other not in contracts:
+                fail(f"{doc_id}: compare.documents lista {other!r}, que não é documento do catálogo")
+            elif (theirs := _filing_period(contracts[other])) != own:
+                fail(f"{doc_id}: compare.documents lista {other!r}, que declara o período {sorted(theirs)} e "
+                     f"este documento declara {sorted(own)}; os documentos do alcance declaram os mesmos "
+                     "parâmetros de período, com os mesmos nomes, ou o `same` não acha a entrega base")
+
+
+def _filing_period(contract: dict) -> set[str]:
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    params = {p["name"]: p for p in parameters_of(contract) if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    return set(_period_parameters(filing, params)[1])
 
 
 def check_consolidation(doc_dir: Path, contract: dict) -> None:
@@ -5032,6 +5504,14 @@ def check_parameters(doc_dir: Path, contract: dict) -> None:
             fail(f"{where} tem closed {closed!r}; é true ou false")
         elif closed and ptype not in ("month", "date"):
             fail(f"{where} declara closed e não é do tipo month nem date, então não nomeia período que feche")
+
+        # O limite conta meses para trás a partir do último mês fechado (RPT-0140).
+        back = optional_at(where, param, "maxMonthsBack")
+        if back is not None:
+            if ptype != "month" or closed is not True:
+                fail(f"{where} declara maxMonthsBack e não é um month closed, então não há último mês fechado de onde contar")
+            elif isinstance(back, bool) or not isinstance(back, int) or back < 1:
+                fail(f"{where} tem maxMonthsBack {back!r}; é um inteiro positivo, o número de meses antes do último mês fechado")
 
         # `periods` é a chave sob a qual o motor publica ao template os limites dos
         # períodos (system.periods.<nome>.start/end); um parâmetro com esse nome
@@ -5425,20 +5905,6 @@ def _check_filing_reach(where: str, block: dict, params: dict[str, dict]) -> dic
     return {"where": where, "document": document}
 
 
-def _period_parameters(contract: dict, params: dict[str, dict]) -> list[str]:
-    """Os parâmetros que fazem o período da entrega (espelha Contract.PeriodParameters)."""
-    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else None
-    period = filing.get("period") if filing is not None else None
-    if isinstance(period, list):
-        if not period:
-            return []
-        return [name for name in period if isinstance(name, str)]
-
-    remittance = filing.get("remittance") if filing is not None else None
-    remittance = remittance if isinstance(remittance, dict) else {}
-    return [name for name in params if name != remittance.get("parameter") and name != remittance.get("reference")]
-
-
 def _check_filing_yield(where: str, block: dict) -> tuple[list[tuple[str, str | None, str]], str]:
     """`yields`: exists e none, ou field com map opcional (espelha readFilingYield).
 
@@ -5514,8 +5980,8 @@ def _check_from_filings(doc_dir: Path, contract: dict) -> list[dict]:
     """
     params = {p["name"]: p for p in parameters_of(contract)
               if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"]}
-    period = _period_parameters(contract, params)
     filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else None
+    period = _period_parameters(filing or {}, params)[1]
     remittance = filing.get("remittance") if filing is not None else None
     remittance = remittance if isinstance(remittance, dict) else {}
     reaches: list[dict] = []
@@ -5753,7 +6219,7 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
                      f"'{field_name}'")
 
     # O que uma exclusão exclui. O motor recusa na carga o nome vazio, o repetido e o
-    # do próprio documento (_check_excluded_documents); que o id exista é só daqui. Um
+    # do próprio documento (_excludes_documents_refusal); que o id exista é só daqui. Um
     # documento nomeado sem remessa nem eventId é aceito: o Reporter exclui qualquer
     # entrega final com resultado aceito.
     for doc_id, contract in contracts.items():
@@ -6724,6 +7190,7 @@ def main() -> int:
         check_filing(doc_dir, contract)
         reaches[doc_id] = _check_from_filings(doc_dir, contract) + check_warn_when(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
+        check_compare(doc_dir, contract)
         check_consolidation(doc_dir, contract)
         check_structure(doc_dir, contract)
         check_template_parses(doc_dir)
@@ -6735,6 +7202,7 @@ def main() -> int:
         check_rules(doc_dir, contract)
 
     check_nature_copies()
+    check_compare_scope(contracts)
     check_index(catalog, contracts)
     _check_named_documents(catalog, contracts, reaches)
     check_released_versions(contracts, dirs)

@@ -12,13 +12,17 @@ TITULARES e ORIGEM-DESTINO, gerados com os mesmos parâmetros.
 
 ## Parâmetros da geração
 
-Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, somente
-dígitos, sem pontos, traços ou barras: o documento formatado não encontra contas e o caso sai
-como resposta vazia para ele, sem erro; a conferência antes da aprovação avisa o documento sem
-conta), `contas` (números de conta da ordem com DV, só dígitos; preencher só quando o ofício
-restringir a contas específicas: o normal é não preencher, e, ausente, entram todas as contas
-dos documentos; preencher sem a ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do afastamento). Duas gerações do
-mesmo `caso` são a mesma entrega: a mais nova substitui o rascunho anterior.
+Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, sem pontos,
+traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas, como a Receita o escreve;
+o documento precisa estar escrito igual no Midaz, no cadastro do titular e nas partes da
+conta: o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+dos lados, não encontra contas e o caso sai como resposta vazia para ele, sem erro; a
+conferência antes da aprovação avisa o documento sem conta), `contas` (números de conta da
+ordem com DV, só dígitos; preencher só quando o ofício restringir a contas específicas: o
+normal é não preencher, e, ausente, entram todas as contas dos documentos; preencher sem a
+ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do
+afastamento). Duas gerações do mesmo `caso` são a mesma entrega: a mais nova substitui o
+rascunho anterior.
 
 O `fim` tem de ser um dia que já acabou no calendário do Reporter: a geração lê um período
 fechado, e o lançamento gravado depois não desloca a numeração entre os arquivos.
@@ -87,14 +91,13 @@ cautelar. Revise as linhas com `125`/`218` antes de aprovar.
 3. **Nome no Unicad** (`nomeUnicad`).
 4. **Canal** (`interfaceTransacao`, campo 17): manual. O código de 1 a 9 da IN para todo
    lançamento que não traz o próprio (`interface`). O Midaz não registra o canal.
-5. **Fonte `midaz_metadata`**: o Mongo da metadata do Midaz (coleções `transaction` e
-   `operation`), que a configuração padrão do Reporter não traz; cadastre-a antes.
-6. **Fontes dos plugins de Pix** (`pix_lerian`, `pix_jd`), as mesmas do ORIGEM-DESTINO: o
-   TxId do campo 26 está só no plugin. Quem não usa um plugin apaga as consultas dele e
-   declara vazio cada conjunto `trilho_*` dele, com o motivo:
-   `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`. Não apague o
-   conjunto: sem origem, o campo obrigatório dele fica pendente e o rascunho não pode ser
-   aprovado.
+5. **Fonte `midaz_transaction_mongodb`** (a metadata do Midaz): cadastre-a antes de assinar
+   (seção "Fontes de dados"); o checklist da implantação é `br/bcb/simba/IMPLANTACAO.md`, no
+   repositório do catálogo. Quem vem de uma versão anterior troca a fonte de duas consultas
+   depois de adotar (seção "Quem vem de uma versão anterior").
+6. **Fonte do plugin de Pix** (`spi`, o Pix Lerian), a mesma do ORIGEM-DESTINO: o TxId do
+   campo 26 está só no plugin. A instituição que usa o Pix JD, ou não usa um plugin, segue a
+   seção "Fontes de dados".
 
 O CNPJ vem da organização do Midaz; tipo da conta do CRM (`regulatory_fields.account_type`).
 
@@ -104,6 +107,53 @@ Num tenant com mais de uma organização, o cadastro da instituição no Reporte
 Se o escopo dela é declarado tabela a tabela, inclua nele a `transfer_initiations` do Pix lerian
 (de onde vem a chave Pix do campo 25): a tabela lida por junção entra no escopo como as outras, e a
 que ele não cobre também faz o Reporter recusar a geração.
+
+## Fontes de dados
+
+O mapeamento de exemplo lê as fontes abaixo. A equipe de implantação tem o checklist das
+fontes do SIMBA em `br/bcb/simba/IMPLANTACAO.md`, no repositório do catálogo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
+
+Cada fonte abaixo entra no escopo da instituição que a assinatura declara, com as tabelas
+citadas no item dela, inclusive as lidas por junção: cada tabela filtrada ou compartilhada, ou
+a fonte inteira; no `plugin_crm`, as coleções filtradas por `organization_id`, com a
+organização da instituição. A geração e a prévia de consulta recusam com RPT-0181 a tabela que
+o escopo não cobre, e salvar o mapeamento e a readiness não mostram a falta. O escopo se edita
+na tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e
+o `If-Match` da versão lida; o `PUT` troca o escopo inteiro, e o checklist da implantação traz
+o passo.
+
+- `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
+  (`organization`), de onde vem o CNPJ da instituição.
+- `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; as operações (`operation`) e
+  as transações (`transaction`) dos lançamentos, com o estorno.
+- `midaz_transaction_mongodb` (MongoDB): a metadata das transações do Midaz, no Mongo do
+  transaction (coleções `transaction` e `operation`): o que os plugins gravam na transação
+  (trilho, direção, E2E) e a marca da perna de tarifa. A configuração padrão do Reporter não a
+  traz. No multi-tenant ela aparece quando o Tenant Manager concede ao Reporter o banco
+  transaction também em MongoDB; no single-tenant é um bloco `DATASOURCE_*` do Manager com
+  `CONFIG_NAME` igual a `midaz_transaction_mongodb`. O registro tem de existir antes de adotar
+  esta versão.
+- `plugin_crm` (MongoDB): o CRM do Midaz; as contas do caso (`aliases`), com agência e tipo.
+- `spi` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations` por
+  junção): o TxId do campo 26 e a chave Pix dos campos 24 e 25.
+- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`), lido só pelo
+  `binding.jd.example.yaml`: o TxId do campo 26.
+
+O mapeamento de exemplo lê a stack Lerian, e os conjuntos do Pix JD ficam vazios nele. A
+instituição que liquida o Pix pelo Pix JD aplica o `binding.jd.example.yaml` do documento, o
+mapeamento da receita JD: lê o `pix_jd` e declara vazios os conjuntos do Pix Lerian. A receita,
+em três passos, está no checklist da implantação, com a pilha mista (Pix JD com TED Lerian).
+
+Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
+`trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
+dele ficam pendentes e o rascunho não pode ser aprovado. Exemplo:
+
+    trilho_pix_lerian_envios: {emptyReason: "a instituicao nao usa o Pix Lerian"}
 
 ## Data, hora, valores e saldo
 
@@ -143,18 +193,25 @@ que ele não cobre também faz o Reporter recusar a geração.
 
 ## Nome dos arquivos na entrega
 
-O arquivo baixado do Reporter tem o nome do relatório (o identificador da geração, com
-extensão `.txt`), e não o nome que a entrega exige. Antes de validar e transmitir, renomeie
-cada um dos cinco arquivos com o prefixo do número do caso, no formato
-`999-XXX-999999-99_ARQUIVO.TXT` (Memorando de Instrução MI 001 - ASSPA/PGR, item 1.4, b). O
-número do caso é o mesmo informado no parâmetro `caso` da geração, como está no ofício. Este
-arquivo é o `<caso>_EXTRATO.TXT`; para o caso 001-MPF-005097-79, por exemplo,
-`001-MPF-005097-79_EXTRATO.TXT`.
+Nas gerações feitas a partir desta versão do documento, o arquivo baixado do Reporter já vem
+com o nome que a entrega exige: o número do caso como prefixo, no formato
+`999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 - ASSPA/PGR, v2.2, item 1.5,
+b), com a extensão em minúscula, como no formato do memorando e nos arquivos de exemplo
+oficiais do Validador do SIMBA, do caso 001-MPF-000001-18 (`001-MPF-000001-18_EXTRATO.txt`).
+O número do caso é o informado no parâmetro `caso` da geração, como está no ofício. Este
+arquivo é o `<caso>_EXTRATO.txt`; para o caso 001-MPF-005097-79, por exemplo,
+`001-MPF-005097-79_EXTRATO.txt`. O nome exato é o do arquivo aprovado; o rascunho baixa com
+o prefixo `RASCUNHO_`, para não ser confundido com o que vai ao órgão. Uma geração feita com
+uma versão anterior do documento baixa com o nome padrão do Reporter (o identificador da
+geração, com extensão `.txt`).
 
-Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.TXT`,
-`<caso>_CONTAS.TXT`, `<caso>_TITULARES.TXT`, `<caso>_EXTRATO.TXT` e
-`<caso>_ORIGEM_DESTINO.TXT` (com sublinhado no ORIGEM_DESTINO, como no memorando). Só o nome
-muda: o conteúdo do arquivo não é alterado.
+Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.txt`,
+`<caso>_CONTAS.txt`, `<caso>_TITULARES.txt`, `<caso>_EXTRATO.txt` e
+`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Os
+exemplos do memorando escrevem a extensão em maiúscula, `.TXT`: se o órgão recusar o nome,
+renomeie só a extensão. Se o valor de `caso` não puder fazer parte de um nome de arquivo, o
+arquivo também baixa com o nome padrão do Reporter; o formato que o parâmetro `caso` exige
+já impede esse caso.
 
 ## Investigado sem conta
 
@@ -202,6 +259,40 @@ o Reporter lê (`table: aliases`). Não troque `aliases` por `instruments` no ma
 coleção `instruments` não existe. Campos como `regulatory_fields.account_type`,
 `related_parties` e `banking_details.closing_date` só existem no CRM do Midaz 4.x; com o
 plugin de CRM anterior (v2.x) o documento não gera.
+
+## Quem vem de uma versão anterior
+
+As versões anteriores à 1.4.0 liam a metadata das consultas `metadados_transacao` e
+`taxas_lancamento` pela fonte `midaz_metadata`; a 1.4.0 lê `midaz_transaction_mongodb`.
+Adotar a 1.4.0 só move a versão da assinatura: o mapeamento gravado fica como está, e as duas
+consultas continuam lendo `midaz_metadata`. Por isso a troca da fonte é um passo próprio,
+nesta ordem:
+
+1. Confira que `midaz_transaction_mongodb` está registrada no tenant: ela tem de existir antes
+   da adoção.
+2. Ponha `midaz_transaction_mongodb` no escopo da instituição que a assinatura declara, antes
+   de trocar a fonte (o escopo recusa uma fonte que o tenant não tem registrada, por isso vem
+   depois do passo 1). Liste as coleções `transaction` e `operation`, pelo mesmo nome que as
+   duas consultas usam, cada uma como está em `midaz_metadata`: filtrada (ao menos uma
+   condição `eq` ou `in` diz quais linhas são da instituição) ou compartilhada (toda
+   instituição lê a coleção inteira). Se `midaz_metadata` está no escopo como fonte inteira, a
+   fonte nova entra inteira também. O escopo se edita na tela de instituições do Reporter no
+   Console ou com `PUT /v1/institutions/{institutionId}` e o `If-Match` da versão lida: o `PUT`
+   troca nome, CNPJ e escopo de uma vez, então o corpo leva também as fontes que já estão no
+   escopo. Sem este passo, toda geração e toda prévia de consulta da assinatura são recusadas
+   com RPT-0181, que nomeia a tabela e a fonte; salvar o mapeamento e a readiness não mostram
+   a falta.
+3. Adote a versão nova. A resposta da adoção lista as consultas do mapeamento que leem uma
+   fonte, uma tabela ou uma consulta de origem diferente da do mapeamento de referência:
+   `metadados_transacao` e `taxas_lancamento` estão entre elas.
+4. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
+   `midaz_metadata` para `midaz_transaction_mongodb` e salve. A troca pela tela muda só essas
+   duas consultas e mantém o resto do que a instituição personalizou. Recomeçar pela referência
+   não serve para isso: ele troca o mapeamento pelo de referência e traz de volta só as fontes
+   adicionais e o que foi digitado nos campos deixados ao cliente; o resto volta a ser o da
+   referência (uma consulta de plugin apagada, por exemplo, reaparece).
+5. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
+   não tem apelido de fonte: `dataSourceUnknown` nelas é o registro que falta.
 
 ## Limitações desta versão
 

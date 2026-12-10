@@ -1,0 +1,47 @@
+[
+  {
+    "cpf": "123.456.789-09",
+    "tipo": "RG",
+    "numero": "RG 1.234.567 SSP/DF"
+  },
+  {
+    "cpf": "22233344405",
+    "tipo": "Carteira Nacional de Habilitação - Permissão Internacional para Dirigir",
+    "numero": "CNH 01234567890 DETRAN/SP EMITIDA EM 2019"
+  },
+  {
+    "cpf": "ab.12c.d34/0001-55",
+    "tipo": "Estatuto Social",
+    "numero": "NIRE 35300098765 JUCESP"
+  },
+  {
+    "cpf": "33445566000186",
+    "tipo": "Contrato Social",
+    "numero": "NIRE 35300012345 JUCESP/SP"
+  },
+  {
+    "cpf": "12ABC34501DE35",
+    "tipo": "Contrato Social Consolidado com Alterações - Junta Comercial do Paraná",
+    "numero": "NIRE 41212345678 JUCEPAR"
+  },
+  {
+    "cpf": "444.555.666-19",
+    "tipo": "Carteira de Registro Nacional Migratório - Residência por Prazo Indeterminado",
+    "numero": "RNM V1234567 Polícia Federal/SP Validade Indeterminada"
+  },
+  {
+    "cpf": "39053344705",
+    "tipo": "Carteira de Identidade",
+    "numero": "MG-12.345.678 SSP/MG"
+  },
+  {
+    "cpf": "777.888.999-00",
+    "tipo": "Passaporte",
+    "numero": "FX123456"
+  },
+  {
+    "cpf": "11122233396",
+    "tipo": "RG",
+    "numero": "RG 5.555.555 SSP/BA"
+  }
+]

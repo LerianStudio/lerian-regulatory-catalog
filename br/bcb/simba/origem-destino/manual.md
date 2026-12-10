@@ -13,10 +13,13 @@ resposta ao caso, gerado com os mesmos parâmetros dos outros.
 
 Os mesmos nos cinco documentos SIMBA: `caso`, `documentos`, `contas` (opcional), `inicio` e
 `fim`. Duas gerações do mesmo `caso` são a mesma entrega: a mais nova substitui a anterior.
-`documentos` leva somente dígitos, sem pontos, traços ou barras: o documento formatado não
-encontra contas, e o caso sai como resposta vazia para ele, sem erro; a conferência antes da
-aprovação avisa o documento sem conta. `contas` se preenche só quando o ofício restringir a contas específicas; o normal é não
-preencher (ausente, todas as contas dos documentos), e preencher sem a ordem pedir omite
+`documentos` leva os CPFs e CNPJs sem pontos, traços ou barras, e o CNPJ alfanumérico com as
+letras em maiúsculas, como a Receita o escreve. O documento precisa estar escrito igual no
+Midaz (no cadastro do titular e nas partes da conta): o filtro compara o texto exato, e um
+documento formatado, ou com letra minúscula de um dos lados, não encontra contas; o caso sai
+como resposta vazia para ele, sem erro, e a conferência antes da aprovação avisa o documento
+sem conta. `contas` se preenche só quando o ofício restringir a contas específicas; o normal é
+não preencher (ausente, todas as contas dos documentos), e preencher sem a ordem pedir omite
 contas do investigado.
 
 O `fim` tem de ser um dia que já acabou no calendário do Reporter: a geração lê um período
@@ -63,7 +66,19 @@ Na ordem, a primeira que existe:
      Pix JD, o plugin só guarda o tipo no Pix entre contas da própria instituição, no código
      do fornecedor, que tem as mesmas descrições do SPI: conta corrente de cliente sai `1` e
      conta poupança `2`, e o resto sai em branco com o motivo, como o Pix sem tipo gravado;
-   - TED: na TED enviada, banco, agência, conta e nome do recebedor; na TED recebida, só o
+   - TED Lerian (a TED pelo STR da stack Lerian): o recebedor da TED enviada e o remetente da
+     TED recebida, com banco, agência, conta (com o dígito, como o STR a leva), tipo de conta,
+     CPF/CNPJ e nome. O plugin grava esses dados em claro, e o campo 10 sai preenchido. A ligação
+     é o `tedTransferId` (enviada) ou o `tedIncomingTransferId` (recebida) que o plugin grava na
+     metadata da transação, e não o `aggregateId`. A transferência entre contas da própria
+     instituição (`INTERNAL`) não vai ao STR e sai pela outra perna (item 3). Tipo de conta:
+     conta corrente (`CACC`) sai `1` e poupança (`SVGS`) `2`; conta-salário (`SLRY`) e conta
+     de pagamento (`TRAN`) saem em branco, com o motivo no campo 18. Na TED recebida, o `CACC`
+     também sai em branco com o motivo: o plugin grava como `CACC` a conta corrente, a conta de
+     depósito e a conta garantida do STR (`CC`, `CD` e `CG`), sem guardar qual delas, e só a
+     conta corrente tem o código `1`. Se a linha da TED falta no
+     plugin, o lançamento sai como no item 4, sem recusar a geração;
+   - TED via JD: na TED enviada, banco, agência, conta e nome do recebedor; na TED recebida, só o
      banco do pagador, e o motivo dos dados do pagador em branco no campo 18.
 3. **A outra perna da mesma transação**, quando é conta de cliente da instituição no CRM
    (transferência entre clientes), tem a natureza oposta e o MESMO valor do lançamento:
@@ -110,12 +125,65 @@ Na tarifa e na contraparte interna, o CNPJ da própria instituição.
 1. **Número da agência**: vem do CRM (`banking_details.branch`); o template completa com
    zeros (`1` e `0001` saem `00001`).
 2. **Código Compe** (`compe`) e **nome no Unicad** (`nomeUnicad`) da instituição.
-3. **Fontes de dados**: `midaz_metadata` (o Mongo da metadata do Midaz) e uma fonte por plugin
-   usado: `pix_lerian`, `pix_jd`, `bank_transfer`. Quem não usa um plugin apaga as consultas
-   dele e declara vazio cada conjunto `trilho_*` dele, com o motivo:
-   `trilho_pix_jd_envios: {emptyReason: "a instituicao nao usa o Pix JD"}`. Não apague o
-   conjunto: sem origem, os campos obrigatórios dele ficam pendentes e o rascunho não pode
-   ser aprovado.
+3. **Fontes de dados**: as da seção "Fontes de dados", logo abaixo.
+
+## Fontes de dados
+
+O mapeamento de exemplo lê as fontes abaixo. A equipe de implantação tem o checklist das
+fontes do SIMBA em `br/bcb/simba/IMPLANTACAO.md`, no repositório do catálogo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
+
+Cada fonte abaixo entra no escopo da instituição que a assinatura declara, com as tabelas
+citadas no item dela, inclusive as lidas por junção: cada tabela filtrada ou compartilhada, ou
+a fonte inteira; no `plugin_crm`, as coleções filtradas por `organization_id`, com a
+organização da instituição. A geração e a prévia de consulta recusam com RPT-0181 a tabela que
+o escopo não cobre, e salvar o mapeamento e a readiness não mostram a falta. O escopo se edita
+na tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e
+o `If-Match` da versão lida; o `PUT` troca o escopo inteiro, e o checklist da implantação traz
+o passo.
+
+- `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
+  (`organization`), de onde vem o CNPJ da instituição.
+- `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; as operações dos lançamentos
+  e as outras pernas das transações (`operation`), e a descrição da transação, lida por junção
+  (`transaction`).
+- `midaz_transaction_mongodb` (MongoDB): a metadata das transações do Midaz, no Mongo do
+  transaction (coleções `transaction` e `operation`): o que os plugins gravam na transação
+  (trilho, direção, E2E) e a marca da perna de tarifa. A configuração padrão do Reporter não a
+  traz. No multi-tenant ela aparece quando o Tenant Manager concede ao Reporter o banco
+  transaction também em MongoDB; no single-tenant é um bloco `DATASOURCE_*` do Manager com
+  `CONFIG_NAME` igual a `midaz_transaction_mongodb`. O registro tem de existir antes de adotar
+  esta versão.
+- `plugin_crm` (MongoDB): o CRM do Midaz; as contas (`aliases`) e o cadastro do titular
+  (`holders`) das partes internas.
+- `spi` (PostgreSQL): o plugin de Pix da Lerian (`transfers`, e `transfer_initiations` por
+  junção): a contraparte e a chave Pix dos Pix da Lerian.
+- `plugin-br-ted-lerian` (PostgreSQL): o TED Lerian, o plugin de TED da Lerian pelo STR
+  (`transfers`, as TEDs enviadas; `incoming_transfers`, as recebidas): a contraparte das TEDs,
+  com o CPF/CNPJ em claro. No escopo da instituição, as duas tabelas vão filtradas por
+  `organization_id`, com a organização da instituição.
+- `pix_jd` (PostgreSQL): o plugin de Pix JD (`transaction`), lido só pelo
+  `binding.jd.example.yaml`: a contraparte dos Pix JD.
+- `bank_transfer` (PostgreSQL): o plugin de TED da JD (`transfers`), lido só pelo
+  `binding.jd.example.yaml`: a contraparte das TED.
+
+O mapeamento de exemplo lê a stack Lerian (o Pix Lerian e o TED Lerian), e os conjuntos do Pix
+JD e da TED via JD ficam vazios nele. A instituição que liquida o Pix pelo Pix JD, ou a TED pelo
+plugin de TED da JD, aplica o `binding.jd.example.yaml` do documento, o mapeamento da receita
+JD: lê o `pix_jd` e o `bank_transfer` e declara vazios os conjuntos do Pix Lerian e do TED
+Lerian. A receita, em três passos, está no checklist da implantação, com a pilha mista (a JD
+num trilho e a stack Lerian no outro): declarar vazio o conjunto de um trilho que a instituição
+usa tira do arquivo a contraparte dele sem pendência.
+
+Quem não usa um plugin apaga as consultas dele no binding e declara vazio cada conjunto
+`trilho_*` dele, com o motivo. Não apague o conjunto: sem origem, os campos obrigatórios
+dele ficam pendentes e o rascunho não pode ser aprovado. Exemplo:
+
+    trilho_pix_lerian_envios: {emptyReason: "a instituicao nao usa o Pix Lerian"}
 
 ## Campos em branco, e por quê
 
@@ -178,18 +246,25 @@ plugin de CRM anterior (v2.x) o documento não gera.
 
 ## Nome dos arquivos na entrega
 
-O arquivo baixado do Reporter tem o nome do relatório (o identificador da geração, com
-extensão `.txt`), e não o nome que a entrega exige. Antes de validar e transmitir, renomeie
-cada um dos cinco arquivos com o prefixo do número do caso, no formato
-`999-XXX-999999-99_ARQUIVO.TXT` (Memorando de Instrução MI 001 - ASSPA/PGR, item 1.4, b). O
-número do caso é o mesmo informado no parâmetro `caso` da geração, como está no ofício. Este
-arquivo é o `<caso>_ORIGEM_DESTINO.TXT`; para o caso 001-MPF-005097-79, por exemplo,
-`001-MPF-005097-79_ORIGEM_DESTINO.TXT`.
+Nas gerações feitas a partir desta versão do documento, o arquivo baixado do Reporter já vem
+com o nome que a entrega exige: o número do caso como prefixo, no formato
+`999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 - ASSPA/PGR, v2.2, item 1.5,
+b), com a extensão em minúscula, como no formato do memorando e nos arquivos de exemplo
+oficiais do Validador do SIMBA, do caso 001-MPF-000001-18
+(`001-MPF-000001-18_ORIGEM_DESTINO.txt`). O número do caso é o informado no parâmetro `caso`
+da geração, como está no ofício. Este arquivo é o `<caso>_ORIGEM_DESTINO.txt`; para o caso
+001-MPF-005097-79, por exemplo, `001-MPF-005097-79_ORIGEM_DESTINO.txt`. O nome exato é o do
+arquivo aprovado; o rascunho baixa com o prefixo `RASCUNHO_`, para não ser confundido com o
+que vai ao órgão. Uma geração feita com uma versão anterior do documento baixa com o nome
+padrão do Reporter (o identificador da geração, com extensão `.txt`).
 
-Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.TXT`,
-`<caso>_CONTAS.TXT`, `<caso>_TITULARES.TXT`, `<caso>_EXTRATO.TXT` e
-`<caso>_ORIGEM_DESTINO.TXT` (com sublinhado no ORIGEM_DESTINO, como no memorando). Só o nome
-muda: o conteúdo do arquivo não é alterado.
+Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.txt`,
+`<caso>_CONTAS.txt`, `<caso>_TITULARES.txt`, `<caso>_EXTRATO.txt` e
+`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Os
+exemplos do memorando escrevem a extensão em maiúscula, `.TXT`: se o órgão recusar o nome,
+renomeie só a extensão. Se o valor de `caso` não puder fazer parte de um nome de arquivo, o
+arquivo também baixa com o nome padrão do Reporter; o formato que o parâmetro `caso` exige
+já impede esse caso.
 
 ## Investigado sem conta
 
@@ -212,6 +287,49 @@ com os outros quatro.
 O contrato declara isso (`filing.allowEmpty`); um Reporter anterior a esse recurso recusa
 o contrato na carga.
 
+## Quem vem de uma versão anterior
+
+A 1.5.0 traz os conjuntos da TED Lerian, `trilho_ted_lerian_enviadas` e
+`trilho_ted_lerian_recebidas`, que o mapeamento gravado não declara: sem origem, os campos
+obrigatórios deles ficam pendentes e o rascunho não pode ser aprovado. A assinatura que adota a
+1.5.0, com a receita JD ou não, declara os dois vazios com o motivo (seção "Fontes de dados") ou
+os mapeia como no mapeamento de referência: as duas consultas `ted_lerian_*`, as colunas
+`metadata.tedTransferId` e `metadata.tedIncomingTransferId` na `metadados_transacao`, `tedEnvio`
+e `tedRecebimento` no conjunto `lancamentos`, e as tabelas do `plugin-br-ted-lerian` no escopo
+da instituição. O checklist da implantação traz o passo.
+
+As versões anteriores à 1.4.0 liam a metadata das consultas `metadados_transacao` e
+`taxas_lancamento` pela fonte `midaz_metadata`; a 1.4.0 lê `midaz_transaction_mongodb`.
+Adotar a 1.4.0 só move a versão da assinatura: o mapeamento gravado fica como está, e as duas
+consultas continuam lendo `midaz_metadata`. Por isso a troca da fonte é um passo próprio,
+nesta ordem:
+
+1. Confira que `midaz_transaction_mongodb` está registrada no tenant: ela tem de existir antes
+   da adoção.
+2. Ponha `midaz_transaction_mongodb` no escopo da instituição que a assinatura declara, antes
+   de trocar a fonte (o escopo recusa uma fonte que o tenant não tem registrada, por isso vem
+   depois do passo 1). Liste as coleções `transaction` e `operation`, pelo mesmo nome que as
+   duas consultas usam, cada uma como está em `midaz_metadata`: filtrada (ao menos uma
+   condição `eq` ou `in` diz quais linhas são da instituição) ou compartilhada (toda
+   instituição lê a coleção inteira). Se `midaz_metadata` está no escopo como fonte inteira, a
+   fonte nova entra inteira também. O escopo se edita na tela de instituições do Reporter no
+   Console ou com `PUT /v1/institutions/{institutionId}` e o `If-Match` da versão lida: o `PUT`
+   troca nome, CNPJ e escopo de uma vez, então o corpo leva também as fontes que já estão no
+   escopo. Sem este passo, toda geração e toda prévia de consulta da assinatura são recusadas
+   com RPT-0181, que nomeia a tabela e a fonte; salvar o mapeamento e a readiness não mostram
+   a falta.
+3. Adote a versão nova. A resposta da adoção lista as consultas do mapeamento que leem uma
+   fonte, uma tabela ou uma consulta de origem diferente da do mapeamento de referência:
+   `metadados_transacao` e `taxas_lancamento` estão entre elas.
+4. Na tela de mapeamento, troque a fonte de `metadados_transacao` e de `taxas_lancamento` de
+   `midaz_metadata` para `midaz_transaction_mongodb` e salve. A troca pela tela muda só essas
+   duas consultas e mantém o resto do que a instituição personalizou. Recomeçar pela referência
+   não serve para isso: ele troca o mapeamento pelo de referência e traz de volta só as fontes
+   adicionais e o que foi digitado nos campos deixados ao cliente; o resto volta a ser o da
+   referência (uma consulta de plugin apagada, por exemplo, reaparece).
+5. Confira a readiness: `metadados_transacao` e `taxas_lancamento` em `resolved`. O Reporter
+   não tem apelido de fonte: `dataSourceUnknown` nelas é o registro que falta.
+
 ## Limitações desta versão
 
 - **Parcela de cheque especial**: o lançamento que passou do saldo disponível aparece no
@@ -226,8 +344,9 @@ o contrato na carga.
   mesmo `caso` substitui a anterior, então o caso não se divide em duas). Não suportado
   nesta versão; tratar fora do Reporter. Gerar com o período mais amplo poria no arquivo
   movimento fora do afastamento.
-- **TED cifrada**: o documento do recebedor da TED enviada e os dados do pagador da TED
-  recebida (exceto o banco) são gravados cifrados pelo plugin e saem em branco. Na TED
+- **TED cifrada** (TED pelo plugin de TED da JD, no `binding.jd.example.yaml`): o documento do
+  recebedor da TED enviada e os dados do pagador da TED recebida (exceto o banco) são gravados
+  cifrados pelo plugin e saem em branco. Na TED
   recebida, a agência, a conta, o tipo de pessoa, o CPF/CNPJ e o nome do pagador (campos 6,
   7, 9, 10 e 11) ficam em branco com o motivo no campo 18 (OBSERVACAO); o `00001` do campo
   6 não é usado, porque ele diz que não há agência física (IN 636, Anexo I, ORIGEM-DESTINO,
@@ -245,7 +364,8 @@ o contrato na carga.
   campo 8 também sai em branco. O tipo do recebedor é obrigatório: toda TED enviada que
   chega ao arquivo o tem (a devolução de uma TED recebida, que o plugin grava sem ele, sai
   pelo revert do Midaz, ver Devolução e estorno). Os dados do remetente existem, cifrados no
-  plugin de TED da instituição; esta versão do Reporter não os lê. A instituição declara a
+  plugin de TED da instituição; esta versão do Reporter não os lê. A TED Lerian não tem essa
+  limitação: o plugin grava os dados em claro, e a linha sai com todos. A instituição declara a
   circunstância pela ressalva de inviabilidade técnica da IN 636 (art. 2º, § 1º): o
   motivo vai no campo 18 de cada linha. O memorando de leiaute do MPF (MI 001 - ASSPA/PGR, item 3) exige o maior
   número possível de identificações de beneficiários e ordenantes, sob pena de não aceitação
@@ -254,11 +374,16 @@ o contrato na carga.
   outro meio.
 - **Devolução e estorno**: não herdam a contraparte da transação original, e as linhas de
   devolução dos plugins não são lidas: a devolução e o revert do Midaz saem com a outra
-  perna interna ou com a linha vazia. Exceção: a devolução de uma TED recebida (revert do Midaz)
-  e o estorno pedido pelo banco remetente (lançamento novo) levam a metadata dela; esse débito
-  sai com o remetente da TED recebida (o banco, e no campo 18
-  o mesmo motivo dos dados cifrados), porque o dinheiro volta a ele. A cobrança de dívida de
-  tarifa que o Midaz grava na mesma transação do crédito sai como tarifa.
+  perna interna ou com a linha vazia. Exceção, a TED recebida: a devolução dela (revert do
+  Midaz) e, na TED via JD, o estorno pedido pelo banco remetente (lançamento novo) levam a
+  metadata dela, e esse débito sai com o remetente da TED recebida, porque o dinheiro volta a
+  ele. Na TED via JD sai o banco, e no campo 18 o mesmo motivo dos dados cifrados; na TED
+  Lerian, o revert leva o `tedIncomingTransferId`, e saem todos os campos do remetente. A
+  devolução de uma TED enviada pelo TED Lerian não herda o recebedor: o plugin a faz por dois
+  caminhos, o revert do Midaz (com o `tedTransferId`) só quando devolve também a tarifa, e
+  senão um lançamento novo, sem ele. Herdar daria dois arquivos diferentes para o mesmo fato;
+  ela sai com a outra perna interna ou com a linha vazia. A cobrança de dívida de tarifa que o
+  Midaz grava na mesma transação do crédito sai como tarifa.
 - **Bloqueio e desbloqueio judicial** (operações `BLOCK` e `UNBLOCK` do Midaz): não há
   trilho; sai a outra perna em conta do CRM ou a linha vazia (`contraparte nao identificada
   pelo trilho`).

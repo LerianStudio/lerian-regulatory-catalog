@@ -28,6 +28,9 @@
 {%- for r in op.Inf1701 %}
       <Inf Tp="{{ r.Tp }}" Cd="{{ r.Cd }}"/>
 {%- endfor %}
+{%- if op.CartProvMin and not op.exitType %}
+      <ContInstFinRes4966 CartProvMin="{{ op.CartProvMin }}"/>
+{%- endif %}
     </Op>
 {%- endfor %}
   </Cli>
