@@ -74,7 +74,7 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 | `sub_per` | sim | O subperíodo, 1 a 5. |
 | `cod_bc` | sim | 1005 (com ISS), 1010 (sem ISS) ou 2220 (recursos do FGTS). |
 | `dh_oper` | sim | AAAA-MM-DDThh:mm:ss.sss±hh:00, o dia do recebimento (os dez primeiros caracteres definem o subperíodo) com a hora e o deslocamento locais. **Texto pronto**, na forma do arquivo, e o mesmo deslocamento em toda linha, para que a ordem do texto seja a do tempo. |
-| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Tarifa cobrada na parcela fica fora: o Lender não a publica. Juros capitalizados no principal (carência capitalizada, repactuação, parcela abaixo dos juros) são principal depois de capitalizados: a Selic corre sobre eles e o recebimento que os paga não entra na remuneração bruta. |
+| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Tarifa cobrada na parcela fica fora: o Lender não a publica. Juros que os livros capitalizaram no principal (a repactuação capitaliza o atraso) são principal: a Selic corre sobre eles e o recebimento que os paga não entra na remuneração bruta. Carência e parcela abaixo dos juros levam os juros como juros não pagos: o recebimento é remuneração. |
 | `selic_from` | não | Início da janela da Selic (ver "A janela da Selic"). |
 | `selic_to` | não | Fim da janela da Selic, o dia do pagamento. |
 | `selic_amount` | não | A Selic do período sobre o saldo devedor (etapa 2). |
@@ -98,6 +98,9 @@ pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute n
   quitação), seja qual for a data: um de 2026 conta; um repagamento só de principal não. Assim pagamento parcial
   ou recebimento de várias parcelas não abate a mesma noite duas vezes. Recebimento deixado de fora (tomador fora
   do regime regular no dia, contrato cedido) não corta janela: o próximo declarado abate essas noites.
+  As noites de uma parcela de valor zero ficam na janela do recebimento que paga os juros dela. Após uma
+  repactuação, as noites entre o período reaberto e o dia efetivo tomam o saldo anterior à capitalização. A
+  janela de uma quitação é a da primeira parcela que ela encontrou em aberto.
 - **Fim**: o dia do pagamento. A noite do próprio dia do pagamento fica fora: a janela é [início, dia do
   pagamento).
 - **Parcela paga adiantada** (janela vazia, paga antes do vencimento da parcela anterior): a Selic abatida é
@@ -106,6 +109,8 @@ pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute n
 - **Selic da última noite ainda não gravada**: o recebimento entra na próxima versão da competência, e o mês não
   falha. Um subperíodo gerado antes dessa versão deixa o recebimento de fora para sempre (não se regera):
   gere o bloco só depois de publicada a Selic da última noite útil dele e de o Lender ter rodado de novo.
+  Uma noite que falta no meio da série gravada não é lacuna que alguém preencha: a rodada do Lender falha
+  em vez de deixar o recebimento de fora.
 
 ## Como o arquivo é montado
 
@@ -124,9 +129,9 @@ pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute n
 
 - **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
   enviado, que o Reporter ainda não guarda. A visão não traz o recebimento que um estorno desfez, mas um estorno
-  registrado depois da última publicação do Lender **ainda sai** num arquivo gerado antes da publicação seguinte, com base e crédito
-  sobre um dinheiro devolvido: gere depois da publicação seguinte ao estorno. Estornado depois do envio, a
-  devolução não sai daqui.
+  registrado depois da última publicação do Lender **ainda sai** num arquivo gerado antes da publicação
+  seguinte, com base e crédito sobre um dinheiro devolvido: gere depois da publicação seguinte ao estorno.
+  Estornado depois do envio, a devolução não sai daqui.
 - **Tarifa cobrada na parcela** fica fora até a definição tributária: pertence ao D-2211 ou ao D-2201 e D-2202.
   O Lender não a publica, e a base declarada não a leva.
 - **Um recebimento tardio** de um subperíodo já enviado não é suportado: regerar o subperíodo declara os dias
