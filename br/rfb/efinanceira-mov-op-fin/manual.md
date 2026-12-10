@@ -237,10 +237,19 @@ Ficam fora:
 
 A conta sem movimento no mês vai com 0,00.
 
-**A retenção (hold).** Enquanto pendente, ela não conta. Confirmada, conta uma vez, no mês
-em que foi **criada**: o Midaz grava o débito da retenção com a data dela. Uma retenção
-criada num mês e confirmada no seguinte fica fora da geração feita antes da confirmação; se
-você gerar aquele mês de novo, ela entra. Cancelada, não conta.
+**A retenção (hold).** Enquanto pendente, ela não conta. Confirmada, conta uma vez, pela
+linha `DEBIT` que o Midaz grava para ela, e o mês dessa linha depende do ledger:
+
+- **com validação de rotas** (`validateRoutes` ligado): o Midaz grava o débito na hora da
+  **retenção**, com a data dela. Uma retenção criada num mês e confirmada no seguinte fica
+  fora da geração feita antes da confirmação; se você gerar aquele mês de novo, ela entra
+  no mês da retenção;
+- **sem validação de rotas** (o padrão do Midaz): a retenção grava só `ON_HOLD`, e o
+  débito é gravado na hora da **confirmação**, com a data dela. A retenção confirmada conta
+  no mês da confirmação.
+
+O modo vale para cada retenção como estava quando ela foi criada: um ledger que mudou a
+configuração tem retenções dos dois jeitos. Cancelada, a retenção nunca conta.
 
 **O estorno.** O estorno é a transação que aponta outra como origem
 (`parent_transaction_id`); a estornada é a que tem um estorno. Os dois saem dos totais e do
@@ -285,12 +294,29 @@ encerrada, do **dia útil imediatamente anterior ao encerramento** (IN RFB 2219/
 art. 10, § 2º). O saldo é obrigatório em dezembro e no mês do encerramento (MS1108), com o
 sinal de menos quando negativo. Nos outros meses ele não sai no arquivo.
 
-O mapeamento de referência escreve o **saldo no fim do último dia do mês**: a soma com sinal
-de toda operação que mexeu no saldo da conta até ali, no saldo disponível e no retido, o
-mesmo método de estoque do 4111. Não há corte por tipo nem pelo estorno: é o saldo de fato,
-sem as transações canceladas, pendentes e as anotações. Na conta encerrada no mês, é o saldo
-do encerramento, porque o Midaz recusa operação em conta encerrada. Como o Midaz só encerra
-uma conta sem saldo, esse valor costuma ser 0,00.
+O mapeamento de referência escreve o **saldo no fim do último dia do mês**: a soma com sinal,
+até ali, das operações que mexeram no saldo da conta, dos **mesmos tipos dos totais**
+(`DEBIT`, `CREDIT`, `OVERDRAFT`, `FEE_SETTLEMENT`, `FEE_REFUND`), em todos os saldos dela, o
+mesmo método de estoque do 4111, sem as transações canceladas, pendentes e as anotações. Não
+há corte pelo estorno. Na conta encerrada no mês, é o saldo do encerramento, porque o Midaz
+recusa operação em conta encerrada. Como o Midaz só encerra uma conta sem saldo, esse valor
+costuma ser 0,00.
+
+**O saldo segue a linha `DEBIT`, como os totais.** `ON_HOLD` e `RELEASE` ficam fora (e
+`BLOCK` e `UNBLOCK`, que movem o valor entre dois saldos da mesma conta, um par que se anula,
+também, sem mudar a soma). Assim:
+
+- a retenção **confirmada** sai do saldo quando o Midaz grava o débito dela: na retenção,
+  com validação de rotas; na confirmação, sem ela (ver "A retenção", acima);
+- a retenção **pendente** no momento da geração não é descontada: o valor retido ainda é do
+  titular;
+- a retenção **cancelada** nunca conta.
+
+Com validação de rotas, uma retenção aberta no fim do mês e confirmada depois **não** conta
+como dinheiro do titular naquele mês: o débito dela já tem a data da retenção. Sem validação,
+ela conta até a confirmação. Somar as linhas `ON_HOLD` não serve aos dois modos: sem
+validação de rotas a retenção confirmada ficaria descontada duas vezes (a `ON_HOLD` da
+retenção e o `DEBIT` da confirmação).
 
 O valor pode divergir do que o Anexo pede quando há lançamento num dia não útil do fim do
 mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, ou entre o
@@ -298,17 +324,10 @@ mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, 
 fim do mês, o mesmo instante que o limite usa, e o calendário de dias úteis fica fora do
 cálculo.
 
-**O saldo do limite e o saldo informado** são do mesmo instante, mas não são o mesmo
-número:
-
-- o do limite soma só os tipos dos totais (`DEBIT`, `CREDIT`, `OVERDRAFT`,
-  `FEE_SETTLEMENT`, `FEE_REFUND`) e deixa fora o estorno e o que ele estornou;
-- o informado soma toda operação que mexeu no saldo, também `ON_HOLD`, `RELEASE`, `BLOCK` e
-  `UNBLOCK`, e os estornos.
-
-Eles divergem quando há retenção ou bloqueio aberto no fim do mês, e quando o original é
-de um mês e o estorno de outro (o saldo informado do mês do original o inclui; o do limite,
-não).
+**O saldo do limite e o saldo informado** são do mesmo instante e somam os mesmos tipos,
+mas não são o mesmo número: o do limite deixa fora o estorno e o que ele estornou, e o
+informado os soma. Eles divergem quando o original é de um mês e o estorno de outro (o saldo
+informado do mês do original o inclui; o do limite, não).
 
 ## O que você preenche no mapeamento
 

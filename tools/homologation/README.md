@@ -39,6 +39,7 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `u-efinanceira-fechamento-derivado` | **Sintético, declarado como tal** | o Fechamento 1.1 com os indicadores derivados (D11) numa organização só dele: a prévia e a geração de 2026-06 com `fechamentoMovOpFin` 1 da movimentação aceita (base `accepted`), de 2025-12 com 1 da aprovada sem resultado (base `approved`, com a nota), de 2025-06 sem movimentação (0); `contasAReportarCRS` 0 do cadastro aceito com CRS 1 e `contasAReportarFATCA` não derivado (FATCA 2), com o `fromReportId` do cadastro; valores informados registrados como trocados (`overridden`) quando diferem do derivado ou onde nada foi derivado, e não quando iguais; a retificação de 2026-06 sem `nrRecibo`, com o recibo do fechamento aceito |
 | `v-efinanceira-movopfin-estorno-anterior` | **Sintético, declarado como tal** | o estorno de um lançamento de mês anterior no evtMovOpFin (D12) numa organização só dele: dois depósitos retrodatados em novembro de 2026, um deles estornado pelo Midaz no dia da chamada (`{runMonth}`); novembro, gerado depois do estorno, sem o depósito estornado nos totais; o mês do estorno, recusado (`has not closed`) até fechar e, depois, gerado com o estorno fora dos totais e o aviso `estorno-de-mes-anterior` com o mês do original — a leitura dos originais estornados (`originaisAnterioresLidas` + a composição `originaisAnteriores`) que a 1.0.0 do mapeamento de referência somava no PostgreSQL sobre um CASE de constantes (texto) e derrubava a geração |
 | `w-efinanceira-movopfin-cadastro-refeito` | **Sintético, declarado como tal** | o titular apagado e cadastrado de novo com o mesmo CPF no evtMovOpFin, numa organização só dele: o cadastro antigo (`replacedBy`) é criado e apagado pela API antes do novo, que tem a conta e 3.000,00 em novembro de 2026. Documenta a lacuna apagados-no-midaz: a geração do mês termina `Failed` (`failedWith`, "has two kept rows with the same split key"); quando o motor unificar os dois cadastros preferindo o vivo, o gabarito passa a esperar uma entrega só, com o nome e o endereço do cadastro vivo |
+| `x-efinanceira-movopfin-retencao-sem-rotas` | **Sintético, declarado como tal** | a retenção num ledger SEM validação de rotas (`"validateRoutes": false` no cenário, o padrão do Midaz), numa organização só dele: depósitos retrodatados em novembro e dezembro de 2026 e, no dia da execução, uma retenção confirmada na mesma chamada, uma confirmada noutra, uma cancelada e uma pendente. As linhas que o Midaz grava nesse modo (ON_HOLD/debit na retenção, DEBIT/debit na confirmação) estão no cenário; o saldo e os totais seguem a linha DEBIT. Dezembro é recusado até fechar e, de 01/01/2027 em diante, julgado (vlrUltDia 3250,00, totDebitos 250,00) |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -89,10 +90,11 @@ python3 tools/homologation/homologate.py reports $S --bindings .
 
 # A MovOpFin (O a S), o resultado da Receita, a retificação em lote e as exclusões
 # (T), o fechamento derivado (U), o estorno de mês anterior (V) e o cadastro refeito
-# (W, que documenta a recusa da lacuna apagados-no-midaz): organizações
+# (W, que documenta a recusa da lacuna apagados-no-midaz) e a retenção sem validação de
+# rotas (X): organizações
 # próprias, com titulares e contas
 # (ver "MovOpFin de ponta a ponta" abaixo); o setup só monta o que falta
-for S in tools/homologation/scenario/[o-w]-efinanceira-*.json; do
+for S in tools/homologation/scenario/[o-x]-efinanceira-*.json; do
   case $S in *.state.json|*-envelope.json) continue;; esac
   python3 tools/homologation/homologate.py setup   $S
   python3 tools/homologation/homologate.py reports $S --bindings .

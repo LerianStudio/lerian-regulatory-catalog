@@ -211,17 +211,23 @@ class Ledger:
         # Rotas validadas: sem isso o Midaz não grava route_code nenhum. Tipos de
         # conta validados: um tipo digitado errado vira erro na criação da conta, e
         # não uma rubrica que nunca aparece. Só o setup escreve; reports e ledger
-        # apenas conferem.
+        # apenas conferem. Um cenário com `"validateRoutes": false` deixa as rotas
+        # sem validação, o padrão do Midaz: as operações que ele grava mudam (a
+        # retenção confirmada, por exemplo), e é isso que o cenário prova.
+        routes = self.sc.get("validateRoutes", True)
+        if routes not in (True, False):
+            fail("validateRoutes do cenário é %r; é true ou false" % routes)
         if create:
             self.midaz.call("PATCH", self.lp + "/settings",
-                            {"accounting": {"validateRoutes": True, "validateAccountType": True}})
+                            {"accounting": {"validateRoutes": routes, "validateAccountType": True}})
         _, settings = self.midaz.get(self.lp + "/settings")
         accounting = (settings or {}).get("accounting") or {}
 
-        if not (accounting.get("validateRoutes") and accounting.get("validateAccountType")):
-            fail("o ledger não ficou com validateRoutes e validateAccountType ligados: %s" % settings)
+        if bool(accounting.get("validateRoutes")) != routes or not accounting.get("validateAccountType"):
+            fail("o ledger não ficou com validateRoutes %s e validateAccountType ligado: %s"
+                 % ("ligado" if routes else "desligado", settings))
 
-        print("ledger       %s  %s  (validateRoutes, validateAccountType)" % (self.ledger, name))
+        print("ledger       %s  %s  (%svalidateRoutes, validateAccountType)" % (self.ledger, name, "" if routes else "sem "))
 
     def ensure_asset(self):
         assets = self.midaz.items(self.lp + "/assets")

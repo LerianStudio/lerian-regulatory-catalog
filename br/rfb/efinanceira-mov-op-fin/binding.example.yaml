@@ -98,8 +98,10 @@
 # a NOTED (anotação, sem efeito no saldo) e a CREATED, que o Midaz promove a APPROVED
 # antes de gravar e nunca fica na tabela; o estorno e o lançamento que ele estornou, os dois (o estorno
 # é a transação com `parent_transaction_id`; o estornado, a que é pai de outra). A
-# retenção confirmada conta uma vez: o débito dela é gravado pelo Midaz na hora da
-# retenção, com a data dela. A conta sem movimento no mês vai com 0,00.
+# retenção confirmada conta uma vez, pela linha DEBIT que o Midaz grava para ela: com
+# validação de rotas (validateRoutes) na hora da retenção, com a data dela; sem
+# validação, o padrão do Midaz, na hora da confirmação. A pendente não conta e a
+# cancelada nunca conta. A conta sem movimento no mês vai com 0,00.
 #
 # MESMA TITULARIDADE (D4). O crédito ou débito cujo outro lado da transação está numa
 # conta da instituição cujo titular tem o mesmo CPF ou CNPJ que o titular da conta
@@ -114,10 +116,12 @@
 # é mesma titularidade. A transferência para conta do mesmo titular em outra
 # instituição não entra (knownGap mesma-titularidade-externa).
 #
-# O SALDO (vlrUltDia, D12). A soma com sinal de toda operação que mexeu no saldo da
-# conta até o fim do mês, em todos os saldos dela (disponível e retido), o método de
-# estoque do 4111 (`saldoConta`). Sem corte por tipo nem pelo estorno: é o saldo de
-# fato. A conta encerrada no mês tem o saldo do encerramento: o Midaz recusa operação
+# O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
+# conta até o fim do mês, em todos os saldos dela, dos mesmos tipos dos totais, o
+# método de estoque do 4111 (`saldoConta`). Sem corte pelo estorno. O saldo segue a
+# linha DEBIT da retenção, como os totais: a confirmada sai na retenção (com validação
+# de rotas) ou na confirmação (sem), a pendente não é descontada, a cancelada nunca
+# conta. A conta encerrada no mês tem o saldo do encerramento: o Midaz recusa operação
 # em conta encerrada, então nada passa de `closed_at`. O contrato só o escreve em
 # dezembro e no mês do encerramento.
 #
@@ -1461,8 +1465,16 @@ queries:
         - {as: debitosMesma, fn: sum, of: debitoMesma}
 
   # ---------------------------------------------------------------------------
-  # O saldo no fim do mês (vlrUltDia, D12): toda operação que mexeu no saldo da conta
-  # até ali, em todos os saldos dela, com sinal. Sem corte por tipo nem pelo estorno.
+  # O saldo no fim do mês (vlrUltDia, D12): as operações que mexeram no saldo da conta
+  # até ali, em todos os saldos dela, com sinal, dos mesmos tipos dos totais. Sem corte
+  # pelo estorno. ON_HOLD e RELEASE ficam fora: o saldo segue a linha DEBIT da
+  # retenção, como os totais. Sem validação de rotas, o padrão do Midaz, a retenção
+  # grava ON_HOLD/debit e a confirmação um DEBIT/debit à parte; somar os dois contava a
+  # retenção confirmada duas vezes. Com validação, a retenção grava o DEBIT e um
+  # ON_HOLD/credit, e a confirmação o ON_HOLD/debit, que se anulam. Assim a retenção
+  # confirmada sai do saldo na retenção (com rotas) ou na confirmação (sem), a pendente
+  # não é descontada, e a cancelada nunca conta. BLOCK e UNBLOCK movem o valor entre
+  # dois saldos da mesma conta, um par que se anula: ficam fora sem mudar a soma.
   # ---------------------------------------------------------------------------
   - name: saldoConta
     description: O saldo de cada conta no fim do mês — a soma com sinal das operações até ali.
@@ -1484,6 +1496,7 @@ queries:
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: situacao, operator: in, values: [APPROVED]}
       - {field: asset_code, operator: eq, values: [BRL]}

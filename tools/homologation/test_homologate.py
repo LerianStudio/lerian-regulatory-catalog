@@ -1787,6 +1787,39 @@ class ExpectedFailure(unittest.TestCase):
         self.assertIn("espera Failed", efinanceira_mov.generation_problems(done, self.GEN, 1)[0])
 
 
+class LedgerRoutes(unittest.TestCase):
+    """ensure_ledger turns route validation on, or leaves it off when the scenario says so."""
+
+    class Settings:
+        def __init__(self):
+            self.patched, self.settings = [], {}
+
+        def items(self, path):
+            return [{"id": "led-1", "name": "Razão"}]
+
+        def call(self, method, path, body=None, **_):
+            self.patched.append(body)
+            self.settings = body
+            return 200, body
+
+        def get(self, path):
+            return 200, self.settings
+
+    def run_with(self, **over):
+        midaz = self.Settings()
+        lg = homologate.Ledger(midaz, dict({"ledger": "Razão"}, **over), {})
+        lg.org = ORG
+        with contextlib.redirect_stdout(io.StringIO()):
+            lg.ensure_ledger()
+        return midaz.patched[-1]["accounting"]
+
+    def test_routes_are_validated_by_default_and_off_on_request(self):
+        self.assertEqual(self.run_with(), {"validateRoutes": True, "validateAccountType": True})
+        self.assertEqual(self.run_with(validateRoutes=False), {"validateRoutes": False, "validateAccountType": True})
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_with(validateRoutes="no")
+
+
 class RunDayTokens(unittest.TestCase):
     """{runDay}/{runMonth} in an event entry's parameters and elements."""
 

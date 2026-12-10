@@ -1,0 +1,141 @@
+{
+ "_about": "Cenário X — a retenção num ledger SEM validação de rotas (validateRoutes desligado, o padrão do Midaz), no evtMovOpFin. Sintético. Uma organização só deste cenário. Xena deposita 1.000,00 em novembro de 2026 e 2.500,00 em 2 de dezembro (retrodatados); no dia da execução ({runDay}) tem 150,00 retidos e confirmados na mesma chamada (X2/X3), 100,00 retidos e confirmados noutra chamada (X4/X7), 70,00 retidos e cancelados (X5/X6) e 40,00 retidos e deixados pendentes (X8). Linhas que o Midaz v4.6.0 gravou na conta, medidas pela API em 10/12/2026: CREDIT/credit 1000; X2: ON_HOLD/debit 150 e, na confirmação, DEBIT/debit 150 (APPROVED); X4: ON_HOLD/debit 100 às 15:45:51 e DEBIT/debit 100 às 15:46:13, na hora da confirmação (APPROVED); X5: ON_HOLD/debit 70 e RELEASE/credit 70 (CANCELED); X8: ON_HOLD/debit 40 (PENDING). Saldo do Midaz: disponível 710, retido 40. Com rotas validadas (cenário P) a retenção grava DEBIT/debit e ON_HOLD/credit na hora dela, e a confirmação ON_HOLD/debit. Por isso o saldo e os totais seguem a linha DEBIT, sem ON_HOLD nem RELEASE: sem rotas a retenção confirmada sai na confirmação; com rotas, na retenção. Somar o ON_HOLD contava a retenção confirmada duas vezes neste modo. Dezembro (o mês da execução) só se gera depois de fechar: até lá a geração é recusada (has not closed).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Retenção Sem Rotas (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Retenção Sem Rotas",
+  "legalDocument": "61550310000174",
+  "address": {
+   "line1": "Av. Sete de Setembro 100",
+   "zipCode": "40060001",
+   "city": "Salvador",
+   "state": "BA",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Retenção Sem Rotas",
+ "validateRoutes": false,
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "xena",
+   "type": "NATURAL_PERSON",
+   "document": "72130301088",
+   "name": "Xena Retenção Sem Rotas",
+   "birthDate": "1987-02-11",
+   "address": {
+    "line1": "Rua Chile 20",
+    "zipCode": "40020000",
+    "city": "Salvador",
+    "state": "BA",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@x-xena",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Xena — conta",
+   "holder": "xena",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8800101",
+    "type": "TRAN",
+    "openingDate": "2025-07-01"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "X1",
+   "date": "2026-11-05T10:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Xena: depósito de novembro",
+   "debit": "@caixa",
+   "credit": "@x-xena"
+  },
+  {
+   "key": "X2",
+   "kind": "hold",
+   "amount": "150.00",
+   "description": "Xena: retenção confirmada no dia da execução",
+   "debit": "@x-xena",
+   "credit": "@caixa"
+  },
+  {
+   "key": "X3",
+   "kind": "commit",
+   "of": "X2"
+  },
+  {
+   "key": "X4",
+   "kind": "hold",
+   "amount": "100.00",
+   "description": "Xena: retenção confirmada depois, noutra chamada",
+   "debit": "@x-xena",
+   "credit": "@caixa"
+  },
+  {
+   "key": "X5",
+   "kind": "hold",
+   "amount": "70.00",
+   "description": "Xena: retenção cancelada",
+   "debit": "@x-xena",
+   "credit": "@caixa"
+  },
+  {
+   "key": "X6",
+   "kind": "cancel",
+   "of": "X5"
+  },
+  {
+   "key": "X7",
+   "kind": "commit",
+   "of": "X4"
+  },
+  {
+   "key": "X8",
+   "kind": "hold",
+   "amount": "40.00",
+   "description": "Xena: retenção pendente no fim do mês",
+   "debit": "@x-xena",
+   "credit": "@caixa"
+  },
+  {
+   "key": "X9",
+   "date": "2026-12-02T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Xena: depósito de dezembro (acima do limite)",
+   "debit": "@caixa",
+   "credit": "@x-xena"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61550310000174",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ }
+}
