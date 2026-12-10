@@ -195,9 +195,11 @@ outro. Para cada conta, vale o instrumento em vigor no fim do mês (criado até 
 apagado antes); sem ele, o que valeu em algum momento do mês (a conta apagada no mês leva o
 dela); e, quando nenhum existia no mês (a conta migrada, com movimento retrodatado e o
 instrumento criado depois), o instrumento vivo hoje, ou, se não há vivo (a conta apagada
-depois, com o instrumento dela), o não apagado antes do mês. O mesmo instrumento dá o número, a
-abertura e o tipo da conta do titular, as pessoas ligadas a ela e a marca de conta de
-investimento.
+depois, com o instrumento dela), o não apagado antes do mês. Esse instrumento dá o número,
+a abertura e o tipo da conta (e a marca de conta de investimento). As **pessoas ligadas**
+vêm de todo instrumento da conta não apagado antes do mês, cada vínculo pelas datas dele:
+o instrumento trocado no meio do mês leva as partes do antigo até a troca, e o cotitular ou
+o representante que só estava no antigo continua no mês.
 
 **O que foi apagado no Midaz depois do mês continua nele.** Uma nova geração de um mês
 passado (uma retificação, por exemplo) vê as contas, os cadastros e os instrumentos que

@@ -391,8 +391,10 @@ queries:
   #      criada depois do mês, com movimento retrodatado, e apagada depois, com o
   #      instrumento dela.
   # Lidos inteiros (o _id e a conta de cada instrumento), como as partes: o instrumento
-  # escolhido vale para a conta do titular, para a da pessoa ligada e para a de
-  # investimento.
+  # escolhido dá o número, a abertura e o tipo da conta do titular e da pessoa ligada
+  # (`dadosDoInstrumentoVigente`) e a marca de investimento. As PARTES vêm de todo
+  # instrumento não apagado antes do mês (`parteAtiva`): o vínculo vale pelas datas
+  # dele, e o instrumento trocado no meio do mês leva as partes do antigo até a troca.
   - name: instrumentosCriadosAteOFim
     description: Os instrumentos do CRM criados até o fim do mês.
     dataSource: plugin_crm
@@ -421,7 +423,7 @@ queries:
     description: O id e a conta de cada instrumento do CRM, apagado ou não.
     dataSource: plugin_crm
     table: aliases
-    select: [_id, account_id, regulatory_fields.account_type]
+    select: [_id, account_id, banking_details.account, banking_details.opening_date, regulatory_fields.account_type]
 
   - name: instrumentoApagadoAteOFim
     from: instrumentosApagadosAteOFim
@@ -586,6 +588,26 @@ queries:
       measures:
         - {as: instrumentoValeNoMes, fn: sum, of: marca}
 
+  # O número, a abertura e o tipo de cada conta, pelo instrumento que vale no mês.
+  - name: dadosDoInstrumentoVigente
+    from: instrumentosTodos
+    join:
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
+    compute:
+      - as: contaComInstrumento
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaDados
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaComInstrumento]
+      measures:
+        - {as: instrumentosVigentes, fn: sum, of: marcaDados}
+        - {as: numeroDaConta, fn: only, of: banking_details.account}
+        - {as: aberturaDaConta, fn: only, of: banking_details.opening_date}
+        - {as: tipoDaConta, fn: only, of: regulatory_fields.account_type}
+
   # O instrumento de cada conta que vale no mês, uma linha por conta e sem o `_id` (a
   # junção com o cadastro já traz o `_id` do titular). O número, a abertura e o tipo
   # saem por `only`: um campo ausente no instrumento fica nulo (e o campo obrigatório
@@ -688,10 +710,14 @@ queries:
         match: {related_parties._id: parteEncerrada}
       - query: titularDoInstrumento
         match: {account_id: contaDoTitular, related_parties.document: documentoDoTitular}
-      - query: instrumentoVigente
-        match: {_id: instrumentoQueVale}
-        type: inner
+      # As partes de todo instrumento que valeu em algum momento do mês ou depois (não
+      # apagado antes dele): o vínculo vale pelas datas dele, e um instrumento trocado
+      # no meio do mês leva as partes do antigo até a troca. O número, a abertura e o
+      # tipo da conta saem do instrumento que vale no mês (`dadosDoInstrumentoVigente`).
+      - query: instrumentoApagadoAntes
+        match: {_id: instrumentoApagado}
     filters:
+      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
       - {field: vinculoEncerradoAntes, operator: isNull}
       - {field: parteEhOTitular, operator: isNull}
 
@@ -899,14 +925,15 @@ queries:
         - {as: vezesCotitular, fn: sum, of: comoCotitular}
         - {as: vezesProcurador, fn: sum, of: comoProcurador}
         - {as: vezesRepresentante, fn: sum, of: comoRepresentante}
-        - {as: numeroDaConta, fn: only, of: banking_details.account}
-        - {as: aberturaDaConta, fn: only, of: banking_details.opening_date}
-        - {as: tipoDaConta, fn: only, of: regulatory_fields.account_type}
 
   # Um papel por conta e pessoa, na ordem 1 > 2 > 3 (MS1102): sem ser cotitular, é
-  # procurador se o foi alguma vez, senão representante legal.
+  # procurador se o foi alguma vez, senão representante legal. O número, a abertura e
+  # o tipo da conta vêm do instrumento que vale no mês.
   - name: relacaoSemCotitular
     from: relacoesDaPessoa
+    join:
+      - query: dadosDoInstrumentoVigente
+        match: {contaDaParte: contaComInstrumento}
     compute:
       - as: relacaoSeNaoCotitular
         case: {column: vezesProcurador, when: {"0": {constant: "3"}}, otherwise: {constant: "2"}}
