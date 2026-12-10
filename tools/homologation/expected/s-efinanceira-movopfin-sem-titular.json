@@ -219,7 +219,7 @@
     "anoMesCaixa": "2026-05",
     "indRetificacao": "1"
    },
-   "_note": "Maio, gerado de novo a cada execução. A @s-sem-titular-1 não tem titular e tem um instrumento (criado sob o Ugo, que não tem conta) em que o Tito, declarado, é representante legal: ela fica fora das contas da pessoa ligada (sem titular não há de quem a conta é), e o aviso conta-sem-titular a nomeia, com as outras duas, que existem em maio. Sem o corte de holder nulo, o agrupamento pelo titular da conta vinculada recusava a geração do mês inteiro. Ugo, sem conta, sai pela regra de quem não tem conta (dropped 1). Tito, acima do limite em abril, é levado até o fim do semestre, sem movimento em maio (0,00).",
+   "_note": "Maio, gerado de novo a cada execução. A @s-sem-titular-1 não tem titular e tem um instrumento (criado sob o Ugo, que não tem conta) em que o Tito, declarado, é representante legal: ela fica fora das contas da pessoa ligada (sem titular não há de quem a conta é), e o aviso conta-sem-titular a nomeia, com as outras duas, que existem em maio. Sem o corte de holder nulo, o agrupamento pelo titular da conta vinculada recusava a geração do mês inteiro. Ugo, sem conta, sai pela regra de quem não tem conta (dropped 1). Tito, acima do limite em abril, é levado até o fim do semestre, sem movimento em maio (0,00). O instrumento da conta do Tito foi trocado pela API em 10/12/2026 (o original, 8500101, apagado; um novo, 8500199, criado): nenhum dos dois existia em maio (o setup os cria hoje, a conta com movimento retrodatado), e vale o vivo, 8500199. Lendo os dois, o número saía nulo e a entrega do Tito não era gerada.",
    "counts": {
     "kept": 1,
     "dropped": 1,
@@ -272,7 +272,7 @@
        "OECD602"
       ],
       "mesCaixa/movOpFin/Conta/infoConta/numConta": [
-       "8500101"
+       "8500199"
       ],
       "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
        "2025-05-02"

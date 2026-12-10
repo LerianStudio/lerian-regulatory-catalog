@@ -91,9 +91,10 @@
 # (`operation.created_at`) que mexem no saldo (`balance_affected`), dos tipos DEBIT,
 # CREDIT, OVERDRAFT, FEE_SETTLEMENT e FEE_REFUND, em BRL, somadas pelo sentido: crédito
 # em totCreditos, débito em totDebitos (`pernas`, `totaisConta`). Ficam fora: os tipos
-# ON_HOLD, RELEASE, BLOCK, UNBLOCK; a transação de bloqueio ou desbloqueio inteira
-# (`transacoesDeBloqueio`: a OVERDRAFT/credit que o desbloqueio grava numa conta com
-# dívida no cheque especial quita a dívida com o valor desbloqueado); toda
+# ON_HOLD, RELEASE, BLOCK, UNBLOCK; as OVERDRAFT companheiras de um bloqueio ou
+# desbloqueio (`transacoesDeBloqueio`, `pernasDoCliente`: o desbloqueio quita ou tira do
+# cheque especial com o valor desbloqueado), que a mesma titularidade também deixa
+# fora; a FEE_SETTLEMENT da cobrança de dívida de tarifa no crédito do bloqueio fica; toda
 # transação que não está APPROVED — a lista que o Midaz v4.6.0 dá como a das
 # transações que moveram dinheiro (pkg/constant/transaction.go,
 # SettledTransactionStatuses): a CANCELED, a PENDING (retenção ainda não confirmada),
@@ -377,6 +378,214 @@ queries:
       measures:
         - {as: instrumentoApagadoAntesDoMes, fn: sum, of: marca}
 
+  # O INSTRUMENTO QUE VALE NO MÊS. O Midaz deixa apagar o instrumento de uma conta e
+  # criar outro (o índice único de account_id é parcial em deleted_at): numa nova
+  # geração de um mês passado os dois aparecem. Vale, por conta, nesta ordem:
+  #   1. o que estava em vigor no fim do mês: criado até o fim dele e não apagado até
+  #      ali (`instrumentoNoFim`);
+  #   2. sem ele, o que valeu em algum momento do mês: criado até o fim e não apagado
+  #      antes do início (`instrumentoNoMes`; a conta apagada no mês leva o dela);
+  #   3. sem nenhum dos dois, o vivo hoje (`instrumentoVivo`): a conta migrada com
+  #      movimento retrodatado, cujo único instrumento foi criado depois do mês;
+  #   4. sem vivo, o não apagado antes do mês (`instrumentoNaoApagadoAntes`): a conta
+  #      criada depois do mês, com movimento retrodatado, e apagada depois, com o
+  #      instrumento dela.
+  # Lidos inteiros (o _id e a conta de cada instrumento), como as partes: o instrumento
+  # escolhido vale para a conta do titular, para a da pessoa ligada e para a de
+  # investimento.
+  - name: instrumentosCriadosAteOFim
+    description: Os instrumentos do CRM criados até o fim do mês.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [_id, account_id, regulatory_fields.account_type]
+
+  - name: instrumentosApagadosAteOFim
+    description: Os instrumentos do CRM apagados até o fim do mês.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: deleted_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [_id, regulatory_fields.account_type]
+
+  - name: instrumentosVivos
+    description: Os instrumentos do CRM não apagados.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: deleted_at, operator: isNull}
+    select: [_id, account_id, regulatory_fields.account_type]
+
+  - name: instrumentosTodos
+    description: O id e a conta de cada instrumento do CRM, apagado ou não.
+    dataSource: plugin_crm
+    table: aliases
+    select: [_id, account_id, regulatory_fields.account_type]
+
+  - name: instrumentoApagadoAteOFim
+    from: instrumentosApagadosAteOFim
+    compute:
+      - as: apagadoAteOFim
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [apagadoAteOFim]
+      measures:
+        - {as: apagadoAteOFimDoMes, fn: sum, of: marca}
+
+  - name: instrumentoNoFim
+    from: instrumentosCriadosAteOFim
+    join:
+      - query: instrumentoApagadoAteOFim
+        match: {_id: apagadoAteOFim}
+    filters:
+      - {field: apagadoAteOFimDoMes, operator: isNull}
+    compute:
+      - as: idNoFim
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: contaNoFim
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idNoFim, contaNoFim]
+      measures:
+        - {as: emVigorNoFim, fn: sum, of: marca}
+
+  - name: instrumentoNoMes
+    from: instrumentosCriadosAteOFim
+    join:
+      - query: instrumentoApagadoAntes
+        match: {_id: instrumentoApagado}
+    filters:
+      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+    compute:
+      - as: idNoMes
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: contaNoMes
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idNoMes, contaNoMes]
+      measures:
+        - {as: emVigorNoMes, fn: sum, of: marca}
+
+  - name: instrumentoVivo
+    from: instrumentosVivos
+    compute:
+      - as: idVivo
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idVivo]
+      measures:
+        - {as: vivo, fn: sum, of: marca}
+
+  - name: instrumentoNaoApagadoAntes
+    from: instrumentosTodos
+    join:
+      - query: instrumentoApagadoAntes
+        match: {_id: instrumentoApagado}
+    filters:
+      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+    compute:
+      - as: idNaoApagado
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idNaoApagado]
+      measures:
+        - {as: naoApagadoAntes, fn: sum, of: marca}
+
+  - name: contaComInstrumentoVivo
+    from: instrumentosVivos
+    compute:
+      - as: contaTemVivo
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: um
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaTemVivo]
+      measures:
+        - {as: temVivo, fn: only, of: um}
+
+  # As contas que têm instrumento em vigor no fim do mês, e as que têm um em algum
+  # momento dele (a marca "1").
+  - name: contaComInstrumentoNoFim
+    from: instrumentoNoFim
+    compute:
+      - as: contaTemNoFim
+        case: {column: contaNoFim, when: {"0": {column: contaNoFim}}, otherwise: {column: contaNoFim}}
+      - as: um
+        case: {column: contaNoFim, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaTemNoFim]
+      measures:
+        - {as: temNoFim, fn: only, of: um}
+
+  - name: contaComInstrumentoNoMes
+    from: instrumentoNoMes
+    compute:
+      - as: contaTemNoMes
+        case: {column: contaNoMes, when: {"0": {column: contaNoMes}}, otherwise: {column: contaNoMes}}
+      - as: um
+        case: {column: contaNoMes, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaTemNoMes]
+      measures:
+        - {as: temNoMes, fn: only, of: um}
+
+  - name: instrumentoMarcado
+    from: instrumentosTodos
+    join:
+      - query: instrumentoNoFim
+        match: {_id: idNoFim}
+      - query: instrumentoNoMes
+        match: {_id: idNoMes}
+      - query: instrumentoVivo
+        match: {_id: idVivo}
+      - query: instrumentoNaoApagadoAntes
+        match: {_id: idNaoApagado}
+      - query: contaComInstrumentoVivo
+        match: {account_id: contaTemVivo}
+      - query: contaComInstrumentoNoFim
+        match: {account_id: contaTemNoFim}
+      - query: contaComInstrumentoNoMes
+        match: {account_id: contaTemNoMes}
+
+  - name: instrumentoCandidatoVivo
+    from: instrumentoMarcado
+    compute:
+      - as: seNaoNoMes
+        case: {column: temVivo, when: {"1": {column: vivo}}, otherwise: {column: naoApagadoAntes}}
+
+  - name: instrumentoCandidato
+    from: instrumentoCandidatoVivo
+    compute:
+      - as: seNaoNoFim
+        case: {column: temNoMes, when: {"1": {column: emVigorNoMes}}, otherwise: {column: seNaoNoMes}}
+
+  - name: instrumentoVigente
+    from: instrumentoCandidato
+    compute:
+      - as: vale
+        case: {column: temNoFim, when: {"1": {column: emVigorNoFim}}, otherwise: {column: seNaoNoFim}}
+      - as: instrumentoQueVale
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: vale, operator: notNull}
+    aggregate:
+      groupBy: [instrumentoQueVale]
+      measures:
+        - {as: instrumentoValeNoMes, fn: sum, of: marca}
+
   # O instrumento de cada conta que vale no mês, uma linha por conta e sem o `_id` (a
   # junção com o cadastro já traz o `_id` do titular). O número, a abertura e o tipo
   # saem por `only`: um campo ausente no instrumento fica nulo (e o campo obrigatório
@@ -388,10 +597,9 @@ queries:
       - as: marcaInstrumento
         case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
     join:
-      - query: instrumentoApagadoAntes
-        match: {_id: instrumentoApagado}
-    filters:
-      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
     aggregate:
       groupBy: [account_id]
       measures:
@@ -480,10 +688,10 @@ queries:
         match: {related_parties._id: parteEncerrada}
       - query: titularDoInstrumento
         match: {account_id: contaDoTitular, related_parties.document: documentoDoTitular}
-      - query: instrumentoApagadoAntes
-        match: {_id: instrumentoApagado}
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
     filters:
-      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
       - {field: vinculoEncerradoAntes, operator: isNull}
       - {field: parteEhOTitular, operator: isNull}
 
@@ -1249,10 +1457,9 @@ queries:
       - as: marca
         case: {column: regulatory_fields.account_type, when: {INVESTMENT: {constant: "1"}}, otherwise: {constant: "1"}}
     join:
-      - query: instrumentoApagadoAntes
-        match: {_id: instrumentoApagado}
-    filters:
-      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
     aggregate:
       groupBy: [contaInvestimento]
       measures:
@@ -1318,14 +1525,17 @@ queries:
       - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
     aggregate:
-      groupBy: [transaction_id, account_id, direction, mes]
+      groupBy: [transaction_id, account_id, direction, mes, type]
       measures:
         - {as: valor, fn: sum, of: amount}
 
-  # As transações de bloqueio e desbloqueio do mês nas contas da parte. Os totais as
-  # deixam fora inteiras: o desbloqueio numa conta com dívida no cheque especial grava,
-  # ao lado do UNBLOCK, uma OVERDRAFT/credit companheira, que não é movimento do
-  # cliente (é o valor desbloqueado quitando a dívida).
+  # As transações de bloqueio e desbloqueio do mês nas contas da parte. Delas saem dos
+  # totais só as linhas do próprio bloqueio: BLOCK e UNBLOCK (fora dos tipos de
+  # `pernas`) e as OVERDRAFT companheiras (o desbloqueio numa conta com dívida no cheque
+  # especial grava, ao lado do UNBLOCK, uma OVERDRAFT/credit que quita a dívida com o
+  # valor desbloqueado; o desbloqueio entre duas contas pode tirar do cheque especial da
+  # origem). A FEE_SETTLEMENT/FEE_REFUND que o crédito de um bloqueio ou desbloqueio
+  # /v2 grava ao cobrar uma dívida de tarifa fica: é tarifa cobrada do cliente.
   - name: transacoesDeBloqueio
     description: As transações de bloqueio e desbloqueio do mês nas contas da parte.
     dataSource: midaz_transaction
@@ -1337,18 +1547,27 @@ queries:
       - {field: type, operator: in, values: [BLOCK, UNBLOCK]}
       - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    compute:
+      # O tipo que sai de cada transação de bloqueio: a companheira OVERDRAFT.
+      - as: companheiraDoBloqueio
+        case: {column: type, when: {BLOCK: {constant: OVERDRAFT}, UNBLOCK: {constant: OVERDRAFT}}, otherwise: refuse}
     aggregate:
-      groupBy: [transaction_id]
+      groupBy: [transaction_id, companheiraDoBloqueio]
       measures:
         - {as: valorBloqueado, fn: sum, of: amount}
 
-  - name: totaisConta
+  # As pernas que são movimento do cliente: sem as OVERDRAFT companheiras de um
+  # bloqueio. Os totais e a mesma titularidade leem daqui, para os dois verem o mesmo.
+  - name: pernasDoCliente
     from: pernas
     join:
       - query: transacoesDeBloqueio
-        match: {transaction_id: transaction_id}
+        match: {transaction_id: transaction_id, type: companheiraDoBloqueio}
     filters:
       - {field: valorBloqueado, operator: isNull}
+
+  - name: totaisConta
+    from: pernasDoCliente
     compute:
       - as: contaTotais
         case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
@@ -1481,7 +1700,7 @@ queries:
   # As pernas da parte no mês (lidas por `pernas`, com o corte do mês): a parte soma só
   # o que é do mês, como os totais; o outro lado (`lado`) é lido em qualquer mês.
   - name: pernaDoMes
-    from: pernas
+    from: pernasDoCliente
     compute:
       - as: transacaoDoMes
         case: {column: direction, when: {credit: {column: transaction_id}}, otherwise: {column: transaction_id}}

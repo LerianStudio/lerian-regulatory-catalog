@@ -1,5 +1,5 @@
 {
- "_about": "Cenário S — as contas de cliente sem titular no evtMovOpFin (D12) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Duas contas de cliente (tipo passivo) sem titular no Midaz, com movimento em abril: fora de toda entrega, nomeadas pelo aviso conta-sem-titular. Uma terceira, também sem titular, só com movimento em maio: criada no Midaz depois de abril e sem movimento até ele, não existia em abril e não é avisada. O caixa (tipo ativo, conta interna) movimenta e não é avisado. Tito, com titular, acima do limite, recebe também de uma conta sem titular: o crédito conta no total e não é de mesma titularidade. A primeira conta sem titular tem um instrumento (criado sob o titular Ugo, que não tem conta, como o Midaz aceita numa conta v1 sem titular) em que o Tito, declarado, é representante legal: a conta não tem titular e fica fora das contas da pessoa ligada (maio).",
+ "_about": "Cenário S — as contas de cliente sem titular no evtMovOpFin (D12) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Duas contas de cliente (tipo passivo) sem titular no Midaz, com movimento em abril: fora de toda entrega, nomeadas pelo aviso conta-sem-titular. Uma terceira, também sem titular, só com movimento em maio: criada no Midaz depois de abril e sem movimento até ele, não existia em abril e não é avisada. O caixa (tipo ativo, conta interna) movimenta e não é avisado. Tito, com titular, acima do limite, recebe também de uma conta sem titular: o crédito conta no total e não é de mesma titularidade. A primeira conta sem titular tem um instrumento (criado sob o titular Ugo, que não tem conta, como o Midaz aceita numa conta v1 sem titular) em que o Tito, declarado, é representante legal: a conta não tem titular e fica fora das contas da pessoa ligada (maio). O instrumento da conta do Tito foi trocado em 10/12/2026 (apagado o de número 8500101 e criado outro, 8500199, pela API): um mês passado lê o instrumento que vale nele, e, quando nenhum existia (o setup cria a conta e o instrumento no dia em que roda), o vivo.",
  "organization": {
   "legalName": "e-Financeira MovOpFin Sem Titular (sintética, homologação)",
   "doingBusinessAs": "MovOpFin Sem Titular",
@@ -71,7 +71,7 @@
    "accountType": "PAYMENT",
    "bankingDetails": {
     "branch": "0001",
-    "account": "8500101",
+    "account": "8500199",
     "type": "TRAN",
     "openingDate": "2025-05-02"
    }

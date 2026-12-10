@@ -190,6 +190,15 @@ número ou sem a data de abertura, recusa a entrega daquele declarado, nomeando 
 que falta. O Reporter confia na origem do dado e não o inventa: a data de criação da conta
 no Midaz não substitui a data de abertura. Complete o instrumento e gere o mês de novo.
 
+**O instrumento que vale no mês.** O Midaz deixa apagar o instrumento de uma conta e criar
+outro. Para cada conta, vale o instrumento em vigor no fim do mês (criado até ali e não
+apagado antes); sem ele, o que valeu em algum momento do mês (a conta apagada no mês leva o
+dela); e, quando nenhum existia no mês (a conta migrada, com movimento retrodatado e o
+instrumento criado depois), o instrumento vivo hoje, ou, se não há vivo (a conta apagada
+depois, com o instrumento dela), o não apagado antes do mês. O mesmo instrumento dá o número, a
+abertura e o tipo da conta do titular, as pessoas ligadas a ela e a marca de conta de
+investimento.
+
 **O que foi apagado no Midaz depois do mês continua nele.** Uma nova geração de um mês
 passado (uma retificação, por exemplo) vê as contas, os cadastros e os instrumentos que
 existiam naquele mês, mesmo que tenham sido apagados depois, e o limite do semestre soma
@@ -231,9 +240,12 @@ tirada do cheque especial (`OVERDRAFT`) entra nos totais.
 Ficam fora:
 
 - `ON_HOLD`, `RELEASE`, `BLOCK` e `UNBLOCK`;
-- a transação de **bloqueio ou desbloqueio inteira**: o desbloqueio numa conta com dívida no
-  cheque especial grava, ao lado do `UNBLOCK`, uma `OVERDRAFT` de crédito que quita a dívida
-  com o valor desbloqueado, e ela não é movimento do cliente;
+- as linhas **do próprio bloqueio ou desbloqueio**: a `OVERDRAFT` que o desbloqueio grava ao
+  lado do `UNBLOCK` (de crédito, numa conta com dívida no cheque especial, quitando a dívida
+  com o valor desbloqueado; ou de débito, quando o desbloqueio entre duas contas tira do
+  cheque especial da origem) não é movimento do cliente. A tarifa que o crédito de um
+  bloqueio ou desbloqueio cobra de uma dívida de tarifa (`FEE_SETTLEMENT`) fica: é tarifa
+  cobrada. Os totais de mesma titularidade deixam fora as mesmas linhas;
 - toda transação que não está `APPROVED`, a única situação que o Midaz dá como de dinheiro
   movido: a cancelada (`CANCELED`), a pendente (`PENDING`) e a anotação (`NOTED`, sem
   efeito no saldo);
@@ -279,8 +291,18 @@ com **exatamente os mesmos titulares**, em qualquer ordem. Esta versão compara 
 - a transferência entre a conta conjunta de Ana (principal) e Bruno e a conta conjunta de
   Bruno (principal) e Ana sai **fora** da mesma titularidade, e pelo Anexo é.
 
-Entre contas de um titular só, sem cotitular, as duas leituras coincidem. A comparação do
-conjunto inteiro de titulares vem na próxima versão do catálogo.
+Entre contas de um titular só, sem cotitular, as duas leituras coincidem, quando cada lado
+da transação é de um titular só. A comparação do conjunto inteiro de titulares vem na
+próxima versão do catálogo.
+
+**Lado misto (lacuna desta versão, a corrigir na mesma versão do catálogo).** Um lado da
+transação com contas de titulares diferentes não conta como mesma titularidade em parte
+nenhuma. Exemplos: Rafael envia, numa transação só, 100,00 para outra conta dele e 100,00
+para Sofia (1:n); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra
+conta de Rafael (n:1). Pela decisão da Lerian, a parte identificável da conta do próprio
+titular nesses casos (os 100,00 e os 60,00) passa a contar como mesma titularidade, e a
+atribuição numa transação n:m fica registrada como interpretação; até lá, o lado misto não
+conta nada.
 
 - Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
 - **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
