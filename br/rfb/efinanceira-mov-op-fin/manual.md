@@ -197,8 +197,22 @@ só apaga o cadastro de quem não tem mais conta nem instrumento; o movimento de
 continua no razão. Três coisas não voltam: o cadastro e o instrumento apagados de vez
 (`hardDelete`) e a parte relacionada removida do instrumento (o Midaz a tira da lista).
 A conta apagada sem ter sido encerrada não vai como encerrada no mês em que foi apagada:
-encerre a conta antes de apagá-la. Dois cadastros com o mesmo documento, um apagado e um
-vivo, são um declarado, e o endereço sai de um deles.
+encerre a conta antes de apagá-la.
+
+**O titular apagado e cadastrado de novo com o mesmo documento recusa o mês.** O Midaz
+guarda um só cadastro vivo por documento, mas aceita um vivo ao lado de um apagado com o
+mesmo CPF ou CNPJ. Os dois cadastros chegam como duas linhas do mesmo declarado, e o
+Reporter desta versão ainda não as unifica numa só: a geração do mês termina `Failed`
+para a instituição inteira, nenhum declarado sai, e o motivo da falha diz:
+
+> Partition 1 of 1: The split rows do not spell one split key each: The binding cannot be read: dataset 'declarado' has two kept rows with the same split key; each row of the split set is a filing of its own, so its grain must be unique after the rows are read.
+
+Enquanto o Reporter não unificar os dois cadastros (o cadastro vivo valendo), não há
+como gerar pelo Reporter o mês em que os dois existem nem os seguintes, e a API do
+Midaz v4.6.0 não desfaz o apagamento de um cadastro. Para não chegar a isso, não apague
+o cadastro de quem pode voltar a ser cliente: o Midaz só apaga um titular sem conta viva,
+e o cadastro sem conta não é declarado (sai pela regra de quem não tem conta no mês). Se
+já aconteceu, a entrega desses meses vai por outra ferramenta até a versão que unifica.
 
 ## Os totais do mês
 
@@ -362,7 +376,9 @@ Para o declarado (o cadastro de titular no CRM):
   entrega daquele declarado é recusada, nomeando o campo;
 - `natural_person.birth_date`, opcional, depois de 01/01/1900.
 
-Dois cadastros com o mesmo documento são **um** declarado.
+Um cadastro **vivo** por documento: dois vivos o Midaz não aceita, e um apagado ao lado
+de um vivo com o mesmo documento recusa a geração do mês (ver "O que foi apagado no Midaz
+depois do mês continua nele", acima).
 
 Para a conta: o instrumento (alias) com `banking_details.account` (até 50 posições),
 `banking_details.opening_date` e, se você distingue subtipos, `regulatory_fields.account_type`;
@@ -577,6 +593,8 @@ está em `schema/README.md`.
 - **Contas remuneradas**: os pagamentos acumulados saem sempre `999` com `0,00`.
 - **Conta corrente e poupança** (`101`, `102`) e **contas de investimento** (`tpConta` 3).
 - **Previdência Privada**: IP, SCD e SCFI não estão entre as instituições habilitadas.
+- **Titular apagado e cadastrado de novo** com o mesmo documento: o mês é recusado para a
+  instituição inteira (ver "O que foi apagado no Midaz depois do mês continua nele").
 
 ## Fonte primária
 
