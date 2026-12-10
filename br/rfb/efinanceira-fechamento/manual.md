@@ -3,11 +3,36 @@
 Evento de Fechamento da e-Financeira, leiaute v1.5.0 (ADE Cofis 10/2026), em produção
 desde 01/09/2026.
 
-**Versão do documento:** 1.2.0. A 1.2 só gera o fechamento de um semestre já encerrado
-(ver "O semestre"). A 1.1 deriva os indicadores das entregas do próprio Reporter, importa o
-resultado da Receita pelo id do evento e toma o recibo guardado na retificação. Quem assinou
-uma versão anterior adota a 1.2.0 quando quiser; o que foi preenchido no mapeamento (o
-`tpAmb`) é levado junto.
+**Versão do documento:** 2.0.0. Só gera o fechamento de um semestre já encerrado (ver "O
+semestre"), deriva os indicadores das entregas do próprio Reporter, importa o resultado da
+Receita pelo id do evento e toma o recibo guardado na retificação. É uma versão **maior**:
+muda o que a 1.0.0 gerava e tira dois usos que ela atendia (ver "Da 1.0.0 para a 2.0.0").
+Quem assinou a 1.0.0 continua nela até adotar a 2.0.0; o que foi preenchido no mapeamento
+(o `tpAmb`) é levado junto.
+
+### Da 1.0.0 para a 2.0.0
+
+A 1.0.0 é a única versão anterior publicada; a 2.0.0 muda, para a mesma geração:
+
+- **O semestre precisa ter terminado.** A 1.0.0 gerava o fechamento a qualquer momento;
+  a 2.0.0 recusa na hora (`400 RPT-0140`, `has not closed`) o semestre que ainda não
+  terminou no horário de Brasília. A instituição extinta, fundida, incorporada ou cindida no
+  meio do semestre (com `dtFim` e `sitEspecial`), que pela 1.0.0 fechava antes do fim dele,
+  não fecha mais por este documento até o semestre terminar; se o prazo dela vence antes,
+  o fechamento vai por outra ferramenta.
+- **As contas CRS e FATCA saem `0` derivadas, sem como tirar.** A 1.0.0 só levava
+  `ContasAReportarCRS` e `ContasAReportarFATCA` quando informados. A 2.0.0 deriva os dois
+  do cadastro do declarante (evtCadDeclarante) mais novo que o Reporter entregou: com
+  `inDeclaranteCRS` (ou `inDeclaranteFATCA`) `1`, o indicador sai `0`, e não há como
+  deixá-lo de fora na geração. A declarante do CRS ou do FATCA que enviou contas
+  reportáveis por outra ferramenta não fecha o semestre por este documento com o
+  indicador certo.
+- O indicador de movimento (`FechamentoMovOpFin`) também passa a ser derivado das
+  movimentações entregues pelo Reporter, mas o valor informado continua valendo: quem o
+  informava na 1.0.0 recebe o mesmo arquivo.
+
+Fique na 1.0.0 enquanto precisar de um desses dois usos; adote a 2.0.0 quando quiser (a
+adoção é deliberada, nunca automática).
 
 **Versão mínima do Reporter:** a que traz os períodos de parâmetro (`span`, `within`,
 `notBefore`), o parâmetro derivado das entregas (`fromFilings`), o id do evento

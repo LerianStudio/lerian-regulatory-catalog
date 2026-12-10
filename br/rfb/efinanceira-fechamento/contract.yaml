@@ -18,9 +18,9 @@
 # o parâmetro `semestre` (junho ou dezembro) dá as datas do arquivo, e uma instituição
 # aberta ou encerrada DENTRO do semestre informa a data no lugar (dtInicio, dtFim),
 # que o motor confere dentro do semestre. Diferente da abertura, o fechamento só se
-# gera com o semestre ENCERRADO (`closed`, 1.2).
+# gera com o semestre ENCERRADO (`closed`, 2.0).
 #
-# OS INDICADORES SÃO DERIVADOS (1.1): o de movimento (fechamentoMovOpFin) sai das
+# OS INDICADORES SÃO DERIVADOS (2.0): o de movimento (fechamentoMovOpFin) sai das
 # movimentações (br.rfb.efinanceira-mov-op-fin) que o Reporter entregou no
 # semestre, e os de inexistência de contas CRS e FATCA, do cadastro do declarante
 # (br.rfb.efinanceira-cad-declarante) mais novo que ele entregou (`fromFilings`).
@@ -76,7 +76,7 @@ metadata:
   title: e-Financeira — Fechamento
   summary: >-
     Fechamento da e-Financeira de um semestre: as datas do período, a situação especial e os indicadores de movimento de operações financeiras e de inexistência de contas CRS e FATCA, derivados das movimentações e do cadastro do declarante entregues pelo Reporter e editáveis na geração. Um fechamento original por semestre; reenviado como retificação quando muda, com o recibo do último aceito.
-  version: 1.2.0
+  version: 2.0.0
   status: draft
   output: xml
   appliesTo:
