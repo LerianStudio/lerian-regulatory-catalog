@@ -302,7 +302,9 @@ para Sofia (1:n); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 par
 conta de Rafael (n:1). Pela decisão da Lerian, a parte identificável da conta do próprio
 titular nesses casos (os 100,00 e os 60,00) passa a contar como mesma titularidade, e a
 atribuição numa transação n:m fica registrada como interpretação; até lá, o lado misto não
-conta nada.
+conta nada. **Interpretação da Lerian para n:m:** numa transação com vários débitos e vários
+créditos de titulares diferentes, nada conta como mesma titularidade, porque não há como
+dizer qual parte de cada débito foi para qual crédito.
 
 - Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
 - **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
@@ -345,6 +347,14 @@ mesmo método de estoque do 4111, sem as transações canceladas, pendentes e as
 há corte pelo estorno. Na conta encerrada no mês, é o saldo do encerramento, porque o Midaz
 recusa operação em conta encerrada. Como o Midaz só encerra uma conta sem saldo, esse valor
 costuma ser 0,00.
+
+**O saldo da conta encerrada (lacuna desta versão, a corrigir antes da versão candidata).**
+A IN RFB 1571/2015, art. 5º, § 2º, e o Anexo III (`dtEncerramentoConta`) pedem, na conta
+encerrada, o saldo do **dia útil imediatamente anterior ao encerramento**, e é isso que a
+Lerian vai declarar. Esta versão escreve o saldo no instante do encerramento, quase sempre
+0,00 (o Midaz só encerra conta sem saldo; o dinheiro sacado no dia do encerramento já saiu).
+O Reporter ainda não calcula, para cada conta, o dia útil anterior à data dela; a correção
+vem com essa capacidade.
 
 **O saldo segue a linha `DEBIT`, como os totais.** Só `ON_HOLD` e `RELEASE` ficam fora; o
 bloqueio e o desbloqueio (`BLOCK`, `UNBLOCK` e a `OVERDRAFT` que o desbloqueio grava numa
