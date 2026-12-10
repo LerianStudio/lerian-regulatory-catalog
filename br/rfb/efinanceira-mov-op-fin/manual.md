@@ -268,6 +268,20 @@ Os totais de mesma titularidade são os créditos e débitos cujo outro lado da 
 está numa conta **da própria instituição** cujo titular tem o **mesmo CPF ou CNPJ** do
 titular da conta.
 
+**Lacuna desta versão, a corrigir antes da versão candidata.** O Anexo III v1.5.0 (campos
+168 e 169, conforme a IN RFB 2219/2024, art. 8º, IV) define a mesma titularidade como contas
+com **exatamente os mesmos titulares**, em qualquer ordem. Esta versão compara só o
+**titular principal** de cada conta (`account.holder_id`), sem os cotitulares
+(`PRIMARY_HOLDER`), e diverge do Anexo nas contas conjuntas:
+
+- a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana sai
+  **como** mesma titularidade, e pelo Anexo não é;
+- a transferência entre a conta conjunta de Ana (principal) e Bruno e a conta conjunta de
+  Bruno (principal) e Ana sai **fora** da mesma titularidade, e pelo Anexo é.
+
+Entre contas de um titular só, sem cotitular, as duas leituras coincidem. A comparação do
+conjunto inteiro de titulares vem na próxima versão do catálogo.
+
 - Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
 - **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
   débito da origem na hora dela e a confirmação grava o crédito do destino na hora da
@@ -333,11 +347,19 @@ mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, 
 fim do mês, o mesmo instante que o limite usa, e o calendário de dias úteis fica fora do
 cálculo.
 
-**O saldo do limite e o saldo informado** são do mesmo instante, mas não são o mesmo
-número: o do limite soma os tipos dos totais (`DEBIT`, `CREDIT`, `OVERDRAFT`,
-`FEE_SETTLEMENT`, `FEE_REFUND`) e deixa fora o estorno e o que ele estornou; o informado
-soma toda operação menos `ON_HOLD` e `RELEASE`, com os estornos. Eles divergem quando o
-original é de um mês e o estorno de outro, e quando há bloqueio ou desbloqueio.
+**O saldo do limite e o saldo informado** são do mesmo instante e da mesma soma, toda
+operação menos `ON_HOLD` e `RELEASE` (o bloqueio e o desbloqueio ficam), mas não são o
+mesmo número: o do limite deixa fora o estorno e o que ele estornou, e o informado os soma.
+Eles divergem quando o original é de um mês e o estorno de outro.
+
+**O crédito do desbloqueio no limite (lacuna desta versão).** Os créditos e os débitos do
+limite são os dos totais, por conta e mês. O desbloqueio numa conta com dívida no cheque
+especial grava, ao lado do `UNBLOCK`, uma `OVERDRAFT` de crédito que quita a dívida com o
+valor desbloqueado; os totais do mês a deixam fora, mas os créditos do limite ainda a
+somam, porque o limite lê as operações somadas por conta e mês, sem a transação. O efeito:
+essa quantia pode levar o titular acima do limite de créditos num mês em que, sem ela, ele
+ficaria abaixo. Será corrigido com uma capacidade do Reporter que permita tirar de uma
+leitura somada as operações de uma transação de bloqueio.
 
 ## O que você preenche no mapeamento
 

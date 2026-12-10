@@ -1,0 +1,275 @@
+{
+ "_about": "Cenário Y — o bloqueio, o desbloqueio com dívida no cheque especial e a retenção entre contas do mesmo titular no evtMovOpFin, num ledger COM validação de rotas. Sintético. Uma organização só deste cenário. Linhas medidas pela API (10/12/2026), as mesmas nos dois modos para o bloqueio: depósito CREDIT/credit 3000; bloqueio BLOCK/debit 3000 no saldo default e BLOCK/credit 3000 no saldo bloqueio; débito de 10 DEBIT/debit 0 + OVERDRAFT/debit 10 (cheque especial); desbloqueio UNBLOCK/debit 3000 no bloqueio, UNBLOCK/credit 2990 no default e OVERDRAFT/credit 10, que quita a dívida; bloqueio de 50 entre duas contas, BLOCK/debit 50 na do Zeca e BLOCK/credit 50 no bloqueio da Yara. A retenção de 20 da segunda conta da Yara para a primeira, confirmada noutra execução do setup: DEBIT/debit e ON_HOLD/credit na origem às 17:14:06 (a retenção) e ON_HOLD/debit na origem e CREDIT/credit no destino às 17:14:47 (a confirmação): numa virada de mês as pernas ficam em meses diferentes. Dezembro de 2025 é julgado; as retenções são do mês da execução.",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Bloqueio e Pernas Com Rotas (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Bloqueio Com Rotas",
+  "legalDocument": "61551310000199",
+  "address": {
+   "line1": "Rua Um 1",
+   "zipCode": "80010000",
+   "city": "Curitiba",
+   "state": "PR",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Bloqueio Com Rotas",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "yara",
+   "type": "NATURAL_PERSON",
+   "document": "72130401031",
+   "name": "Yara Bloqueio Y",
+   "birthDate": "1980-01-10",
+   "address": {
+    "line1": "Rua Dois 2",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "zeca",
+   "type": "NATURAL_PERSON",
+   "document": "72130402003",
+   "name": "Zeca Bloqueio Y",
+   "birthDate": "1981-02-11",
+   "address": {
+    "line1": "Rua Tres 3",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "vito",
+   "type": "NATURAL_PERSON",
+   "document": "72130403085",
+   "name": "Vito Representante",
+   "birthDate": "1975-03-12",
+   "address": {
+    "line1": "Rua Quatro 4",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@y-yara",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Yara — conta",
+   "holder": "yara",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100101",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   },
+   "balances": [
+    "bloqueio"
+   ],
+   "overdraft": {
+    "rubric": "1611000003",
+    "description": "Adiantamentos a Depositantes",
+    "limit": "1000.00"
+   }
+  },
+  {
+   "alias": "@y-yara2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Yara — segunda conta",
+   "holder": "yara",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100102",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   }
+  },
+  {
+   "alias": "@y-zeca",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Zeca — conta",
+   "holder": "zeca",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100103",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   },
+   "balances": [
+    "bloqueio"
+   ]
+  },
+  {
+   "alias": "@y-sem-titular",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Conta de cliente sem titular, com instrumento"
+  }
+ ],
+ "transactions": [
+  {
+   "key": "Y01",
+   "date": "2025-12-01T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Yara: depósito",
+   "debit": "@caixa",
+   "credit": "@y-yara"
+  },
+  {
+   "key": "Y02",
+   "kind": "block",
+   "date": "2025-12-02T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Yara: bloqueio de tudo",
+   "debit": "@y-yara",
+   "credit": "@y-yara",
+   "creditBalance": "bloqueio"
+  },
+  {
+   "key": "Y03",
+   "date": "2025-12-03T10:00:00-03:00",
+   "amount": "10.00",
+   "description": "Yara: débito de 10 no cheque especial",
+   "debit": "@y-yara",
+   "credit": "@caixa"
+  },
+  {
+   "key": "Y04",
+   "kind": "unblock",
+   "date": "2025-12-04T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Yara: desbloqueio de tudo, com dívida de 10 no cheque especial",
+   "debit": "@y-yara",
+   "debitBalance": "bloqueio",
+   "credit": "@y-yara"
+  },
+  {
+   "key": "Y05",
+   "date": "2025-12-05T10:00:00-03:00",
+   "amount": "300.00",
+   "description": "Zeca: depósito",
+   "debit": "@caixa",
+   "credit": "@y-zeca"
+  },
+  {
+   "key": "Y06",
+   "kind": "block",
+   "date": "2025-12-06T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Bloqueio de 50 do Zeca no saldo bloqueio da Yara (duas contas)",
+   "debit": "@y-zeca",
+   "credit": "@y-yara",
+   "creditBalance": "bloqueio"
+  },
+  {
+   "key": "Y07",
+   "date": "2025-12-08T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Yara: depósito na segunda conta",
+   "debit": "@caixa",
+   "credit": "@y-yara2"
+  },
+  {
+   "key": "Y08",
+   "kind": "hold",
+   "amount": "30.00",
+   "description": "Yara: retenção de 30 da segunda conta para a primeira",
+   "debit": "@y-yara2",
+   "credit": "@y-yara"
+  },
+  {
+   "key": "Y09",
+   "date": "2025-12-09T10:00:00-03:00",
+   "amount": "1.00",
+   "description": "Separa no tempo a retenção da confirmação",
+   "debit": "@caixa",
+   "credit": "@y-zeca"
+  },
+  {
+   "key": "Y10",
+   "kind": "commit",
+   "of": "Y08"
+  },
+  {
+   "key": "Y11",
+   "kind": "hold",
+   "amount": "20.00",
+   "description": "Yara: retenção de 20 da segunda conta para a primeira, confirmada noutra execução do setup",
+   "debit": "@y-yara2",
+   "credit": "@y-yara"
+  },
+  {
+   "key": "Y12",
+   "date": "2025-12-10T10:00:00-03:00",
+   "amount": "5.00",
+   "description": "Depósito na conta sem titular",
+   "debit": "@caixa",
+   "credit": "@y-sem-titular"
+  },
+  {
+   "key": "Y13",
+   "kind": "commit",
+   "of": "Y11"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61551310000199",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ },
+ "instruments": [
+  {
+   "account": "@y-sem-titular",
+   "holder": "zeca",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9100104",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130403085",
+     "name": "Vito Representante",
+     "role": "LEGAL_REPRESENTATIVE",
+     "startDate": "2025-01-01"
+    }
+   ]
+  }
+ ]
+}

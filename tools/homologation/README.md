@@ -40,6 +40,7 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `v-efinanceira-movopfin-estorno-anterior` | **Sintético, declarado como tal** | o estorno de um lançamento de mês anterior no evtMovOpFin (D12) numa organização só dele: dois depósitos retrodatados em novembro de 2026, um deles estornado pelo Midaz no dia da chamada (`{runMonth}`); novembro, gerado depois do estorno, sem o depósito estornado nos totais; o mês do estorno, recusado (`has not closed`) até fechar e, depois, gerado com o estorno fora dos totais e o aviso `estorno-de-mes-anterior` com o mês do original — a leitura dos originais estornados (`originaisAnterioresLidas` + a composição `originaisAnteriores`) que a 1.0.0 do mapeamento de referência somava no PostgreSQL sobre um CASE de constantes (texto) e derrubava a geração |
 | `w-efinanceira-movopfin-cadastro-refeito` | **Sintético, declarado como tal** | o titular apagado e cadastrado de novo com o mesmo CPF no evtMovOpFin, numa organização só dele: o cadastro antigo (`replacedBy`) é criado e apagado pela API antes do novo, que tem a conta e 3.000,00 em novembro de 2026. Documenta a lacuna apagados-no-midaz: a geração do mês termina `Failed` (`failedWith`, "has two kept rows with the same split key"); quando o motor unificar os dois cadastros preferindo o vivo, o gabarito passa a esperar uma entrega só, com o nome e o endereço do cadastro vivo |
 | `x-efinanceira-movopfin-retencao-sem-rotas` | **Sintético, declarado como tal** | a retenção num ledger SEM validação de rotas (`"validateRoutes": false` no cenário, o padrão do Midaz), numa organização só dele: depósitos retrodatados em novembro e dezembro de 2026 e, no dia da execução, uma retenção confirmada na mesma chamada, uma confirmada noutra, uma cancelada e uma pendente. As linhas que o Midaz grava nesse modo (ON_HOLD/debit na retenção, DEBIT/debit na confirmação) estão no cenário; o saldo e os totais seguem a linha DEBIT. Dezembro é recusado até fechar e, de 01/01/2027 em diante, julgado (vlrUltDia 3250,00, totDebitos 250,00) |
+| `y-efinanceira-movopfin-bloqueio-com-rotas`, `z-efinanceira-movopfin-bloqueio-sem-rotas` | **Sintéticos, declarados como tal** | o bloqueio e o desbloqueio no evtMovOpFin, um ledger com validação de rotas (Y) e um sem (Z), em dezembro de 2025: um bloqueio de toda a conta, um débito de 10 no cheque especial, o desbloqueio que grava UNBLOCK/credit 2990 + OVERDRAFT/credit 10 (quita a dívida) e um bloqueio de 50 entre duas contas. vlrUltDia 3040,00 (toda operação menos ON_HOLD e RELEASE) e totCreditos 3000,00 (a transação de bloqueio fora inteira); com só os tipos dos totais, saíam 3000,00 e 3010,00. O Y também tem a retenção entre contas do mesmo titular confirmada noutra execução (as pernas em instantes diferentes) e uma conta sem titular com instrumento cujo representante legal é declarado (fica fora, sem recusar o mês) |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -90,11 +91,11 @@ python3 tools/homologation/homologate.py reports $S --bindings .
 
 # A MovOpFin (O a S), o resultado da Receita, a retificação em lote e as exclusões
 # (T), o fechamento derivado (U), o estorno de mês anterior (V) e o cadastro refeito
-# (W, que documenta a recusa da lacuna apagados-no-midaz) e a retenção sem validação de
-# rotas (X): organizações
+# (W, que documenta a recusa da lacuna apagados-no-midaz), a retenção sem validação de
+# rotas (X) e o bloqueio com e sem rotas (Y, Z): organizações
 # próprias, com titulares e contas
 # (ver "MovOpFin de ponta a ponta" abaixo); o setup só monta o que falta
-for S in tools/homologation/scenario/[o-x]-efinanceira-*.json; do
+for S in tools/homologation/scenario/[o-z]-efinanceira-*.json; do
   case $S in *.state.json|*-envelope.json) continue;; esac
   python3 tools/homologation/homologate.py setup   $S
   python3 tools/homologation/homologate.py reports $S --bindings .

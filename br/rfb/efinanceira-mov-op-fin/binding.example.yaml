@@ -116,7 +116,9 @@
 # entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da
 # tarifa no pagador fica fora da parte de mesma titularidade (fica no total). Lado
 # com conta sem titular (@external, contas internas) ou com titulares diferentes não
-# é mesma titularidade. A transferência para conta do mesmo titular em outra
+# é mesma titularidade. Compara-se só o titular principal de cada conta, sem os
+# cotitulares (knownGap mesma-titularidade-pelo-titular-principal: o Anexo III
+# compara o conjunto inteiro de titulares). A transferência para conta do mesmo titular em outra
 # instituição não entra (knownGap mesma-titularidade-externa).
 #
 # O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
@@ -130,10 +132,12 @@
 #
 # O LIMITE (D2, `limiteMensal`). Por titular (CPF ou CNPJ) e mês do semestre até o
 # informado: os créditos, os débitos e o saldo do fim do mês, somados em TODAS as
-# contas do titular que a v1 declara (as de investimento ficam fora), com os cortes
-# dos totais (`fluxoMes`). O saldo do fim de cada mês é o estoque de antes do
-# semestre (`estoqueConta`) mais o corrido dos meses (`running` com `opening`), sem
-# os estornos e o que eles estornaram. O semestre recomeça em janeiro e em julho
+# contas do titular que a v1 declara (as de investimento ficam fora). Os créditos e
+# os débitos têm os cortes dos totais (`fluxoMes`; a OVERDRAFT do desbloqueio ainda
+# entra: knownGap credito-do-desbloqueio-no-limite). O saldo do fim de cada mês é a
+# soma do informado, toda operação menos ON_HOLD e RELEASE: o estoque de antes do
+# semestre (`estoqueConta`) mais o corrido dos meses (`saldoMes`, `running` com
+# `opening`), sem os estornos e o que eles estornaram. O semestre recomeça em janeiro e em julho
 # (`of: semester`).
 #
 # QUAIS CONTAS CADA PARTE LÊ. As operações de cada parte são lidas pelas contas de
@@ -1586,7 +1590,7 @@ queries:
         - {as: movidaAteOMes, fn: sum, of: marcaSaldo}
 
   - name: fluxoMes
-    description: Os créditos, os débitos e o líquido de cada conta dos titulares em cada mês do semestre.
+    description: Os créditos e os débitos de cada conta dos titulares em cada mês do semestre.
     dataSource: midaz_transaction
     table: operation
     narrowBy: {column: account_id, query: contasDosTitulares, as: id}
@@ -1605,8 +1609,6 @@ queries:
         case: {column: direction, when: {credit: {column: amount}, debit: {constant: "0"}}, otherwise: refuse}
       - as: debito
         case: {column: direction, when: {credit: {constant: "0"}, debit: {column: amount}}, otherwise: refuse}
-      - as: comSinal
-        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
@@ -1623,6 +1625,44 @@ queries:
       measures:
         - {as: cred, fn: sum, of: credito}
         - {as: deb, fn: sum, of: debito}
+
+  # O saldo do limite (D2b) é o mesmo saldo do informado: toda operação menos ON_HOLD
+  # e RELEASE (o bloqueio e o desbloqueio ficam, com a OVERDRAFT do desbloqueio), sem
+  # os estornos e o que eles estornaram. Os créditos e os débitos são os dos totais
+  # (`fluxoMes`). O mês de cada conta vem do líquido (`saldoMes`), que tem todo mês
+  # com operação; o mês só de bloqueio não tem créditos nem débitos (0).
+  - name: saldoMes
+    description: O líquido de cada conta dos titulares em cada mês do semestre, de toda operação menos ON_HOLD e RELEASE.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id}
+        type: inner
+      - table: transaction
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [account_id, mes]
+      measures:
         - {as: liq, fn: sum, of: comSinal}
 
   # O estoque de antes do semestre, por conta (a história inteira até ali).
@@ -1645,7 +1685,7 @@ queries:
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
-      - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: situacao, operator: in, values: [APPROVED]}
       - {field: estornaDe, operator: isNull}
@@ -1657,8 +1697,40 @@ queries:
       measures:
         - {as: estoque, fn: sum, of: comSinal}
 
-  - name: fluxoMesNI
+  # O mês de cada conta: o líquido, com os créditos e os débitos do mês ao lado (0
+  # no mês sem movimento dos tipos dos totais).
+  - name: fluxoComSaldoLido
+    from: saldoMes
+    join:
+      - query: fluxoDoMes
+        match: {account_id: contaFluxo, mes: mesFluxo}
+
+  - name: fluxoComSaldo
+    from: fluxoComSaldoLido
+    compute:
+      - as: cred
+        case: {column: marcaFluxo, when: {"1": {column: credFluxo}}, otherwise: {constant: "0"}}
+      - as: deb
+        case: {column: marcaFluxo, when: {"1": {column: debFluxo}}, otherwise: {constant: "0"}}
+
+  # Os créditos e os débitos do mês por conta, com os nomes trocados para a junção.
+  - name: fluxoDoMes
     from: fluxoMes
+    compute:
+      - as: contaFluxo
+        case: {column: mes, when: {"0": {column: account_id}}, otherwise: {column: account_id}}
+      - as: mesFluxo
+        case: {column: mes, when: {"0": {column: mes}}, otherwise: {column: mes}}
+      - as: marcaFluxo
+        case: {column: mes, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaFluxo, mesFluxo, marcaFluxo]
+      measures:
+        - {as: credFluxo, fn: sum, of: cred}
+        - {as: debFluxo, fn: sum, of: deb}
+
+  - name: fluxoMesNI
+    from: fluxoComSaldo
     join:
       - query: contaTitularNI
         match: {account_id: id}
