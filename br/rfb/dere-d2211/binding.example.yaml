@@ -53,6 +53,12 @@ queries:
             LEGAL_PERSON: {constant: "1"}
           otherwise: refuse
     select: [_id, organization_id, document, tp_insc_adq]
+    # Só os titulares dos recebimentos do subperíodo: a coleção inteira passa do teto de linhas lidas (o
+    # junte de `adquirentes` acontece depois, em memória, e não ordena esta leitura).
+    filters:
+      - field: _id
+        operator: in
+        values: [{query: adquirentes, column: borrower_holder_id}]
 
   - name: adquirentes
     description: Um adquirente e código de base por linha, com recebimento no período e subperíodo, e o documento lido do CRM.
