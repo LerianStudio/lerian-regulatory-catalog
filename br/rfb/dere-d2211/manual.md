@@ -74,8 +74,8 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 | `sub_per` | sim | O subperíodo, 1 a 5. |
 | `cod_bc` | sim | 1005 (com ISS), 1010 (sem ISS) ou 2220 (recursos do FGTS). |
 | `dh_oper` | sim | AAAA-MM-DDThh:mm:ss.sss±hh:00, o dia do recebimento (os dez primeiros caracteres definem o subperíodo) com a hora e o deslocamento locais. **Texto pronto**, na forma do arquivo, e o mesmo deslocamento em toda linha, para que a ordem do texto seja a do tempo. |
-| `gross` | não | Juros, multa e mora recebidos: a remuneração bruta (etapa 1). |
-| `selic_from` | não | Início da janela da Selic. |
+| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Tarifa por parcela fica fora até a pergunta 12 da BFC ter resposta. |
+| `selic_from` | não | Início da janela da Selic (ver "A janela da Selic"). |
 | `selic_to` | não | Fim da janela da Selic, o dia do pagamento. |
 | `selic_amount` | não | A Selic do período sobre o saldo devedor (etapa 2). |
 | `v_bc_apur` | sim | A base apurada: (`gross` menos `selic_amount`, no mínimo zero, menos ISS e PIS/Cofins) dividido por 1 mais as alíquotas, meio para o par (etapas 3 e 4). |
@@ -87,6 +87,18 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 O **Lender calcula** a base, os tributos e a Selic; o Reporter **monta o arquivo** e não os recalcula nem os
 confere contra a regra (MS1186 a MS1189): quem recusa um valor errado é a Receita. As colunas que o arquivo não
 leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.3).
+
+## A janela da Selic
+
+A Selic abatida de cada recebimento (etapa 2) cobre as noites entre o início e o fim da janela. O Lender lê
+assim os três casos que o leiaute não detalha:
+
+- **Início**: o mais recente entre a liberação, o vencimento da parcela anterior e o recebimento anterior do
+  mesmo contrato. Pagamentos parciais da mesma parcela não abatem a mesma noite duas vezes.
+- **Parcela paga adiantada** (janela vazia): a Selic abatida é zero. O recebimento não é recusado; recusar
+  barraria o mês inteiro.
+- **Selic da última noite ainda não gravada**: o recebimento entra na próxima versão da competência, e o mês não
+  falha.
 
 ## Como o arquivo é montado
 
@@ -105,9 +117,9 @@ leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.
 
 - **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
   enviado, que o Reporter ainda não guarda. Um recebimento estornado depois do envio não sai daqui.
-- **Recebimento estornado antes do envio.** O binding descarta a linha de estorno, não o recebimento original:
-  ele sai no arquivo, com base e crédito sobre um dinheiro devolvido. Abater o estorno ou declarar a devolução
-  (31) é definição tributária pendente; até lá, o Lender não deve publicar o recebimento estornado.
+- **Recebimento estornado antes do envio.** A visão do Lender não publica recebimento estornado, nem o original
+  nem a linha de estorno. O binding ainda descarta a linha com `reverses_receipt_id` como salvaguarda. Abater o
+  estorno depois do envio ou declarar a devolução (31) segue fora (primeiro item).
 - **Um recebimento tardio** de um subperíodo já enviado não é suportado: regerar o subperíodo declara os dias
   já enviados outra vez (acima), e o Reporter não recusa.
 - **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding
