@@ -1,0 +1,100 @@
+{
+ "_about": "Cenário W — um cadastro apagado e o refeito com o mesmo CPF no evtMovOpFin. Sintético. Uma organização só deste cenário. Wanda tem um cadastro de titular que foi apagado (sem conta) e um novo, vivo, com o mesmo CPF e outro nome e endereço; a conta é do cadastro novo e recebe 3.000,00 em novembro de 2026, acima do limite. O Midaz guarda um só cadastro VIVO por documento (o índice único é parcial em deleted_at), e aceita o vivo ao lado do apagado. Hoje os dois cadastros chegam como duas linhas do declarado com a mesma chave, e a geração do mês inteiro é recusada (knownGap apagados-no-midaz); quando o motor os unificar preferindo o vivo, a entrega sai uma, com o nome e o endereço do cadastro vivo.",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Cadastro Refeito (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Cadastro Refeito",
+  "legalDocument": "61549310000154",
+  "address": {
+   "line1": "Rua dos Andradas 1000",
+   "zipCode": "90020007",
+   "city": "Porto Alegre",
+   "state": "RS",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Cadastro Refeito",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "wanda",
+   "type": "NATURAL_PERSON",
+   "document": "72130201024",
+   "name": "Wanda Cadastro Refeito",
+   "birthDate": "1990-07-21",
+   "address": {
+    "line1": "Av. Borges de Medeiros 300",
+    "zipCode": "90020025",
+    "city": "Porto Alegre",
+    "state": "RS",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "wanda-antiga",
+   "type": "NATURAL_PERSON",
+   "document": "72130201024",
+   "name": "Wanda Cadastro Antigo",
+   "birthDate": "1990-07-21",
+   "address": {
+    "line1": "Rua Voluntarios da Patria 10",
+    "zipCode": "90230010",
+    "city": "Porto Alegre",
+    "state": "RS",
+    "country": "BR"
+   },
+   "replacedBy": "wanda"
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@w-wanda",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Wanda — conta",
+   "holder": "wanda",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8700101",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "W1",
+   "date": "2026-11-10T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Wanda: depósito de novembro",
+   "debit": "@caixa",
+   "credit": "@w-wanda"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61549310000154",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ }
+}

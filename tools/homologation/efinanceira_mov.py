@@ -16,7 +16,10 @@ A scenario that declares `holders` gets, ONLY through the Midaz API:
 - deletes (`delete`: `accounts` by alias, then `holders` by key), last: Midaz
   soft-deletes an account only when its balances are empty (and its instruments with
   it), and a holder only when no live account or instrument is left. A deleted
-  account or holder is recorded in the state and never created again.
+  account or holder is recorded in the state and never created again;
+- a holder record replaced by another with the same document (`replacedBy` on the
+  holder): created and soft-deleted before any other holder, since Midaz refuses a
+  second live holder with the same document and accepts one beside a deleted record.
 
 Holds, annotations (NOTED), blocks and plain transfers are posted by
 `homologate.Ledger.post_one`, dated as before (a hold at the call). Everything created is recorded in
@@ -78,6 +81,19 @@ def check_scenario(sc):
         if hd["key"] in holders:
             h.fail("titular %s declarado duas vezes" % hd["key"])
         holders[hd["key"]] = hd
+
+    for hd in holders.values():
+        if "replacedBy" not in hd:
+            continue
+        other = holders.get(hd["replacedBy"])
+        if other is None or other is hd or "replacedBy" in other:
+            h.fail("titular %s: replacedBy %s não é outro titular vivo do cenário" % (hd["key"], hd["replacedBy"]))
+        if (other["type"], digits(other["document"])) != (hd["type"], digits(hd["document"])):
+            h.fail("titular %s: replacedBy %s tem outro tipo ou documento; o cadastro refeito é o mesmo documento"
+                   % (hd["key"], other["key"]))
+        if any(a.get("holder") == hd["key"] for a in sc.get("accounts") or []):
+            # Midaz deletes a holder only with no live account (CRM-0021).
+            h.fail("titular %s: substituído (replacedBy), não tem conta" % hd["key"])
 
     aliases = {a["alias"] for a in sc.get("accounts") or []}
     for a in sc.get("accounts") or []:
@@ -199,7 +215,10 @@ class Crm:
 
     def ensure_holders(self):
         done = self.state.setdefault("holders", {})
-        for hd in self.sc.get("holders") or []:
+        # A replaced record first, and deleted at once: the record that replaces it
+        # carries the same document, which Midaz accepts only beside a deleted one.
+        ordered = sorted(self.sc.get("holders") or [], key=lambda hd: "replacedBy" not in hd)
+        for hd in ordered:
             if self.deleted("holders", hd["key"]):
                 continue
             ext = self.external_id(hd["key"])
@@ -218,6 +237,8 @@ class Crm:
                                             idempotency="%s-holder-%s" % (self.slug, hd["key"]))
             done[hd["key"]] = {"id": holder["id"]}
             h.save_state(self.state)
+            if "replacedBy" in hd:
+                self.delete_holder(hd["key"])
         print("titulares    %d" % len(self.sc.get("holders") or []))
 
     def check_holders(self):
@@ -484,15 +505,19 @@ class Crm:
         for key in delete.get("holders") or []:
             if self.deleted("holders", key):
                 continue
-            entry = (self.state.get("holders") or {}).get(key) or {}
-            if not entry.get("id"):
-                h.fail("delete: o titular %s não foi criado pelo setup" % key)
-            self.midaz.call("DELETE", "%s/holders/%s" % (self.op, entry["id"]), ok=(200, 204, 404))
-            record = {"id": entry["id"]}
-            self.run_date(record)
-            done.setdefault("holders", {})[key] = record
-            h.save_state(self.state)
-            print("apagado      titular %s (%s)" % (key, entry["id"]))
+            self.delete_holder(key)
+
+    def delete_holder(self, key):
+        """Soft-delete one holder the setup created, through the API, and record it."""
+        entry = (self.state.get("holders") or {}).get(key) or {}
+        if not entry.get("id"):
+            h.fail("delete: o titular %s não foi criado pelo setup" % key)
+        self.midaz.call("DELETE", "%s/holders/%s" % (self.op, entry["id"]), ok=(200, 204, 404))
+        record = {"id": entry["id"]}
+        self.run_date(record)
+        self.state.setdefault("deleted", {}).setdefault("holders", {})[key] = record
+        h.save_state(self.state)
+        print("apagado      titular %s (%s)" % (key, entry["id"]))
 
     def missing(self):
         """What setup recorded but Midaz does not answer, beyond the transactions."""
@@ -512,7 +537,8 @@ class Crm:
         for alias in (self.sc.get("delete") or {}).get("accounts") or []:
             if not self.deleted("accounts", alias):
                 out.append("apagamento da conta " + alias)
-        for key in (self.sc.get("delete") or {}).get("holders") or []:
+        replaced = [hd["key"] for hd in self.sc.get("holders") or [] if "replacedBy" in hd]
+        for key in ((self.sc.get("delete") or {}).get("holders") or []) + replaced:
             if not self.deleted("holders", key):
                 out.append("apagamento do titular " + key)
         return out
@@ -646,6 +672,12 @@ def check_entries(documents):
                     h.fail("%r: a chave %r não é tpNI|NI" % (label, key))
             if doc.get("rerun") not in (None, "skipped"):
                 h.fail("%r: rerun %r; o gabarito conhece só \"skipped\"" % (label, doc.get("rerun")))
+            failed = doc.get("failedWith")
+            if failed is not None:
+                if not isinstance(failed, list) or not failed or not all(isinstance(t, str) and t for t in failed):
+                    h.fail("%r: failedWith é a lista dos trechos que o motivo da falha diz" % label)
+                if children or doc.get("approve") or doc.get("rerun"):
+                    h.fail("%r: failedWith espera a geração Failed, sem filho, aprovação nem repetição" % label)
         if doc.get("once") and not doc.get("approve"):
             h.fail("%r: once sem approve: só uma entrega aprovada é julgada no lugar" % label)
         targets = []
@@ -826,8 +858,18 @@ def generation_children(rep, generation):
 
 
 def generation_problems(gen, doc, timeout):
-    """The generation's status, counts, skipped keys and warnings against the gabarito."""
+    """The generation's status, counts, skipped keys and warnings against the gabarito.
+
+    `failedWith` expects the generation to end Failed, its failureReason saying each
+    of the texts listed: a refusal of the whole generation the gabarito documents.
+    """
     problems = []
+    if doc.get("failedWith") is not None:
+        if gen.get("status") != "Failed":
+            return ["a geração terminou %s, e o gabarito espera Failed dizendo %s"
+                    % (gen.get("status"), doc["failedWith"])]
+        reason = gen.get("failureReason") or ""
+        return ["a falha não diz %r: %s" % (t, reason) for t in doc["failedWith"] if t not in reason]
     if gen.get("status") != "Done":
         if gen.get("status") == "Failed":
             problems.append("a geração terminou Failed: %s" % gen.get("failureReason"))
@@ -1003,6 +1045,8 @@ def generation_entry(rep, lg, args, doc, institution, run):
         if not reused:
             run["ids"].extend(numbers)
     status = "Final" if reused else "Draft"
+    if doc.get("failedWith") is not None:
+        status = "Failed"
     if not problems and not reused and doc.get("approve"):
         problems += approve_generation(rep, gen["id"], children)
         children = generation_children(rep, gen["id"])

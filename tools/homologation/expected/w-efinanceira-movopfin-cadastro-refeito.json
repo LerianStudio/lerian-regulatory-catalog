@@ -1,0 +1,17 @@
+{
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/w-efinanceira-movopfin-cadastro-refeito.json. Documenta a lacuna apagados-no-midaz da MovOpFin 1.0.2: um titular apagado e cadastrado de novo com o mesmo documento recusa a geração do mês para a instituição inteira. Novembro de 2026, mês encerrado, gerado hoje.",
+ "documents": [
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "novembro",
+   "parameters": {
+    "anoMesCaixa": "2026-11",
+    "indRetificacao": "1"
+   },
+   "_note": "Wanda, 3000,00 em créditos (W1) na conta do cadastro vivo, acima do limite. Os dois cadastros do CPF (o apagado e o vivo) chegam como duas linhas do conjunto declarado com a mesma chave (tpNI + NI), e a geração do mês inteiro termina Failed: o motor ainda não unifica linhas de uma mesma fonte que repetem a chave (knownGap apagados-no-midaz). Quando o motor unificar, preferindo o cadastro vivo, esta entrada passa a esperar uma entrega só, com o nome, o nascimento e o endereço do cadastro vivo (Wanda Cadastro Refeito, Av. Borges de Medeiros 300/90020025/Porto Alegre/RS).",
+   "failedWith": [
+    "dataset 'declarado' has two kept rows with the same split key"
+   ]
+  }
+ ]
+}

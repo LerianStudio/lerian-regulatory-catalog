@@ -600,6 +600,10 @@ class FakeMidaz:
             account["deletedAt"] = "2026-11-25T16:00:00Z"
             return 204, None
         if route == V2O + "/holders" and method == "POST":
+            # Midaz keeps one live holder per document (the index is partial on deleted_at).
+            if any(x.get("document") == body.get("document") and not x.get("deletedAt")
+                   for x in self.holders.values()):
+                return 409, None
             holder = dict(body, id=self.new_id("holder"))
             self.holders[holder["id"]] = holder
             return 201, holder
@@ -792,6 +796,27 @@ class MovOpFinSetup(unittest.TestCase):
         self.assertIn("runDate", state["deleted"]["holders"]["acme"])
         self.assertEqual(efinanceira_mov.Crm(self.ledger(midaz, sc, state)).missing(), [])
 
+    def test_a_replaced_holder_is_created_and_deleted_before_its_replacement(self):
+        midaz = FakeMidaz()
+        sc = crm_scenario()
+        # Declared after the record that replaces it: the setup still builds it first.
+        sc["holders"].append({"key": "ana-antiga", "type": "NATURAL_PERSON", "document": "314.159.265-90",
+                              "name": "Ana Antiga", "replacedBy": "ana"})
+        state = {}
+        for _ in range(2):
+            crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+            crm.ensure_holders()
+            crm.ensure_holder_accounts()
+            crm.check_holders()
+            crm.check_holder_accounts()
+        old, new = state["holders"]["ana-antiga"]["id"], state["holders"]["ana"]["id"]
+        self.assertTrue(midaz.holders[old].get("deletedAt"))
+        self.assertFalse(midaz.holders[new].get("deletedAt"))
+        self.assertEqual(len(midaz.holders), 3, "a re-run created a holder again")
+        self.assertEqual(state["holderAccounts"]["@ana"]["holder"], new)
+        self.assertIn("ana-antiga", state["deleted"]["holders"])
+        self.assertEqual(efinanceira_mov.Crm(self.ledger(midaz, sc, state)).missing(), [])
+
     def test_an_account_with_funds_is_not_deleted(self):
         midaz, sc = FakeMidaz(), crm_scenario(delete={"accounts": ["@ana"]})
         crm = efinanceira_mov.Crm(self.ledger(midaz, sc))
@@ -860,6 +885,21 @@ class MovOpFinScenario(unittest.TestCase):
         sc = crm_scenario(delete={"ledgers": ["x"]})
         self.assertIn("ledgers", self.refused(sc))
         efinanceira_mov.check_scenario(crm_scenario(delete={"accounts": ["@acme"], "holders": ["acme"]}))
+
+    def test_a_replaced_holder_names_a_live_holder_of_the_same_document_and_has_no_account(self):
+        def with_old(**over):
+            sc = crm_scenario()
+            sc["holders"].append(dict({"key": "ana-antiga", "type": "NATURAL_PERSON", "document": "31415926590",
+                                       "name": "Ana Antiga", "replacedBy": "ana"}, **over))
+            return sc
+        efinanceira_mov.check_scenario(with_old())
+        self.assertIn("bia", self.refused(with_old(replacedBy="bia")))
+        self.assertIn("ana-antiga", self.refused(with_old(replacedBy="ana-antiga")))
+        self.assertIn("outro tipo ou documento", self.refused(with_old(document="27182818205")))
+        self.assertIn("outro tipo ou documento", self.refused(with_old(type="LEGAL_PERSON")))
+        sc = with_old()
+        sc["accounts"][0]["holder"] = "ana-antiga"
+        self.assertIn("não tem conta", self.refused(sc))
 
     def test_a_fee_off_its_package_route_is_refused(self):
         package = {"key": "tar", "label": "tarifa", "debit": "@ana", "credit": "@acme", "feeAccount": "@caixa",
@@ -1719,6 +1759,32 @@ class MovOpFinEntries(unittest.TestCase):
         self.refuses([{"action": "delete", "label": "x"}], "action 'delete'")
         self.refuses([self.GEN, self.results({"of": "junho", "child": "1|11111111111", "status": "accepted"},
                                              form="pdf")], "form 'pdf'")
+
+
+class ExpectedFailure(unittest.TestCase):
+    """`failedWith`: a split entry whose whole generation the gabarito expects to end Failed."""
+
+    GEN = {"documentId": MOV, "label": "novembro", "parameters": {"anoMesCaixa": "2026-11", "indRetificacao": "1"},
+           "failedWith": ["has two kept rows with the same split key"]}
+
+    def refuses(self, documents, says):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            homologate.check_event_entries(documents)
+        self.assertIn(says, err.getvalue())
+
+    def test_the_gabarito_shape(self):
+        homologate.check_event_entries([self.GEN])
+        self.refuses([dict(self.GEN, failedWith=[])], "failedWith é a lista")
+        self.refuses([dict(self.GEN, failedWith="has two")], "failedWith é a lista")
+        self.refuses([dict(self.GEN, children={"1|11111111111": {"elements": {}}})], "sem filho")
+
+    def test_a_failure_must_say_each_text(self):
+        failed = {"status": "Failed", "failureReason": "dataset 'declarado' has two kept rows with the same split key"}
+        self.assertEqual(efinanceira_mov.generation_problems(failed, self.GEN, 1), [])
+        other = dict(failed, failureReason="something else")
+        self.assertIn("a falha não diz", efinanceira_mov.generation_problems(other, self.GEN, 1)[0])
+        done = {"status": "Done", "counts": {"kept": 1}}
+        self.assertIn("espera Failed", efinanceira_mov.generation_problems(done, self.GEN, 1)[0])
 
 
 class RunDayTokens(unittest.TestCase):
