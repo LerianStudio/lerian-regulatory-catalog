@@ -242,8 +242,9 @@ knownGaps:
       Responde: a Lerian.
   - id: mais-de-999-recebimentos
     description: >-
-      O XSD admite 999 detOper por evento. Um adquirente com mais recebimentos num subperíodo recusa o arquivo
-      na Receita. Não acontece com a carteira de crédito de operações de prestação (uma parcela por mês).
+      O XSD admite 999 detOper por evento, e o Reporter não limita as linhas de um conjunto filho: o `seq` passa
+      de 999 e a Receita recusa o arquivo. Um adquirente com vários contratos e pagamentos parciais pode
+      chegar lá num subperíodo de sete dias. A Lerian responde: o corte vive no Lender, que publica a visão.
   - id: moeda-estrangeira
     description: >-
       indMoedaEstr é sempre 0. A operação referenciada em moeda estrangeira (art. 197 II) leva 1, alíquotas
