@@ -2851,6 +2851,15 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
         _check_generated_set(doc_dir, name, ds, split_set)
         _check_not_after(doc_dir, name, ds)
 
+    # O instante gerado é lido no fuso do documento; sem ele o motor recusa o contrato.
+    metadata = contract.get("metadata")
+    if not (isinstance(metadata, dict) and metadata.get("timezone")):
+        for ds in datasets_of(contract):
+            for f in fields_of(ds):
+                if isinstance(f, dict) and f.get("generate") == "instantSequence":
+                    fail(f"{doc_dir.relative_to(ROOT)}: {ds.get('name')}.{f.get('name')}.generate é instantSequence, "
+                         f"que se lê no fuso do documento; declare metadata.timezone")
+
     # Uma entrega é declarada por uma instituição: dois campos marcados poderiam
     # ser conferidos e ainda assim nomear duas.
     marked = [

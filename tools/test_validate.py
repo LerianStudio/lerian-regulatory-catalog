@@ -3959,12 +3959,24 @@ class ValidatorSuite(unittest.TestCase):
                      "generate": generate, "description": "Id do evento."})
                 if isinstance(titulares.get("consolidation"), dict):
                     titulares["consolidation"].setdefault("columns", {})["eventoId"] = "first"
+                data[HIER]["contract"]["metadata"]["timezone"] = "America/Sao_Paulo"
                 code, out = _run(self._write(data))
                 if accepted:
                     self.assertEqual(code, 0, f"{generate} de {length} posições deveria validar:\n{out}")
                 else:
                     self.assertNotEqual(code, 0)
                     self.assertIn("exige length de 19 a 19", out)
+
+    def test_an_instant_sequence_needs_the_document_timezone(self) -> None:
+        """O motor lê o instante no fuso do documento e recusa `instantSequence` sem `metadata.timezone`."""
+        data = fixtures.bundle()
+        dataset(data[HIER]["contract"], "titulares")["fields"].append(
+            {"name": "eventoId", "type": "string", "length": 19, "required": True,
+             "generate": "instantSequence", "description": "Id do evento."})
+        data[HIER]["contract"]["metadata"].pop("timezone", None)
+        code, out = _run(self._write(data))
+        self.assertNotEqual(code, 0)
+        self.assertIn("declare metadata.timezone", out)
 
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""
