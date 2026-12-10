@@ -91,7 +91,9 @@
 # (`operation.created_at`) que mexem no saldo (`balance_affected`), dos tipos DEBIT,
 # CREDIT, OVERDRAFT, FEE_SETTLEMENT e FEE_REFUND, em BRL, somadas pelo sentido: crédito
 # em totCreditos, débito em totDebitos (`pernas`, `totaisConta`). Ficam fora: os tipos
-# ON_HOLD, RELEASE, BLOCK, UNBLOCK (movem valor entre os saldos da mesma conta); toda
+# ON_HOLD, RELEASE, BLOCK, UNBLOCK; a transação de bloqueio ou desbloqueio inteira
+# (`transacoesDeBloqueio`: a OVERDRAFT/credit que o desbloqueio grava numa conta com
+# dívida no cheque especial quita a dívida com o valor desbloqueado); toda
 # transação que não está APPROVED — a lista que o Midaz v4.6.0 dá como a das
 # transações que moveram dinheiro (pkg/constant/transaction.go,
 # SettledTransactionStatuses): a CANCELED, a PENDING (retenção ainda não confirmada),
@@ -106,6 +108,7 @@
 # MESMA TITULARIDADE (D4). O crédito ou débito cujo outro lado da transação está numa
 # conta da instituição cujo titular tem o mesmo CPF ou CNPJ que o titular da conta
 # (`mesmaTitularidade`). O outro lado é lido perna por perna (`pernasDasTransacoes`),
+# em qualquer mês (a retenção confirmada no mês seguinte tem as pernas em dois meses),
 # SEM AS PERNAS DE TARIFA: no Midaz v4.6.0 a tarifa é perna da mesma transação, e o
 # motor de tarifas marca cada operação que cria com `feeLeg` = "true" na metadata
 # dela (`marcasDeTarifa`, na fonte `midaz_transaction_metadata`); os tipos
@@ -117,8 +120,8 @@
 # instituição não entra (knownGap mesma-titularidade-externa).
 #
 # O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
-# conta até o fim do mês, em todos os saldos dela, dos mesmos tipos dos totais, o
-# método de estoque do 4111 (`saldoConta`). Sem corte pelo estorno. O saldo segue a
+# conta até o fim do mês, em todos os saldos dela, menos ON_HOLD e RELEASE, o método
+# de estoque do 4111 (`saldoConta`). Sem corte pelo estorno. O saldo segue a
 # linha DEBIT da retenção, como os totais: a confirmada sai na retenção (com validação
 # de rotas) ou na confirmação (sem), a pendente não é descontada, a cancelada nunca
 # conta. A conta encerrada no mês tem o saldo do encerramento: o Midaz recusa operação
@@ -737,6 +740,10 @@ queries:
     narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
     filters:
       - {field: asset_code, operator: eq, values: [BRL]}
+      # A conta sem titular (uma conta v1 do Midaz, que aceita instrumento) não é de
+      # ninguém: fica fora, e o aviso conta-sem-titular a nomeia. Sem o corte, o
+      # agrupamento pelo titular dela recusava o mês inteiro.
+      - {field: holder_id, operator: notNull}
     select: [id, holder_id, asset_code, closed_at]
 
   - name: contasVinculadasCriadasAteOMes
@@ -1293,6 +1300,8 @@ queries:
       - table: transaction
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
@@ -1305,12 +1314,37 @@ queries:
       - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
     aggregate:
-      groupBy: [transaction_id, account_id, direction]
+      groupBy: [transaction_id, account_id, direction, mes]
       measures:
         - {as: valor, fn: sum, of: amount}
 
+  # As transações de bloqueio e desbloqueio do mês nas contas da parte. Os totais as
+  # deixam fora inteiras: o desbloqueio numa conta com dívida no cheque especial grava,
+  # ao lado do UNBLOCK, uma OVERDRAFT/credit companheira, que não é movimento do
+  # cliente (é o valor desbloqueado quitando a dívida).
+  - name: transacoesDeBloqueio
+    description: As transações de bloqueio e desbloqueio do mês nas contas da parte.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [BLOCK, UNBLOCK]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [transaction_id]
+      measures:
+        - {as: valorBloqueado, fn: sum, of: amount}
+
   - name: totaisConta
     from: pernas
+    join:
+      - query: transacoesDeBloqueio
+        match: {transaction_id: transaction_id}
+    filters:
+      - {field: valorBloqueado, operator: isNull}
     compute:
       - as: contaTotais
         case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
@@ -1344,15 +1378,20 @@ queries:
     dataSource: midaz_transaction
     table: operation
     narrowBy: {column: transaction_id, query: pernas, as: transaction_id}
+    # SEM o corte do mês: as transações já são as do mês (narrowBy), e as pernas delas
+    # podem ser de outro. Com validação de rotas, a retenção grava o DEBIT da origem na
+    # hora dela e a confirmação grava o CREDIT do destino na hora da confirmação: uma
+    # retenção entre contas do mesmo titular feita no último dia de um mês e
+    # confirmada no seguinte tem as duas pernas em meses diferentes.
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
       - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT]}
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: asset_code, operator: eq, values: [BRL]}
-      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
-      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
-    select: [id, transaction_id, account_id, direction, amount]
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    select: [id, transaction_id, account_id, direction, amount, created_at]
 
   # A marca de tarifa dessas pernas, na metadata das operações (Mongo do Midaz). Os
   # documentos dela não têm organização: o escopo da instituição marca a tabela como
@@ -1388,7 +1427,7 @@ queries:
     filters:
       - {field: tarifa, operator: isNull}
     aggregate:
-      groupBy: [transaction_id, account_id, direction]
+      groupBy: [transaction_id, account_id, direction, mes]
       measures:
         - {as: valor, fn: sum, of: amount}
 
@@ -1435,10 +1474,33 @@ queries:
       measures:
         - {as: niOposto, fn: only, of: document}
 
+  # As pernas da parte no mês (lidas por `pernas`, com o corte do mês): a parte soma só
+  # o que é do mês, como os totais; o outro lado (`lado`) é lido em qualquer mês.
+  - name: pernaDoMes
+    from: pernas
+    compute:
+      - as: transacaoDoMes
+        case: {column: direction, when: {credit: {column: transaction_id}}, otherwise: {column: transaction_id}}
+      - as: contaDoMes
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: sentidoDoMes
+        case: {column: direction, when: {credit: {constant: credit}, debit: {constant: debit}}, otherwise: refuse}
+      - as: mesDoMes
+        case: {column: direction, when: {credit: {column: mes}}, otherwise: {column: mes}}
+      - as: marca
+        case: {column: direction, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [transacaoDoMes, contaDoMes, sentidoDoMes, mesDoMes]
+      measures:
+        - {as: pernaNoMes, fn: sum, of: marca}
+
   # As pernas da parte que não são tarifa, com o CPF ou CNPJ do titular da conta delas.
   - name: pernasProprias
     from: pernaSemTarifa
     join:
+      - query: pernaDoMes
+        match: {transaction_id: transacaoDoMes, account_id: contaDoMes, direction: sentidoDoMes, mes: mesDoMes}
+        type: inner
       - query: contaTitularNI
         match: {account_id: id}
         type: inner
@@ -1465,16 +1527,18 @@ queries:
         - {as: debitosMesma, fn: sum, of: debitoMesma}
 
   # ---------------------------------------------------------------------------
-  # O saldo no fim do mês (vlrUltDia, D12): as operações que mexeram no saldo da conta
-  # até ali, em todos os saldos dela, com sinal, dos mesmos tipos dos totais. Sem corte
-  # pelo estorno. ON_HOLD e RELEASE ficam fora: o saldo segue a linha DEBIT da
-  # retenção, como os totais. Sem validação de rotas, o padrão do Midaz, a retenção
-  # grava ON_HOLD/debit e a confirmação um DEBIT/debit à parte; somar os dois contava a
-  # retenção confirmada duas vezes. Com validação, a retenção grava o DEBIT e um
-  # ON_HOLD/credit, e a confirmação o ON_HOLD/debit, que se anulam. Assim a retenção
-  # confirmada sai do saldo na retenção (com rotas) ou na confirmação (sem), a pendente
-  # não é descontada, e a cancelada nunca conta. BLOCK e UNBLOCK movem o valor entre
-  # dois saldos da mesma conta, um par que se anula: ficam fora sem mudar a soma.
+  # O saldo no fim do mês (vlrUltDia, D12): toda operação que mexeu no saldo da conta
+  # até ali, em todos os saldos dela, com sinal, menos ON_HOLD e RELEASE. Sem corte
+  # pelo estorno. O saldo segue a linha DEBIT da retenção, como os totais: sem
+  # validação de rotas, o padrão do Midaz, a retenção grava ON_HOLD/debit e a
+  # confirmação um DEBIT/debit à parte; somar os dois contava a retenção confirmada
+  # duas vezes. Com validação, a retenção grava o DEBIT e um ON_HOLD/credit, e a
+  # confirmação o ON_HOLD/debit, que se anulam. Assim a retenção confirmada sai do
+  # saldo na retenção (com rotas) ou na confirmação (sem), a pendente não é
+  # descontada, e a cancelada nunca conta. BLOCK e UNBLOCK ficam, com a companheira
+  # OVERDRAFT que o desbloqueio grava numa conta com dívida no cheque especial: o
+  # bloqueio pode ser entre duas contas, e o desbloqueio quita o cheque especial
+  # (UNBLOCK/credit do resto + OVERDRAFT/credit da dívida); só a soma inteira dá o saldo.
   # ---------------------------------------------------------------------------
   - name: saldoConta
     description: O saldo de cada conta no fim do mês — a soma com sinal das operações até ali.
@@ -1496,7 +1560,7 @@ queries:
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
-      - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: situacao, operator: in, values: [APPROVED]}
       - {field: asset_code, operator: eq, values: [BRL]}

@@ -901,6 +901,15 @@ class MovOpFinScenario(unittest.TestCase):
         sc["accounts"][0]["holder"] = "ana-antiga"
         self.assertIn("não tem conta", self.refused(sc))
 
+    def test_an_instrument_names_an_account_without_holder(self):
+        inst = {"account": "@caixa", "holder": "ana", "accountType": "PAYMENT",
+                "relatedParties": [{"document": "31415926590", "name": "Ana", "role": "LEGAL_REPRESENTATIVE",
+                                    "startDate": "2026-01-01"}]}
+        efinanceira_mov.check_scenario(crm_scenario(instruments=[inst]))
+        self.assertIn("não é uma conta sem titular", self.refused(crm_scenario(instruments=[dict(inst, account="@ana")])))
+        self.assertIn("bia", self.refused(crm_scenario(instruments=[dict(inst, holder="bia")])))
+        self.assertIn("CHECKING", self.refused(crm_scenario(instruments=[dict(inst, accountType="CHECKING")])))
+
     def test_a_fee_off_its_package_route_is_refused(self):
         package = {"key": "tar", "label": "tarifa", "debit": "@ana", "credit": "@acme", "feeAccount": "@caixa",
                    "amount": "2.50"}

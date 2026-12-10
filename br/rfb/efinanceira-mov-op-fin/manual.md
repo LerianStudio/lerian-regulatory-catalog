@@ -170,7 +170,8 @@ nos meses em que tem movimento, como já entra no limite. A conta criada depois 
 movimento até ele não entra, nem em dezembro.
 
 A conta de cliente **sem titular** não entra em nenhuma entrega, porque não há a quem
-declarar, e a geração avisa (`conta-sem-titular`), com o apelido de cada uma. O aviso usa o
+declarar, nem na da pessoa ligada a ela por um instrumento (o Midaz aceita instrumento numa
+conta sem titular), e a geração avisa (`conta-sem-titular`), com o apelido de cada uma. O aviso usa o
 mesmo corte: a conta sem titular criada no Midaz depois do mês, mas com movimento datado nele,
 é avisada; a criada depois e sem movimento até o mês, não.
 
@@ -229,7 +230,10 @@ tirada do cheque especial (`OVERDRAFT`) entra nos totais.
 
 Ficam fora:
 
-- `ON_HOLD`, `RELEASE`, `BLOCK` e `UNBLOCK`, que movem valor entre os saldos da mesma conta;
+- `ON_HOLD`, `RELEASE`, `BLOCK` e `UNBLOCK`;
+- a transação de **bloqueio ou desbloqueio inteira**: o desbloqueio numa conta com dívida no
+  cheque especial grava, ao lado do `UNBLOCK`, uma `OVERDRAFT` de crédito que quita a dívida
+  com o valor desbloqueado, e ela não é movimento do cliente;
 - toda transação que não está `APPROVED`, a única situação que o Midaz dá como de dinheiro
   movido: a cancelada (`CANCELED`), a pendente (`PENDING`) e a anotação (`NOTED`, sem
   efeito no saldo);
@@ -265,6 +269,10 @@ está numa conta **da própria instituição** cujo titular tem o **mesmo CPF ou
 titular da conta.
 
 - Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
+- **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
+  débito da origem na hora dela e a confirmação grava o crédito do destino na hora da
+  confirmação: uma retenção entre contas do mesmo titular feita num mês e confirmada no
+  seguinte tem as duas pernas em meses diferentes, e cada mês acha o outro lado no outro.
 - Um lado com contas de titulares diferentes, ou com uma conta sem titular (`@external`,
   contas internas), nunca é.
 - **A tarifa não conta como outro lado.** No Midaz a tarifa é perna da mesma transação, e a
@@ -302,9 +310,10 @@ há corte pelo estorno. Na conta encerrada no mês, é o saldo do encerramento, 
 recusa operação em conta encerrada. Como o Midaz só encerra uma conta sem saldo, esse valor
 costuma ser 0,00.
 
-**O saldo segue a linha `DEBIT`, como os totais.** `ON_HOLD` e `RELEASE` ficam fora (e
-`BLOCK` e `UNBLOCK`, que movem o valor entre dois saldos da mesma conta, um par que se anula,
-também, sem mudar a soma). Assim:
+**O saldo segue a linha `DEBIT`, como os totais.** Só `ON_HOLD` e `RELEASE` ficam fora; o
+bloqueio e o desbloqueio (`BLOCK`, `UNBLOCK` e a `OVERDRAFT` que o desbloqueio grava numa
+conta com dívida no cheque especial) ficam, porque o bloqueio pode ser entre duas contas e o
+desbloqueio pode quitar o cheque especial: só a soma inteira dá o saldo. Assim:
 
 - a retenção **confirmada** sai do saldo quando o Midaz grava o débito dela: na retenção,
   com validação de rotas; na confirmação, sem ela (ver "A retenção", acima);
@@ -324,10 +333,11 @@ mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, 
 fim do mês, o mesmo instante que o limite usa, e o calendário de dias úteis fica fora do
 cálculo.
 
-**O saldo do limite e o saldo informado** são do mesmo instante e somam os mesmos tipos,
-mas não são o mesmo número: o do limite deixa fora o estorno e o que ele estornou, e o
-informado os soma. Eles divergem quando o original é de um mês e o estorno de outro (o saldo
-informado do mês do original o inclui; o do limite, não).
+**O saldo do limite e o saldo informado** são do mesmo instante, mas não são o mesmo
+número: o do limite soma os tipos dos totais (`DEBIT`, `CREDIT`, `OVERDRAFT`,
+`FEE_SETTLEMENT`, `FEE_REFUND`) e deixa fora o estorno e o que ele estornou; o informado
+soma toda operação menos `ON_HOLD` e `RELEASE`, com os estornos. Eles divergem quando o
+original é de um mês e o estorno de outro, e quando há bloqueio ou desbloqueio.
 
 ## O que você preenche no mapeamento
 

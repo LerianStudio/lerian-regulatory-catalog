@@ -17,6 +17,10 @@ A scenario that declares `holders` gets, ONLY through the Midaz API:
   soft-deletes an account only when its balances are empty (and its instruments with
   it), and a holder only when no live account or instrument is left. A deleted
   account or holder is recorded in the state and never created again;
+- an instrument on an account WITHOUT holder (`instruments`: the account by alias, the
+  holder the instrument is created under, its banking details and related parties):
+  a v1 account keeps a NULL holder_id, and Midaz creates the instrument as long as
+  the account exists;
 - a holder record replaced by another with the same document (`replacedBy` on the
   holder): created and soft-deleted before any other holder, since Midaz refuses a
   second live holder with the same document and accepts one beside a deleted record.
@@ -111,6 +115,20 @@ def check_scenario(sc):
                 if not p.get(k):
                     h.fail("conta %s: vinculado sem '%s': %s" % (a["alias"], k, p))
 
+    for inst in sc.get("instruments") or []:
+        account = next((a for a in sc.get("accounts") or [] if a["alias"] == inst.get("account")), None)
+        if account is None or "holder" in account:
+            h.fail("instrumento: %s não é uma conta sem titular do cenário" % inst.get("account"))
+        if inst.get("holder") not in holders:
+            h.fail("instrumento da conta %s: titular %s não declarado em holders" % (inst["account"], inst.get("holder")))
+        if inst.get("accountType") not in ACCOUNT_TYPES:
+            h.fail("instrumento da conta %s: accountType %s; o Midaz aceita %s"
+                   % (inst["account"], inst.get("accountType"), ", ".join(ACCOUNT_TYPES)))
+        for p in inst.get("relatedParties") or []:
+            if p.get("role") not in ROLES:
+                h.fail("instrumento da conta %s: o papel %s; o Midaz aceita só %s"
+                       % (inst["account"], p.get("role"), ", ".join(ROLES)))
+
     packages = {}
     for p in sc.get("packages") or []:
         for k in ("key", "label", "debit", "credit", "feeAccount", "amount"):
@@ -171,8 +189,8 @@ def adopt_state(lg, state, create):
     """
     stale = []
     if state.get("organization", lg.org) != lg.org:
-        stale += ["holders", "holderAccounts", "packages", "closed", "runDate", "deleted"]
-    for key in ("holderAccounts", "packages", "closed"):
+        stale += ["holders", "holderAccounts", "packages", "closed", "runDate", "deleted", "instruments"]
+    for key in ("holderAccounts", "packages", "closed", "instruments"):
         if any(v.get("ledger") != lg.ledger for v in (state.get(key) or {}).values()):
             stale.append(key)
     if stale:
@@ -329,6 +347,33 @@ class Crm:
                 h.fail("o instrumento da conta %s tem accountType %s, e o cenário declara %s"
                        % (a["alias"], (inst.get("regulatoryFields") or {}).get("accountType"), a["accountType"]))
             entry["instrument"] = inst.get("id")
+
+    # -- instruments on accounts without holder ----------------------------------
+
+    def ensure_instruments(self):
+        """The instrument of each account without holder the scenario names, once."""
+        done = self.state.setdefault("instruments", {})
+        for inst in self.sc.get("instruments") or []:
+            account = self.lg.account(inst["account"])
+            if account is None:
+                h.fail("instrumento: a conta %s não existe; rode setup antes" % inst["account"])
+            found = self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"]))
+            if found:
+                created = found[0]
+            else:
+                holder = self.state["holders"][inst["holder"]]["id"]
+                body = {"ledgerId": self.lg.ledger, "accountId": account["id"],
+                        "regulatoryFields": {"accountType": inst["accountType"]}}
+                if inst.get("bankingDetails"):
+                    body["bankingDetails"] = inst["bankingDetails"]
+                if inst.get("relatedParties"):
+                    body["relatedParties"] = inst["relatedParties"]
+                _, created = self.midaz.call("POST", "%s/holders/%s/instruments" % (self.op, holder), body,
+                                             idempotency="%s-instrument-%s" % (self.slug, inst["account"]))
+            done[inst["account"]] = {"id": created["id"], "account": account["id"], "ledger": self.lg.ledger}
+            h.save_state(self.state)
+        if self.sc.get("instruments"):
+            print("instrumentos %d" % len(self.sc["instruments"]))
 
     # -- fee packages ------------------------------------------------------------
 
@@ -553,6 +598,7 @@ def setup(lg):
     crm.check_holders()
     crm.ensure_holder_accounts()
     lg.ensure_accounts()
+    crm.ensure_instruments()
     lg.ensure_balances()
     lg.ensure_overdraft()
     lg.ensure_operation_routes()
