@@ -81,7 +81,6 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 | `v_bc_apur` | sim | A base apurada: (`gross` menos `selic_amount`, no mínimo zero, menos ISS e PIS/Cofins) dividido por 1 mais as alíquotas, meio para o par (etapas 3 e 4). |
 | `p_ibs_mun`, `p_ibs_uf`, `p_cbs` | sim | As alíquotas em percentual, seis casas. Em 2027 e 2028: 0,05, 0,05 e 10,75 (8,75 de CBS nos serviços com ISS). |
 | `v_ibs_mun`, `v_ibs_uf`, `v_cbs` | sim | Os tributos, `v_bc_apur` vezes alíquota por 100, duas casas, meio para o par. |
-| `reverses_receipt_id` | filtro | O recebimento que esta linha estorna. O documento só lê as linhas **sem** estorno. O Lender não publica recebimento estornado; o filtro é salvaguarda. |
 | `version`, `dataset_digest` | versão | A versão da competência e o resumo dela. |
 
 O **Lender calcula** a base, os tributos e a Selic; o Reporter **monta o arquivo** e não os recalcula nem os
@@ -90,12 +89,15 @@ leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.
 
 ## A janela da Selic
 
-A Selic abatida de cada recebimento (etapa 2) cobre as noites da janela. O Lender lê
-assim os casos que o leiaute não detalha:
+A Selic abatida de cada recebimento (etapa 2) cobre as noites úteis da janela, cada uma pela taxa do dia e
+pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute não detalha:
 
-- **Início**: o mais recente entre a liberação, o vencimento da parcela anterior e o recebimento anterior do
-  mesmo contrato que entrou na base (só conta o que tem juros ou encargos, no regime regular, não cedido e não
-  estornado). Pagamentos parciais da mesma parcela não abatem a mesma noite duas vezes.
+- **Início**: o mais recente entre a liberação (após uma repactuação, o dia em que abriu o primeiro período não
+  cobrado: o atraso que ela capitalizou não é noite), o vencimento da parcela anterior à mais antiga que o
+  recebimento paga e o dia do recebimento anterior do mesmo contrato que pagou remuneração (repagamento ou
+  quitação), seja qual for a data: um de 2026 conta; um repagamento só de principal não. Assim pagamento parcial
+  ou recebimento de várias parcelas não abate a mesma noite duas vezes. Recebimento deixado de fora (tomador fora
+  do regime regular no dia, contrato cedido) não corta janela: o próximo declarado abate essas noites.
 - **Fim**: o dia do pagamento. A noite do próprio dia do pagamento fica fora: a janela é [início, dia do
   pagamento).
 - **Parcela paga adiantada** (janela vazia, paga antes do vencimento da parcela anterior): a Selic abatida é
@@ -121,8 +123,8 @@ assim os casos que o leiaute não detalha:
 ## O que este documento não faz
 
 - **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
-  enviado, que o Reporter ainda não guarda. Um recebimento estornado depois da última publicação do Lender
-  **ainda sai** num arquivo gerado antes da publicação seguinte (a visão só o retira nela), com base e crédito
+  enviado, que o Reporter ainda não guarda. A visão não traz o recebimento que um estorno desfez, mas um estorno
+  registrado depois da última publicação do Lender **ainda sai** num arquivo gerado antes da publicação seguinte, com base e crédito
   sobre um dinheiro devolvido: gere depois da publicação seguinte ao estorno. Estornado depois do envio, a
   devolução não sai daqui.
 - **Tarifa cobrada na parcela** fica fora até a definição tributária: pertence ao D-2211 ou ao D-2201 e D-2202.

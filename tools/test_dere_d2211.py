@@ -84,6 +84,19 @@ class ExemplosDoManual(unittest.TestCase):
             self.assertEqual(Decimal(want_ibs), tax(got, "0.05"))
 
 
+class FixtureDoLender(unittest.TestCase):
+    def test_a_base_e_os_tributos_das_linhas_que_o_lender_fixa(self) -> None:
+        # lender-reporting-dataset-v1-dere-d2211-receipt.json: (gross, selicAmount, vBcApur, vIbsMun, vCbs)
+        for gross, selic, want_base, want_ibs, want_cbs in (
+            ("2500.00", "1168.12", "1201.52", "0.60", "129.16"),
+            ("3000.00", "0", "2706.36", "1.35", "290.93"),  # a TAC não leva Selic
+        ):
+            got = base(gross, selic)
+            self.assertEqual(Decimal(want_base), got)
+            self.assertEqual(Decimal(want_ibs), tax(got, "0.05"))
+            self.assertEqual(Decimal(want_cbs), tax(got, "10.75"))
+
+
 class Arquivos(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

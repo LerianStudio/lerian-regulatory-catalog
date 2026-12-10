@@ -67,10 +67,6 @@ queries:
       - field: sub_per
         operator: eq
         values: [{parameter: subPer}]
-      # Só o original: o estorno de um recebimento (reverses_receipt_id) é correção, fora deste documento.
-      # Salvaguarda: a visão do Lender não publica o recebimento estornado.
-      - field: reverses_receipt_id
-        operator: isNull
     aggregate:
       groupBy: [borrower_holder_id, midaz_organization_id, cod_bc]
       # O agrupamento exige uma medida; o documento não a lê.
@@ -95,8 +91,6 @@ queries:
       - field: sub_per
         operator: eq
         values: [{parameter: subPer}]
-      - field: reverses_receipt_id
-        operator: isNull
 
 datasets:
   declarante:
