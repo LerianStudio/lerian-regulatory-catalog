@@ -8,11 +8,12 @@
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
 # Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
-# 0310, 0311, 0316, 0317). Ficam fora Agreg, Sicor, ConIpocs, ContInstFinRes4966,
-# Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
+# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só o atributo CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
+# o resto de ContInstFinRes4966, Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
-# DE ONDE VÊM AS LINHAS: Op, Venc e Gar são as três visões *_current que o Lender publica
-# (docs/contracts/lender-reporting-dataset.md do Lender). O Lender nunca publica CPF,
+# DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
+# (a quarta, scr_connected_counterparty_current, é o vínculo do titular a um conglomerado;
+# docs/contracts/lender-reporting-dataset.md do Lender). O Lender nunca publica CPF,
 # CNPJ ou nome: o documento do cliente e o do garantidor chegam do CRM do Midaz pelo
 # junte de consultas do binding. Os nomes dos campos-chave (holder_id, contract_id,
 # guarantee_source, guarantee_id) são os das colunas das visões, porque é por coluna que
@@ -31,7 +32,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.2.0
+  version: 1.5.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -183,6 +184,7 @@ datasets:
       - name: CongEcon
         type: string
         required: false
+        pattern: '^([^\r\n|0]|[^\r\n|]{2,40})$'   # tipoCodConglomerado (schema/scr3040.202607.xsd:579-586) sem "0" (schema/SCR3040_Criticas.xls)
         description: Código interno do conglomerado econômico; ausente diz que o cliente não pertence a nenhum (L Doc3040 l.27).
 
   # ─── Op: uma por operação do cliente (I p.17-72; L Doc3040 l.39-65) ──────────────────────
@@ -301,6 +303,13 @@ datasets:
         required: false
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: Valor do Inf de saída. 0303 e 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+      - name: CartProvMin
+        type: string
+        required: false          # ausente na operação que saiu no mês (crítica C74 a isenta) e na sem medição de provisão
+        domain: ["C1", "C2", "C3", "C4", "C5"]
+        description: >-
+          Carteira da provisão mínima (Res. BCB 352/2023 art. 81), a do contrato: a da versão do produto sem garantia, baixada pelas
+          garantias vinculadas no dia à de menor provisão (art. 81 §1º). Sai em ContInstFinRes4966/CartProvMin (XSD tipoCarteira).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -529,7 +538,7 @@ knownGaps:
   # ── Campos sem fonte viva, marcados como pendência no binding ──
   - id: cli-sem-fonte
     description: >-
-      Cli.Autorzc, Cli.TpCtrl, Cli.FatAnual, Cli.PorteCli e Cli.CongEcon não têm fonte viva (fontes planejadas no catálogo do Lender).
+      Cli.Autorzc, Cli.TpCtrl, Cli.FatAnual e Cli.PorteCli não têm fonte viva (fontes planejadas no catálogo do Lender).
       PorteCli é derivado pelo Reporter na data-base, que ainda não o executa.
   - id: gar-sem-valor-original
     description: >-
@@ -557,7 +566,12 @@ knownGaps:
       A fração de verbas rescisórias da garantia do consignado não tem subtipo no Anexo 12: nenhuma linha Gar sai para ela, e a leitura é do
       compliance do cliente.
   - id: fora-do-escopo
-    description: Agreg, Sicor, ConIpocs, ContInstFinRes4966, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
+    description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
+  - id: cont-inst-fin-res4966
+    description: >-
+      De ContInstFinRes4966 sai só CartProvMin. ClasAtFin (crítica C70), VlrContBr (C79) e, quando a instituição informa MetodDifTJE="N",
+      TJE (C73) também são obrigatórios e não são produzidos: o arquivo é recusado por essas críticas até que o contrato os traga.
+      A C74 (CartProvMin) e a C70 isentam a operação de saída (Inf 03xx).
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft

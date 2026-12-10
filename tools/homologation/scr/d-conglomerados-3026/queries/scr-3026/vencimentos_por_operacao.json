@@ -1,0 +1,47 @@
+[
+  {
+    "contract_id": "0192b001-0001-7000-8000-000000000001",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 6000000.0
+  },
+  {
+    "contract_id": "0192b001-0002-7000-8000-000000000002",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 5500000.0
+  },
+  {
+    "contract_id": "0192b001-0004-7000-8000-000000000004",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 4999999.99
+  },
+  {
+    "contract_id": "0192b001-0005-7000-8000-000000000005",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 8000000.0
+  },
+  {
+    "contract_id": "0192b001-0006-7000-8000-000000000006",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 20000000.0
+  },
+  {
+    "contract_id": "0192b001-0071-7000-8000-000000000071",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 3000000.0
+  },
+  {
+    "contract_id": "0192b001-0072-7000-8000-000000000072",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 3000000.0
+  },
+  {
+    "contract_id": "0192b001-0008-7000-8000-000000000008",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 12000000.5
+  },
+  {
+    "contract_id": "0192b001-0010-7000-8000-000000000010",
+    "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01",
+    "total": 5000000.0
+  }
+]

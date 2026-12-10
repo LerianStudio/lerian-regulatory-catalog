@@ -61,7 +61,7 @@ PLANO_CONTRACT = {
     "metadata": _meta("zz.fixture.plano", "PLANO"),
     "parameters": [
         {"name": "dataBase", "type": "month", "required": True, "allowedMonths": ["06", "12"],
-         "closed": True, "description": "Competência."},
+         "closed": True, "maxMonthsBack": 24, "description": "Competência."},
         {"name": "tipoRemessa", "type": "string", "required": True, "default": "I", "domain": ["I", "S"],
          "description": "Remessa."},
     ],
