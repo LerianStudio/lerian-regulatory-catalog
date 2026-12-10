@@ -222,8 +222,14 @@ knownGaps:
     description: >-
       Só finEvt 11. Devolução (31) e cancelamento (41) levam chAgrupRef e seqRef do original já enviado, e o
       cancelamento vai no bloco do estorno (MOD II 4.2.3.2). O Reporter não guarda hoje a chave e a sequência
-      de cada recebimento no arquivo enviado. Um recebimento estornado depois do envio, ou antes da próxima publicação do Lender (a visão só o retira nela),
-      não tem como sair daqui.
+      de cada recebimento no arquivo enviado. Um recebimento estornado depois da última publicação do Lender
+      ainda sai num arquivo gerado antes da publicação seguinte (a visão só o retira nela), com base e crédito
+      sobre dinheiro devolvido; estornado depois do envio, a devolução não tem como sair daqui.
+      Responde: a Lerian.
+  - id: tarifa-na-parcela
+    description: >-
+      Tarifa cobrada na parcela fica fora até a definição tributária: pertence ao D-2211 ou ao D-2201 e D-2202.
+      O Lender não a publica e a remuneração bruta não a leva.
       Responde: a Lerian.
   - id: serie-0001
     description: >-

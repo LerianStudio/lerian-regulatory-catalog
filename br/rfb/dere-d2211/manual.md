@@ -90,13 +90,17 @@ leva ficam no Lender, como os controles extracontábeis do cálculo (MOD II 2.1.
 
 ## A janela da Selic
 
-A Selic abatida de cada recebimento (etapa 2) cobre as noites entre o início e o fim da janela. O Lender lê
-assim os três casos que o leiaute não detalha:
+A Selic abatida de cada recebimento (etapa 2) cobre as noites da janela. O Lender lê
+assim os casos que o leiaute não detalha:
 
 - **Início**: o mais recente entre a liberação, o vencimento da parcela anterior e o recebimento anterior do
-  mesmo contrato. Pagamentos parciais da mesma parcela não abatem a mesma noite duas vezes.
-- **Parcela paga adiantada** (janela vazia): a Selic abatida é zero. O recebimento não é recusado; recusar
-  barraria o mês inteiro.
+  mesmo contrato que entrou na base (só conta o que tem juros ou encargos, no regime regular, não cedido e não
+  estornado). Pagamentos parciais da mesma parcela não abatem a mesma noite duas vezes.
+- **Fim**: o dia do pagamento. A noite do próprio dia do pagamento fica fora: a janela é [início, dia do
+  pagamento).
+- **Parcela paga adiantada** (janela vazia, paga antes do vencimento da parcela anterior): a Selic abatida é
+  zero. Paga alguns dias antes do próprio vencimento, a janela não é vazia e a Selic é abatida. O recebimento
+  não é recusado; recusar barraria o mês inteiro.
 - **Selic da última noite ainda não gravada**: o recebimento entra na próxima versão da competência, e o mês não
   falha. Um subperíodo gerado antes dessa versão deixa o recebimento de fora para sempre (não se regera):
   gere o bloco só depois de publicada a Selic da última noite útil dele e de o Lender ter rodado de novo.
@@ -117,8 +121,12 @@ assim os três casos que o leiaute não detalha:
 ## O que este documento não faz
 
 - **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
-  enviado, que o Reporter ainda não guarda. Um recebimento estornado depois do envio, ou antes da próxima publicação do Lender, não sai daqui
-  (a visão só o retira na publicação seguinte ao estorno).
+  enviado, que o Reporter ainda não guarda. Um recebimento estornado depois da última publicação do Lender
+  **ainda sai** num arquivo gerado antes da publicação seguinte (a visão só o retira nela), com base e crédito
+  sobre um dinheiro devolvido: gere depois da publicação seguinte ao estorno. Estornado depois do envio, a
+  devolução não sai daqui.
+- **Tarifa cobrada na parcela** fica fora até a definição tributária: pertence ao D-2211 ou ao D-2201 e D-2202.
+  O Lender não a publica, e a base declarada não a leva.
 - **Um recebimento tardio** de um subperíodo já enviado não é suportado: regerar o subperíodo declara os dias
   já enviados outra vez (acima), e o Reporter não recusa.
 - **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding
