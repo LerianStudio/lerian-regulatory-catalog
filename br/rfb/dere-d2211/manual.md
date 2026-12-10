@@ -74,14 +74,14 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 | `sub_per` | sim | O subperíodo, 1 a 5. |
 | `cod_bc` | sim | 1005 (com ISS), 1010 (sem ISS) ou 2220 (recursos do FGTS). |
 | `dh_oper` | sim | AAAA-MM-DDThh:mm:ss.sss±hh:00, o dia do recebimento (os dez primeiros caracteres definem o subperíodo) com a hora e o deslocamento locais. **Texto pronto**, na forma do arquivo, e o mesmo deslocamento em toda linha, para que a ordem do texto seja a do tempo. |
-| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Tarifa por parcela fica fora até a pergunta 12 da BFC ter resposta. |
+| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Tarifa cobrada na parcela fica fora: o Lender não a publica. Juros capitalizados no principal (carência capitalizada, repactuação, parcela abaixo dos juros) são principal depois de capitalizados: a Selic corre sobre eles e o recebimento que os paga não entra na remuneração bruta. |
 | `selic_from` | não | Início da janela da Selic (ver "A janela da Selic"). |
 | `selic_to` | não | Fim da janela da Selic, o dia do pagamento. |
 | `selic_amount` | não | A Selic do período sobre o saldo devedor (etapa 2). |
 | `v_bc_apur` | sim | A base apurada: (`gross` menos `selic_amount`, no mínimo zero, menos ISS e PIS/Cofins) dividido por 1 mais as alíquotas, meio para o par (etapas 3 e 4). |
 | `p_ibs_mun`, `p_ibs_uf`, `p_cbs` | sim | As alíquotas em percentual, seis casas. Em 2027 e 2028: 0,05, 0,05 e 10,75 (8,75 de CBS nos serviços com ISS). |
 | `v_ibs_mun`, `v_ibs_uf`, `v_cbs` | sim | Os tributos, `v_bc_apur` vezes alíquota por 100, duas casas, meio para o par. |
-| `reverses_receipt_id` | filtro | O recebimento que esta linha estorna. O documento só lê as linhas **sem** estorno. O recebimento original estornado antes da geração sai no arquivo: ver "O que este documento não faz". |
+| `reverses_receipt_id` | filtro | O recebimento que esta linha estorna. O documento só lê as linhas **sem** estorno. O Lender não publica recebimento estornado; o filtro é salvaguarda. |
 | `version`, `dataset_digest` | versão | A versão da competência e o resumo dela. |
 
 O **Lender calcula** a base, os tributos e a Selic; o Reporter **monta o arquivo** e não os recalcula nem os
@@ -98,7 +98,8 @@ assim os três casos que o leiaute não detalha:
 - **Parcela paga adiantada** (janela vazia): a Selic abatida é zero. O recebimento não é recusado; recusar
   barraria o mês inteiro.
 - **Selic da última noite ainda não gravada**: o recebimento entra na próxima versão da competência, e o mês não
-  falha.
+  falha. Um subperíodo gerado antes dessa versão deixa o recebimento de fora para sempre (não se regera):
+  gere o bloco só depois de publicada a Selic da última noite útil dele e de o Lender ter rodado de novo.
 
 ## Como o arquivo é montado
 
@@ -116,10 +117,8 @@ assim os três casos que o leiaute não detalha:
 ## O que este documento não faz
 
 - **Só o original** (`finEvt` 11). Devolução e cancelamento (31 e 41) pedem a chave e a sequência do original
-  enviado, que o Reporter ainda não guarda. Um recebimento estornado depois do envio não sai daqui.
-- **Recebimento estornado antes do envio.** A visão do Lender não publica recebimento estornado, nem o original
-  nem a linha de estorno. O binding ainda descarta a linha com `reverses_receipt_id` como salvaguarda. Abater o
-  estorno depois do envio ou declarar a devolução (31) segue fora (primeiro item).
+  enviado, que o Reporter ainda não guarda. Um recebimento estornado depois do envio, ou antes da próxima publicação do Lender, não sai daqui
+  (a visão só o retira na publicação seguinte ao estorno).
 - **Um recebimento tardio** de um subperíodo já enviado não é suportado: regerar o subperíodo declara os dias
   já enviados outra vez (acima), e o Reporter não recusa.
 - **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding

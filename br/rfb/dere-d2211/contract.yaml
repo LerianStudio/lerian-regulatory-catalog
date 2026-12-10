@@ -222,13 +222,9 @@ knownGaps:
     description: >-
       Só finEvt 11. Devolução (31) e cancelamento (41) levam chAgrupRef e seqRef do original já enviado, e o
       cancelamento vai no bloco do estorno (MOD II 4.2.3.2). O Reporter não guarda hoje a chave e a sequência
-      de cada recebimento no arquivo enviado. Um recebimento estornado depois do envio não tem como sair daqui.
+      de cada recebimento no arquivo enviado. Um recebimento estornado depois do envio, ou antes da próxima publicação do Lender (a visão só o retira nela),
+      não tem como sair daqui.
       Responde: a Lerian.
-  - id: estorno-antes-do-envio
-    description: >-
-      A visão do Lender não publica mais o recebimento estornado, nem o original nem a linha de estorno; o binding
-      descarta a linha com `reverses_receipt_id` só como salvaguarda. O que falta é o estorno depois do envio
-      (so-original). Responde: a Lerian.
   - id: serie-0001
     description: >-
       A série da chave (GGGG) é sempre 0001: um evento é um adquirente, um código de base e as datas reais do
