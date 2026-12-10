@@ -74,10 +74,10 @@ binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <orga
 | `sub_per` | sim | O subperíodo, 1 a 5. |
 | `cod_bc` | sim | 1005 (com ISS), 1010 (sem ISS) ou 2220 (recursos do FGTS). |
 | `dh_oper` | sim | AAAA-MM-DDThh:mm:ss.sss±hh:00, o dia do recebimento (os dez primeiros caracteres definem o subperíodo) com a hora e o deslocamento locais. **Texto pronto**, na forma do arquivo, e o mesmo deslocamento em toda linha, para que a ordem do texto seja a do tempo. |
-| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Tarifa cobrada na parcela fica fora: o Lender não a publica. Só a repactuação capitaliza juros no principal (o atraso dela): depois disso é principal, a Selic corre sobre ele e o recebimento que o paga não entra na remuneração bruta. Carência e parcela abaixo dos juros não capitalizam nada: ficam como juros não pagos, e o recebimento que os paga é remuneração, na `gross`. |
+| `gross` | não | A remuneração bruta (etapa 1): juros, multa e mora recebidos, mais a TAC, que conta no dia da liberação. Só a repactuação capitaliza juros no principal (o atraso dela): depois disso é principal, a Selic corre sobre ele e o recebimento que o paga não entra na remuneração bruta. Carência e parcela abaixo dos juros não capitalizam nada: ficam como juros não pagos, e o recebimento que os paga é remuneração, na `gross`. |
 | `selic_from` | não | Início da janela da Selic (ver "A janela da Selic"). |
 | `selic_to` | não | Fim da janela da Selic, o dia do pagamento. |
-| `selic_amount` | não | A Selic das noites úteis da janela, cada uma pela taxa do dia e pelo saldo de principal ao fim dele (etapa 2). Vazia quando o recebimento não leva Selic (a TAC). |
+| `selic_amount` | não | A Selic das noites úteis da janela, cada uma pela taxa do dia e pelo saldo de principal ao fim dele (etapa 2). Vazia, com `selic_from` e `selic_to`, quando o recebimento não leva Selic: a TAC e a parcela paga adiantada. |
 | `v_bc_apur` | sim | A base apurada: (`gross` menos `selic_amount`, no mínimo zero, menos ISS e PIS/Cofins) dividido por 1 mais as alíquotas, meio para o par (etapas 3 e 4). |
 | `p_ibs_mun`, `p_ibs_uf`, `p_cbs` | sim | As alíquotas em percentual, seis casas. Em 2027 e 2028: 0,05, 0,05 e 10,75 (8,75 de CBS nos serviços com ISS). |
 | `v_ibs_mun`, `v_ibs_uf`, `v_cbs` | sim | Os tributos, `v_bc_apur` vezes alíquota por 100, duas casas, meio para o par. |
@@ -102,18 +102,20 @@ pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute n
   repactuação, as noites entre o período reaberto e o dia efetivo tomam o saldo anterior à capitalização. A
   janela de uma quitação é a da primeira parcela que ela encontrou em aberto. Contrato migrado: a janela do
   primeiro recebimento abre no início do período da parcela (a data da grade anterior ao vencimento), mesmo antes
-  do corte; uma linha vencida no corte abre em 2025. Contrato adquirido abre no corte.
+  do corte (em 2025, se o período dela começou em 2025). Contrato adquirido abre no corte. O principal das noites
+  anteriores ao corte é o com que o contrato abriu.
 - **Fim**: o dia do pagamento. A noite do próprio dia do pagamento fica fora: a janela é [início, dia do
   pagamento).
-- **Parcela paga adiantada** (janela vazia, paga antes do vencimento da parcela anterior): a Selic abatida é
-  zero. Paga alguns dias antes do próprio vencimento, a janela não é vazia e a Selic é abatida. O recebimento
+- **Parcela paga adiantada** (janela vazia, paga antes do vencimento da parcela anterior): não há Selic a abater
+  (as colunas da Selic ficam vazias). Paga alguns dias antes do próprio vencimento, a janela não é vazia e a Selic é abatida. O recebimento
   não é recusado; recusar barraria o mês inteiro.
 - **Histórico**: o Lender guarda a Selic desde 2025-01-01. Um recebimento cuja janela abre antes do primeiro dia
-  gravado é recusado: a rodada falha nomeando o recebimento, e nada é preenchido.
+  gravado é recusado: a rodada falha nomeando o recebimento, e nada é preenchido. Antes de 2026 o calendário não
+  lista feriado: dentro da série gravada, noite sem taxa gravada conta como feriado.
 - **Selic da última noite ainda não gravada**: o recebimento entra na próxima versão da competência, e o mês não
   falha. Um subperíodo gerado antes dessa versão deixa o recebimento de fora para sempre (não se regera):
   gere o bloco só depois de publicada a Selic da última noite útil dele e de o Lender ter rodado de novo.
-  Uma noite que falta no meio da série gravada não é lacuna que alguém preencha: a rodada do Lender falha
+  Uma noite útil de 2026 que falta no meio da série gravada não é lacuna que alguém preencha: a rodada do Lender falha
   em vez de deixar o recebimento de fora.
 
 ## Como o arquivo é montado
