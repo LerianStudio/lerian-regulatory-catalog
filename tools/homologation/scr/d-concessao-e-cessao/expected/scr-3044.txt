@@ -1,0 +1,71 @@
+{
+  "cnpjIF": "12345678",
+  "dataHoraRemessa": "2025-12-12 23:59:59",
+  "envia3050": "N",
+  "operacoes": [
+    {
+      "acao": 1,
+      "ipoc": "876543210203210020716C1237",
+      "saldoDevedor": 0.00,
+      "dataSaldoDevedor": "2025-12-12",
+      "atraso": "N",
+      "concessoes": [
+        {
+          "acao": 1,
+          "data": "2025-12-12",
+          "valor": 12000.00
+        }
+      ],
+      "cessoes": [
+        {
+          "acao": 1,
+          "data": "2025-12-12",
+          "cdCessionario": "12344321",
+          "valor": 13000.00
+        }
+      ]
+    },
+    {
+      "acao": 1,
+      "ipoc": "123443210203210020716A7321",
+      "saldoDevedor": 12000.00,
+      "dataSaldoDevedor": "2025-12-12",
+      "atraso": "N",
+      "aquisicoes": [
+        {
+          "acao": 1,
+          "data": "2025-12-12",
+          "cdCedente": "87654321",
+          "valor": 13000.00
+        }
+      ]
+    },
+    {
+      "acao": 1,
+      "ipoc": "876543210203210020716C1238",
+      "saldoDevedor": 7000.00,
+      "dataSaldoDevedor": "2025-12-12",
+      "atraso": "N",
+      "cessoes": [
+        {
+          "acao": 2,
+          "data": "2025-12-05",
+          "cdCessionario": "12344321"
+        }
+      ]
+    },
+    {
+      "acao": 1,
+      "ipoc": "9999999902112620726A5001",
+      "saldoDevedor": 0.00,
+      "dataSaldoDevedor": "2025-12-12",
+      "atraso": "N",
+      "aquisicoes": [
+        {
+          "acao": 2,
+          "data": "2025-12-04"
+        }
+      ]
+    }
+  ]
+}

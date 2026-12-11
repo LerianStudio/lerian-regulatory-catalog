@@ -1,0 +1,7 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-23: a composicao de varios lotes entre duas entregas aceitas, que a comparacao decide pelo estado e nao pela mudanca. k1 e o exemplo 11 das Instrucoes (estorno do pagamento de 2023-11-15): a base tem o pagamento, a leitura tem a linha excluida (live false) mais nova, e ele sai com acao 2 so com a data, sob a operacao com acao 1 e saldo 5000.00. k2 teve um pagamento criado em 2023-12-14 com 1000.00 e alterado em 2023-12-20 para 1500.00, sem estar na base: sai com acao 1 e o valor novo, nunca 3. k3 teve um pagamento criado e excluido antes da proxima entrega: nao esta na base e nao sai, e a operacao sai so com a posicao. k4 tem na base um pagamento de 800.00 que mudou para 900.00: sai com acao 3.",
+  "documents": ["br/bcb/scr-3044"],
+  "bindings": {"br/bcb/scr-3044": {"from": "binding.example.yaml", "edits": "binding-edits.json"}},
+  "system": {"ate": "2023-12-23"},
+  "institution": {"name": "SCD Exemplo S.A.", "identifier": "12345678000195"}
+}
