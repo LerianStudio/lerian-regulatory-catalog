@@ -28,8 +28,9 @@ pessoa física que não seja contribuinte do regime regular: crédito de consumo
    período e o plano de contas aceito (D-1011). Sem o D-1001 a Receita recusa o D-2211 (MS1127).
 2. **Gera o evento** por este documento, uma vez por subperíodo (abaixo). Sai **um arquivo por adquirente e
    código de base**, sem assinatura.
-3. **Assina cada evento** (XMLDSig enveloped, RSA-SHA256, certificado ICP-Brasil e-CNPJ, e-PJ, e-CPF, e-PF ou
-   e-Aplicação; assina o CNPJ da matriz, o CPF do representante legal ou o procurador eletrônico habilitado).
+3. **Aprova cada evento no Reporter e assina o arquivo aprovado** (XMLDSig enveloped, RSA-SHA256, certificado ICP-Brasil e-CNPJ, e-PJ, e-CPF, e-PF ou
+   e-Aplicação; assina o CNPJ da matriz, o CPF do representante legal ou o procurador eletrônico habilitado). Transmita só o arquivo aprovado: o Reporter só conta um original
+   aprovado quando recusa um segundo (RPT-0197), e um rascunho transmitido não tem essa proteção.
 4. **Monta o lote**, de até **50 eventos**, sem assinar o envelope (`envioLoteDere-v1_0_1`), e **transmite** à
    Receita (REST, OAuth2 client credentials; produção restrita em `.../prr-dere`).
 5. **Lê o D-9209**, o evento de retorno, na consulta do protocolo do lote: `cdRetorno` e o número do recibo.
@@ -55,10 +56,12 @@ A geração pede `perApur` (AAAA-MM) e `subPer` (1 a 5); `finEvt` fica em 11, o 
 cada adquirente com código de base é um arquivo dela. **Cada subperíodo é gerado e
 enviado uma vez.** O Reporter recusa gerar ou aprovar um segundo original do subperíodo de um adquirente já
 aprovado (RPT-0197): um arquivo regerado com outro primeiro ou último dia de recebimento teria outra chave de
-agrupamento, que a Receita aceitaria como outro original, e declararia os dias já enviados outra vez. Um
-recebimento tardio num subperíodo já enviado é pulado com RPT-0197 e listado na geração; só pode ser declarado
-quando o F6 trouxer devolução e retificação. Para declarar o subperíodo de novo depois de uma exclusão na
-Receita, marque o filing como excluído no Reporter.
+agrupamento, que a Receita aceitaria como outro original, e declararia os dias já enviados outra vez. O
+Reporter pula, com RPT-0197 e na lista da geração, todo adquirente do subperíodo que já tem original aprovado,
+com ou sem recebimento novo: o recebimento tardio desse adquirente só pode ser declarado quando o F6 trouxer
+devolução e retificação. Para declarar o subperíodo de novo depois de uma exclusão na Receita, marque o filing
+como excluído no Reporter; se a Receita recusou o evento (não há o que excluir), registre a recusa no Reporter
+(`POST /v1/regulatory/reports/{reportId}/regulator-result` ou a importação de resultados).
 
 ## A linha do dataset que o documento lê
 
@@ -142,8 +145,8 @@ pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute n
   Estornado depois do envio, a devolução não sai daqui.
 - **Tarifa cobrada na parcela** fica fora até a definição tributária: pertence ao D-2211 ou ao D-2201 e D-2202.
   O Lender não a publica, e a base declarada não a leva.
-- **Um recebimento tardio** de um subperíodo já enviado não é suportado: regerar o subperíodo declara os dias
-  já enviados outra vez (acima), e o Reporter não recusa.
+- **Um recebimento tardio** de um adquirente com original aprovado não é
+  declarado: o Reporter o pula (RPT-0197, acima) até o F6.
 - **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding
   recusa o titular do CRM que não seja pessoa física ou jurídica.
 - **cMun** (município do adquirente) é cadastral e opcional; não sai.

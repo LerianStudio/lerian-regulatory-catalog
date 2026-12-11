@@ -13,9 +13,7 @@
 #
 # SÓ O ORIGINAL (finEvt 11). Devolução (31) e cancelamento (41) pedem a chave e a sequência do original já
 # enviado, que o Reporter ainda não guarda; ficam em knownGaps, e o template recusa gerá-los. O finEvt é a
-# remessa do filing: o Reporter recusa gerar ou aprovar um segundo original de um adquirente e código de base
-# de um subperíodo já aprovado (RPT-0197), e um recebimento tardio vira linha pulada, não declarada de novo
-# (knownGaps serie-0001).
+# remessa do filing (knownGaps serie-0001).
 #
 # O ARQUIVO SAI SEM ASSINATURA. O XSD exige `ds:Signature`; cada evento é assinado individualmente pelo
 # cliente (e-CNPJ da matriz, e-CPF do representante legal ou procurador eletrônico), em lote de até 50
@@ -250,9 +248,10 @@ knownGaps:
       primeiro e do último recebimento do subperíodo. O Reporter recusa gerar ou aprovar um segundo original
       do subperíodo de um adquirente já aprovado (`filing.remittance`, RPT-0197), porque um evento regerado com
       D1 ou D2 diferente teria outra chave que a Receita aceitaria como outro original, e dobraria a base de
-      crédito. Um recebimento tardio num subperíodo já enviado é pulado com RPT-0197 e listado na geração, não
-      declarado de novo; só sai quando o F6 trouxer devolução e retificação. Para declarar o subperíodo de novo
-      depois de uma exclusão na Receita, marque o filing como excluído no Reporter.
+      crédito. O Reporter pula com RPT-0197, listando-o na geração, todo adquirente do subperíodo com original
+      aprovado, tenha ou não recebimento novo; o tardio só sai quando o F6 trouxer devolução e retificação.
+      Para declarar de novo depois de uma exclusão na Receita, marque o filing como excluído no Reporter; se a
+      Receita recusou o evento, registre a recusa (regulator-result).
       Responde: a Lerian.
   - id: mais-de-999-recebimentos
     description: >-
