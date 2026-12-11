@@ -91,19 +91,16 @@ datasets:
     description: >-
       Uma operação (um IPOC) que mudou depois da base: a posição mais nova até o ate, uma linha de scr_event_current com
       record_type position.
-    grain: [contract_id]
-    # A posição mais nova de cada contrato: o Lender grava uma linha em todo lote que toca o contrato.
+    # O BCB conhece a operação pelo IPOC. O sucessor de uma renegociação que mantém o IPOC é outro contrato do Lender com o
+    # mesmo IPOC, e o Lender grava a posição do antecessor com o IPOC dele: no grão do IPOC a posição mais nova vence.
+    grain: [ipoc]
     newestBy: competencia
     # Sem nonEmpty: um arquivo em que nada mudou sai com operacoes vazia (I §3: sem evento não há obrigação de remessa).
     consolidation:
-      key: [contract_id]
+      key: [ipoc]
       whenKeyRepeats: combine
-      columns: {ipoc: first, saldoDevedor: first, dataSaldoDevedor: first, atraso: first, competencia: first, acao: first}
+      columns: {saldoDevedor: first, dataSaldoDevedor: first, atraso: first, competencia: first, acao: first}
     fields:
-      - name: contract_id
-        type: string
-        required: true
-        description: Contrato no Lender. Amarra as listas de evento à operação; não vai ao arquivo.
       - name: ipoc
         type: string
         required: true
@@ -146,13 +143,13 @@ datasets:
   - name: concessoes
     description: As concessões de cada operação (I §B.3).
     childOf: {dataset: operacoes}
-    grain: [contract_id, event_date]
+    grain: [ipoc, event_date]
     newestBy: competencia
     fields:
-      - name: contract_id
+      - name: ipoc
         type: string
         required: true
-        description: Operação da concessão.
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
       - name: event_date
         type: date
         required: true
@@ -184,13 +181,13 @@ datasets:
   - name: pagamentos
     description: Os pagamentos de cada operação, um por contrato e dia (I §B.2, T05).
     childOf: {dataset: operacoes}
-    grain: [contract_id, event_date]
+    grain: [ipoc, event_date]
     newestBy: competencia
     fields:
-      - name: contract_id
+      - name: ipoc
         type: string
         required: true
-        description: Operação do pagamento.
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
       - name: event_date
         type: date
         required: true
@@ -222,13 +219,13 @@ datasets:
   - name: cessoes
     description: As cessões de cada operação, sem retenção substancial de risco (I §B.4, T16).
     childOf: {dataset: operacoes}
-    grain: [contract_id, event_date]
+    grain: [ipoc, event_date]
     newestBy: competencia
     fields:
-      - name: contract_id
+      - name: ipoc
         type: string
         required: true
-        description: Operação cedida.
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
       - name: event_date
         type: date
         required: true
@@ -260,13 +257,13 @@ datasets:
   - name: aquisicoes
     description: As aquisições de cada operação, sem retenção substancial de risco (I §B.5, T17).
     childOf: {dataset: operacoes}
-    grain: [contract_id, event_date]
+    grain: [ipoc, event_date]
     newestBy: competencia
     fields:
-      - name: contract_id
+      - name: ipoc
         type: string
         required: true
-        description: Operação adquirida.
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
       - name: event_date
         type: date
         required: true
@@ -295,16 +292,6 @@ datasets:
         change: {added: "1", changed: "3", removed: "2", removedWhen: {field: live, equals: "false"}}
         description: Ação sobre a aquisição, 1 incluir, 2 excluir, 3 alterar (I §B.5).
 
-rules:
-  - id: ipoc-uma-vez
-    severity: error
-    appliesTo: operacoes
-    check:
-      unique: [ipoc]
-    message: >-
-      O mesmo IPOC aparece em duas operações do arquivo. O 3044 guarda uma posição por IPOC (I §B.1), e duas operações do
-      Lender com o mesmo IPOC (o sucessor de uma renegociação que mantém o IPOC, I ex.7) pedem uma só no arquivo.
-
 knownGaps:
   - id: scfi-3050
     description: >-
@@ -324,10 +311,12 @@ knownGaps:
       cancelamento como exclusão ou como mudança de saldo. Renegociação (I ex.7 a 9), prejuízo (I ex.33 a 36), aquisição,
       portabilidade (tpMotivo 1) e assunção de dívida (tpMotivo 2, I ex.37) ainda não saem; o tpMotivo está no contrato e sai
       quando o Lender o publicar.
-  - id: sucessor-mesmo-ipoc
+  - id: ipoc-escape-json
     description: >-
-      O grão de operacoes é o contrato, e o BCB conhece a operação pelo IPOC. O sucessor de uma renegociação que mantém o IPOC
-      é outro contrato com o mesmo IPOC: a regra ipoc-uma-vez recusa a geração em vez de mandar duas posições do mesmo IPOC.
+      O IPOC entra no JSON pelo escape HTML do motor: & < > e ' saem como entidade, e a barra invertida sai crua e invalida o
+      JSON. O número de contrato do cliente aceita esses caracteres e o IPOC o leva sem mudança. Até o Reporter escrever a
+      string com escape JSON, um IPOC com um deles sai errado e o pattern de ipoc não o recusa de propósito: recusaria o arquivo
+      inteiro por meses.
   - id: data-hora-remessa
     description: >-
       dataHoraRemessa sai como o ate às 23:59:59 (maior ou igual a toda posição, I T01) e não como a hora da geração. O arquivo

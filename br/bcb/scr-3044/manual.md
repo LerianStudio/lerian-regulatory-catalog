@@ -22,6 +22,8 @@ O Lender publica, a cada dia, um lote imutável com o estado novo de cada evento
 catálogo lê todos os lotes até o `ate` que a pessoa informa e o Reporter compara o estado de agora com o que o BCB guarda depois da
 **última entrega aceita do 3044**, de qualquer `ate`. A diferença escreve as ações (I seção 8):
 
+- a operação é o IPOC: o sucessor de uma renegociação que mantém o IPOC é outro contrato do Lender, e a posição mais nova do IPOC
+  vence, com os eventos dos dois contratos sob a mesma operação;
 - operação nova ou com posição mudada: `acao` 1, com `saldoDevedor`, `dataSaldoDevedor` e `atraso` da posição mais nova;
 - evento novo: `acao` 1; evento com valor ou motivo diferente do que o BCB tem: `acao` 3; evento que deixou de existir nos fatos do
   Lender (um pagamento estornado, uma concessão cancelada) e que o BCB tem: `acao` 2, só com a data (e o `cdCessionario` na cessão);
@@ -56,18 +58,5 @@ Nem o catálogo nem o Reporter modelam o STA.
 
 ## Os limites
 
-- **A distância da base (T13).** `dataSaldoDevedor` fica dentro dos 21 dias anteriores a `dataHoraRemessa`: o `ate` da entrega
-  aceita que serve de base fica no máximo 20 dias antes do `ate` novo. O motor não confere a distância; gere o arquivo seguinte
-  antes disso. Se o BCB recusar um arquivo, a base não anda e o arquivo seguinte leva tudo desde a última entrega aceita.
-- **Seis meses.** Evento com mais de 6 meses não se inclui, altera nem exclui (I seção 8, T11, T12, T18, T19): a consulta lê só o
-  que a coluna `filable_until` ainda deixa entrar no `ate`.
-- **Operações do tenant antes do primeiro lote.** O que aconteceu antes do primeiro lote do Lender no tenant fica com o sistema que a
-  instituição usava antes.
-- **IPOC repetido.** Duas operações do Lender com o mesmo IPOC (o sucessor de uma renegociação que mantém o IPOC) recusam a geração
-  pela regra `ipoc-uma-vez`.
-
-## O que este documento ainda não entrega
-
-As lacunas estão em `knownGaps` do contrato: a instituição que entrega o 3050 (`envia3050` "S" e `class3050`), a distância da base, os eventos
-que o Lender ainda não publica (renegociação, prejuízo, aquisição, portabilidade e assunção de dívida), o sucessor de mesmo IPOC e a hora de
-`dataHoraRemessa`.
+Os limites e as lacunas deste documento (a distância da base, a janela de seis meses, o 3050, os eventos que o Lender ainda não
+publica, o IPOC no JSON) estão em `knownGaps` do contrato.

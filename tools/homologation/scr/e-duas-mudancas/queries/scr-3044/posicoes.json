@@ -1,9 +1,0 @@
-[
-  {"contract_id": "k1", "competencia": "2023-11-15", "event_date": "2023-11-15", "ipoc": "876543210216210020716C1234", "balance": "4000.00", "atraso": "N"},
-  {"contract_id": "k1", "competencia": "2023-12-23", "event_date": "2023-12-23", "ipoc": "876543210216210020716C1234", "balance": "5000.00", "atraso": "N"},
-  {"contract_id": "k2", "competencia": "2023-12-14", "event_date": "2023-12-14", "ipoc": "876543210216210020716C2222", "balance": "8000.00", "atraso": "N"},
-  {"contract_id": "k2", "competencia": "2023-12-20", "event_date": "2023-12-20", "ipoc": "876543210216210020716C2222", "balance": "7500.00", "atraso": "N"},
-  {"contract_id": "k3", "competencia": "2023-12-14", "event_date": "2023-12-14", "ipoc": "876543210216210020716C3333", "balance": "5000.00", "atraso": "N"},
-  {"contract_id": "k3", "competencia": "2023-12-20", "event_date": "2023-12-20", "ipoc": "876543210216210020716C3333", "balance": "6000.00", "atraso": "N"},
-  {"contract_id": "k4", "competencia": "2023-12-18", "event_date": "2023-12-18", "ipoc": "876543210216210020716C4444", "balance": "1900.00", "atraso": "S"}
-]

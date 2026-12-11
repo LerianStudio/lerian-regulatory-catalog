@@ -5,6 +5,21 @@
   "operacoes": [
     {
       "acao": 1,
+      "ipoc": "123443210203210020716A7321",
+      "saldoDevedor": 12000.00,
+      "dataSaldoDevedor": "2025-12-12",
+      "atraso": "N",
+      "aquisicoes": [
+        {
+          "acao": 1,
+          "data": "2025-12-12",
+          "cdCedente": "87654321",
+          "valor": 13000.00
+        }
+      ]
+    },
+    {
+      "acao": 1,
       "ipoc": "876543210203210020716C1237",
       "saldoDevedor": 0.00,
       "dataSaldoDevedor": "2025-12-12",
@@ -21,21 +36,6 @@
           "acao": 1,
           "data": "2025-12-12",
           "cdCessionario": "12344321",
-          "valor": 13000.00
-        }
-      ]
-    },
-    {
-      "acao": 1,
-      "ipoc": "123443210203210020716A7321",
-      "saldoDevedor": 12000.00,
-      "dataSaldoDevedor": "2025-12-12",
-      "atraso": "N",
-      "aquisicoes": [
-        {
-          "acao": 1,
-          "data": "2025-12-12",
-          "cdCedente": "87654321",
           "valor": 13000.00
         }
       ]

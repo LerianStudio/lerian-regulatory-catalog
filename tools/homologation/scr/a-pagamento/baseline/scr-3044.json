@@ -1,6 +1,6 @@
 {
   "operacoes": [
-    {"contract_id": "k1", "ipoc": "876543210216210020716C1234", "saldoDevedor": "6000.00", "dataSaldoDevedor": "2023-11-10", "atraso": "N", "competencia": "2023-11-10"},
-    {"contract_id": "k2", "ipoc": "876543210216210020716C5678", "saldoDevedor": "3000.00", "dataSaldoDevedor": "2023-11-10", "atraso": "N", "competencia": "2023-11-10"}
+    {"ipoc": "876543210216210020716C1234", "saldoDevedor": "6000.00", "dataSaldoDevedor": "2023-11-10", "atraso": "N", "competencia": "2023-11-10"},
+    {"ipoc": "876543210216210020716C5678", "saldoDevedor": "3000.00", "dataSaldoDevedor": "2023-11-10", "atraso": "N", "competencia": "2023-11-10"}
   ]
 }

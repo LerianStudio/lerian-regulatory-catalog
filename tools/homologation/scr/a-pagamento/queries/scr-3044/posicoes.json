@@ -1,5 +1,0 @@
-[
-  {"contract_id": "k1", "competencia": "2023-11-10", "event_date": "2023-11-10", "ipoc": "876543210216210020716C1234", "balance": "6000.00", "atraso": "N"},
-  {"contract_id": "k1", "competencia": "2023-12-11", "event_date": "2023-12-11", "ipoc": "876543210216210020716C1234", "balance": "5000.00", "atraso": "N"},
-  {"contract_id": "k2", "competencia": "2023-11-10", "event_date": "2023-11-10", "ipoc": "876543210216210020716C5678", "balance": "3000.00", "atraso": "N"}
-]
