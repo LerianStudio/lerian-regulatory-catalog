@@ -1,0 +1,13 @@
+{
+  "description": "Sintetico. SCR 3042 por linhas, data-base 2027-02, instituicao 11222333000181. h1 (PF) Cli A com a Op k1 em A (viva, modalidade 1501 e provisao 0.00 porque o Validador do BCB recusa a viva de modalidade 1 a 13 sem os campos que o 3040 ainda nao produz, dois codigos de Venc, uma Gar, CartProvMin) e a Op k3 em E dentro do Cli A. h2 (PJ) Cli I com a Op k2 em I, que saiu no mes (Inf 0301, sem ProvConsttd e sem Venc). h3 (PF) Cli E: so TipoAcao, Cd e Tp, sem filhos. h4 (PJ) removido: sai como Cli A com a Op k5 em E, nunca como Cli E. As linhas E trazem a linha inteira. O contrato ainda nao compara: as linhas trazem TipoAcao.",
+  "documents": [
+    "br/bcb/scr-3042"
+  ],
+  "system": {
+    "dataBase": "2027-02"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "11222333000181"
+  }
+}

@@ -1,0 +1,53 @@
+[
+  {
+    "holder_id": "h1",
+    "document": "11144477735",
+    "cnpjRoot": "11144477",
+    "Tp": "1",
+    "Autorzc": "S",
+    "PorteCli": "2",
+    "IniRelactCli": "2025-01-10",
+    "FirstContractDate": "2025-01-10",
+    "FatAnual": "12000.00",
+    "TipoAcao": "A"
+  },
+  {
+    "holder_id": "h2",
+    "document": "11444777000161",
+    "cnpjRoot": "11444777",
+    "Tp": "2",
+    "Autorzc": "S",
+    "PorteCli": "3",
+    "IniRelactCli": "2026-12-15",
+    "FirstContractDate": "2026-12-15",
+    "FatAnual": "2500000.00",
+    "TipoAcao": "I",
+    "TpCtrl": "1",
+    "CongEcon": "GRUPO-A"
+  },
+  {
+    "holder_id": "h3",
+    "document": "52998224725",
+    "cnpjRoot": "52998224",
+    "Tp": "1",
+    "Autorzc": "S",
+    "PorteCli": "1",
+    "IniRelactCli": "2024-06-01",
+    "FirstContractDate": "2024-06-01",
+    "FatAnual": "8000.00",
+    "TipoAcao": "E"
+  },
+  {
+    "holder_id": "h4",
+    "document": "34028316000103",
+    "cnpjRoot": "34028316",
+    "Tp": "2",
+    "Autorzc": "S",
+    "PorteCli": "2",
+    "IniRelactCli": "2025-03-05",
+    "FirstContractDate": "2025-03-05",
+    "FatAnual": "900000.00",
+    "TipoAcao": "E",
+    "TpCtrl": "2"
+  }
+]
