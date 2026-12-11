@@ -2204,8 +2204,10 @@ queries:
   # encerramento, que é do mês) nunca fica antes dela: o último dia útil anterior a um dia do
   # mês é, no mínimo, o último dia útil do mês anterior, e o corte é o instante seguinte a ele,
   # que é a abertura da janela. O que é anterior à janela entra por uma soma só, no banco
-  # (`historicoDasEncerradas`); só a janela é lida operação por operação. O teto de linhas
-  # passa a ser o das operações de UMA conta encerrada dentro da janela, não o da história dela.
+  # (`historicoDasEncerradas`); só a janela é lida operação por operação. A leitura é
+  # restringida pela partição (`encerradasDosTitulares`, `titularNoEscopo`) e o teto de linhas
+  # vale sobre as linhas da partição: reduzir a partição ajuda. O piso que ela não reduz é o das
+  # operações da janela das contas encerradas de UM titular declarado.
   # A cobertura do calendário (2025-01-01 em diante) vale também para a abertura: o mês
   # 2025-01 não tem o último dia útil do mês anterior no calendário e a geração dele é recusada.
   - name: operacoesDasEncerradas

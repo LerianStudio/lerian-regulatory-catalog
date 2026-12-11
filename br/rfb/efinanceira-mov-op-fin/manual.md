@@ -20,7 +20,15 @@ um campo que não vai ao arquivo e o calendário de dias úteis:
   referência lê duas leituras novas para isso.
 - **O desbloqueio com dívida no cheque especial deixa de levar o titular acima do limite de
   créditos** (ver "O saldo da conta"): o limite tira as `OVERDRAFT` companheiras do bloqueio,
-  como os totais.
+  como os totais. As leituras dos bloqueios mudam: `bloqueiosDoSemestre` e
+  `transacoesDeBloqueio` somam no banco uma linha por transação.
+- **Três leituras de tabela novas** para o saldo da conta encerrada: `encerradasLidas`,
+  `operacoesDasEncerradas` (as operações da janela do mês de negócio) e `historicoDasEncerradas`
+  (a história anterior, numa soma só no banco), e a composição `operacoesDoCorte`. Quem copiou
+  o mapeamento da 1.0.x as acrescenta, ou recomeça do mapeamento de referência.
+- **Toda geração de 2025-01 passa a ser recusada**: a abertura da janela é o dia útil anterior
+  ao início dela (2024-12-31), que fica fora da cobertura do calendário (2025-01-01 em
+  diante), com ou sem conta encerrada.
 
 Quem copiou o mapeamento de referência da 1.0.x acrescenta a leitura `deleted_at` em
 `titulares` e o campo `apagadoEm` em `declarado`, e troca as leituras da mesma titularidade
@@ -699,14 +707,17 @@ Se a geração falhar com "matched more than the configured ceiling of 150000 ro
 das pernas ou dos cotitulares, reduza `REGULATORY_SPLIT_PARTITION_SIZE` (ou, se o Reporter tiver
 memória para isso, suba o teto) e gere de novo.
 
-Reduzir a partição **não** resolve o teto de três leituras, que não são cortadas por partição:
-(a) as operações de **uma** conta encerrada no mês dentro da janela do mês de negócio (a conta
-que movimenta mais de 150.000 operações em pouco mais de um mês); (b) as transações de bloqueio
-e desbloqueio do semestre, e (c) as do mês (ver "O crédito do desbloqueio no limite"). Nesses
-casos suba o teto de linhas (`DATASOURCE_DEFAULT_ROW_CEILING`), se o worker tiver memória.
+Reduzir a partição também reduz a leitura das operações das contas encerradas no mês
+(`operacoesDasEncerradas`, restringida por partição): o piso que ela não reduz é o das operações,
+dentro da janela do mês de negócio, das contas encerradas de **um** titular declarado. Não
+são cortadas por partição as leituras de bloqueio: (a) as transações de bloqueio e desbloqueio
+do semestre (`bloqueiosDoSemestre`) e (b) as do mês (`transacoesDeBloqueio`; ver "O crédito do
+desbloqueio no limite"). Nesses casos suba o teto de linhas (`DATASOURCE_DEFAULT_ROW_CEILING`),
+se o worker tiver memória.
 
-Referência medida: a carga de 100 mil declarados passou com 2.500 chaves por partição (40
-partições, 1.667 s no total, pico de 1,48 GiB no worker de 2 GiB). Meça o seu mês antes de fixar o valor.
+Referência medida (2026-12-11): a carga de 100 mil declarados passou com 2.500 chaves por
+partição (Done, 40 partições, 1.558 s no total, pico de 1.663 MiB, ~1,62 GiB, no worker de
+2 GiB, com o orçamento de volume desligado). Meça o seu mês antes de fixar o valor.
 
 ## O que o Reporter confere
 

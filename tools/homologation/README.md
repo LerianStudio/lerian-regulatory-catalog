@@ -639,9 +639,8 @@ dela (não medido; a carga não tem n:m).
 leitura (`DATASOURCE_DEFAULT_ROW_CEILING`, 150 000) vale por partição, e o que o consome são as
 pernas lidas por chave no mês: chaves por partição ≈ 150 000 ÷ (pernas lidas por chave no mês).
 Uma transação em lote, com centenas de pernas, multiplica essa conta. A carga de 100 mil passou
-com 2 500 chaves por partição (40 partições, 1 667 s, pico de 1,48 GiB no worker de 2 GiB; a
-repetição com o mapeamento deste checkout, 1 958 s com o Midaz escrevendo ao lado, pico de
-1,42 GiB, 547 falhos, todos `RPT-0138`). No estresse n:m (5 x 5 pernas, cinco titulares por
+com 2 500 chaves por partição (a última execução, de 2026-12-11: Done, 1 558 s, 40 partições,
+pico de 1 663 MiB, ~1,62 GiB, no worker de 2 GiB com o orçamento de volume desligado). No estresse n:m (5 x 5 pernas, cinco titulares por
 conta conjunta) o mapeamento anterior falhava em `cotitularesDoPar` por volta de 1 080
 transações por partição (falhou com 1 160); o atual, que só liga os cotitulares aos pares do
 mesmo tamanho e do mesmo principal (`chavesDosPares`), gerou 1 632 sem falha, e os mesmos
