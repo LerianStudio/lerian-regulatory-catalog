@@ -5038,9 +5038,13 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
         fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha "
              "do conjunto, e um nome só não os distingue")
 
-CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "columns"}
+CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "withinSource", "columns"}
 CONSOLIDATION_MODES = {"combine", "refuse"}
 CONSOLIDATION_RULES = {"sum", "equal", "first"}
+WITHIN_SOURCE_KEYS = {"prefer"}
+PREFER_KEYS = {"field", "order", "empty"}
+PREFER_ORDERS = ("ascending", "descending")
+PREFER_EMPTY = ("first", "last")
 
 
 COMPARE_KEYS = {"documents", "period", "whenNone"}
@@ -5424,6 +5428,66 @@ def check_consolidation(doc_dir: Path, contract: dict) -> None:
                 continue
             fail(f"{where}.columns não diz nada de {column!r}; todo campo que não é chave diz o que "
                  f"acontece com os seus valores: sum, equal ou first")
+
+        if "withinSource" in block:
+            _check_within_source(where, ds, fields, key, block["withinSource"])
+
+
+def _check_within_source(where: str, ds: dict, fields: dict, key: list, within) -> None:
+    """`withinSource.prefer`: qual linha vale quando UMA fonte repete a chave — a mesma recusa do motor.
+
+    Uma fonte pode guardar de propósito mais de uma linha para a mesma chave (um registro
+    apagado ao lado do que o substituiu). O curador diz qual vale: o campo do conjunto
+    que ordena as linhas, a ordem, e onde vai a linha sem valor nele (um ORDER BY com o
+    NULLS). A primeira vale e as outras se dobram nela pelas regras das colunas; duas
+    linhas que a ordem não distingue o motor recusa na geração. O motor não sabe o que o
+    campo significa.
+    """
+    at = f"{where}.withinSource"
+    block = mapping_at(at, within, "withinSource é um mapeamento de prefer: a linha que vale quando uma fonte repete a chave")
+    if block is None:
+        return
+
+    for name in sorted(set(block) - WITHIN_SOURCE_KEYS):
+        fail(f"{at} declara {name!r}, que o motor não conhece; withinSource aceita {sorted(WITHIN_SOURCE_KEYS)}")
+
+    # Toda fonte de um conjunto fechado ou de níveis escreve cada linha uma vez: nenhuma repete a chave.
+    if isinstance(ds.get("rowSet"), dict) or "hierarchy" in ds:
+        fail(f"{at} está num conjunto em que toda fonte escreve cada linha uma vez (as do catálogo, ou as "
+             f"que os níveis derivam), então nenhuma fonte repete a chave")
+        return
+
+    if "prefer" not in block:
+        fail(f"{at}.prefer não está declarado, e ele diz qual linha vale: o campo que ordena as linhas, a ordem, "
+             f"e onde vai a linha sem valor")
+        return
+
+    prefer = mapping_at(f"{at}.prefer", block["prefer"], "prefer é um mapeamento de field, order e empty")
+    if prefer is None:
+        return
+
+    for name in sorted(set(prefer) - PREFER_KEYS):
+        fail(f"{at}.prefer declara {name!r}, que o motor não conhece; prefer aceita {sorted(PREFER_KEYS)}")
+
+    name = prefer.get("field")
+    if not isinstance(name, str) or not name:
+        fail(f"{at}.prefer.field não nomeia o campo do conjunto que ordena as linhas")
+    elif name not in fields:
+        fail(f"{at}.prefer.field nomeia {name!r}, que o conjunto não declara")
+    elif name in key:
+        fail(f"{at}.prefer.field nomeia {name!r}, que é chave; toda linha que ele ordena tem a mesma chave")
+    else:
+        field = fields[name]
+        if field.get("prefixOf") or field.get("generate") is not None or "change" in field:
+            fail(f"{at}.prefer.field nomeia {name!r}, que o motor escreve depois de unificar as linhas; "
+                 f"a ordem é um campo que a fonte dá")
+
+    for option, choices in (("order", PREFER_ORDERS), ("empty", PREFER_EMPTY)):
+        value = prefer.get(option)
+        if value is None:
+            fail(f"{at}.prefer.{option} não está declarado; diz {' ou '.join(map(repr, choices))}")
+        elif not isinstance(value, str) or value not in choices:
+            fail(f"{at}.prefer.{option} é {value!r}; diz {' ou '.join(map(repr, choices))}")
 
 
 def check_parameters(doc_dir: Path, contract: dict) -> None:

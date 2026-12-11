@@ -357,6 +357,27 @@ Consolidar é ler a **mesma instituição** de mais de uma base. Um documento en
 base individual não soma instituições diferentes; o documento de um conglomerado é outro
 documento, com contrato próprio. O manual de cada documento diz isso ao cliente.
 
+**Uma fonte que repete a chave (`withinSource`).** Uma fonte pode guardar de propósito mais de
+uma linha para a mesma chave: um cadastro apagado ao lado do que o substituiu, lido para
+que o período a que ele ainda pertence possa ser gerado de novo. Sem dizer nada, a chave
+repetida numa fonte é recusada na geração. O curador diz qual linha vale:
+
+```yaml
+consolidation:
+  key: [tpNI, NI]
+  withinSource:
+    prefer: {field: apagadoEm, order: descending, empty: first}   # o vivo, e entre apagados o último
+  columns: {apagadoEm: first, nome: first}
+```
+
+`field` é um campo do conjunto que a fonte dá (nem chave, nem campo que o motor escreve:
+`generate`, `prefixOf` ou a marca de `change`), `order` é `ascending` ou `descending`, e
+`empty` diz onde vai a linha sem valor no campo (`first` ou `last`), como um `ORDER BY`
+com o `NULLS`. A primeira linha vale e as outras se dobram nela pelas regras de `columns`.
+Duas linhas que a ordem não distingue são recusadas na geração, sem dizer a chave nem o
+valor. Não vale num conjunto fechado (`rowSet`) nem num de níveis (`hierarchy`), em que
+toda fonte escreve cada linha uma vez. O validador recusa o que o motor recusa.
+
 ## Regras e severidade
 
 Toda regra declara `severity`. Escolha pensando em quem recebe o resultado:

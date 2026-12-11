@@ -1669,6 +1669,70 @@ MUTATIONS: list[Mutation] = [
             {"naturezaRegistrada": "sum"}),
         "só número se soma",
     ),
+    # ------------------------------------------------- consolidation.withinSource
+    Mutation(
+        "within-source-chave-desconhecida",
+        "uma chave que o motor não lê é regra que o curador acha que existe e não existe",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"].update(
+            {"ordem": "apelido"}),
+        "que o motor não conhece",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-sem-prefer",
+        "sem prefer nada diz qual das linhas da mesma chave vale",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"].pop("prefer"),
+        "não está declarado",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-campo-inexistente",
+        "ordenar por um campo que o conjunto não declara não ordena nada",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].update(
+            {"field": "removidoEm"}),
+        "que o conjunto não declara",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-campo-na-chave",
+        "toda linha que o campo ordena tem a mesma chave: ordenar por ela não distingue nenhuma",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].update(
+            {"field": "numero"}),
+        "que é chave",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-campo-gerado",
+        "o campo que o motor escreve depois de unificar as linhas não existe quando elas se ordenam",
+        lambda b: dataset(b[SPLIT]["contract"], "pessoa")["consolidation"].update(
+            {"withinSource": {"prefer": {"field": "eventId", "order": "ascending", "empty": "last"}}}),
+        "que o motor escreve",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-ordem-desconhecida",
+        "uma ordem que o motor não conhece seria aplicada como outra",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].update(
+            {"order": "recent"}),
+        "diz 'ascending' ou 'descending'",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-vazio-desconhecido",
+        "onde vai a linha sem valor no campo tem de ser dito: first ou last",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].pop(
+            "empty"),
+        "diz 'first' ou 'last'",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-em-conjunto-fechado",
+        "toda fonte de um conjunto fechado escreve cada linha uma vez: nenhuma repete a chave",
+        lambda b: dataset(b[FECHADO]["contract"], "linhas")["consolidation"].update(
+            {"withinSource": {"prefer": {"field": "valor", "order": "ascending", "empty": "last"}}}),
+        "escreve cada linha uma vez",
+        engine=True,
+    ),
     # ---------------------------------------------------------------- filing
     Mutation(
         "filing-chave-desconhecida",
