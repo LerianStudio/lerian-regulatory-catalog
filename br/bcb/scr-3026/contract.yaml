@@ -1,0 +1,163 @@
+# Contrato do SCR Documento 3026 - Dados Individualizados Complementares de Risco de Crédito
+# (os conglomerados econômicos dos clientes com operação grande).
+#
+# QUEM CURA: a Lerian, a partir dos arquivos oficiais fixados em schema/ (README.md de lá tem
+# origem, data e SHA-256). Citação: "I p.N" = SCR3026_InstrucoesDePreenchimento.pdf, página N;
+# "L l.N" = SCR3026_Leiaute.xls, planilha "Doc 3026", linha N.
+#
+# XSD OFICIAL: schema/scr3026.201112.xml (origem em schema/README.md). O motor não confere o
+# arquivo contra ele em tempo de execução.
+#
+# A REGRA DOS R$ 5 MILHÕES É DO CATÁLOGO, NUNCA DO LENDER. O Lender publica quem está em qual
+# conglomerado (scr_connected_counterparty_current) e os vencimentos de cada operação
+# (scr_maturity_current); o binding soma os vencimentos de cada operação, fica com as de
+# R$ 5.000.000,00 ou mais, tira a modalidade 19 (limites) e leva ao arquivo o conglomerado de cada
+# titular delas e todos os participantes desse conglomerado (I p.2 item A.2; L l.3 e l.24).
+# O Lender nunca publica CPF, CNPJ ou nome: o documento do participante chega do CRM do Midaz
+# pelo junte de consultas do binding.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.scr-3026
+  country: BR
+  regulator: BCB
+  document: "3026"
+  family: scr
+  title: SCR Documento 3026 - Dados Individualizados Complementares de Risco de Crédito
+  summary: >-
+    Remessa anual ao SCR com cada conglomerado econômico que tem uma operação de R$ 5 milhões ou mais
+    e todos os participantes dele, a partir do dataset que o Lender publica.
+  version: 1.0.0
+  status: draft
+  output: xml
+  # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
+  appliesTo:
+    institutionTypes: [SCD, SCFI]
+  periodicity: annual
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/scrdoc3040
+    schema: schema/SCR3026_Leiaute.xls     # material de curadoria, não é executado; as instruções (PDF) moram ao lado
+
+parameters:
+  - name: dataBase
+    type: month              # AAAA-MM (L l.10, DtBase)
+    required: true
+    # Só dezembro (XSD tipoMesAno): o 3026 é anual, com entrega até 30 de junho do ano seguinte (I p.2).
+    allowedMonths: ["12"]
+    # Só mês encerrado: o dataset do Lender descreve só parte de um mês aberto.
+    closed: true
+    description: Data-base da remessa, no formato AAAA-MM; sempre dezembro.
+
+# A entrega: uma por data-base. O 3026 não numera nem classifica a remessa.
+filing:
+  period: [dataBase]
+
+datasets:
+  # ─── Cabeçalho: Doc3026 (L l.9-10) ───────────────────────────────────────────────────────
+  - name: Doc3026
+    description: Cabeçalho do documento. DtBase vem do parâmetro; ver template.tpl.
+    grain: singleton
+    fields:
+      - name: cnpj
+        type: string
+        length: 14
+        required: true
+        normalize: alphanumeric
+        # O CNPJ da declarante é dado, lido da organização do Midaz, e conferido contra o
+        # cadastro da instituição da entrega (RPT-0196).
+        identifiesInstitution: true
+        description: CNPJ da instituição declarante, as quatorze posições.
+      - name: cnpj8
+        type: string
+        length: 8
+        required: true
+        prefixOf: cnpj           # L l.10: o atributo CNPJ leva as 8 posições da raiz
+        pattern: '^[A-Za-z0-9]{8}$'
+        description: Raiz do CNPJ (atributo CNPJ do Doc3026).
+
+  # ─── CongEcon: um por conglomerado (L l.14-15) ───────────────────────────────────────────
+  - name: CongEcon
+    description: Um conglomerado econômico que tem ao menos um participante com operação de R$ 5 milhões ou mais.
+    grain: [code]
+    # Sem conglomerado qualificado a geração é recusada: o XSD exige ao menos um CongEcon e o formato
+    # não tem declaração negativa (ver knownGaps, ano-sem-conglomerado).
+    nonEmpty: true
+    # O validador do catálogo exige o bloco em todo conjunto de várias linhas; com uma só fonte o Reporter não o aplica.
+    consolidation:
+      key: [code]
+      whenKeyRepeats: combine
+      columns: {}
+    fields:
+      - name: code
+        type: string
+        required: true
+        # tipoCodCongEcon (schema/scr3026.201112.xml): 1 a 40, sem quebra de linha nem barra vertical. O leiaute
+        # (L l.15) pede ainda sem acentuação: ASCII visível, e o código que o Lender aceita está dentro.
+        pattern: '^[ -{}~]{1,40}$'
+        description: Código interno da instituição para o conjunto de contrapartes conectadas (Res. 4.557 art. 22); o mesmo do Cli.CongEcon do 3040.
+
+  # ─── Part: um por participante do conglomerado (L l.19-21) ───────────────────────────────
+  - name: Part
+    description: Um participante do conglomerado, um titular do CRM vinculado ao código.
+    childOf: {dataset: CongEcon}
+    # O grão é o holder, não a raiz do CNPJ: ver knownGaps (part-por-holder).
+    grain: [code, holder_id]
+    fields:
+      - name: code
+        type: string
+        required: true
+        description: Conglomerado a que o participante pertence. Amarra o Part ao CongEcon; não vai ao arquivo.
+      - name: holder_id
+        type: string
+        required: true
+        description: Titular no CRM do Midaz. Não vai ao arquivo.
+      - name: document
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([A-Z0-9]{11}|[A-Z0-9]{14})$'
+        description: CPF (11) ou CNPJ (14) lido do CRM. Origem de Part.Cd; não vai ao arquivo como está.
+      - name: cnpjRoot
+        type: string
+        length: 8
+        required: true
+        prefixOf: document
+        description: Raiz do CNPJ do participante PJ (L l.20, Cd). Só PJ a usa; ver template.tpl.
+      - name: Tp
+        type: string
+        required: true
+        domain: ["1", "2"]       # Anexo 11 do 3040 (L l.21); o 3 ao 6 não são produzidos
+        description: Tipo do participante, 1 pessoa física com CPF ou 2 pessoa jurídica com CNPJ.
+
+# Nada de regra: cada invariante do documento vive no campo (domínio, padrão, formato) ou no
+# dataset do Lender, que a impõe uma vez, onde nasce. O motor confere o grão de cada conjunto.
+
+knownGaps:
+  - id: part-por-holder
+    description: >-
+      O Part é agrupado por holder, não pela raiz do CNPJ: dois holders da mesma PJ (matriz e filial) vinculados ao mesmo código saem
+      como dois Part com o mesmo Cd. O Reporter ainda não agrupa pela raiz antes do arquivo. O cliente vincula todo titular com operação (o conglomerado só qualifica pelo titular da operação), então o `Cd` repetido é aceito até o Reporter agrupar.
+  - id: participante-sem-operacao
+    description: >-
+      Participante é todo titular vinculado ao código na data-base, tenha ou não operação na instituição. Se "todos os demais clientes
+      participantes" (I p.2 item A.2) inclui o vinculado sem operação espera o regulatório do cliente (pergunta 33 e); se não incluir, a
+      consulta `participantes` do binding ganha a condição.
+  - id: medida-dos-5-milhoes
+    description: >-
+      A medida é a soma dos vencimentos (Venc, todos os códigos) da operação na data-base, o que o 3040 reporta como responsabilidade da
+      operação; uma operação que saiu no mês não tem Venc e não qualifica. Se o regulatório lê o valor contratado, a soma vira a coluna
+      `contracted_amount` (pergunta 33 d). A modalidade 19 (limites) fica fora (L l.24, nota 1: cita a 1901; a 3040 atual tem 1901-1910 e 1999); o Lender não a produz hoje.
+  - id: valor-exato-do-piso
+    description: >-
+      O leiaute diz operação "igual ou maior" a R$ 5 milhões (L l.3) e as Instruções dizem "acima de" (I p.2 item A.2). O binding segue o leiaute
+      (maior ou igual): os dois arquivos só divergem na operação de exatamente R$ 5.000.000,00. Responde: a Lerian, com o BACEN.
+  - id: ano-sem-conglomerado
+    description: >-
+      Ano sem conglomerado qualificado: o XSD exige ao menos um CongEcon e o formato não tem declaração negativa, então a geração é
+      recusada (nonEmpty) e a instituição trata a ausência de remessa com o regulatório. Responde: a Lerian, com o BACEN (pergunta 33 e).
+  - id: participante-sem-tipo
+    description: >-
+      Participante que não é pessoa física nem jurídica com documento (Tp 3 a 6 do Anexo 11 do 3040, ex.: pessoa no exterior) não é produzido:
+      o binding recusa a geração em vez de omitir o participante.

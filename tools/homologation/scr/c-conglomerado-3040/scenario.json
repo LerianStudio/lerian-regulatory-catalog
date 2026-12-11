@@ -1,0 +1,20 @@
+{
+  "description": "Sintetico. SCR 3040 pelo binding de referencia com o vinculo de conglomerado que o Lender publica (scr_connected_counterparty_current, D07.30), data-base 2026-11. h1 (PJ, CNPJ 11444777000161) e h2 (PJ, CNPJ 34028316000103) no GRUPO-A: os dois Cli saem com CongEcon=GRUPO-A. h3 (PF) vinculado ao GRUPO-B sem operacao na data-base: o vinculo sozinho nao cria Cli, TotalCli=3. h4 (PF, CPF 11144477735) sem vinculo: o junte e de esquerda e o Cli sai sem o atributo CongEcon. Uma operacao prefixada por cliente, sem vencimento, garantia nem Inf.",
+  "documents": [
+    "br/bcb/scr-3040"
+  ],
+  "bindings": {
+    "br/bcb/scr-3040": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2026-11",
+    "remessa": "1"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "11222333000181"
+  }
+}

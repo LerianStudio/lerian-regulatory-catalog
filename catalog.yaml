@@ -78,6 +78,24 @@ documents:
       situação no CRS e no FATCA, tipos de entidade e residências fiscais. Primeiro
       evento da e-Financeira; reenviado como retificação quando o cadastro muda.
 
+  - id: br.rfb.dere-d2211
+    path: br/rfb/dere-d2211
+    country: BR
+    regulator: RFB
+    document: evtOperFinanc
+    family: dere
+    title: DeRE D-2211 — Operações de Crédito
+    version: 1.0.0
+    status: draft
+    periodicity: weekly
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Identificação dos adquirentes e base de cálculo do crédito de IBS e CBS de cada
+      recebimento de juros e encargos de operações de crédito cujo tomador é contribuinte
+      do regime regular. Um evento por adquirente e código de base, por subperíodo de sete
+      dias; só o original.
+
   - id: br.rfb.efinanceira-abertura
     path: br/rfb/efinanceira-abertura
     country: BR
@@ -150,6 +168,22 @@ documents:
       de todo evento de movimento ou de repasse enviado depois dela, pelo recibo de
       entrega da abertura. A Receita confere que a abertura existe e está ativa.
 
+  - id: br.bcb.scr-3026
+    path: br/bcb/scr-3026
+    country: BR
+    regulator: BCB
+    document: "3026"
+    family: scr
+    title: SCR Documento 3026 - Dados Individualizados Complementares de Risco de Crédito
+    version: 1.0.0
+    status: draft
+    periodicity: annual
+    appliesTo:
+      institutionTypes: [SCD, SCFI]
+    summary: >-
+      Remessa anual ao SCR com cada conglomerado econômico que tem uma operação de R$ 5 milhões ou mais
+      e todos os participantes dele, a partir do dataset que o Lender publica.
+
   - id: br.bcb.scr-3040
     path: br/bcb/scr-3040
     country: BR
@@ -157,7 +191,7 @@ documents:
     document: "3040"
     family: scr
     title: SCR Documento 3040 - Dados Individualizados de Risco de Crédito
-    version: 1.2.0
+    version: 1.6.0
     status: draft
     periodicity: monthly
     appliesTo:

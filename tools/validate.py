@@ -779,6 +779,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
         resolved = entry.get("fields", {})
         derived = derived_fields(contract)
         generated = generated_fields(contract)
+        marks = mark_fields(contract)
         for field in sorted(fields):
             spec = resolved.get(field)
             if (dataset, field) in generated:
@@ -788,6 +789,14 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                     fail(
                         f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"motor gera (generate); tire o campo do binding"
+                    )
+                continue
+            if (dataset, field) in marks:
+                # A marca é escrita pelo motor da comparação com a entrega aceita.
+                if isinstance(resolved, dict) and field in resolved:
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
+                        f"motor escreve da comparação com a entrega aceita (change); tire o campo do binding"
                     )
                 continue
             if (dataset, field) in derived:
@@ -1164,7 +1173,7 @@ def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict,
 
     fields = {f["name"]: f for f in fields_of(declared)}
     derived = {f: s for (d, f), s in derived_fields(contract).items() if d == dataset}
-    generated = {f for (d, f) in generated_fields(contract) if d == dataset}
+    generated = {f for (d, f) in generated_fields(contract) | mark_fields(contract) if d == dataset}
 
     # `raw` é o nó das mesmas `rows`, lido do mesmo arquivo que `rows`, então o
     # comprimento bate sempre; o caso contrário é inalcançável hoje (só se _raw_rows
@@ -1219,8 +1228,8 @@ def _check_manual_row(where: str, dataset: str, row, node, fields: dict, derived
             fail(f"{where} nomeia '{key}', que não é campo de '{dataset}'. Ele declara "
                  f"{', '.join(sorted(fields))}")
         elif key in derived or key in generated:
-            fail(f"{where} escreve '{key}', que o motor preenche (derivado pelo contrato ou gerado "
-                 f"na geração), então uma linha não o escreve")
+            fail(f"{where} escreve '{key}', que o motor preenche (derivado pelo contrato, gerado "
+                 f"na geração ou marcado pela comparação), então uma linha não o escreve")
 
     for name, declared in fields.items():
         if name in derived or name in generated:
@@ -2788,12 +2797,10 @@ def check_nature_copies() -> None:
 FIELD_TYPES = {"string", "integer", "decimal", "boolean", "date", "month"}
 NORMALIZATIONS = {"digits", "alphanumeric"}
 CHECK_DIGITS = {"cnpj"}
-GENERATORS = {"timeOrderedId"}
-# Dígitos do maior número que o gerador emite (59 bits); o motor recusa um
-# length menor.
-GENERATED_MIN_LENGTH = 18
-# O preenchimento é escrito a cada geração; nenhum arquivo precisa de mais.
-GENERATED_MAX_LENGTH = 64
+# Cada gerador e as posições que o campo declara. O número ordenado (59 bits) tem 18 dígitos no
+# maior valor, e o preenchimento é escrito a cada geração, então nenhum arquivo precisa de mais de 64.
+# O instante e a sequência têm as 19 posições que o gerador escreve.
+GENERATORS = {"timeOrderedId": (18, 64), "instantSequence": (19, 19)}
 # O identificador da instituição que o motor confere contra a declarante.
 MAX_SCALE = 34
 MONTHS_OF_YEAR = {f"{m:02d}" for m in range(1, 13)}
@@ -2836,13 +2843,24 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
     normalização desconhecida escreveria o campo SEM normalizar num arquivo dado
     como concluído.
     """
+    filing = contract.get("filing")
+    split_set = filing.get("splitBy") if isinstance(filing, dict) else None
     for ds in datasets_of(contract):
         name = ds.get("name", "<sem nome>")
         for field in fields_of(ds):
             _check_field_shape(doc_dir, name, field)
         _check_derivations(doc_dir, name, ds)
-        _check_generated_set(doc_dir, name, ds)
+        _check_generated_set(doc_dir, name, ds, split_set)
         _check_not_after(doc_dir, name, ds)
+
+    # O instante gerado é lido no fuso do documento; sem ele o motor recusa o contrato.
+    metadata = contract.get("metadata")
+    if not (isinstance(metadata, dict) and metadata.get("timezone")):
+        for ds in datasets_of(contract):
+            for f in fields_of(ds):
+                if f.get("generate") == "instantSequence":
+                    fail(f"{doc_dir.relative_to(ROOT)}: {ds.get('name')}.{f.get('name')}.generate é instantSequence, "
+                         f"que se lê no fuso do documento; declare metadata.timezone")
 
     # Uma entrega é declarada por uma instituição: dois campos marcados poderiam
     # ser conferidos e ainda assim nomear duas.
@@ -2880,16 +2898,19 @@ def _check_derivations(doc_dir: Path, dataset: str, ds: dict) -> None:
             fail(f"{where} nomeia '{source}', do tipo {by_name[source].get('type')!r}; só texto é cortado em posições")
 
 
-def _check_generated_set(doc_dir: Path, dataset: str, ds: dict) -> None:
-    """Um campo gerado mora num conjunto de UMA linha: o motor gera um valor por entrega."""
+def _check_generated_set(doc_dir: Path, dataset: str, ds: dict, split_set: object = None) -> None:
+    """Um campo gerado mora num conjunto de UMA linha, ou no conjunto cuja linha é entregue à parte
+    (`splitBy`): o motor gera um valor por entrega."""
     if ds.get("grain") == "singleton" and ds.get("childOf") is None:
+        return
+    if split_set is not None and ds.get("name") == split_set:
         return
     for field in fields_of(ds):
         if isinstance(field, dict) and field.get("generate") is not None:
             fail(
                 f"{doc_dir.relative_to(ROOT)}: {dataset}.{field.get('name')}.generate está num conjunto "
-                f"que não é singleton; o motor gera um valor por entrega, então o campo gerado mora "
-                f"num conjunto de uma linha"
+                f"que não é singleton nem o conjunto de `splitBy`; o motor gera um valor por entrega, então o "
+                f"campo gerado mora num conjunto de uma linha ou no que se entrega linha a linha"
             )
 
 
@@ -2902,13 +2923,13 @@ def _check_generate(where: str, field: dict, ftype, length) -> None:
     if not isinstance(generate, str) or generate not in GENERATORS:
         fail(f"{at} é {generate!r}; o motor gera {sorted(GENERATORS)}")
         return
+    low, high = GENERATORS[generate]
     if ftype != "string":
         fail(f"{at} está num campo do tipo {ftype!r}; o número gerado é escrito como texto, com zeros à esquerda")
         return
     if (not isinstance(length, int) or isinstance(length, bool)
-            or not GENERATED_MIN_LENGTH <= length <= GENERATED_MAX_LENGTH):
-        fail(f"{at} exige length de {GENERATED_MIN_LENGTH} (os dígitos do maior número gerado) a "
-             f"{GENERATED_MAX_LENGTH}; o campo declara {length!r}")
+            or not low <= length <= high):
+        fail(f"{at} exige length de {low} a {high}; o campo declara {length!r}")
         return
     for conflict in ("prefixOf", "identifiesInstitution", "expects", "normalize", "checkDigit", "domain", "pattern"):
         if field.get(conflict) is not None:
@@ -3773,6 +3794,293 @@ CONSOLIDATION_MODES = {"combine", "refuse"}
 CONSOLIDATION_RULES = {"sum", "equal", "first"}
 
 
+COMPARE_KEYS = {"documents", "period", "whenNone"}
+COMPARE_PERIODS = ("same", "any")
+COMPARE_WHEN_NONE = ("refuse", "empty")
+CHANGE_KEYS = {"added", "changed", "removed", "removedWhen"}
+REMOVED_WHEN_KEYS = {"field", "equals"}
+
+
+def mark_fields(contract: dict) -> set[tuple[str, str]]:
+    """Os campos de MARCA de cada conjunto: (conjunto, campo).
+
+    Um campo com `change` não vem de origem nenhuma: o motor escreve o valor da
+    comparação com a entrega aceita. Nenhum binding o mapeia e nenhuma linha à mão o escreve.
+    """
+    return {
+        (ds["name"], f["name"])
+        for ds in datasets_of(contract)
+        for f in fields_of(ds)
+        if "change" in f
+    }
+
+
+def _mark_of(ds: dict) -> dict | None:
+    return next((f for f in fields_of(ds) if "change" in f), None)
+
+
+def _change_of(mark: dict) -> dict:
+    return mark["change"] if isinstance(mark.get("change"), dict) else {}
+
+
+def _removal_mode(mark: dict) -> str:
+    """Como o conjunto exclui: `absence`, `explicit` (removedWhen) ou `never` (sem removed)."""
+    change = _change_of(mark)
+    if not change.get("removed"):
+        return "never"
+    return "explicit" if change.get("removedWhen") is not None else "absence"
+
+
+def _check_change_shape(where: str, mark: dict) -> None:
+    """A forma de `change` e do campo que o carrega: o readChange do motor, na mesma ordem."""
+    at = f"{where}.change"
+    change = mapping_at(at, mark.get("change"), "change é um mapeamento de added, changed, removed e removedWhen")
+    if change is None:
+        return
+
+    for key in sorted(set(change) - CHANGE_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; change aceita {sorted(CHANGE_KEYS)}")
+
+    values = [required_text(f"{at}.{key}", change.get(key), why) for key, why in (
+        ("added", "added é o texto da marca de uma linha que a entrega aceita não tem"),
+        ("changed", "changed é o texto da marca de uma linha que difere da entrega aceita"))]
+    if "removed" in change:
+        values.append(required_text(f"{at}.removed", change.get("removed"),
+                                    "removed é o texto da marca de uma linha excluída"))
+
+    if "removedWhen" in change:
+        _check_removed_when(f"{at}.removedWhen", change)
+
+    ftype = mark.get("type")
+    if ftype != "string":
+        fail(f"{at} está num campo do tipo {ftype!r}; a marca é escrita como texto")
+    elif mark.get("required") is True:
+        fail(f"{at} está num campo required; uma linha que a comparação deixa sem marca não tem o que escrever")
+    elif mark.get("prefixOf") is not None or mark.get("generate") is not None:
+        fail(f"{at} está num campo que o contrato deriva (prefixOf) ou que o motor gera (generate); "
+             "uma posição, uma resposta")
+    else:
+        domain = mark.get("domain")
+        listed = {str(v) for v in domain} if isinstance(domain, list) else set()
+        for value in values:
+            if value is not None and value not in listed:
+                fail(f"{at} escreve {value!r}, que o `domain` do campo não lista")
+
+
+def _check_removed_when(at: str, change: dict) -> None:
+    block = mapping_at(at, change.get("removedWhen"), "removedWhen é um mapeamento de field e equals")
+    if block is None:
+        return
+    if not change.get("removed"):
+        fail(f"{at} está declarado sem `removed`; a condição de excluir precisa da marca com que exclui")
+        return
+    for key in sorted(set(block) - REMOVED_WHEN_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; removedWhen aceita {sorted(REMOVED_WHEN_KEYS)}")
+    required_text(f"{at}.field", block.get("field"), "field nomeia o campo do conjunto que diz que a linha foi excluída")
+    required_text(f"{at}.equals", block.get("equals"), "equals é o texto com que esse campo é escrito numa linha excluída")
+
+
+def _read_compare(rel: str, contract: dict) -> dict | None:
+    """O bloco `compare`: as três chaves são obrigatórias, porque `whenNone` ausente decidiria em silêncio."""
+    if "compare" not in contract:
+        return None
+
+    at = f"{rel}: compare"
+    block = mapping_at(at, contract["compare"], "compare é um mapeamento de documents, period e whenNone")
+    if block is None:
+        return None
+
+    for key in sorted(set(block) - COMPARE_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; compare aceita {sorted(COMPARE_KEYS)}")
+
+    documents = block.get("documents")
+    if not isinstance(documents, list) or not documents:
+        fail(f"{at}.documents é {documents!r}; é a lista, não vazia, dos documentos cujas entregas podem ser a base")
+    else:
+        for index, document in enumerate(documents):
+            if not isinstance(document, str) or not document:
+                fail(f"{at}.documents lista {document!r}; cada item é o id de um documento")
+            elif document in documents[:index]:
+                fail(f"{at}.documents nomeia {document!r} duas vezes")
+
+    for key, options in (("period", COMPARE_PERIODS), ("whenNone", COMPARE_WHEN_NONE)):
+        if block.get(key) not in options:
+            fail(f"{at}.{key} é {block.get(key)!r}; é um de {list(options)}")
+
+    return block
+
+
+def _is_carried(by_name: dict, ds: dict) -> bool:
+    """Sem marca e pendurado, em qualquer fundura, de um conjunto marcado: as linhas viajam com a marcada."""
+    if _mark_of(ds) is not None:
+        return False
+    seen = {ds["name"]}
+    parent = child_parent(ds)
+    while parent in by_name and parent not in seen:
+        seen.add(parent)
+        if _mark_of(by_name[parent]) is not None:
+            return True
+        parent = child_parent(by_name[parent])
+    return False
+
+
+def _has_grain(ds: dict) -> bool:
+    return isinstance(ds.get("grain"), list) and bool(ds["grain"]) and "rowSet" not in ds
+
+
+def check_compare(doc_dir: Path, contract: dict) -> None:
+    """`compare`, `newestBy` e `change`: as regras de carga do motor (resolveCompare), na mesma ordem.
+
+    Um contrato que passa aqui e o motor recusa na primeira geração é o defeito que este
+    validador existe para impedir; por isso cada recusa daqui é uma recusa de
+    pkg/reporter/contract/compare-load.go.
+    """
+    rel = doc_dir.relative_to(ROOT)
+    datasets = datasets_of(contract)
+    by_name = {d["name"]: d for d in datasets}
+
+    for ds in datasets:
+        for f in fields_of(ds):
+            if "change" in f:
+                _check_change_shape(f"{rel}: {ds['name']}.{f['name']}", f)
+
+    compare = _read_compare(rel, contract)
+    marked = [(ds, mark) for ds in datasets if (mark := _mark_of(ds)) is not None]
+
+    if marked and compare is None:
+        ds, mark = marked[0]
+        fail(f"{rel}: {ds['name']}.{mark['name']}.change está declarado e o contrato não tem bloco `compare` "
+             "para dar base a ele")
+    elif compare is not None and not marked:
+        fail(f"{rel}: compare está declarado e nenhum conjunto tem um campo com `change` para levar a marca")
+
+    if compare is not None:
+        _check_compare_filing(rel, contract, compare)
+
+    for ds, mark in marked:
+        _check_mark_placement(rel, ds, mark)
+    for ds, mark in marked:
+        _check_marked_hierarchy(rel, by_name, ds, mark)
+    for ds in datasets:
+        if _is_carried(by_name, ds) and not _has_grain(ds):
+            fail(f"{rel}: {ds['name']} pende de um conjunto marcado e não declara chaves de grain; "
+                 "as linhas dele casam pelo grain")
+    for ds in datasets:
+        _check_newest_by(rel, by_name, ds)
+    _check_contains_on_compared(rel, contract, by_name)
+
+
+def _check_compare_filing(rel: str, contract: dict, compare: dict) -> None:
+    filing = contract.get("filing")
+    if not isinstance(filing, dict) or filing.get("splitBy") is not None:
+        fail(f"{rel}: compare precisa de um bloco `filing` que não seja dividido (splitBy): "
+             "a base é uma entrega de uma entrega")
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    documents = compare.get("documents")
+    if compare.get("period") == "any" and isinstance(documents, list):
+        for document in documents:
+            if document != metadata.get("id"):
+                fail(f"{rel}: compare.documents lista {document!r} com `period: any`; entre períodos só o "
+                     f"próprio documento do contrato ({metadata.get('id')!r}) é coberto")
+
+
+def _check_mark_placement(rel: str, ds: dict, mark: dict) -> None:
+    at = f"{rel}: {ds['name']}.{mark['name']}.change"
+    marks = [f for f in fields_of(ds) if "change" in f]
+    grain = ds.get("grain")
+    if grain == "singleton" or "rowSet" in ds or not _has_grain(ds):
+        fail(f"{at} está num conjunto de uma linha, fechado (rowSet) ou sem chaves de grain; as linhas casam pelo grain")
+    elif mark["name"] in grain:
+        fail(f"{at} está num campo do grain; o motor escreve a marca, então ela não identifica a linha")
+    elif len(marks) > 1:
+        fail(f"{rel}: {ds['name']} tem dois campos com `change`; um conjunto tem uma marca")
+    elif any(f.get("prefixOf") == mark["name"] for f in fields_of(ds)):
+        fail(f"{at} é a origem de um campo derivado (prefixOf), que leria a marca escrita depois da linha")
+
+    when = _change_of(mark).get("removedWhen")
+    if isinstance(when, dict) and isinstance(when.get("field"), str):
+        named = next((f for f in fields_of(ds) if f["name"] == when["field"]), None)
+        if named is None or named is mark or any(
+                named.get(key) is not None for key in ("prefixOf", "generate", "change")):
+            fail(f"{at}.removedWhen.field é {when['field']!r}; é outro campo de '{ds['name']}' que uma origem preenche")
+
+
+def _check_marked_hierarchy(rel: str, by_name: dict, ds: dict, mark: dict) -> None:
+    parent = by_name.get(child_parent(ds) or "")
+    if parent is None:
+        return
+    parent_mark = _mark_of(parent)
+    if parent_mark is None and parent.get("grain") != "singleton":
+        fail(f"{rel}: {ds['name']} é marcado e pende de {parent['name']!r}, que não é de uma linha nem marcado; "
+             "as linhas que ele exclui não teriam pai no arquivo")
+    elif parent_mark is not None and _removal_mode(mark) == "absence" and _removal_mode(parent_mark) != "absence":
+        fail(f"{rel}: {ds['name']} exclui uma linha pela ausência sob {parent['name']!r}, que não exclui assim; "
+             "a linha de um pai que fica não tem base de onde sair")
+
+
+def _check_newest_by(rel: str, by_name: dict, ds: dict) -> None:
+    if "newestBy" not in ds:
+        return
+    at = f"{rel}: {ds['name']}.newestBy"
+    newest = optional_at(f"{rel}: {ds['name']}", ds, "newestBy")
+    if not isinstance(newest, str) or not newest:
+        if newest is not None:
+            fail(f"{at} é {newest!r}; é o nome do campo date ou month que ordena as linhas do conjunto")
+        return
+    field = next((f for f in fields_of(ds) if f["name"] == newest), None)
+    if _mark_of(ds) is None and not _is_carried(by_name, ds):
+        fail(f"{at} está num conjunto que a comparação nem marca nem carrega")
+    elif field is None:
+        fail(f"{at} nomeia {newest!r}, que o conjunto não declara")
+    elif any(field.get(key) is not None for key in ("prefixOf", "generate", "change")) or newest in (
+            ds.get("grain") if isinstance(ds.get("grain"), list) else []):
+        fail(f"{at} nomeia {newest!r}, que o motor preenche ou o grain guarda; a ordem é um campo que a origem dá")
+    elif field.get("type") not in ("date", "month"):
+        fail(f"{at} nomeia {newest!r}, do tipo {field.get('type')!r}; a ordem é uma data ou um mês")
+
+
+def _check_contains_on_compared(rel: str, contract: dict, by_name: dict) -> None:
+    """Uma regra `contains` sobre conjunto comparado recusaria o arquivo em que nada mudou."""
+    for rule in rules_of(contract):
+        if not isinstance(rule, dict) or not isinstance(rule.get("appliesTo"), str):
+            continue
+        check = rule.get("check")
+        target = by_name.get(rule["appliesTo"])
+        if isinstance(check, dict) and "contains" in check and target is not None and (
+                _mark_of(target) is not None or _is_carried(by_name, target)):
+            fail(f"{rel}: a regra {rule.get('id')!r} tem uma checagem `contains` sobre {target['name']!r}, que a "
+                 "comparação preenche com o que mudou; um arquivo em que nada mudou seria recusado")
+
+
+def check_compare_scope(contracts: dict[str, dict]) -> None:
+    """Os documentos de `compare.documents` existem e declaram o mesmo período de entrega.
+
+    O `same` do motor casa pelo `filingPeriod` gravado ("nome=valor"): com outro nome o
+    documento não acha a base, e com `whenNone: empty` o arquivo sairia inteiro sem aviso.
+    """
+    for doc_id, contract in contracts.items():
+        compare = contract.get("compare")
+        documents = compare.get("documents") if isinstance(compare, dict) else None
+        if not isinstance(documents, list):
+            continue
+        own = _filing_period(contract)
+        for other in documents:
+            if not isinstance(other, str) or other == doc_id:
+                continue
+            if other not in contracts:
+                fail(f"{doc_id}: compare.documents lista {other!r}, que não é documento do catálogo")
+            elif (theirs := _filing_period(contracts[other])) != own:
+                fail(f"{doc_id}: compare.documents lista {other!r}, que declara o período {sorted(theirs)} e "
+                     f"este documento declara {sorted(own)}; os documentos do alcance declaram os mesmos "
+                     "parâmetros de período, com os mesmos nomes, ou o `same` não acha a entrega base")
+
+
+def _filing_period(contract: dict) -> set[str]:
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    params = {p["name"]: p for p in parameters_of(contract) if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    return set(_period_parameters(filing, params)[1])
+
+
 def check_consolidation(doc_dir: Path, contract: dict) -> None:
     """A consolidação de um conjunto é decidida e executável como escrita — a mesma regra que o motor confere.
 
@@ -3956,6 +4264,14 @@ def check_parameters(doc_dir: Path, contract: dict) -> None:
             fail(f"{where} tem closed {closed!r}; é true ou false")
         elif closed and ptype not in ("month", "date"):
             fail(f"{where} declara closed e não é do tipo month nem date, então não nomeia período que feche")
+
+        # O limite conta meses para trás a partir do último mês fechado (RPT-0140).
+        back = optional_at(where, param, "maxMonthsBack")
+        if back is not None:
+            if ptype != "month" or closed is not True:
+                fail(f"{where} declara maxMonthsBack e não é um month closed, então não há último mês fechado de onde contar")
+            elif isinstance(back, bool) or not isinstance(back, int) or back < 1:
+                fail(f"{where} tem maxMonthsBack {back!r}; é um inteiro positivo, o número de meses antes do último mês fechado")
 
         # `periods` é a chave sob a qual o motor publica ao template os limites dos
         # períodos (system.periods.<nome>.start/end); um parâmetro com esse nome
@@ -4691,6 +5007,7 @@ def main() -> int:
         check_parameters(doc_dir, contract)
         check_filing(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
+        check_compare(doc_dir, contract)
         check_consolidation(doc_dir, contract)
         check_structure(doc_dir, contract)
         check_template_parses(doc_dir)
@@ -4705,6 +5022,7 @@ def main() -> int:
         fail(problem)
 
     check_nature_copies()
+    check_compare_scope(contracts)
     check_index(catalog, contracts)
     check_released_versions(contracts, dirs)
 

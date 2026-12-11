@@ -1,0 +1,147 @@
+# Binding do DeRE D-2211 (evtOperFinanc) — QUEM PREENCHE É O CLIENTE.
+# Exemplo contra o Lender (a visão do dataset de reporte dos recebimentos), a organização do Midaz e o
+# CRM do Midaz. A linha da visão está definida em manual.md ("A linha do dataset").
+#
+# O QUE É DESTE EXEMPLO e não do documento: o nome das fontes (lender, midaz_onboarding, plugin_crm), o
+# schema da visão e os valores que as colunas carregam. A consulta lê a visão pelo nome sem schema, que o
+# Reporter resolve no único schema da fonte que a tem. Quando a fonte expõe a visão em mais de um schema,
+# o cliente escreve a chave com o schema (`schema__visão`).
+#
+# O ESCOPO DA FONTE `lender` É ESCRITO À MÃO. A proposta automática de instituições só cobre a tabela de
+# organização do Midaz e tabela com coluna `organization_id`, e a visão tem `midaz_organization_id`. No
+# escopo da instituição, a fonte `lender` lista a visão (dere_d2211_receipt_current), pelo mesmo nome sem
+# schema das consultas, com a condição `midaz_organization_id = <organização da instituição>`. Sem isso o
+# Reporter recusa a leitura de tabela que o escopo não cobre.
+#
+# SEM DADO PESSOAL NO LENDER. O Lender publica o adquirente por holder_id (borrower_holder_id) e
+# midaz_organization_id. O CPF ou CNPJ chega pelo junte da consulta `holders` (o CRM), que o Reporter
+# executa em memória depois da leitura. O CRM tem uma coleção por organização, e a leitura traz a
+# organização de cada linha em `organization_id`.
+#
+# O QUE O BINDING NÃO FAZ: o ambiente de destino (tpAmb) e a versão do aplicativo ficam com o cliente. O
+# período (perApur) e o subperíodo (subPer) são os parâmetros da geração: o bloco entra como parâmetro
+# literal, cinco gerações por mês. As colunas da visão que o arquivo não leva (gross, selic_from, selic_to,
+# selic_amount, loan_account_id) são os controles extracontábeis do cálculo (MOD II 2.1.3) e ficam no Lender.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.rfb.dere-d2211
+contractVersion: 1.0.0
+
+queries:
+  - name: declarante
+    description: A organização do Midaz, que é a instituição declarante, o CNPJ dela é o do arquivo.
+    dataSource: midaz_onboarding
+    table: organization
+    filters:
+      - field: deleted_at
+        operator: isNull
+
+  - name: holders
+    description: Os titulares do CRM do Midaz. Alimenta o documento e o tipo de inscrição do adquirente.
+    dataSource: plugin_crm
+    table: holders
+    # O tipo no CRM é NATURAL_PERSON ou LEGAL_PERSON; a chave pede 2 (CPF) ou 1 (CNPJ). Outro tipo
+    # (pessoa no exterior, sem CPF) recusa a geração: este documento não produz adquirente do exterior.
+    compute:
+      - as: tp_insc_adq
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: "2"}
+            LEGAL_PERSON: {constant: "1"}
+          otherwise: refuse
+    select: [_id, organization_id, document, tp_insc_adq]
+    # Só os titulares dos recebimentos do subperíodo: a coleção inteira passa do teto de linhas lidas (o
+    # junte de `adquirentes` acontece depois, em memória, e não ordena esta leitura).
+    filters:
+      - field: _id
+        operator: in
+        values: [{query: adquirentes, column: borrower_holder_id}]
+
+  - name: adquirentes
+    description: Um adquirente e código de base por linha, com recebimento no período e subperíodo, e o documento lido do CRM.
+    dataSource: lender
+    table: dere_d2211_receipt_current
+    sourceVersion: {column: version, digest: dataset_digest}
+    filters:
+      # A versão corrente da competência: o dataset do Lender é por perApur, e o subperíodo é a coluna sub_per.
+      - field: competencia
+        operator: eq
+        values: [{parameter: perApur}]
+      - field: sub_per
+        operator: eq
+        values: [{parameter: subPer}]
+    aggregate:
+      groupBy: [borrower_holder_id, midaz_organization_id, cod_bc]
+      # O agrupamento exige uma medida; o documento não a lê.
+      measures:
+        - as: base_total
+          fn: sum
+          of: v_bc_apur
+    # O junte casa pelas colunas agrupadas, depois da leitura.
+    join:
+      - query: holders
+        match: {borrower_holder_id: _id, midaz_organization_id: organization_id}
+
+  - name: recebimentos
+    description: Os recebimentos do período e subperíodo, uma linha cada.
+    dataSource: lender
+    table: dere_d2211_receipt_current
+    sourceVersion: {column: version, digest: dataset_digest}
+    filters:
+      - field: competencia
+        operator: eq
+        values: [{parameter: perApur}]
+      - field: sub_per
+        operator: eq
+        values: [{parameter: subPer}]
+
+datasets:
+  declarante:
+    from:
+      query: declarante
+    fields:
+      cnpj:
+        from: query
+        column: legal_document
+      tpAmb:
+        from: manual
+        pendingReason: "o ambiente de destino: 1 produção, 2 produção restrita (testes)"
+      # O leiaute separa o aplicativo da própria declarante (1) do aplicativo governamental (2).
+      aplicEmi:
+        from: constant
+        value: "1"
+      verAplic:
+        from: constant
+        value: Lerian Reporter
+
+  adquirente:
+    from:
+      query: adquirentes
+    fields:
+      holder_id: {from: query, column: borrower_holder_id}
+      cod_bc: {from: query, column: cod_bc}
+      document: {from: query, column: document}
+      tp_insc_adq: {from: query, column: tp_insc_adq}
+
+  detOper:
+    from:
+      query: recebimentos
+    # As colunas de cada linha que carregam a chave do pai (holder_id e cod_bc do adquirente).
+    parentMatch:
+      holder_id: holder_id
+      cod_bc: cod_bc
+    fields:
+      holder_id: {from: query, column: borrower_holder_id}
+      cod_bc: {from: query, column: cod_bc}
+      receipt_id: {from: query, column: receipt_id}
+      dh_oper: {from: query, column: dh_oper}
+      v_bc_apur: {from: query, column: v_bc_apur}
+      p_ibs_mun: {from: query, column: p_ibs_mun}
+      v_ibs_mun: {from: query, column: v_ibs_mun}
+      p_ibs_uf: {from: query, column: p_ibs_uf}
+      v_ibs_uf: {from: query, column: v_ibs_uf}
+      p_cbs: {from: query, column: p_cbs}
+      v_cbs: {from: query, column: v_cbs}
