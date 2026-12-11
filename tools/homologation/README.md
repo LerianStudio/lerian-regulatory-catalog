@@ -53,6 +53,14 @@ mod 10 — reproduz as 30 rubricas oficiais), e um contador deve conferir os nom
 
 ## Rodar
 
+Numa rodada MovOpFin, `--catalog` (o checkout que o Reporter monta: de lá vêm o contrato, o
+modelo e os arquivos que o contrato nomeia) e `--bindings` (de onde vem o mapeamento aplicado
+às assinaturas) apontam o mesmo checkout; raízes diferentes são recusadas, mostrando as duas,
+a menos que `--distinct-roots` diga que é de propósito. A impressão digital que guarda a
+evidência aprovada é exata em bytes (comentário e espaço contam) e cobre `contract.yaml`,
+`template.tpl`, os arquivos de `metadata.sourceOfTruth` e as tabelas `from:` do contrato, e o
+`binding.example.yaml` de `--bindings`.
+
 Precisa de um Midaz (o sandbox, por padrão) e de um Reporter com a fonte
 `midaz_transaction` apontando para o banco desse Midaz. Só biblioteca padrão,
 Python 3.9+, e `xmllint` para a validação contra o XSD.
@@ -198,6 +206,14 @@ não retrodata traz data. As chaves, além das de um cenário comum:
   tem de responder o titular (`holderId`, só na leitura v2) e o instrumento os
   vinculados e o `accountType` do cenário. Uma conta sem `holder` é criada pela rota
   comum: a conta de cliente sem titular (cenário S), ou uma conta interna.
+- `instrumentHistory`: `{<alias de uma conta de titular>: [{relatedParties: [...]}, ...]}`
+  — a lista de instrumentos que trocam o vivo da conta, um por passo (o Midaz guarda um
+  instrumento vivo por conta). O `setup` apaga o vivo e cria o do passo no lugar, pela
+  API, e todos são criados no dia do `setup`: os apagados ficam no CRM com os vinculados,
+  e os meses antes de hoje os leem como o Reporter lê uma troca feita à mão. O vivo é o do
+  último passo, e é com os vinculados dele que o `ledger` confere a conta (o `relatedParties`
+  da conta vale só sem histórico). Cada passo declara `relatedParties` com o `role` dos três
+  do Midaz; uma conta que não é de titular, ou uma lista vazia, é recusada antes do Midaz.
 - `packages`: `{key, label, debit, credit, feeAccount, amount, deferrable?, min?,
   max?}` — um pacote de tarifa (`POST .../ledgers/{l}/packages`) com uma tarifa fixa
   `amount` paga por `debit` a `feeAccount`, preso a uma rota de transação própria
