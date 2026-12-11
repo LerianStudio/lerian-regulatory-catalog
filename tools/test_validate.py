@@ -4386,15 +4386,17 @@ class ValidatorSuite(unittest.TestCase):
         crashes: list[str] = []
 
         for doc in (PLANO, FECHADO, HIER, JANELAS, ORIGINAL, TWIN):
+            # Só o par de gêmeos precisa do outro documento junto; os demais não pagam por ele.
+            base = _with_all_twins if doc in (ORIGINAL, TWIN) else fixtures.bundle
             # A árvore é escrita UMA vez e só o contrato mutado (e o índice, que
             # deriva dele) é reescrito por combinação. Escrever as cinco fixturas
             # inteiras mil e seiscentas vezes levava a suíte a mais de um minuto, e
             # suíte que ninguém espera é suíte que ninguém roda.
-            root = self._write(_with_all_twins())
+            root = self._write(base())
 
-            for path in sorted(_value_paths(_with_all_twins()[doc]["contract"])):
+            for path in sorted(_value_paths(base()[doc]["contract"])):
                 for name, shape in shapes.items():
-                    data = _with_all_twins()
+                    data = base()
 
                     if not _set_at(data[doc]["contract"], path, copy.deepcopy(shape)):
                         continue
@@ -4407,7 +4409,7 @@ class ValidatorSuite(unittest.TestCase):
                     if crash is not None:
                         crashes.append(f"{doc} :: {path} = {name} -> {crash}")
 
-            _rewrite_contract(root, doc, _with_all_twins())
+            _rewrite_contract(root, doc, base())
 
         self.assertEqual(
             [], crashes,
