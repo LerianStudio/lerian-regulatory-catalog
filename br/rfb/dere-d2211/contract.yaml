@@ -242,9 +242,10 @@ knownGaps:
       Responde: a Lerian.
   - id: mais-de-999-recebimentos
     description: >-
-      O XSD admite 999 detOper por evento, e o Reporter não limita as linhas de um conjunto filho: o `seq` passa
+      O XSD admite 999 detOper por evento, e o Reporter não limita as linhas de um conjunto filho: o `seq` passaria
       de 999 e a Receita recusa o arquivo. Um adquirente com vários contratos e pagamentos parciais pode
-      chegar lá num subperíodo de sete dias. A Lerian responde: o corte vive no Lender, que publica a visão.
+      chegar lá num subperíodo de sete dias. O template recusa a geração desse adquirente, com o motivo; dividir em
+      uma segunda série (0002) é decisão posterior.
   - id: moeda-estrangeira
     description: >-
       indMoedaEstr é sempre 0. A operação referenciada em moeda estrangeira (art. 197 II) leva 1, alíquotas

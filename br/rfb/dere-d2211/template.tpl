@@ -9,6 +9,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <DeRE xmlns="http://www.dere.gov.br/schemas/evtOperFinanc/v1_0_0">
 {%- for a in adquirente %}
+{%- if a.detOper|length > 999 %}{% fail "D-2211: mais de 999 recebimentos de um adquirente no subperíodo" %}{% endif %}
 {%- with first=a.detOper|first last=a.detOper|last doc=a.document|stringformat:"%020s" %}
 {%- with d1=first.dh_oper|slice_str:"8:10" d2=last.dh_oper|slice_str:"8:10" ym=system.perApur|replace:"-:" %}
 {%- with head=declarante.nrInsc|add:"BR"|add:a.tp_insc_adq|add:doc|add:a.cod_bc|add:ym|add:d1|add:d2|add:"0001" %}
@@ -33,8 +34,10 @@
         <idePartes>
           <infoAdq>
 {%- if a.tp_insc_adq == "2" %}
+{%- if a.document|length != 11 %}{% fail "D-2211: CPF do adquirente sem 11 posições" %}{% endif %}
             <CPF>{{ a.document }}</CPF>
 {%- else %}
+{%- if a.document|length != 14 %}{% fail "D-2211: CNPJ do adquirente sem 14 posições" %}{% endif %}
             <CNPJ>{{ a.document }}</CNPJ>
 {%- endif %}
           </infoAdq>

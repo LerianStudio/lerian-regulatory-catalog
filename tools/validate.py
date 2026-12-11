@@ -2856,7 +2856,7 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
     if not (isinstance(metadata, dict) and metadata.get("timezone")):
         for ds in datasets_of(contract):
             for f in fields_of(ds):
-                if isinstance(f, dict) and f.get("generate") == "instantSequence":
+                if f.get("generate") == "instantSequence":
                     fail(f"{doc_dir.relative_to(ROOT)}: {ds.get('name')}.{f.get('name')}.generate é instantSequence, "
                          f"que se lê no fuso do documento; declare metadata.timezone")
 

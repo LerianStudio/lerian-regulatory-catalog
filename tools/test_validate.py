@@ -3972,7 +3972,7 @@ class ValidatorSuite(unittest.TestCase):
         dataset(data[HIER]["contract"], "titulares")["fields"].append(
             {"name": "eventoId", "type": "string", "length": 19, "required": True,
              "generate": "instantSequence", "description": "Id do evento."})
-        data[HIER]["contract"]["metadata"].pop("timezone", None)
+        del data[HIER]["contract"]["metadata"]["timezone"]
         code, out = _run(self._write(data))
         self.assertNotEqual(code, 0)
         self.assertIn("declare metadata.timezone", out)
