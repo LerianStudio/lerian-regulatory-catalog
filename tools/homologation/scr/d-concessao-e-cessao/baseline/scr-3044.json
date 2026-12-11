@@ -1,0 +1,12 @@
+{
+  "operacoes": [
+    {"ipoc": "876543210203210020716C1238", "saldoDevedor": "0.00", "dataSaldoDevedor": "2025-12-05", "atraso": "N", "competencia": "2025-12-05"},
+    {"ipoc": "9999999902112620726A5001", "saldoDevedor": "50000.00", "dataSaldoDevedor": "2025-12-04", "atraso": "N", "competencia": "2025-12-04"}
+  ],
+  "cessoes": [
+    {"event_date": "2025-12-05", "valor": "9000.00", "cdCessionario": "12344321", "live": true, "competencia": "2025-12-05", "ipoc": "876543210203210020716C1238"}
+  ],
+  "aquisicoes": [
+    {"event_date": "2025-12-04", "valor": "55000.00", "cdCedente": "77777777", "live": true, "competencia": "2025-12-04", "ipoc": "9999999902112620726A5001"}
+  ]
+}
