@@ -315,10 +315,12 @@ knownGaps:
       quando o Lender o publicar.
   - id: pagamento-mesmo-ipoc-no-dia
     description: >-
-      Com um Lender anterior à 4.12.0, dois contratos de uma mesma operação (uma renegociação que mantém o IPOC) com pagamento
-      no mesmo dia dão duas linhas para um (ipoc, event_date): no mesmo lote a geração é recusada (RPT-0138), e em lote posterior
-      o motor fica só com a mais nova, em vez do total do dia que o BCB pede (I §B.2, ex.4b). A partir do Lender 4.12.0 a fonte
-      publica uma linha por operação e dia.
+      Antes do Lender 4.12.0, dois contratos de uma mesma operação (uma renegociação que mantém o IPOC) com pagamento no mesmo
+      dia podem ser publicados como duas linhas para um (ipoc, event_date): no mesmo lote a geração é recusada (RPT-0138), e em
+      lote posterior o motor fica só com a mais nova, em vez do total do dia que o BCB pede (I §B.2, ex.4b). Com o Lender 4.12.0
+      o primeiro lote diário depois da atualização reescreve, no contrato que abriu a operação, cada dia ainda dentro da janela
+      que uma versão anterior publicou em dois contratos (empate no mesmo lote incluído); dali em diante a fonte publica uma
+      linha por operação e dia.
   - id: data-hora-remessa
     description: >-
       dataHoraRemessa sai como o ate às 23:59:59 (maior ou igual a toda posição, I T01) e não como a hora da geração. O arquivo
