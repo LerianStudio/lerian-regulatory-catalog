@@ -250,7 +250,7 @@ documents:
     status: draft
     periodicity: daily
     appliesTo:
-      institutionTypes: [SCD, SCFI]
+      institutionTypes: [SCD]
     summary: >-
       Eventos de crédito (concessão, pagamento, cessão e aquisição) e o saldo devedor de cada operação depois deles, em JSON,
       comparados com o que o BCB guarda depois da última entrega aceita, a partir do dataset que o Lender publica.

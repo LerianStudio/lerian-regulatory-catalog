@@ -32,7 +32,7 @@ metadata:
   output: json
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
   appliesTo:
-    institutionTypes: [SCD, SCFI]
+    institutionTypes: [SCD]
   periodicity: daily
   # O dia civil de um instante que alimenta um campo date: o fuso das datas brasileiras.
   timezone: America/Sao_Paulo
@@ -296,9 +296,9 @@ knownGaps:
   - id: scfi-3050
     description: >-
       Só atende a instituição que não entrega o 3050, como a SCD: envia3050 sai "N" e class3050 nunca sai (I §B.1, §C, T07). A
-      instituição que entrega o 3050 (a SCFI) precisa de envia3050 "S" e de class3050 em toda operação com ação 1, e este
-      contrato não a atende. A linha B01 da tabela de validação lista class3050 como obrigatório sem a exceção do "N": valem a
-      seção C e a regra T07.
+      SCFI fica fora enquanto este contrato não suportar class3050: a instituição que entrega o 3050 precisa de envia3050 "S" e
+      de class3050 em toda operação com ação 1. A linha B01 da tabela de validação lista class3050 como obrigatório sem a
+      exceção do "N": valem a seção C e a regra T07.
   - id: distancia-da-base
     description: >-
       A regra T13 pede dataSaldoDevedor dentro dos 21 dias anteriores a dataHoraRemessa, que o arquivo leva como o ate às
