@@ -105,7 +105,9 @@ queries:
         match: {contract_id: contract_id}
 
   - name: pagamentos
-    description: Os pagamentos até o ate, uma linha por lote de cada contrato e dia; a mais nova de cada um é a que vale.
+    description: >-
+      Os pagamentos até o ate, uma linha por lote de cada operação e dia: o Lender grava o pagamento do sucessor que mantém
+      o IPOC no contrato que abriu a operação, somado no dia. A mais nova de cada uma é a que vale.
     dataSource: lender
     table: scr_event_current
     filters:

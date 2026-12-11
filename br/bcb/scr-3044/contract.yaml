@@ -179,7 +179,9 @@ datasets:
         description: Ação sobre a concessão, 1 incluir, 2 excluir, 3 alterar (I §B.3).
 
   - name: pagamentos
-    description: Os pagamentos de cada operação, um por contrato e dia (I §B.2, T05).
+    description: >-
+      Os pagamentos de cada operação, um por IPOC e dia (I §B.2, T05): a fonte soma no dia todo contrato da operação, e o
+      sucessor de uma renegociação que mantém o IPOC paga no contrato que abriu a operação.
     childOf: {dataset: operacoes}
     grain: [ipoc, event_date]
     newestBy: competencia
@@ -311,12 +313,6 @@ knownGaps:
       cancelamento como exclusão ou como mudança de saldo. Renegociação (I ex.7 a 9), prejuízo (I ex.33 a 36), aquisição,
       portabilidade (tpMotivo 1) e assunção de dívida (tpMotivo 2, I ex.37) ainda não saem; o tpMotivo está no contrato e sai
       quando o Lender o publicar.
-  - id: pagamento-mesmo-ipoc-no-dia
-    description: >-
-      O pagamento do dia é um por IPOC e dia, e o motor fica com a linha mais nova do lote. Dois contratos que mantêm o mesmo
-      IPOC (antecessor e sucessor de uma renegociação) com pagamento no mesmo dia e no mesmo lote recusam a geração (RPT-0138), e
-      um fato tardio de um deles, de lote posterior, substitui o do outro em vez de somar: o BCB pede o total do dia (I §B.2,
-      ex.4b). Precisa que o Reporter reduza cada contrato ao seu evento mais novo e some por IPOC e dia, o que ainda não faz.
   - id: data-hora-remessa
     description: >-
       dataHoraRemessa sai como o ate às 23:59:59 (maior ou igual a toda posição, I T01) e não como a hora da geração. O arquivo
