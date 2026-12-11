@@ -244,6 +244,8 @@ endereço do cadastro que valeu. As contas vêm do titular de cada conta (`accou
 e o cadastro apagado não tem conta viva (o Midaz só apaga o titular sem conta), então nada
 dobra. A escolha é do **instante** em que o cadastro foi apagado (`deleted_at` inteiro, não
 só o dia): dois cadastros apagados no mesmo dia se distinguem, e vale o apagado por último.
+Isso vale porque o mapeamento lê `deleted_at` SEM `civilDate`: com `civilDate: true` o campo
+vira só o dia, dois cadastros apagados no mesmo dia empatam e o mês é recusado.
 Só dois cadastros apagados no mesmo instante, que a ordem não distingue, terminam a geração do
 mês em `Failed`, dizendo que a ordem não distingue as linhas, sem o documento.
 
