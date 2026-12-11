@@ -19,21 +19,29 @@ pessoa física que não seja contribuinte do regime regular: crédito de consumo
 - Tarifa avulsa não vem aqui (D-2201 e D-2202), nem dívida com oferta pública (D-2101), antecipação de
   recebíveis (D-2221) ou câmbio. Tarifa vinculada ao crédito ou amortizada pela taxa efetiva (TJEO) pertence ao
   D-2211.
-- Quem o declarante é: a instituição, pela raiz do CNPJ. Quem o Lender não sabe: se o tomador é do regime
-  regular. O cliente decide quais titulares entram (ver "O que o cliente faz").
+- Quem o declarante é: a instituição, pela raiz do CNPJ. Quem entra: só o tomador do regime regular de CBS/IBS
+  no dia do recebimento. O Lender decide pelo regime da proposta (`cbsIbsRegime`); sem regime declarado, presume
+  regular a pessoa jurídica que não declarou o Simples Nacional na proposta, e não regular a pessoa física e o
+  optante declarado. O cliente corrige quem foge dessa presunção (passo 2 de "O que o cliente faz").
 
 ## O que o cliente faz
 
 1. **Antes do primeiro D-2211**, o cliente tem o evento de informações do contribuinte (D-1001) ativo para o
    período e o plano de contas aceito (D-1011). Sem o D-1001 a Receita recusa o D-2211 (MS1127).
-2. **Gera o evento** por este documento, uma vez por subperíodo (abaixo). Sai **um arquivo por adquirente e
+2. **Declara o regime de quem foge da presunção, antes do recebimento**: `notRegular` para a pessoa jurídica
+   optante do Simples Nacional cuja proposta não declarou esse regime; `regular` para a pessoa física
+   contribuinte do regime regular (por exemplo, produtor rural acima do limite do art. 164 da LC 214) e para o
+   optante do Simples que escolheu o regime regular. Declara na proposta (`cbsIbsRegime`) ou corrige depois
+   (`PUT /api/v1/loan-applications/{id}/cbs-ibs-regime`); a correção vale a partir da data de efeito que ela
+   informa, e um recebimento anterior a essa data segue o regime antigo.
+3. **Gera o evento** por este documento, uma vez por subperíodo (abaixo). Sai **um arquivo por adquirente e
    código de base**, sem assinatura.
-3. **Aprova cada evento no Reporter e assina o arquivo aprovado** (XMLDSig enveloped, RSA-SHA256, certificado ICP-Brasil e-CNPJ, e-PJ, e-CPF, e-PF ou
+4. **Aprova cada evento no Reporter e assina o arquivo aprovado** (XMLDSig enveloped, RSA-SHA256, certificado ICP-Brasil e-CNPJ, e-PJ, e-CPF, e-PF ou
    e-Aplicação; assina o CNPJ da matriz, o CPF do representante legal ou o procurador eletrônico habilitado). Transmita só o arquivo aprovado: o Reporter só conta um original
    aprovado quando recusa um segundo (RPT-0197), e um rascunho transmitido não tem essa proteção.
-4. **Monta o lote**, de até **50 eventos**, sem assinar o envelope (`envioLoteDere-v1_0_1`), e **transmite** à
+5. **Monta o lote**, de até **50 eventos**, sem assinar o envelope (`envioLoteDere-v1_0_1`), e **transmite** à
    Receita (REST, OAuth2 client credentials; produção restrita em `.../prr-dere`).
-5. **Lê o D-9209**, o evento de retorno, na consulta do protocolo do lote: `cdRetorno` e o número do recibo.
+6. **Lê o D-9209**, o evento de retorno, na consulta do protocolo do lote: `cdRetorno` e o número do recibo.
    O Reporter não vê a resposta da Receita.
 
 O Reporter não assina, não monta o lote e não transmite: é a borda do cliente, como na e-Financeira.
@@ -150,9 +158,9 @@ pelo saldo de principal ao fim dele. O Lender lê assim os casos que o leiaute n
 - **Adquirente do exterior**, NIF, ponto de venda e operação em moeda estrangeira não são produzidos; o binding
   recusa o titular do CRM que não seja pessoa física ou jurídica.
 - **cMun** (município do adquirente) é cadastral e opcional; não sai.
-- **A regra de quem entra** (tomador do regime regular) não é do Reporter nem do dataset deste contrato: o
-  Lender publica só os recebimentos dos tomadores que o cliente marcou, e o tomador pessoa física só entra
-  quando contribuinte do regime regular (por exemplo, produtor rural acima do limite do art. 164 da LC 214).
+- **A regra de quem entra** (tomador do regime regular) não é do Reporter nem deste contrato: o Lender a aplica
+  pelo regime de CBS/IBS de cada proposta e publica só os recebimentos de quem lê regular no dia (passo 2 de
+  "O que o cliente faz").
 
 ## Fontes
 
