@@ -1973,13 +1973,35 @@ queries:
       - as: principalEhCotitularDoOutro
         case: {column: marcaCotitularDoOutro, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
 
-  # A chave de cada par, com o documento do principal do outro lado, para ligar os
-  # cotitulares da conta da parte a ele.
-  - name: chavesDosPares
+  # O tamanho e o principal do par, decididos antes dos cotitulares: um par de outro
+  # tamanho, ou cujo principal da conta da parte não está no conjunto do outro lado, é de
+  # conjunto diferente seja qual for o resto, e só o par que passa nos dois precisa que se
+  # confira cada cotitular (a conta sem titular, sem cotitulares nem principal, não passa).
+  - name: paresComTamanho
     from: paresComPrincipal
+    compute:
+      - as: tamanhoIgual
+        case: {column: contasDoConjunto, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: principalContido
+        case: {column: principalEhOOutro, when: {"1": {constant: "1"}}, otherwise: {column: principalEhCotitularDoOutro}}
+
+  - name: paresComTamanhoEPrincipal
+    from: paresComTamanho
+    compute:
+      - as: tamanhoEPrincipal
+        case: {column: tamanhoIgual, when: {"1": {column: principalContido}}, otherwise: {constant: "0"}}
+
+  # A chave de cada par que passou no tamanho e no principal, com o documento do
+  # principal do outro lado, para ligar os cotitulares da conta da parte a ele. Só estes
+  # pares multiplicam pelos cotitulares (`cotitularesDoPar`); os demais seguem sem chave
+  # e sem falha de cotitular, e o veredito deles não depende dela.
+  - name: chavesDosPares
+    from: paresComTamanhoEPrincipal
     compute:
       - as: marcaPar
         case: {column: direction, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: tamanhoEPrincipal, operator: eq, values: ["1"]}
     aggregate:
       groupBy: [transaction_id, account_id, direction, mes, contaOutra]
       measures:
@@ -2019,7 +2041,7 @@ queries:
         - {as: falhouCotitular, fn: only, of: um}
 
   - name: paresComFalhas
-    from: paresComPrincipal
+    from: paresComTamanhoEPrincipal
     join:
       - query: cotitularForaDoOutro
         match: {transaction_id: transaction_id, account_id: account_id, direction: direction, mes: mes, contaOutra: contaOutra}
@@ -2029,21 +2051,11 @@ queries:
   - name: paresComVeredito
     from: paresComFalhas
     compute:
-      - as: tamanhoIgual
-        case: {column: contasDoConjunto, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
-      - as: principalContido
-        case: {column: principalEhOOutro, when: {"1": {constant: "1"}}, otherwise: {column: principalEhCotitularDoOutro}}
       - as: cotitularFalta
         case: {column: falhouCotitular, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
 
-  - name: paresComTamanhoEPrincipal
-    from: paresComVeredito
-    compute:
-      - as: tamanhoEPrincipal
-        case: {column: tamanhoIgual, when: {"1": {column: principalContido}}, otherwise: {constant: "0"}}
-
   - name: paresComDiferenca
-    from: paresComTamanhoEPrincipal
+    from: paresComVeredito
     compute:
       - as: conjuntoDiferente
         case: {column: tamanhoEPrincipal, when: {"1": {column: cotitularFalta}}, otherwise: {constant: "1"}}
