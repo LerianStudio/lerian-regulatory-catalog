@@ -56,6 +56,8 @@ Pelo STA, com arquivo do tipo `ASCR344`; a homologação pede o cadastro no Sisb
 `SSCR344` (I seção 7). Antes do envio o arquivo passa no Validador do BCB, opção "3044", na mesma versão que confere o 3040 (I seção 6).
 Nem o catálogo nem o Reporter modelam o STA.
 
+O pagamento de cada operação sai somado por dia no contrato que a abriu a partir do Lender 4.12.0; antes disso, veja `pagamento-mesmo-ipoc-no-dia` em `knownGaps`.
+
 ## Os limites
 
 Os limites e as lacunas deste documento (a distância da base, a janela de seis meses, o 3050, os eventos que o Lender ainda não
