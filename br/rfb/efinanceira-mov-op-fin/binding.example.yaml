@@ -126,18 +126,20 @@
 #
 # O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
 # conta até o fim do mês, em todos os saldos dela, menos ON_HOLD e RELEASE, o método
-# de estoque do 4111 (`saldoConta`). Sem corte pelo estorno. O saldo segue a
+# de estoque do 4111 (`saldoContaLido`). Sem corte pelo estorno. O saldo segue a
 # linha DEBIT da retenção, como os totais: a confirmada sai na retenção (com validação
 # de rotas) ou na confirmação (sem), a pendente não é descontada, a cancelada nunca
-# conta. A conta encerrada no mês tem o saldo do encerramento: o Midaz recusa operação
-# em conta encerrada, então nada passa de `closed_at`. O contrato só o escreve em
-# dezembro e no mês do encerramento.
+# conta. A conta encerrada no mês tem o saldo do ÚLTIMO DIA ÚTIL ANTERIOR ao encerramento
+# (IN RFB 1571/2015, art. 5º, § 2º), não o do instante dele (`saldoConta`, com o corte
+# `previousBusinessDayEnd` de `operacoesAteOCorte`). O contrato só o escreve em dezembro e
+# no mês do encerramento.
 #
 # O LIMITE (D2, `limiteMensal`). Por titular (CPF ou CNPJ) e mês do semestre até o
 # informado: os créditos, os débitos e o saldo do fim do mês, somados em TODAS as
 # contas do titular que a v1 declara (as de investimento ficam fora). Os créditos e
-# os débitos têm os cortes dos totais (`fluxoMes`; a OVERDRAFT do desbloqueio ainda
-# entra: knownGap credito-do-desbloqueio-no-limite). O saldo do fim de cada mês é a
+# os débitos têm os cortes dos totais (`fluxoMes`, sem as OVERDRAFT companheiras de um
+# bloqueio ou desbloqueio, tiradas pelo id da operação: `companheirasDoBloqueio`). O saldo
+# do fim de cada mês é a
 # soma do informado, toda operação menos ON_HOLD e RELEASE: o estoque de antes do
 # semestre (`estoqueConta`) mais o corrido dos meses (`saldoMes`, `running` com
 # `opening`), sem os estornos e o que eles estornaram. O semestre recomeça em janeiro e em julho
@@ -2114,7 +2116,7 @@ queries:
   # bloqueio pode ser entre duas contas, e o desbloqueio quita o cheque especial
   # (UNBLOCK/credit do resto + OVERDRAFT/credit da dívida); só a soma inteira dá o saldo.
   # ---------------------------------------------------------------------------
-  - name: saldoConta
+  - name: saldoContaLido
     description: O saldo de cada conta no fim do mês — a soma com sinal das operações até ali.
     dataSource: midaz_transaction
     table: operation
@@ -2142,7 +2144,146 @@ queries:
     aggregate:
       groupBy: [contaSaldo, marcaSaldo]
       measures:
-        - {as: saldoFimDoMes, fn: sum, of: comSinal}
+        - {as: saldoLido, fn: sum, of: comSinal}
+
+
+  # ---------------------------------------------------------------------------
+  # O saldo da conta encerrada no mês (vlrUltDia): o do último dia útil ANTERIOR ao
+  # encerramento, e não o do instante dele (IN RFB 1571/2015, art. 5º, § 2º; Anexo III,
+  # dtEncerramentoConta). O Midaz só encerra conta sem saldo, então o saldo no instante do
+  # encerramento é quase sempre 0,00: o dinheiro sacado no dia do encerramento já saiu. O
+  # corte de cada conta é o fim do dia útil anterior ao dia do encerramento
+  # (`previousBusinessDayEnd`, pelo calendário do contrato), e entram só as operações
+  # anteriores a ele (`created_at lt corte`, a coluna da própria linha). Sábado, domingo e
+  # a segunda seguinte leem a sexta. Só as contas encerradas dentro do mês são lidas
+  # (o calendário cobre 2025-01-01 a 2027-12-31, e a derivação de uma data fora dele recusa
+  # a geração): as demais seguem pelo saldo do fim do mês (`saldoContaLido`).
+  # ---------------------------------------------------------------------------
+  - name: encerradasLidas
+    description: As contas em BRL dos titulares que a parte alcança, encerradas dentro do mês, com o instante do encerramento.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, closed_at]
+
+  # Sem as de investimento, como `contasDosTitulares`.
+  - name: encerradasDosTitulares
+    from: encerradasLidas
+    join:
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
+    filters:
+      - {field: investimento, operator: isNull}
+
+  - name: operacoesDasEncerradas
+    description: As operações até o fim do mês das contas encerradas no mês, com o sinal, uma linha por operação.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: encerradasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [account_id, created_at]
+
+  # O instante do encerramento de cada operação da conta (a derivação lê uma coluna que a
+  # base da composição já carrega, então a junção vem antes).
+  - name: operacoesComEncerramento
+    from: operacoesDasEncerradas
+    join:
+      - query: encerradasDosTitulares
+        match: {account_id: id}
+        type: inner
+
+  # O corte de cada linha e a soma das operações anteriores a ele, por conta.
+  - name: operacoesAteOCorte
+    from: operacoesComEncerramento
+    derive:
+      - {as: corte, from: closed_at, apply: previousBusinessDayEnd}
+    compute:
+      - as: contaSomaEnc
+        case: {column: id, when: {"0": {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaSomaEnc
+        case: {column: id, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: created_at, operator: lt, values: [{column: corte}]}
+    aggregate:
+      groupBy: [contaSomaEnc, marcaSomaEnc]
+      measures:
+        - {as: somaAteOCorte, fn: sum, of: comSinal}
+
+  # Uma linha por conta encerrada no mês, também a que não tem operação antes do corte
+  # (0,00): sem ela o saldo do fim do mês, que já tem o dinheiro do dia do encerramento,
+  # valeria no lugar.
+  - name: encerradaComSoma
+    from: encerradasDosTitulares
+    join:
+      - query: operacoesAteOCorte
+        match: {id: contaSomaEnc}
+
+  - name: saldoDaEncerrada
+    from: encerradaComSoma
+    compute:
+      - as: contaEnc
+        case: {column: id, when: {"0": {column: id}}, otherwise: {column: id}}
+      - as: marcaEnc
+        case: {column: id, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+      - as: saldoEnc
+        case: {column: marcaSomaEnc, when: {"1": {column: somaAteOCorte}}, otherwise: {constant: "0"}}
+
+  - name: saldoContaComEncerrada
+    from: saldoContaLido
+    join:
+      - query: saldoDaEncerrada
+        match: {contaSaldo: contaEnc}
+
+  # As duas parcelas de cada conta, cada uma só onde vale (0 na outra), somadas por conta
+  # e marca: uma coluna calculada só responde colunas da mesma família, e a que a junção traz
+  # de uma consulta sem linha (nenhuma conta encerrada no mês) não tem família; a soma devolve
+  # número nos dois casos.
+  - name: saldoSeparado
+    from: saldoContaComEncerrada
+    compute:
+      - as: ehEncerrada
+        case: {column: marcaEnc, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: parteEncerrada
+        case: {column: marcaEnc, when: {"1": {column: saldoEnc}}, otherwise: {constant: "0"}}
+      - as: parteAberta
+        case: {column: marcaEnc, when: {"1": {constant: "0"}}, otherwise: {column: saldoLido}}
+    aggregate:
+      groupBy: [contaSaldo, marcaSaldo, ehEncerrada]
+      measures:
+        - {as: somaEncerrada, fn: sum, of: parteEncerrada}
+        - {as: somaAberta, fn: sum, of: parteAberta}
+
+  # O saldo de cada conta no fim do mês, ou, na encerrada no mês, o do último dia útil anterior
+  # ao encerramento. Mesma forma de antes: `contaSaldo`, `marcaSaldo`, `saldoFimDoMes`.
+  - name: saldoConta
+    description: O saldo de cada conta no fim do mês, ou, na encerrada no mês, o do último dia útil anterior ao encerramento.
+    from: saldoSeparado
+    compute:
+      - as: saldoCerto
+        case: {column: ehEncerrada, when: {"1": {column: somaEncerrada}}, otherwise: {column: somaAberta}}
+    aggregate:
+      groupBy: [contaSaldo, marcaSaldo]
+      measures:
+        - {as: saldoFimDoMes, fn: sum, of: saldoCerto}
 
   # ---------------------------------------------------------------------------
   # O limite (D2): por titular e mês do semestre até o informado.
@@ -2150,7 +2291,7 @@ queries:
   # As contas com alguma operação que mexeu no saldo até o fim do mês: a conta criada
   # no Midaz depois do mês existia nele quando tem movimento datado até ali.
   - name: contaMovidaAteOMes
-    from: saldoConta
+    from: saldoContaLido
     compute:
       - as: contaMovida
         case: {column: marcaSaldo, when: {"1": {column: contaSaldo}}, otherwise: {column: contaSaldo}}
@@ -2158,6 +2299,38 @@ queries:
       groupBy: [contaMovida]
       measures:
         - {as: movidaAteOMes, fn: sum, of: marcaSaldo}
+
+  # As OVERDRAFT companheiras de um bloqueio ou desbloqueio do semestre até o mês: o
+  # desbloqueio numa conta com dívida no cheque especial grava, ao lado do UNBLOCK, uma
+  # OVERDRAFT de crédito que quita a dívida com o valor desbloqueado, e não é dinheiro novo
+  # do cliente. Os créditos e os débitos do limite as tiram pelo id da OPERAÇÃO (`nin`
+  # abaixo, em `fluxoMes`), nunca pela transação, que levaria o resto da transação de
+  # bloqueio junto. As duas leituras são inteiras (sem narrowBy), como `livros`: um `nin`
+  # exclui os valores que a outra leitura entrega, e uma leitura cortada por partição
+  # entregaria só os da sua parte. Uma leitura que exclui por `nin` não é lida em lotes:
+  # a lista de ids tem de caber numa leitura só (65.535 parâmetros e 4 MiB de filtro).
+  - name: bloqueiosDoSemestre
+    description: Os ids das transações de bloqueio e desbloqueio do semestre até o mês, em todos os ledgers da organização.
+    dataSource: midaz_transaction
+    table: operation
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [BLOCK, UNBLOCK]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [transaction_id]
+
+  - name: companheirasDoBloqueio
+    description: Os ids das operações OVERDRAFT dessas transações — a quitação da dívida do cheque especial no desbloqueio.
+    dataSource: midaz_transaction
+    table: operation
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [OVERDRAFT]}
+      - {field: transaction_id, operator: in, values: [{query: bloqueiosDoSemestre, column: transaction_id}]}
+    select: [id]
 
   - name: fluxoMes
     description: Os créditos e os débitos de cada conta dos titulares em cada mês do semestre.
@@ -2183,6 +2356,7 @@ queries:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
       - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: id, operator: nin, values: [{query: companheirasDoBloqueio, column: id}]}
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: situacao, operator: in, values: [APPROVED]}
       - {field: estornaDe, operator: isNull}
