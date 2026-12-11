@@ -1,0 +1,6 @@
+[
+  {"holder_id": "0192a001-1111-7000-8000-000000000001", "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "holder_first_contract_date": "2026-03-02", "valor_contratado": "6000000.00"},
+  {"holder_id": "0192a001-2222-7000-8000-000000000002", "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "holder_first_contract_date": "2026-04-15", "valor_contratado": "250000.00"},
+  {"holder_id": "0192a001-3333-7000-8000-000000000003", "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "holder_first_contract_date": "2026-05-04", "valor_contratado": "15000.00"},
+  {"holder_id": "0192a001-4444-7000-8000-000000000004", "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "holder_first_contract_date": "2026-05-04", "valor_contratado": "15000.00"}
+]

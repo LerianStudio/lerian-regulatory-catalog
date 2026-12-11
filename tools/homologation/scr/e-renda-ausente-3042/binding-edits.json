@@ -1,0 +1,57 @@
+[
+  {
+    "old": "      NomeResp:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      NomeResp: {from: constant, value: \"Fulana de Tal\"}\n",
+    "count": 1
+  },
+  {
+    "old": "      EmailResp:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      EmailResp: {from: constant, value: \"fulana@exemplo.com.br\"}\n",
+    "count": 1
+  },
+  {
+    "old": "      TelResp:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      TelResp: {from: constant, value: \"1133334444\"}\n",
+    "count": 1
+  },
+  {
+    "old": "      MetodApPE:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      MetodApPE: {from: constant, value: \"S\"}\n",
+    "count": 1
+  },
+  {
+    "old": "      MetodDifTJE:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      MetodDifTJE: {from: constant, value: \"N\"}\n",
+    "count": 1
+  },
+  {
+    "old": "      Autorzc:\n        from: manual\n        pendingReason: Sem fonte viva; ausente significa N para o SCR, mas o campo é obrigatório no leiaute.\n",
+    "new": "      Autorzc: {from: query, column: autorzc}\n",
+    "count": 1
+  },
+  {
+    "old": "      PorteCli:\n        from: manual\n        pendingReason: O Reporter deriva o porte na data-base e ainda não o executa.\n",
+    "new": "      PorteCli: {from: query, column: porte}\n",
+    "count": 1
+  },
+  {
+    "old": "      TpCtrl:\n        from: manual\n        pendingReason: Sem fonte viva (obrigatório só para PJ; o template só o escreve para PJ).\n",
+    "new": "      TpCtrl: {from: query, column: tp_ctrl}\n",
+    "count": 1
+  },
+  {
+    "old": "      OrigemRec:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      OrigemRec: {from: query, column: origem_rec}\n",
+    "count": 1
+  },
+  {
+    "old": "      CEP:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
+    "new": "      CEP: {from: query, column: cep}\n",
+    "count": 1
+  },
+  {
+    "old": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, income_currency]\n",
+    "new": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, income_currency, autorzc, porte, tp_ctrl]\n",
+    "count": 1
+  }
+]

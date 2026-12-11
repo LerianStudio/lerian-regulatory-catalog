@@ -232,8 +232,19 @@ datasets:
       TpCtrl:
         from: manual
         pendingReason: Sem fonte viva (obrigatório só para PJ; o template só o escreve para PJ).
-      FatAnual: {from: query, column: fat_anual}
-      income_currency: {from: query, column: income_currency}
+      # Titular sem renda (PF) ou sem faturamento (PJ) no CRM: só a linha dele fica em aberto no rascunho e o
+      # operador do cliente digita o valor no Console antes de aprovar. Nada recusa o documento e nada preenche sozinho.
+      FatAnual:
+        from: query
+        column: fat_anual
+        pendingReason: >-
+          O CRM não tem renda mensal (PF) nem faturamento anual (PJ) deste titular. Informe o valor em reais. Para PF com
+          renda desconhecida o BACEN aceita R$ 0,01 (leiaute do 3040, item C.VI, com PorteCli 0, que só vale com FatAnual
+          até 1,00); o XSD recusa 0,00.
+      income_currency:
+        from: query
+        column: income_currency
+        pendingReason: Moeda do valor informado em FatAnual; o documento só escreve reais, então informe BRL.
       CongEcon: {from: query, column: code}
 
   Op:
