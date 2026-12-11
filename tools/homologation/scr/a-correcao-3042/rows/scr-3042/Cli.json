@@ -8,7 +8,8 @@
     "PorteCli": "2",
     "IniRelactCli": "2025-01-10",
     "FirstContractDate": "2025-01-10",
-    "FatAnual": "12000.00"
+    "FatAnual": "12000.00",
+    "income_currency": "BRL"
   },
   {
     "holder_id": "h2",
@@ -20,6 +21,7 @@
     "IniRelactCli": "2026-12-15",
     "FirstContractDate": "2026-12-15",
     "FatAnual": "2500000.00",
+    "income_currency": "BRL",
     "TpCtrl": "1",
     "CongEcon": "GRUPO-A"
   }
