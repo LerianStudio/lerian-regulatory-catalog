@@ -1,0 +1,15 @@
+[
+  {
+    "name": "template preenche 0,01 no titular sem renda ou faturamento",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "FatAnual=\"{{ cli.FatAnual }}\"",
+    "new": "FatAnual=\"{% if cli.FatAnual %}{{ cli.FatAnual }}{% else %}0.01{% endif %}\"",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 3,
+      "field": 1
+    }
+  }
+]
