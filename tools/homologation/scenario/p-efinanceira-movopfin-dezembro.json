@@ -1,9 +1,9 @@
 {
  "_about": "Cenário P — dezembro e o mês do encerramento no evtMovOpFin (D3, art. 7º-A). Sintético. Uma organização só deste cenário. Dezembro de 2025 (semestre de julho a dezembro de 2025, lançamentos v1 retrodatados): Ivo abaixo o ano todo, com um depósito em dezembro (vai com os totais 0,00 e o saldo real 1.300,00); Julia acima em outubro (vai com os totais reais de dezembro, 200,00 e 50,00, e o saldo 2.650,00; em novembro, carregada, sem saldo); Kappa (PJ) sem movimento no semestre e com saldo de antes dele (5.000,00, abaixo de 6.000: totais 0,00 e saldo 5.000,00); Marcos abaixo, com saldo zero no fim de dezembro (o saldo 0,00 sai, MS1108); Lia com a conta criada no Midaz no dia da execução e movimento só em 2026, ausente de dezembro de 2025. O mês do encerramento: a conta da Lia, com depósito e saque retrodatados em outubro e novembro de 2026, é encerrada no dia da execução ({runDay}); no mesmo dia, uma retenção da Julia confirmada (conta como débito) e outra deixada pendente (não conta). O mês da execução só se gera depois de fechar: até lá a geração é recusada (has not closed).",
  "organization": {
-  "legalName": "e-Financeira MovOpFin Dezembro (sintética, homologação)",
-  "doingBusinessAs": "MovOpFin Dezembro",
-  "legalDocument": "61543220000156",
+  "legalName": "e-Financeira MovOpFin Dezembro 1.1 (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Dezembro 1.1",
+  "legalDocument": "61543220000237",
   "address": {
    "line1": "Av. Andrade Neves 1000",
    "zipCode": "13013161",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão MovOpFin Dezembro",
+ "ledger": "Razão MovOpFin Dezembro 1.1",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -309,14 +309,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61543220000156",
+   "declarado.cnpjDeclarante": "61543220000237",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "61543220000156",
+   "responsavelRMF.cnpj": "61543220000237",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
