@@ -1,0 +1,54 @@
+[
+  {
+    "name": "Venc lido do codigo e nao do valor",
+    "document": "br/bcb/scr-3042",
+    "file": "binding-edits.json",
+    "old": "      amount: {from: query, column: amount}\n",
+    "new": "      amount: {from: query, column: vcod}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 5,
+      "field": 1
+    }
+  },
+  {
+    "name": "CongEcon lido do titular e nao do codigo do conglomerado",
+    "document": "br/bcb/scr-3042",
+    "file": "binding-edits.json",
+    "old": "      CongEcon: {from: query, column: code}\n",
+    "new": "      CongEcon: {from: query, column: holder_id}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 3,
+      "field": 1
+    }
+  },
+  {
+    "name": "TaxEft lido do valor contratado",
+    "document": "br/bcb/scr-3042",
+    "file": "binding-edits.json",
+    "old": "      TaxEft: {from: query, column: annual_effective_rate_percent}\n",
+    "new": "      TaxEft: {from: query, column: contracted_amount}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 4,
+      "field": 1
+    }
+  },
+  {
+    "name": "QtdParcelas lido dos dias de atraso",
+    "document": "br/bcb/scr-3042",
+    "file": "binding-edits.json",
+    "old": "      QtdParcelas: {from: query, column: installment_count}\n",
+    "new": "      QtdParcelas: {from: query, column: days_overdue}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 4,
+      "field": 1
+    }
+  }
+]

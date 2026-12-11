@@ -1,0 +1,92 @@
+{
+  "Cli": [
+    {
+      "holder_id": "h3",
+      "document": "52998224725",
+      "cnpjRoot": "52998224",
+      "Tp": "1",
+      "Autorzc": "S",
+      "PorteCli": "1",
+      "IniRelactCli": "2024-06-01",
+      "FirstContractDate": "2024-06-01",
+      "FatAnual": "8000.00"
+    },
+    {
+      "holder_id": "h4",
+      "document": "34028316000103",
+      "cnpjRoot": "34028316",
+      "Tp": "2",
+      "Autorzc": "S",
+      "PorteCli": "2",
+      "IniRelactCli": "2025-03-05",
+      "FirstContractDate": "2025-03-05",
+      "FatAnual": "900000.00",
+      "TpCtrl": "2"
+    }
+  ],
+  "Op": [
+    {
+      "holder_id": "h3",
+      "contract_id": "k4",
+      "IPOC": "112223330203152998224725CCB-0004",
+      "Contrt": "CCB-0004",
+      "Mod": "0203",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "25.0000000",
+      "DtContr": "2024-07-01",
+      "VlrContr": "8000.00",
+      "origin": "granted",
+      "DtVencOp": "2025-07-01",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 12,
+      "ProvConsttd": "40.00",
+      "CartProvMin": "C1"
+    },
+    {
+      "holder_id": "h4",
+      "contract_id": "k5",
+      "IPOC": "112223330215234028316CCB-0005",
+      "Contrt": "CCB-0005",
+      "Mod": "0215",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "21.5000000",
+      "DtContr": "2025-04-15",
+      "VlrContr": "90000.00",
+      "origin": "granted",
+      "DtVencOp": "2026-04-15",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 12,
+      "ProvConsttd": "450.00",
+      "CartProvMin": "C1"
+    },
+    {
+      "holder_id": "h4",
+      "contract_id": "k6",
+      "IPOC": "112223330215234028316CCB-0006",
+      "Contrt": "CCB-0006",
+      "Mod": "0215",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "21.5000000",
+      "DtContr": "2025-06-02",
+      "VlrContr": "50000.00",
+      "origin": "granted",
+      "DtVencOp": "2026-06-02",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 12,
+      "ProvConsttd": "250.00",
+      "CartProvMin": "C1"
+    }
+  ]
+}

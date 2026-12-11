@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Doc3042 DtBase="2027-02" CNPJ="11222333" NomeResp="" EmailResp="" TelResp="" MetodApPE="" MetodDifTJE="">
+  <Cli TipoAcao="E" Cd="52998224725" Tp="1"/>
+  <Cli TipoAcao="A" Cd="34028316" Tp="2" Autorzc="S" PorteCli="2" TpCtrl="2" IniRelactCli="2025-03-05" FatAnual="900000.00">
+    <Op TipoAcao="E" IPOC="112223330215234028316CCB-0005"/>
+    <Op TipoAcao="E" IPOC="112223330215234028316CCB-0006"/>
+  </Cli>
+</Doc3042>

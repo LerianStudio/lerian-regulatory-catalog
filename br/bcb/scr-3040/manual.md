@@ -31,7 +31,7 @@ a instituição precisa do Lender com a migration 000540 aplicada, senão o bind
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`
 (Instruções p.89, "Informações proibidas"); `Cd`, `Ident` e `Valor` só saem quando têm valor (p.88-95). No 0316,
-`Cd` é o IPOC novo, composto como o `IPOC` da operação, e `Qtd="02"` é o motivo renegociação (Anexo 34, p.95). Lacunas
+`Cd` é o IPOC novo, que o Lender publica pronto (`exit_ipoc`), e `Qtd="02"` é o motivo renegociação (Anexo 34, p.95). Lacunas
 declaradas em `saida-do-mes`: 0311 `Ident` e `Cd`, 0316 `Valor` do art. 22 e 0303 e 0304 `Ident` de cessionário sem CNPJ.
 Na cessão, o Lender manda 0303 quando o cadastro do fundo traz a marca "integrante do SFN" e 0304 quando não traz;
 sem marca é o padrão, e nada muda para quem já envia. Dois textos do BCB apontam em sentidos opostos: as Instruções de
@@ -52,14 +52,23 @@ contagem de `Cli` do arquivo; ver a lacuna `cli-por-holder`.
 | `Doc3040` (responsável, metodologias) | perfil de reporte da instituição | sem fonte viva: pendência |
 | `Cli` | Lender (`scr_operation_current`, `scr_connected_counterparty_current`) e CRM do Midaz | o Lender nomeia o titular; o CRM dá documento, tipo e criação; o vínculo dá `CongEcon` |
 | `Op` | Lender (`scr_operation_current`) | uma linha por contrato no livro na data-base |
+| `Op` (`IPOC`, `Inf` 0316 `Cd`) | Lender (`scr_operation_current`, colunas `ipoc` e `exit_ipoc`) | composto pelo Lender, o template só imprime |
 | `Venc` | Lender (`scr_maturity_current`) | um atributo `vCOD` por código com valor |
 | `Gar` | Lender (`scr_guarantee_current`) e CRM | o garantidor pessoal tem o documento lido do CRM |
 | `Inf` 1002 e 1701 | Lender (`scr_operation_current`) | só as operações que têm a data |
 | `Inf` de saída | Lender (`scr_operation_current`) | só a linha com `exit_type` |
 
-O **Lender nunca publica CPF, CNPJ ou nome**. O binding de referência junta as consultas em
+O **Lender só publica o documento do titular dentro do IPOC**: o de uma pessoa física leva o CPF
+inteiro (`ipoc` e `exit_ipoc`). O binding de referência junta as consultas em
 memória, depois da leitura: o titular (`holder_id`, `midaz_organization_id`) vai ao CRM e
 volta com o documento.
+
+`IPOC` é obrigatório. Se o Lender publica `ipoc` NULL para uma operação, o Reporter recusa a geração
+inteira com `RPT-0138`, que nomeia o campo e a linha, e não gera rascunho. O `ipoc` fica NULL quando a
+versão do produto não tem modalidade SCR, o documento da instituição não é um CNPJ válido ou o documento do
+titular é inválido. A modalidade a instituição declara na versão, no Lender; o CNPJ da instituição e o documento
+do titular o Midaz não deixa mudar, e a correção pede a operação Lerian. O Lender republica a data-base e a
+geração sai de novo.
 
 ## O que a instituição configura
 
@@ -102,6 +111,12 @@ recomeçar e informe-a de novo depois. Quem personalizou o mapeamento acrescenta
 visões: recomeçar trocaria as outras edições pela referência. Adotar sem uma das duas coisas deixa o
 mapeamento sem a declaração, e a remessa não é marcada.
 
+A versão 1.6.0 lê o IPOC do Lender em vez de compô-lo. Adote-a só depois que o Lender do ambiente
+publicar `ipoc`: sem a coluna, a leitura da visão falha. Quem personalizou o mapeamento acrescenta
+`IPOC` e `exitIpoc` ao `Op`. Num rascunho, ao corrigir `Cli.document` ou `Cli.Tp`, corrija também o `IPOC` de cada operação do cliente e o
+`exitIpoc` de cada saída 0316 dele: a correção não os recompõe, e a crítica do BACEN recusa o IPOC que não bate com o `Cli`.
+O `exitIpoc` de uma 0316 tem de ser igual ao `IPOC` (já corrigido) da operação sucessora na mesma remessa: a crítica do BACEN exige que o `Cd` da 0316 bata com o IPOC de outra operação do arquivo.
+
 Quem adota a versão 1.4.0 antes de o ambiente ter a visão `scr_connected_counterparty_current` do
 Lender, o grant do Reporter nela e a visão no escopo da fonte `lender` falha na geração: a leitura
 não acha a relação. Quem personalizou o mapeamento acrescenta a consulta `conglomerados`, o junte
@@ -123,7 +138,7 @@ campos comuns do arquivo.
 
 ## O que o documento escolhe por você
 
-Cada escolha (`NatuOp`, `Indx` e `PercIndx`, `Cd` e `IPOC`, `PercGar` ou `VlrOrig`, só reais, data-base)
+Cada escolha (`NatuOp`, `Indx` e `PercIndx`, `Cd`, `PercGar` ou `VlrOrig`, só reais, data-base)
 está comentada em `template.tpl` e nas lacunas de `contract.yaml` (`q4-natuop-ccb-comprada`, `indx-pos-fixado`).
 
 ## O que este documento ainda não entrega

@@ -39,6 +39,8 @@ from pathlib import Path
 
 import yaml
 
+import gemeos
+
 APIV = "reporter.lerian.io/v1alpha1"
 
 
@@ -936,6 +938,101 @@ DOCS = {
     "zz/fixture/exclusao": (EXCLUSAO_CONTRACT, EXCLUSAO_TEMPLATE, EXCLUSAO_BINDING, None),
     "zz/fixture/compara": (COMPARA_CONTRACT, COMPARA_TEMPLATE, COMPARA_BINDING, None),
 }
+
+
+# ---------------------------------------------------------------------------
+# gêmeos — o par br.bcb.scr-3040 / br.bcb.scr-3042, com os ids reais porque a
+# conferência (tools/gemeos.py) os nomeia. Fica fora de DOCS: só a conferência o usa.
+# ---------------------------------------------------------------------------
+
+ORIGINAL_ID = gemeos.ORIGINAL
+TWIN_ID = gemeos.TWIN
+
+_ORIGINAL_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta(ORIGINAL_ID, "3040"),
+    "parameters": [{"name": "dataBase", "type": "month", "required": True, "description": "Mês."}],
+    "datasets": [
+        {"name": "Doc3040", "description": "Cabeçalho.", "grain": "singleton",
+         "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
+                     "description": "Raiz do CNPJ."}]},
+        {"name": "Cli", "description": "Um cliente.", "grain": ["holder_id"], "nonEmpty": True,
+         "consolidation": {"key": ["holder_id"], "columns": {"Seg": "first"}},
+         "fields": [{"name": "holder_id", "type": "string", "required": True, "description": "Titular."},
+                    {"name": "Seg", "type": "string", "required": True, "description": "Segmento."}]},
+        {"name": "Op", "description": "Uma operação.", "childOf": {"dataset": "Cli"}, "grain": ["contract_id"],
+         "fields": [{"name": "holder_id", "type": "string", "required": True, "description": "Titular."},
+                    {"name": "contract_id", "type": "string", "required": True, "description": "Contrato."},
+                    {"name": "Mod", "type": "string", "required": True, "pattern": "^[0-9]{4}$",
+                     "description": "Modalidade."}]},
+    ],
+}
+
+_ORIGINAL_TEMPLATE = """{# Fixture do 3040. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<Doc3040 DtBase="{{ system.dataBase }}" CNPJ="{{ Doc3040.cnpj8 }}">
+{%- for cli in Cli %}
+  <Cli Cd="{{ cli.holder_id }}" Seg="{{ cli.Seg }}">
+{%- for op in cli.Op %}
+    <Op IPOC="{{ op.contract_id }}" Mod="{{ op.Mod }}" Cnpj="{{ Doc3040.cnpj8 }}">
+    </Op>
+{%- endfor %}
+  </Cli>
+{%- endfor %}
+</Doc3040>
+"""
+
+_ORIGINAL_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": ORIGINAL_ID,
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "org", "dataSource": "fonte_cadastro", "table": "organizacao"},
+        {"name": "clientes", "dataSource": "fonte_x", "table": "cliente"},
+        {"name": "operacoes", "dataSource": "fonte_x", "table": "operacao"},
+    ],
+    "datasets": {
+        "Doc3040": {"from": {"query": "org"}, "fields": {"cnpj8": {"from": "query", "column": "documento"}}},
+        "Cli": {"from": {"query": "clientes"},
+                "fields": {"holder_id": {"from": "query", "column": "id"},
+                           "Seg": {"from": "query", "column": "segmento"}}},
+        "Op": {"from": {"query": "operacoes"}, "parentMatch": {"holder_id": "holder_id"},
+               "fields": {"holder_id": {"from": "query", "column": "cliente_id"},
+                          "contract_id": {"from": "query", "column": "id"},
+                          "Mod": {"from": "query", "column": "modalidade"}}},
+    },
+    "manualOverrides": [],
+}
+
+
+def twins() -> dict:
+    """O par de bundle: o 3042 sai do 3040 por código, como o contrato real o repete."""
+    original = {"contract": deepcopy(_ORIGINAL_CONTRACT), "template": _ORIGINAL_TEMPLATE,
+                "binding": deepcopy(_ORIGINAL_BINDING), "contas": None, "natureza": None}
+
+    contract = deepcopy(_ORIGINAL_CONTRACT)
+    contract["metadata"] = _meta(TWIN_ID, "3042")
+    contract["datasets"][0]["name"] = "Doc3042"
+    action = {"name": "TipoAcao", "type": "string", "domain": ["I", "A", "E"], "description": "Ação."}
+
+    for ds in contract["datasets"][1:]:
+        ds["fields"].append(deepcopy(action))
+    contract["datasets"][1]["consolidation"]["columns"]["TipoAcao"] = "first"
+    del contract["datasets"][1]["nonEmpty"]
+
+    template = (_ORIGINAL_TEMPLATE.replace("Doc3040", "Doc3042").replace("<Cli", "<Cli" + gemeos.CLI_SNIPPET, 1)
+                .replace("<Op", "<Op" + gemeos.OP_SNIPPET, 1))
+
+    binding = deepcopy(_ORIGINAL_BINDING)
+    binding["contract"] = TWIN_ID
+    binding = {**binding, "datasets": {("Doc3042" if k == "Doc3040" else k): v
+                                       for k, v in binding["datasets"].items()}}
+
+    twin = {"contract": contract, "template": template, "binding": binding, "contas": None, "natureza": None}
+
+    return {"br/bcb/scr-3040": original, "br/bcb/scr-3042": twin}
 
 
 def _index_entry(contract: dict, path: str) -> dict:

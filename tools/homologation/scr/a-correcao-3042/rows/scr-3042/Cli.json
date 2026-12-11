@@ -1,0 +1,26 @@
+[
+  {
+    "holder_id": "h1",
+    "document": "11144477735",
+    "cnpjRoot": "11144477",
+    "Tp": "1",
+    "Autorzc": "S",
+    "PorteCli": "2",
+    "IniRelactCli": "2025-01-10",
+    "FirstContractDate": "2025-01-10",
+    "FatAnual": "12000.00"
+  },
+  {
+    "holder_id": "h2",
+    "document": "11444777000161",
+    "cnpjRoot": "11444777",
+    "Tp": "2",
+    "Autorzc": "S",
+    "PorteCli": "3",
+    "IniRelactCli": "2026-12-15",
+    "FirstContractDate": "2026-12-15",
+    "FatAnual": "2500000.00",
+    "TpCtrl": "1",
+    "CongEcon": "GRUPO-A"
+  }
+]

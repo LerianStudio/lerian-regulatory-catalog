@@ -27,6 +27,8 @@ from pathlib import Path
 
 import yaml
 
+import gemeos
+
 # A raiz do catálogo. Sobrescrevível por CATALOG_ROOT para a suíte de teste poder
 # apontar a ferramenta para uma árvore de fixtures — sem isso, as provas de mutação
 # só existiriam como comandos digitados à mão, que é como elas nasceram.
@@ -7207,6 +7209,9 @@ def main() -> int:
         check_references(doc_dir, contract)
         check_tables(doc_dir, contract)
         check_rules(doc_dir, contract)
+
+    for problem in gemeos.twin_problems(contracts, dirs):
+        fail(problem)
 
     check_nature_copies()
     check_compare_scope(contracts)
