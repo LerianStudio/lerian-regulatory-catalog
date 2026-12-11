@@ -3,7 +3,8 @@
   "_about": "Dois recebimentos do mesmo adquirente no subperiodo 2 de 2027-03 (dias 9 e 12): seq 001 e 002 e D1D2 = 0912. Valores dos exemplos 1 e 2, so para a sequencia.",
   "params": {
     "perApur": "2027-03",
-    "subPer": "2"
+    "subPer": "2",
+    "finEvt": "11"
   },
   "generated_at": "2027-03-15T15:00:00Z",
   "institution_cnpj": "11222333000181",

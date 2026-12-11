@@ -248,7 +248,7 @@ knownGaps:
       primeiro e do último recebimento do subperíodo. O Reporter recusa gerar ou aprovar um segundo original
       do subperíodo de um adquirente já aprovado (`filing.remittance`, RPT-0197), porque um evento regerado com
       D1 ou D2 diferente teria outra chave que a Receita aceitaria como outro original, e dobraria a base de
-      crédito. O Reporter pula com RPT-0197, listando-o na geração, todo adquirente do subperíodo com original
+      crédito. O Reporter pula com RPT-0197, listando-o na geração, todo adquirente e código de base do subperíodo com original
       aprovado, tenha ou não recebimento novo; o tardio só sai quando o F6 trouxer devolução e retificação.
       Para declarar de novo depois de uma exclusão na Receita, marque o filing como excluído no Reporter; se a
       Receita recusou o evento, registre a recusa (regulator-result).

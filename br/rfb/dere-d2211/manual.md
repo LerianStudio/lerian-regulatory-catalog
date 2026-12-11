@@ -57,11 +57,11 @@ cada adquirente com código de base é um arquivo dela. **Cada subperíodo é ge
 enviado uma vez.** O Reporter recusa gerar ou aprovar um segundo original do subperíodo de um adquirente já
 aprovado (RPT-0197): um arquivo regerado com outro primeiro ou último dia de recebimento teria outra chave de
 agrupamento, que a Receita aceitaria como outro original, e declararia os dias já enviados outra vez. O
-Reporter pula, com RPT-0197 e na lista da geração, todo adquirente do subperíodo que já tem original aprovado,
+Reporter pula, com RPT-0197 e na lista da geração, todo adquirente e código de base do subperíodo que já tem original aprovado,
 com ou sem recebimento novo: o recebimento tardio desse adquirente só pode ser declarado quando o F6 trouxer
 devolução e retificação. Para declarar o subperíodo de novo depois de uma exclusão na Receita, marque o filing
 como excluído no Reporter; se a Receita recusou o evento (não há o que excluir), registre a recusa no Reporter
-(`POST /v1/regulatory/reports/{reportId}/regulator-result` ou a importação de resultados).
+(`POST /v1/regulatory/reports/{reportId}/regulator-result`).
 
 ## A linha do dataset que o documento lê
 

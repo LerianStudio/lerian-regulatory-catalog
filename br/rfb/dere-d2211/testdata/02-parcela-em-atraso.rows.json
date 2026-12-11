@@ -3,7 +3,8 @@
   "_about": "MOD IV 2.4.3.2, 2a parcela vencida em 01/04 e paga em 10/04/2027: juros 270,00 mais multa 25,00 menos Selic 166,50 = 128,50.",
   "params": {
     "perApur": "2027-04",
-    "subPer": "2"
+    "subPer": "2",
+    "finEvt": "11"
   },
   "generated_at": "2027-04-15T15:00:00Z",
   "institution_cnpj": "11222333000181",

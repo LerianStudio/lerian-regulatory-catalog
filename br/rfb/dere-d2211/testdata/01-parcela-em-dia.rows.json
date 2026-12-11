@@ -3,7 +3,8 @@
   "_about": "MOD IV 2.4.3.2, 1a parcela paga em 01/03/2027: juros 300,00 menos Selic 180,00 = 120,00, dividido por 1,1085.",
   "params": {
     "perApur": "2027-03",
-    "subPer": "1"
+    "subPer": "1",
+    "finEvt": "11"
   },
   "generated_at": "2027-03-08T15:00:00Z",
   "institution_cnpj": "11222333000181",

@@ -3,7 +3,8 @@
   "_about": "MOD IV 2.4.3.2, pagamento so de juros em 01/10/2027: 3.000,00 menos Selic 2.200,00 = 800,00.",
   "params": {
     "perApur": "2027-10",
-    "subPer": "1"
+    "subPer": "1",
+    "finEvt": "11"
   },
   "generated_at": "2027-10-08T15:00:00Z",
   "institution_cnpj": "11222333000181",

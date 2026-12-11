@@ -3,7 +3,8 @@
   "_about": "MOD IV 2.4.3.3, liquidacao em atraso (mora e multa): 2.700,00 menos Selic 950,00 = 1.750,00. Adquirente pessoa fisica; data escolhida para o exemplo.",
   "params": {
     "perApur": "2027-03",
-    "subPer": "3"
+    "subPer": "3",
+    "finEvt": "11"
   },
   "generated_at": "2027-03-22T15:00:00Z",
   "institution_cnpj": "11222333000181",
