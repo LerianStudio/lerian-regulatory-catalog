@@ -1,9 +1,9 @@
 {
  "_about": "Cenário S — as contas de cliente sem titular no evtMovOpFin (D12) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Duas contas de cliente (tipo passivo) sem titular no Midaz, com movimento em abril: fora de toda entrega, nomeadas pelo aviso conta-sem-titular. Uma terceira, também sem titular, só com movimento em maio: criada no Midaz depois de abril e sem movimento até ele, não existia em abril e não é avisada. O caixa (tipo ativo, conta interna) movimenta e não é avisado. Tito, com titular, acima do limite, recebe também de uma conta sem titular: o crédito conta no total e não é de mesma titularidade. A primeira conta sem titular tem um instrumento (criado sob o titular Ugo, que não tem conta, como o Midaz aceita numa conta v1 sem titular) em que o Tito, declarado, é representante legal: a conta não tem titular e fica fora das contas da pessoa ligada (maio). O instrumento da conta do Tito é trocado pelo setup, pela API (instrumentHistory), em três passos: o original, de número 8500101, é apagado e criado outro, 8500199, sem vinculados; depois esse é apagado e criado um com o Ugo como representante legal (vínculo desde 01/01/2026), e esse é apagado e criado outro, sem o Ugo, com o mesmo número 8500199, que fica vivo. Todos nascem no dia em que o setup roda e os apagados continuam no CRM com as partes deles: um mês passado lê o instrumento que vale nele e, quando nenhum existia, o vivo (8500199); as pessoas ligadas vêm de todo instrumento da conta não apagado antes do mês, então o vínculo do Ugo, em vigor em abril e em maio, vale nos dois meses, ainda que o instrumento dele esteja apagado.",
  "organization": {
-  "legalName": "e-Financeira MovOpFin Sem Titular C (sintética, homologação)",
-  "doingBusinessAs": "MovOpFin Sem Titular C",
-  "legalDocument": "61661050000104",
+  "legalName": "e-Financeira MovOpFin Sem Titular D (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Sem Titular D",
+  "legalDocument": "61662050000129",
   "address": {
    "line1": "Av. Sete de Setembro 1000",
    "zipCode": "40060001",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão MovOpFin Sem Titular C",
+ "ledger": "Razão MovOpFin Sem Titular D",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -140,14 +140,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61661050000104",
+   "declarado.cnpjDeclarante": "61662050000129",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "61661050000104",
+   "responsavelRMF.cnpj": "61662050000129",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",

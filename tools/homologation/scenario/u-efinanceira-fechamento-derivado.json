@@ -1,9 +1,9 @@
 {
  "_about": "Cenário U — o Fechamento 1.1 com os indicadores derivados das entregas (D11). Sintético. Uma organização só deste cenário. Úrsula passa do limite em outubro de 2025 (2.500,00 depositados e sacados) e em abril de 2026 (3.000,00); Vítor fica abaixo (100,00 em cada mês). O cadastro do declarante tem inDeclaranteCRS 1 e inDeclaranteFATCA 2 (não declarante do FATCA). Abril de 2026 e o cadastro têm resultado importado (aceitos); outubro de 2025 fica aprovado sem resultado. O primeiro semestre de 2025 não tem movimentação. Nenhuma abertura: cada mês avisa sem-abertura.",
  "organization": {
-  "legalName": "e-Financeira Fechamento Derivado 1.1 B (sintética, homologação)",
-  "doingBusinessAs": "Fechamento Derivado 1.1 B",
-  "legalDocument": "61661070000185",
+  "legalName": "e-Financeira Fechamento Derivado 1.1 C (sintética, homologação)",
+  "doingBusinessAs": "Fechamento Derivado 1.1 C",
+  "legalDocument": "61662070000108",
   "address": {
    "line1": "Av. José de Souza Campos 800",
    "zipCode": "13092123",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão Fechamento Derivado 1.1 B",
+ "ledger": "Razão Fechamento Derivado 1.1 C",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -136,7 +136,7 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61661070000185",
+   "declarado.cnpjDeclarante": "61662070000108",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"

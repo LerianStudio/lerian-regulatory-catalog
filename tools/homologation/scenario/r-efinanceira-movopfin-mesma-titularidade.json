@@ -1,9 +1,9 @@
 {
  "_about": "Cenário R — a mesma titularidade do evtMovOpFin (D4) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Os cadastros de cotitulares ficam no cenário R2 (a comparação do conjunto de titulares). Rafael tem três contas e Sofia uma. Entre contas do Rafael: transferência de uma para outra (mesma titularidade nos dois lados), e uma transferência de uma conta para DUAS outras dele (o lado de várias contas, todas do mesmo CPF, lido perna por perna: conta). Entre Rafael e Sofia: transferência simples (não conta), uma transferência do Rafael para uma conta dele E uma da Sofia (R6, 1:n: a parte identificável que vai para a conta do Rafael conta, nas duas pontas, e a que vai para a Sofia não), e o inverso (R9, n:1), duas origens (Rafael e Sofia) para uma conta do Rafael: o que a conta do Rafael manda conta, e o destino conta a parte que veio dele. Uma TED do Rafael para outra instituição, pela conta de TED a liquidar (sem titular, de um tipo que não é de cliente): só no total (knownGap mesma-titularidade-externa). O Midaz v4.6.0 não aceita dois cadastros vivos com o mesmo documento na organização (índice único em search.document): o caso 'mesmo CPF em dois cadastros' do plano não se monta pela API. Revisão (M5, M6): a tarifa é perna da mesma transação no Midaz v4.6.0. R10 é uma transferência da conta 1 para a conta 2 do Rafael pelo pacote de tarifa (2,50 à conta de tarifas, sem titular), lançada pela v2 no dia da execução (a tarifa não se retrodata): sem tirar a perna de tarifa do outro lado, o lado do pagador seria {conta 2, conta de tarifas}, misto, e não contaria. Tito (duas contas) movimenta em abril (depósito de 2.500,00 e 1.000,00 da conta 1 para a 2), zera as contas em maio, e no dia da execução as duas contas e o cadastro dele são apagados pela API do Midaz (DELETE da conta, que leva o instrumento junto, e DELETE do titular): uma nova geração de abril tem de declará-lo como se nada tivesse sido apagado.",
  "organization": {
-  "legalName": "e-Financeira MovOpFin Mesma Titularidade 1.1 B (sintética, homologação)",
-  "doingBusinessAs": "MovOpFin Mesma Titularidade 1.1 B",
-  "legalDocument": "61661040000179",
+  "legalName": "e-Financeira MovOpFin Mesma Titularidade 1.1 C (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Mesma Titularidade 1.1 C",
+  "legalDocument": "61662040000193",
   "address": {
    "line1": "Av. Afonso Pena 1000",
    "zipCode": "30130002",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão MovOpFin Mesma Titularidade 1.1 B",
+ "ledger": "Razão MovOpFin Mesma Titularidade 1.1 C",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -348,14 +348,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61661040000179",
+   "declarado.cnpjDeclarante": "61662040000193",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "61661040000179",
+   "responsavelRMF.cnpj": "61662040000193",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
