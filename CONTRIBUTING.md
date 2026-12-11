@@ -310,6 +310,35 @@ anterior. `opening` lê o saldo de antes do período, que um filtro escreve como
 start, of: semester}`, pareando toda coluna da partição. Só numa composição (`from` outra
 consulta), nunca numa consulta lida de tabela.
 
+## O dia útil de cada linha, duas colunas e a exclusão por outra leitura
+
+Três pedaços do vocabulário do motor que um mapeamento de referência usa juntos, e que o
+validador recusa onde o motor recusa:
+
+- **`derive: [{as: corte, from: closed_at, apply: previousBusinessDayEnd}]`**, numa
+  **composição** (`from`) sobre uma coluna que a base dela já carrega (uma coluna que uma
+  junção da própria composição traz se deriva numa composição por cima): o fim do dia útil
+  anterior ao dia da linha, pelo calendário do contrato (`metadata.sourceOfTruth.calendar`,
+  que o contrato tem de publicar). Sábado, domingo e a segunda seguinte leem a sexta. A
+  derivação roda antes dos filtros da composição, e uma data fora da cobertura do calendário
+  recusa a geração: estreite as linhas ao período numa composição de baixo antes de derivar.
+  `civilDate: true` diz que a coluna guarda um dia à meia-noite UTC (um instante do Midaz
+  não precisa dele).
+- **`values: [{column: corte}]`** num filtro de composição: compara uma coluna com outra da
+  **mesma linha**, com `eq`, `gt`, `gte`, `lt`, `lte` ou `nin` ("difere", ou um dos lados
+  vazio). Só em `filters` de composição, uma condição própria (nunca em `having`, dentro de
+  `anyOf`/`allOf`, com `civilDate` ou ao lado de outro valor), e as duas colunas têm de ser
+  de famílias que querem dizer a mesma leitura (um mês e um instante não se comparam). A
+  linha em que um dos lados é vazio não satisfaz ordem nenhuma: guarde as linhas sem a
+  coluna numa composição à parte.
+- **`nin` com `{query, column}`** (numa leitura de tabela ou numa composição): deixa de fora
+  as linhas cuja coluna está entre os valores que outra leitura devolve; um conjunto vazio
+  não deixa nada de fora, e a linha sem valor na coluna fica. Nunca é lido em lotes: a lista
+  tem de caber numa leitura só (65.535 parâmetros e 4 MiB de filtro). Num binding
+  particionado, a consulta de origem é lida **inteira**: uma estreitada (`narrowBy`), fonte
+  do conjunto dividido ou calculada de uma delas entregaria a cada partição só os seus
+  valores, e o validador a recusa.
+
 ## Campo gerado pelo motor (`generate`)
 
 Um campo que o documento exige único e que nenhuma fonte tem (o identificador do

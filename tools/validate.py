@@ -703,6 +703,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
+    _check_row_calendar(doc_dir, contract, binding)
     _check_civil_dates(doc_dir, contract, binding)
     _check_running(doc_dir, contract, binding)
     partitioned = _check_partition(doc_dir, contract, binding)
@@ -1596,7 +1597,7 @@ PARAMETER_VALUE_KEYS = {"parameter", "at", "of", "calendar"}
 # de uma coluna dela. Grafia da gramática do motor, ainda provisória: os nomes
 # vivem só aqui para trocar num lugar quando ela fixar.
 QUERY_VALUE_KEYS = ("query", "column")
-QUERY_VALUE_OPERATOR = "in"
+QUERY_VALUE_OPERATORS = ("in", "nin")
 
 
 def is_query_value(value: object) -> bool:
@@ -1712,6 +1713,8 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             continue
         if any(is_query_value(v) for v in references):
             continue  # _check_filter_values confere o valor de consulta, em todo caminho
+        if any("column" in v and "parameter" not in v for v in references):
+            continue  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
 
         where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}'"
         if len(values) != 1:
@@ -1824,9 +1827,9 @@ def _check_filter_values(doc_dir: Path, contract: dict, binding: dict) -> None:
             if not isinstance(written, str) or not written:
                 fail(f"{where}: o valor de consulta tem {key} {written!r}; query e column são nomes, em texto")
                 return
-        if condition.get("operator") != QUERY_VALUE_OPERATOR:
+        if condition.get("operator") not in QUERY_VALUE_OPERATORS:
             fail(f"{where}: lê os valores de uma consulta com {condition.get('operator')!r}; "
-                 f"só {QUERY_VALUE_OPERATOR} lê um conjunto")
+                 f"só {' e '.join(QUERY_VALUE_OPERATORS)} leem um conjunto")
         if any(not (isinstance(v, dict) and is_query_value(v)) for v in values):
             fail(f"{where}: lê os valores de uma consulta e outros valores; a condição lê uma coisa só")
         same = [v for v in values if v == value]
@@ -2592,11 +2595,14 @@ def _as_names(items: object) -> set[str] | None:
 MEASURE_KEYS = {"as", "fn", "of"}
 # As funções que o motor calcula numa medida (dataset.Measure.validate).
 MEASURE_FNS = ("sum", "only")
-DERIVE_KEYS = {"as", "from", "apply"}
-# A transformação que o motor EXECUTA numa derivada (binding.DeriveApplyMonth). O motor
-# guarda outra e a nomeia não suportada; o catálogo a recusa, porque um binding de
-# referência executa.
-DERIVE_APPLY = ("month",)
+DERIVE_REQUIRED = ("as", "from", "apply")
+DERIVE_KEYS = set(DERIVE_REQUIRED) | {"civilDate"}
+# As transformações que o motor EXECUTA numa derivada (binding.DeriveApplyMonth e
+# DeriveApplyPreviousBusinessDayEnd). O motor guarda outra e a nomeia não suportada; o
+# catálogo a recusa, porque um binding de referência executa.
+DERIVE_APPLY = ("month", "previousBusinessDayEnd")
+# A que só uma composição executa, e que lê o calendário de dias úteis do contrato.
+DERIVE_COMPOSITION_ONLY = ("previousBusinessDayEnd",)
 RUNNING_KEYS = {"as", "of", "along", "span", "opening"}
 RUNNING_SPAN_KEYS = {"parameter", "of"}
 RUNNING_SPANS = ("semester", "year")
@@ -2648,10 +2654,12 @@ def _check_measure_fns(doc_dir: Path, qname: str, query: dict) -> None:
 
 
 def _check_derive_apply(doc_dir: Path, qname: str, query: dict) -> None:
-    """Uma derivada é as, from e apply, e apply é o que o motor executa: `month`.
+    """Uma derivada é as, from e apply (e civilDate, opcional), e apply é o que o motor
+    executa: `month` ou `previousBusinessDayEnd`.
 
     espelha readDerives; o motor guarda outro `apply` e o nomeia não suportado, e o
-    catálogo o recusa de vez: um binding de referência é um que gera.
+    catálogo o recusa de vez: um binding de referência é um que gera. Onde cada um pode
+    estar, e o calendário que o segundo lê, é de _check_row_calendar.
     """
     if "derive" not in query:
         return
@@ -2669,15 +2677,121 @@ def _check_derive_apply(doc_dir: Path, qname: str, query: dict) -> None:
         unknown = sorted(str(key) for key in set(derive) - DERIVE_KEYS)
         if unknown:
             fail(f"{where}: a derivada #{index + 1} declara {unknown}, que o motor não conhece; uma derivada é "
-                 "as, from e apply")
-        for key in sorted(DERIVE_KEYS):
+                 "as, from e apply (e civilDate)")
+        for key in DERIVE_REQUIRED:
             value = derive.get(key)
             if not isinstance(value, str) or not value:
                 fail(f"{where}: a derivada #{index + 1} tem {key} {value!r}; as, from e apply são texto")
+        if "civilDate" in derive and not isinstance(derive["civilDate"], bool):
+            fail(f"{where}: a derivada #{index + 1} tem civilDate {derive['civilDate']!r}; é true ou false")
         apply = derive.get("apply")
         if isinstance(apply, str) and apply and apply not in DERIVE_APPLY:
             fail(f"{where}: a derivada '{derive.get('as')}' aplica {apply!r}; o motor executa só "
-                 f"{list(DERIVE_APPLY)} (o mês de um instante), e um binding de referência gera")
+                 f"{list(DERIVE_APPLY)} (o mês de um instante e o fim do dia útil anterior), e um binding de "
+                 "referência gera")
+
+
+COLUMN_VALUE_OPERATORS = ("eq", "gt", "gte", "lt", "lte", "nin")
+# A família de valor que cada derivada escreve (derivedFamily): o mês é texto, e o fim do
+# dia útil é um instante que guarda o fuso.
+DERIVE_FAMILY = {"month": "texto", "previousBusinessDayEnd": "instante"}
+
+
+def _check_row_calendar(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """O que o motor confere na derivada por linha e na comparação de duas colunas.
+
+    espelha refuseDerivesWithoutACalendar, refuseColumnValuesOutOfPlace e
+    refuseIncomparableDerivedColumns:
+
+    - `previousBusinessDayEnd` só numa composição (numa leitura de tabela, o motor a nomeia
+      não suportada) e só num contrato que publica calendário (metadata.sourceOfTruth.calendar);
+    - `civilDate` numa derivada só numa composição;
+    - `values: [{column: x}]` compara uma coluna com outra da mesma linha: só numa
+      composição, só em filters, sem anyOf/allOf, sem civilDate, um valor só, e com eq, gt,
+      gte, lt, lte ou nin; duas derivadas de famílias diferentes (um mês e um instante) não
+      se comparam.
+    """
+    where = doc_dir.relative_to(ROOT)
+    calendar = source_of_truth(contract, "calendar")
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+
+    for qname, query in queries.items():
+        at = f"{where}: consulta '{qname}'"
+        derives = query.get("derive")
+        for derive in derives if isinstance(derives, list) else []:
+            if not isinstance(derive, dict):
+                continue
+            if isinstance(derive.get("apply"), str) and derive["apply"] in DERIVE_COMPOSITION_ONLY:
+                if query.get("from") is None:
+                    fail(f"{at}: a derivada '{derive.get('as')}' aplica {derive.get('apply')!r} numa leitura de "
+                         "tabela; só uma composição (from) a executa, sobre as linhas da base")
+                if calendar is None:
+                    fail(f"{at}: a derivada '{derive.get('as')}' deriva o fim do dia útil anterior, e o contrato "
+                         "não publica calendário (metadata.sourceOfTruth.calendar)")
+            if derive.get("civilDate") is True and query.get("from") is None:
+                fail(f"{at}: a derivada '{derive.get('as')}' marca civilDate numa leitura de tabela; só uma "
+                     "composição a executa")
+
+        def walk(conditions: object, nested: bool, having: bool) -> None:
+            for condition in conditions if isinstance(conditions, list) else []:
+                if not isinstance(condition, dict):
+                    continue
+                walk(condition.get("anyOf"), True, having)
+                walk(condition.get("allOf"), True, having)
+                values = condition.get("values")
+                columns = [v for v in values if isinstance(v, dict) and "column" in v and "query" not in v
+                           and "parameter" not in v] if isinstance(values, list) else []
+                if not columns:
+                    continue
+                here = f"{at}: filtro '{condition.get('field')}'"
+                if len(columns) > 1 or len(columns) != len(values):
+                    fail(f"{here} compara com uma coluna da linha e com outros valores (ou com duas colunas); "
+                         "uma condição lê uma coluna da linha, e só ela")
+                if set(columns[0]) != {"column"} or not isinstance(columns[0]["column"], str) or not columns[0]["column"]:
+                    fail(f"{here}: um valor lido de outra coluna é só column, o nome dela, em texto")
+                if query.get("from") is None:
+                    fail(f"{here} compara com a coluna '{columns[0].get('column')}' da mesma linha numa leitura de "
+                         "tabela, que filtra antes de juntar e derivar; compare as duas colunas numa composição "
+                         "sobre a leitura (from)")
+                elif having:
+                    fail(f"{here} compara com uma coluna da linha em having; a comparação de duas colunas é "
+                         "feita antes de agrupar, e vai em filters")
+                elif nested:
+                    fail(f"{here} compara com uma coluna da linha dentro de anyOf ou allOf; é uma condição "
+                         "própria em filters")
+                elif condition.get("civilDate") is True:
+                    fail(f"{here} compara um dia civil com uma coluna da linha; civilDate compara um dia escrito "
+                         "ou o de um parâmetro")
+                if condition.get("operator") not in COLUMN_VALUE_OPERATORS:
+                    fail(f"{here} compara com {condition.get('operator')!r} com uma coluna da linha; uma coluna se "
+                         f"compara com outra com {', '.join(COLUMN_VALUE_OPERATORS)}")
+
+        walk(query.get("filters"), False, False)
+        walk(query.get("having"), False, True)
+
+        if query.get("from") is None:
+            continue
+        families: dict[str, str] = {}
+        walking, seen = query, set()
+        while isinstance(walking, dict) and walking.get("name") not in seen:
+            seen.add(walking.get("name"))
+            for derive in walking.get("derive") if isinstance(walking.get("derive"), list) else []:
+                if (isinstance(derive, dict) and isinstance(derive.get("apply"), str)
+                        and isinstance(derive.get("as"), str) and derive["apply"] in DERIVE_FAMILY):
+                    families.setdefault(derive["as"], DERIVE_FAMILY[derive["apply"]])
+            following = walking.get("from")
+            walking = queries.get(following) if isinstance(following, str) else None
+        for condition in query.get("filters") if isinstance(query.get("filters"), list) else []:
+            values = condition.get("values") if isinstance(condition, dict) else None
+            if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
+                continue
+            field, other = condition.get("field"), values[0].get("column")
+            left = families.get(field) if isinstance(field, str) else None
+            right = families.get(other) if isinstance(other, str) else None
+            if left and right and left != right:
+                fail(f"{at}: filtro '{condition.get('field')}' compara com a coluna '{values[0].get('column')}' da "
+                     f"linha, e uma é {left} e a outra {right}; duas famílias de valor que não querem dizer a "
+                     "mesma leitura não se comparam")
 
 
 def _readable_columns(name: str, queries: dict[str, dict], walking: frozenset[str] = frozenset()) -> set[str] | None:
@@ -3191,6 +3305,30 @@ def _check_partitioned_reads(doc_dir: Path, contract: dict, binding: dict) -> No
     narrowed = {name for name, query in queries.items() if _narrow_by(query) is not None}
     cut = sources | narrowed
 
+    def _reaches_cut(name: str) -> bool:
+        """espelha reachesCutQuery: a consulta é calculada, pelo que compõe, junta, abre, a estreita
+        ou pelos valores de que uma composição filtra, de uma consulta cortada."""
+        seen: set[str] = set()
+
+        def reaches(current: str) -> bool:
+            if current in seen:
+                return False
+            seen.add(current)
+            if current in cut:
+                return True
+            query = queries.get(current)
+            if query is None:
+                return False
+            edges = _stage_edges(query)
+            if query.get("from") is not None:  # numa composição, o filtro lê as linhas da origem antes do estágio
+                for condition in query.get("filters") if isinstance(query.get("filters"), list) else []:
+                    for value in (condition.get("values") if isinstance(condition, dict) else None) or []:
+                        if is_query_value(value) and isinstance(value.get(QUERY_VALUE_KEYS[0]), str):
+                            edges.append(value[QUERY_VALUE_KEYS[0]])
+            return any(reaches(edge) for edge in edges)
+
+        return reaches(name)
+
     # espelha refusePartitionedUpstreams
     def walk(qname: str, conditions: object) -> None:
         for condition in conditions if isinstance(conditions, list) else []:
@@ -3201,7 +3339,18 @@ def _check_partitioned_reads(doc_dir: Path, contract: dict, binding: dict) -> No
             values = condition.get("values")
             for value in values if isinstance(values, list) else []:
                 upstream = value.get(QUERY_VALUE_KEYS[0]) if is_query_value(value) else None
-                if isinstance(upstream, str) and upstream in cut:
+                if not isinstance(upstream, str):
+                    continue
+                if condition.get("operator") == "nin":
+                    # Uma exclusão não se estreita (narrowBy lista o que ler, e nin o que deixar fora), e
+                    # uma consulta calculada sobre uma cortada entrega, em cada partição, só os valores
+                    # da sua: cada partição deixaria fora só os seus.
+                    if upstream in cut or _reaches_cut(upstream):
+                        fail(f"{where}: consulta '{qname}' deixa fora de '{condition.get('field')}' os valores da "
+                             f"consulta '{upstream}', que uma geração particionada lê, ou calcula de uma que lê, "
+                             "uma partição por vez; cada partição deixaria fora só os seus valores, e a leitura "
+                             "seria outra que a feita sobre tudo. Deixe fora os valores de uma consulta lida inteira")
+                elif upstream in cut:
                     fail(f"{where}: consulta '{qname}' filtra '{condition.get('field')}' pelos valores da consulta "
                          f"'{upstream}', que uma geração particionada lê uma partição por vez; cada partição "
                          "entregaria só os seus valores. Filtre por uma consulta lida inteira, ou estreite esta "
