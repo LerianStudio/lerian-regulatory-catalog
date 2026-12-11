@@ -13,9 +13,10 @@
 #
 # DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
 # (a quarta, scr_connected_counterparty_current, é o vínculo do titular a um conglomerado;
-# docs/contracts/lender-reporting-dataset.md do Lender). O Lender nunca publica CPF,
-# CNPJ ou nome: o documento do cliente e o do garantidor chegam do CRM do Midaz pelo
-# junte de consultas do binding. Os nomes dos campos-chave (holder_id, contract_id,
+# docs/contracts/lender-reporting-dataset.md do Lender). O Lender publica o titular por
+# holder_id e o IPOC, que leva o CPF inteiro da PF, nas colunas ipoc e exit_ipoc;
+# o documento do cliente e o do garantidor chegam do CRM do Midaz pelo junte de consultas
+# do binding. Os nomes dos campos-chave (holder_id, contract_id,
 # guarantee_source, guarantee_id) são os das colunas das visões, porque é por coluna que
 # o binding amarra filho e pai.
 
@@ -32,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.5.0
+  version: 1.6.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -201,10 +202,17 @@ datasets:
         type: string
         required: true
         description: Conta de empréstimo do Lender. Amarra Venc, Gar e Inf à operação. Não vai ao arquivo.
+      - name: IPOC
+        type: string
+        required: true
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc (schema/scr3040.202607.xsd:980-986)
+        description: >-
+          IPOC da operação (I p.17-18), composto e publicado pelo Lender (coluna ipoc): raiz do CNPJ da
+          instituição, modalidade, tipo e código do cliente, código do contrato.
       - name: Contrt
         type: string
         required: true
-        pattern: '^[^\r\n|"]{1,40}$'   # tipoCodContrato (schema/scr3040.202607.xsd:563-569); entra também no IPOC
+        pattern: '^[^\r\n|"]{1,40}$'   # tipoCodContrato (schema/scr3040.202607.xsd:563-569)
         description: Código do contrato, até 40 posições (I p.17-18). O número do cliente, senão o id da conta.
       - name: Mod
         type: string
@@ -292,17 +300,22 @@ datasets:
         type: string
         required: false
         pattern: '^[^\r\n|"]{1,67}$'   # tipoCodCdInfoAdiconal (schema/scr3040.202607.xsd:571-577)
-        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP; 0316, código do contrato sucessor (I p.88).
+        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP (I p.88).
       - name: exitIdent
         type: string
         required: false
         pattern: '^[0-9A-Za-z-]{1,14}$'  # tipoIdentInf (schema/scr3040.202607.xsd:811-818)
-        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário; 0316, modalidade de 4 dígitos do sucessor, que compõe o IPOC novo.
+        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário.
       - name: exitValue
         type: decimal
         required: false
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: Valor do Inf de saída. 0303 e 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+      - name: exitIpoc
+        type: string
+        required: false
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc (schema/scr3040.202607.xsd:980-986)
+        description: IPOC novo da 0316, publicado pelo Lender (coluna exit_ipoc); vazio quando o sucessor não tem código ou modalidade.
       - name: CartProvMin
         type: string
         required: false          # ausente na operação que saiu no mês (crítica C74 a isenta) e na sem medição de provisão
@@ -464,8 +477,8 @@ knownGaps:
   # ── As sete perguntas regulatórias abertas (consulta ao BACEN) ──
   - id: q1-ipoc
     description: >-
-      Op.IPOC é composto no template (CNPJ raiz da instituição, modalidade, tipo do cliente, código do
-      cliente, código do contrato; I p.17-18) e nunca conferido contra o SCR. Se a regra de unicidade e de
+      Op.IPOC vem do Lender (coluna ipoc), composto pela regra do I p.17-18, e nunca é conferido contra o SCR;
+      um IPOC NULL recusa a geração inteira (manual.md, IPOC obrigatório). Se a regra de unicidade e de
       mudança de IPOC vale para a operação carregada espera a consulta ao BACEN. Responde: a Lerian, com o BACEN.
   - id: q2-contrt-unico
     description: >-
@@ -560,7 +573,7 @@ knownGaps:
       de saída (I p.88-95) e sem ProvConsttd nem Venc (I p.89). O que o Lender não entrega fica declarado e a remessa mantém a lacuna, sem
       recusar o contrato: 0311 Ident (o Lender guarda o código COMPE do destino, não a raiz do CNPJ) e 0311 Cd até a efetivada chegar; 0316
       Valor da renegociação do art. 22 (candidatos: principal baixado, saldo contábil ou principal mais juros baixados; I p.95 diz só
-      "valor renegociado") e, sem contrato ou modalidade do sucessor, 0316 Cd; 0303 e 0304 Ident quando o cessionário não tem CNPJ. Responde: a Lerian, com o BACEN.
+      "valor renegociado") e, sem `exitIpoc` (sucessor sem modalidade, ou parte inválida), 0316 Cd; 0303 e 0304 Ident quando o cessionário não tem CNPJ. Responde: a Lerian, com o BACEN.
   - id: verba-rescisoria
     description: >-
       A fração de verbas rescisórias da garantia do consignado não tem subtipo no Anexo 12: nenhuma linha Gar sai para ela, e a leitura é do
