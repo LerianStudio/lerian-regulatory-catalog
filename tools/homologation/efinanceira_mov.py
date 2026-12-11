@@ -995,7 +995,7 @@ def contract_files(folder):
         if found and "://" not in found.group(1):
             names.append(found.group(1))
     names += re.findall(r"""^\s*from:\s*["']?([^"'\s#]+\.ya?ml)["']?""", text, re.M)
-    return sorted({n for n in names if os.path.isfile(os.path.join(folder, n))})
+    return sorted(set(names))
 
 
 def fingerprint_sources(args, document_id):

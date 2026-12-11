@@ -1576,6 +1576,19 @@ class MovOpFinReporter(unittest.TestCase):
                 efinanceira_mov.fingerprint(args, MOV)
             self.assertIn(efinanceira_mov.BINDING_FILE, err.getvalue())
 
+    def test_the_digest_refuses_a_missing_file_the_contract_names(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = os.path.join(root, homologate.document_dir(MOV))
+            shutil.copytree(os.path.join(str(CATALOG), homologate.document_dir(MOV)), folder)
+            args = types.SimpleNamespace(bindings=None, catalog=root, accept_unfingerprinted=False)
+            self.assertIn("dias-nao-uteis.yaml", efinanceira_mov.contract_files(folder))
+            os.remove(os.path.join(folder, "dias-nao-uteis.yaml"))
+            self.assertIn("dias-nao-uteis.yaml", efinanceira_mov.contract_files(folder))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                efinanceira_mov.fingerprint(args, MOV)
+            self.assertIn("dias-nao-uteis.yaml", err.getvalue())
+
     def test_a_generation_approved_here_records_the_digest_and_a_changed_checkout_fails_the_reuse(self):
         self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
         self.assertEqual(self.entry(self.generation()), 0, self.stdout)
