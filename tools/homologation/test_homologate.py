@@ -1453,7 +1453,10 @@ class MovOpFinReporter(unittest.TestCase):
         self.rep = FakeRegulatory()
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.args = types.SimpleNamespace(bindings=None, catalog=str(CATALOG), out=self.folder.name)
+        # The cases below that reuse an approved generation seed none with a digest: they say the
+        # version is enough to trust, and the refusal of a generation with no digest has its own cases.
+        self.args = types.SimpleNamespace(bindings=None, catalog=str(CATALOG), out=self.folder.name,
+                                          accept_unfingerprinted=True)
         self.lg = types.SimpleNamespace(sc={"organization": {"legalDocument": "11444777000161"}}, state={})
         self.run_state = {"subscriptions": {}, "ids": [], "bases": {}, "reports": {}}
 
@@ -1543,6 +1546,35 @@ class MovOpFinReporter(unittest.TestCase):
         self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
         self.assertEqual(self.entry(self.generation()), 1, self.stdout)
         self.assertIn("a assinatura da geração aprovada adotou a 1.0.2", self.stdout)
+
+    def test_a_reused_generation_with_no_digest_fails_unless_it_is_accepted(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.args.accept_unfingerprinted = False
+        self.assertEqual(self.entry(self.generation()), 1, self.stdout)
+        self.assertIn("não tem impressão digital registrada", self.stdout)
+        self.assertIn("--accept-unfingerprinted", self.stdout)
+        self.args.accept_unfingerprinted = True
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertIn("só pela versão", self.stdout)
+
+    def test_a_reused_generation_with_a_digest_needs_no_acceptance(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        self.args.accept_unfingerprinted = False
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertIn("conteúdo conferido pela impressão digital", self.stdout)
+
+    def test_the_digest_refuses_a_source_file_that_is_missing(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = os.path.join(root, homologate.document_dir(MOV))
+            shutil.copytree(os.path.join(str(CATALOG), homologate.document_dir(MOV)), folder)
+            args = types.SimpleNamespace(bindings=None, catalog=root, accept_unfingerprinted=False)
+            efinanceira_mov.fingerprint(args, MOV)  # complete: answers
+            os.remove(os.path.join(folder, efinanceira_mov.BINDING_FILE))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                efinanceira_mov.fingerprint(args, MOV)
+            self.assertIn(efinanceira_mov.BINDING_FILE, err.getvalue())
 
     def test_a_generation_approved_here_records_the_digest_and_a_changed_checkout_fails_the_reuse(self):
         self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}

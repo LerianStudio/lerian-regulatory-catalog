@@ -306,7 +306,9 @@ execução, com ou sem `--bindings`, cada assinatura volta ao binding que tinha 
   não lançado, e uma cópia adotada antes da edição é outro conteúdo: por isso, ao aprovar
   uma geração, o estado do cenário guarda uma impressão digital do contrato, do modelo e do
   mapeamento de referência do checkout, e a execução seguinte FALHA se ela mudou. Uma geração
-  aprovada antes da impressão digital existir é julgada só pela versão, e a execução diz.
+  aprovada antes da impressão digital existir FALHA, a menos que `--accept-unfingerprinted`
+  diga que a versão basta, e então a execução diz que a julgou só por ela. Um arquivo que a
+  impressão digital cobre e falta no checkout também falha, em vez de ser pulado.
   Nada passa com evidência de versão antiga: use uma organização nova, ou gere de novo.
 - **corrigido** — `correct` numa entrada gerada (rascunho): depois de julgado, o
   rascunho recebe `correct.overrides` em `POST /v1/regulatory/reports/{id}/overrides`

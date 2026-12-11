@@ -1039,9 +1039,13 @@ def fingerprint(args, document_id):
     fingerprint_sources): comments and whitespace count, so a reworded comment changes it."""
     digest = hashlib.sha256()
     for name, path in fingerprint_sources(args, document_id):
-        if os.path.exists(path):
-            with open(path, "rb") as fh:
-                digest.update(name.encode() + b"\0" + fh.read() + b"\0")
+        if not os.path.isfile(path):
+            # A file the digest should cover and is not there makes a digest of less than the evidence:
+            # two checkouts that differ in it would hash alike.
+            h.fail("a impressão digital das evidências não tem o arquivo %s (%s): o checkout está incompleto"
+                   % (name, path))
+        with open(path, "rb") as fh:
+            digest.update(name.encode() + b"\0" + fh.read() + b"\0")
     return digest.hexdigest()
 
 
@@ -1056,7 +1060,8 @@ def reuse_problems(rep, lg, args, gen, document_id):
     changing its number, and a copy adopted before the edit is the same `1.1.0` and another
     contract. So the digest of the checkout's files is recorded in the state when a generation
     is approved, and a later run compares it; a generation approved before the digest existed
-    is judged by version alone, and the run says so."""
+    has only its version to be judged by, and the run refuses it unless `--accept-unfingerprinted` says the
+    evidence of that older approval is to be trusted by version alone."""
     current = catalog_version(rep, document_id)
     _, subscription = rep.get("/v1/regulatory/subscriptions/%s" % gen.get("subscriptionId"))
     adopted = subscription.get("adoptedVersion")
@@ -1077,6 +1082,10 @@ def reuse_problems(rep, lg, args, gen, document_id):
     if current is not None and adopted != current:
         problems.append("a assinatura da geração aprovada adotou a %s, e a versão do catálogo é %s"
                         % (adopted, current))
+    if not recorded and not getattr(args, "accept_unfingerprinted", False):
+        problems.append("a geração aprovada reaproveitada não tem impressão digital registrada (foi aprovada antes dela): "
+                        "só a versão não diz que o contrato, o modelo e o mapeamento de referência são os do checkout; "
+                        "use uma organização nova, gere de novo, ou passe --accept-unfingerprinted para confiar só na versão")
     if recorded and recorded != fingerprint(args, document_id):
         problems.append("o contrato, o modelo ou o mapeamento de referência do checkout mudaram desde que esta geração "
                         "foi aprovada: é o mesmo número de versão e outro conteúdo (a impressão digital é exata em "

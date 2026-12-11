@@ -2289,6 +2289,8 @@ def main():
     parser.add_argument("--bindings", help="raiz de um catálogo cujos binding.example.yaml são aplicados às assinaturas antes de gerar")
     parser.add_argument("--distinct-roots", action="store_true",
                         help="--catalog e --bindings são checkouts diferentes de propósito (sem isto a rodada MovOpFin recusa)")
+    parser.add_argument("--accept-unfingerprinted", action="store_true",
+                        help="aceita reaproveitar uma geração aprovada sem impressão digital registrada, julgada só pela versão")
     parser.add_argument("--catalog", default=os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
     parser.add_argument("--out", default=tempfile.gettempdir(), help="onde guardar os arquivos gerados")
     args = parser.parse_args()
