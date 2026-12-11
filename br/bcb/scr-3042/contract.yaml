@@ -1,0 +1,529 @@
+# Contrato do SCR Documento 3042 - Substituição parcial do Documento 3040.
+#
+# QUEM CURA: a Lerian, a partir dos arquivos oficiais fixados em schema/ (README.md de lá tem
+# origem, data e SHA-256). Citação: "M item N" = Manual_SubstituicaoParcial_3042.pdf, item N;
+# "L planilha l.N" = SCR3042_Leiaute.xls, planilha Doc3042, linha N; "X l.N" = scr3042.202607.xsd,
+# linha N. O corpo (Cli, Op, Venc, Gar, Inf1002, Inf1701) repete o do 3040 e cita como ele:
+# "I p.N" e "L Doc3040 l.N" são os do 3040 (../scr-3040/schema/).
+#
+# O QUE O 3042 FAZ: corrige uma data-base do 3040 já processada mandando só o que mudou. Cada Cli e
+# cada Op leva TipoAcao, I (inclusão), A (alteração) ou E (exclusão) (M item 6 c, f, g; item 8). Uma
+# alteração substitui todos os dados do IPOC (M item 6 f), por isso o corpo é o do 3040 inteiro: a
+# conferência dos gêmeos do validador do catálogo (tools/gemeos.py) prende a cópia ao original.
+#
+# O QUE O 3042 NÃO LEVA: Remessa, Parte, TpArq e TotalCli (M item 7; o XSD aceita TpArq e TotalCli como opcionais, X l.30).
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.scr-3042
+  country: BR
+  regulator: BCB
+  document: "3042"
+  family: scr
+  title: SCR Documento 3042 - Correção do documento 3040
+  summary: >-
+    Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
+    por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
+  version: 1.0.0
+  status: draft
+  output: xml
+  # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
+  appliesTo:
+    institutionTypes: [SCD, SCFI]
+  periodicity: eventual
+  # O dia civil de um instante que alimenta um campo date: o fuso das datas brasileiras.
+  timezone: America/Sao_Paulo
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/scrdoc3040
+    schema: schema/SCR3042_Leiaute.xls     # material de curadoria, não é executado; o manual (PDF) mora ao lado
+
+parameters:
+  - name: dataBase
+    type: month              # AAAA-MM (M item 7, DtBase)
+    required: true
+    # Só mês encerrado: a correção de uma data-base lê a última versão publicada da competência.
+    closed: true
+    # Carta Circular 3.869, art. 2º §7º: a correção vale até a 24ª data-base depois do envio do 3040, que sai no mês seguinte à
+    # data-base dele. O BACEN segue como árbitro; o limite só recusa o que nunca seria aceito.
+    maxMonthsBack: 24
+    description: Data-base do 3040 a corrigir, no formato AAAA-MM.
+
+# A entrega: toda geração da data-base é a mesma entrega, uma por vez. Sem `remittance`: o Doc3042 não
+# tem Remessa (M item 7; X l.30).
+filing:
+  period: [dataBase]
+
+# A base é o estado que o BACEN guarda depois da entrega aceita mais nova da data-base, do 3040 ou de um 3042 anterior; sem
+# entrega aceita a geração recusa. O motor compara a leitura atual com ela por Cli e por Op e escreve TipoAcao.
+compare:
+  documents: [br.bcb.scr-3040, br.bcb.scr-3042]
+  period: same
+  whenNone: refuse
+
+datasets:
+  # ─── Cabeçalho: Doc3042 (M item 7; L planilha l.7-8; X l.30) ─────────────────────────────
+  # MetodApPE e MetodDifTJE são opcionais no XSD e o manual não os lista (item 7), mas o Validador do BCB aplica a
+  # regra C69 do 3040 ao 3042 e recusa o arquivo de uma instituição que não é fundo sem os dois: ficam, como no 3040.
+  - name: Doc3042
+    description: Cabeçalho do documento. DtBase vem do parâmetro; ver template.tpl.
+    grain: singleton
+    fields:
+      - name: cnpj
+        type: string
+        length: 14
+        required: true
+        normalize: alphanumeric
+        # O CNPJ da declarante é dado, lido da organização do Midaz, e conferido contra o
+        # cadastro da instituição da entrega (RPT-0196).
+        identifiesInstitution: true
+        description: CNPJ da instituição declarante, as quatorze posições.
+      - name: cnpj8
+        type: string
+        length: 8
+        required: true
+        prefixOf: cnpj           # I p.7: o atributo CNPJ leva as 8 posições da raiz
+        pattern: '^[A-Za-z0-9]{8}$'
+        description: Raiz do CNPJ (atributo CNPJ do Doc3042).
+      - name: NomeResp
+        type: string
+        required: true
+        description: Nome completo do responsável pelo envio (I p.8).
+      - name: EmailResp
+        type: string
+        required: true
+        # tipoEmailResp (schema/scr3040.202607.xsd:876-884): a forma no pattern, as 100 posições no format.pattern.
+        pattern: "^[A-Za-z0-9_]+([-+.'][A-Za-z0-9_]+)*@[A-Za-z0-9_]+([-.][A-Za-z0-9_]+)*\\.[A-Za-z0-9_]+([-.][A-Za-z0-9_]+)*$"
+        format: {pattern: '.{1,100}'}
+        description: E-mail corporativo do responsável pelo envio (I p.8).
+      - name: TelResp
+        type: string
+        required: true
+        pattern: '^[^\r\n|"]{1,14}$'   # tipoTelResp (schema/scr3040.202607.xsd:886-893)
+        description: Telefone corporativo do responsável (I p.8 pede DDTTTTTTTT).
+      - name: MetodApPE
+        type: string
+        required: true
+        domain: [C, S]           # I p.9: C completa, S simplificada
+        description: Metodologia de apuração da provisão para perdas esperadas.
+      - name: MetodDifTJE
+        type: string
+        required: true
+        domain: [S, N]           # I p.9
+        description: Se a instituição usa a metodologia diferenciada de taxa de juros efetiva (art. 75 da Res. BCB 352).
+
+
+  # ─── Cli: um por cliente (I p.10-16; L Doc3040 l.13-34) ──────────────────────────────────
+  - name: Cli
+    description: Um cliente, o titular de ao menos uma operação do dataset.
+    # O grão é o holder, não a raiz do CNPJ: ver knownGaps (matriz e filial).
+    grain: [holder_id]
+    # Sem nonEmpty, ao contrário do 3040: a leitura atual de uma correção pode sair vazia (uma saída tardia
+    # esvazia uma data-base já entregue), e a comparação decide o que fazer com ela, E nos clientes da base.
+    # O validador do catálogo exige o bloco em todo conjunto de várias linhas; com uma só fonte o Reporter não o aplica.
+    consolidation:
+      key: [holder_id]
+      whenKeyRepeats: combine
+      columns: {document: first, Tp: first, Autorzc: first, PorteCli: first, TpCtrl: first,
+                IniRelactCli: first, FirstContractDate: first, FatAnual: first, CongEcon: first,
+                TipoAcao: first}
+    fields:
+      - name: holder_id
+        type: string
+        required: true
+        description: Titular no CRM do Midaz. Amarra as operações ao cliente; não vai ao arquivo.
+      - name: document
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([A-Z0-9]{11}|[A-Z0-9]{14})$'
+        description: CPF (11) ou CNPJ (14) lido do CRM. Origem de Cli.Cd e de Op.DetCli; não vai ao arquivo como está.
+      - name: cnpjRoot
+        type: string
+        length: 8
+        required: true
+        prefixOf: document
+        description: Raiz do CNPJ do cliente PJ (I p.10, Cd). Só PJ a usa; ver template.tpl.
+      - name: Tp
+        type: string
+        required: true
+        domain: ["1", "2"]       # Anexo 11 (L Anexo l.309-316); o 3 ao 6 não são produzidos
+        description: Tipo do cliente, 1 pessoa física com CPF ou 2 pessoa jurídica com CNPJ.
+      - name: Autorzc
+        type: string
+        required: true
+        domain: [S, N]           # Anexo 20 (L Anexo l.465-468)
+        description: Autorização para consultar o cliente no SCR.
+      - name: PorteCli
+        type: string
+        required: true
+        pattern: '^[0-8]$'       # tipoPorteCliente (schema/scr3040.202607.xsd:515-520)
+        description: Porte do cliente (Anexo 24 PJ, Anexo 25 PF).
+      - name: TpCtrl
+        type: string
+        required: false          # obrigatório só para PJ (L Doc3040 l.21)
+        pattern: '^0?[1-4]$'     # tipoControle (schema/scr3040.202607.xsd:460-465)
+        description: Tipo de controle do cliente PJ (Anexo 10).
+      - name: IniRelactCli
+        type: date
+        required: true
+        notAfter: FirstContractDate
+        description: Início do relacionamento com o cliente (L Doc3040 l.22). O menor entre o dia civil da criação do titular no CRM (America/Sao_Paulo) e o contrato mais antigo dele no Lender, em qualquer estado.
+      - name: FirstContractDate
+        type: date
+        required: true
+        description: Data do contrato mais antigo do titular no Lender, em qualquer estado (o carregado pela data da CCB original). Limita IniRelactCli; não vai ao arquivo.
+      - name: FatAnual
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Faturamento anual do PJ ou renda mensal do PF, em reais (L Doc3040 l.24).
+      - name: CongEcon
+        type: string
+        required: false
+        pattern: '^([^\r\n|0]|[^\r\n|]{2,40})$'   # tipoCodConglomerado (schema/scr3040.202607.xsd:579-586) sem "0" (schema/SCR3040_Criticas.xls)
+        description: Código interno do conglomerado econômico; ausente diz que o cliente não pertence a nenhum (L Doc3040 l.27).
+      - name: TipoAcao
+        type: string
+        domain: [I, A, E]
+        change: {added: I, changed: A, removed: E}    # campo de marca: o motor o escreve, nenhum binding o mapeia
+        description: Ação sobre o cliente, I inclusão, A alteração, E exclusão (M item 6 c e f).
+
+  # ─── Op: uma por operação do cliente (I p.17-72; L Doc3040 l.39-65) ──────────────────────
+  - name: Op
+    description: Uma operação do cliente, uma linha de scr_operation_current.
+    childOf: {dataset: Cli}
+    grain: [contract_id]
+    fields:
+      - name: holder_id
+        type: string
+        required: true
+        description: Titular da operação; amarra a operação ao Cli. Não vai ao arquivo.
+      - name: contract_id
+        type: string
+        required: true
+        description: Conta de empréstimo do Lender. Amarra Venc, Gar e Inf à operação. Não vai ao arquivo.
+      - name: IPOC
+        type: string
+        required: true
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc (schema/scr3040.202607.xsd:980-986)
+        description: >-
+          IPOC da operação (I p.17-18), composto e publicado pelo Lender (coluna ipoc): raiz do CNPJ da
+          instituição, modalidade, tipo e código do cliente, código do contrato.
+      - name: Contrt
+        type: string
+        required: true
+        pattern: '^[^\r\n|"]{1,40}$'   # tipoCodContrato (schema/scr3040.202607.xsd:563-569)
+        description: Código do contrato, até 40 posições (I p.17-18). O número do cliente, senão o id da conta.
+      - name: Mod
+        type: string
+        required: true
+        pattern: '^[0-9]{4}$'
+        description: Modalidade e submodalidade (Anexo 3). Vem da versão do produto.
+      - name: OrigemRec
+        type: string
+        required: true
+        pattern: '^(0?10[1-2]|0?199|0?20[1-9]|0?21[0-3]|0?299)$'   # tipoOrigemRec (schema/scr3040.202607.xsd:374-380)
+        description: Origem dos recursos (Anexo 4, I p.48-49).
+      - name: currency
+        type: string
+        required: true
+        domain: [BRL]
+        description: Moeda da operação. O documento escreve VarCamb 790 (real, I p.50); outra moeda é recusada, não omitida. Não vai ao arquivo.
+      - name: rate_mode
+        type: string
+        required: true
+        domain: [fixed, floating]
+        description: Modo da taxa da versão do produto. Decide Indx e PercIndx no template.
+      - name: CEP
+        type: string
+        required: true
+        pattern: '^[0-9]{8}$'    # tipoCEP (schema/scr3040.202607.xsd:836-841)
+        description: CEP da dependência de concessão (L Doc3040 l.51).
+      - name: TaxEft
+        type: decimal
+        required: true
+        # I p.53: duas a sete casas decimais, arredondada pela regra da ABNT (ver knownGaps, arredondamento-taxeft).
+        # O dataset publica oito casas; o contrato escreve sete, sempre as sete (sem exatidão o motor tira os zeros
+        # e 36.00000000 sairia 36, uma casa a menos que as duas que o leiaute pede).
+        format: {scale: 7, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Taxa efetiva anual prefixada, em percentual (L Doc3040 l.52).
+      - name: DtContr
+        type: date
+        required: true
+        description: Data de contratação da operação (L Doc3040 l.53).
+      - name: VlrContr
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor contratado (L Doc3040 l.54).
+      - name: origin
+        type: string
+        required: true
+        domain: [granted, consignado_repurchase, acquisition]
+        description: Origem da operação no Lender. Decide NatuOp no template.
+      - name: DtVencOp
+        type: date
+        required: false          # ausente indica vencimento indeterminado (L Doc3040 l.57)
+        description: Data de pagamento da última parcela.
+      - name: ProvConsttd
+        type: decimal
+        required: false          # ausente na operação que saiu no mês: informação proibida (I p.89)
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Provisão constituída, zero incluído (L Doc3040 l.60). A operação com exitType não a leva (I p.89, "Informações proibidas").
+      - name: DiaAtraso
+        type: integer
+        required: true
+        description: Dias de atraso da parcela mais atrasada. O template só o escreve quando maior que zero.
+      - name: CaracEspecial
+        type: string
+        required: false
+        description: Características especiais (Anexo 8), como o banco devolve a lista; o template separa com ponto e vírgula.
+      - name: DtaProxParcela
+        type: date
+        required: false
+        description: Data da próxima prestação a vencer (L Doc3040 l.63).
+      - name: VlrProxParcela
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Soma dos pagamentos do mês da próxima prestação (L Doc3040 l.64).
+      - name: QtdParcelas
+        type: integer
+        required: true
+        description: Quantidade de prestações previstas no contrato (L Doc3040 l.65).
+      - name: exitType
+        type: string
+        required: false          # vazio no contrato vivo
+        domain: ["0301", "0302", "0303", "0304", "0310", "0311", "0316", "0317"]
+        description: Tipo do Inf de saída da operação que deixou a instituição no mês (Anexo 26; I p.88-95). Vazio no contrato vivo.
+      - name: exitCd
+        type: string
+        required: false
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoCodCdInfoAdiconal (schema/scr3040.202607.xsd:571-577)
+        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP (I p.88).
+      - name: exitIdent
+        type: string
+        required: false
+        pattern: '^[0-9A-Za-z-]{1,14}$'  # tipoIdentInf (schema/scr3040.202607.xsd:811-818)
+        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário.
+      - name: exitValue
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor do Inf de saída. 0303 e 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+      - name: exitIpoc
+        type: string
+        required: false
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc (schema/scr3040.202607.xsd:980-986)
+        description: IPOC novo da 0316, publicado pelo Lender (coluna exit_ipoc); vazio quando o sucessor não tem código ou modalidade.
+      - name: CartProvMin
+        type: string
+        required: false          # ausente na operação que saiu no mês (crítica C74 a isenta) e na sem medição de provisão
+        domain: ["C1", "C2", "C3", "C4", "C5"]
+        description: >-
+          Carteira da provisão mínima (Res. BCB 352/2023 art. 81), a do contrato: a da versão do produto sem garantia, baixada pelas
+          garantias vinculadas no dia à de menor provisão (art. 81 §1º). Sai em ContInstFinRes4966/CartProvMin (XSD tipoCarteira).
+      - name: TipoAcao
+        type: string
+        domain: [I, A, E]
+        change: {added: I, changed: A, removed: E}
+        description: Ação sobre a operação, I inclusão, A alteração, E exclusão (M item 6 c e f).
+
+
+  # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
+  - name: Venc
+    description: Um valor de vencimento da operação, um atributo vCOD do elemento Venc.
+    childOf: {dataset: Op}
+    grain: [contract_id, vcod]
+    fields:
+      - name: contract_id
+        type: string
+        required: true
+        description: Operação a que o vencimento pertence.
+      - name: vcod
+        type: string
+        required: true
+        pattern: '^[0-9]{3}$'    # Anexo 1 (L Anexo l.1-35)
+        description: Código do vencimento, o COD de vCOD.
+      - name: amount
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor do fluxo de vencimento. Código ausente vale zero (L Doc3040 l.69).
+
+  # ─── Gar: garantias da operação (I p.78-85; L Doc3040 l.74-85) ───────────────────────────
+  - name: Gar
+    description: Uma garantia da operação.
+    childOf: {dataset: Op}
+    grain: [contract_id, guarantee_source, guarantee_id]
+    fields:
+      - name: contract_id
+        type: string
+        required: true
+        description: Operação garantida.
+      - name: guarantee_source
+        type: string
+        required: true
+        domain: [fgts_available_balance, fgts_termination_penalty, registered]
+        description: De onde o Lender leu a garantia. Chave; não vai ao arquivo.
+      - name: guarantee_id
+        type: string
+        required: false          # vazio nas duas garantias do FGTS
+        description: Id da garantia cadastrada. Chave; não vai ao arquivo.
+      - name: SitGar
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06"]   # Anexo 47 (L Anexo l.921-928)
+        description: Situação da garantia.
+      - name: Tp
+        type: string
+        required: true
+        pattern: '^[0-9]{4}$'    # tipo e subtipo concatenados, Anexo 12 (I p.80-85)
+        description: Tipo e subtipo da garantia.
+      - name: TpVlrGar
+        type: string
+        required: true
+        domain: ["01", "02"]     # Anexo 48; 01 pede VlrOrig e 02 pede PercGar (I p.79)
+        description: Tipo de valor da garantia.
+      - name: PercGar
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Percentual de cobertura, quando TpVlrGar é 02.
+      - name: VlrOrig
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor original, quando TpVlrGar é 01.
+      - name: VlrData
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor na data da reavaliação.
+      - name: PercData
+        type: decimal
+        required: false
+        pattern: '0\.(0[1-9]|[1-9][0-9])|[1-9][0-9]{0,2}\.[0-9]{2}'   # tipoPorcentagem (XSD): maior que 0 e menor que 1000
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Percentual na data da reavaliação.
+      - name: DtReav
+        type: date
+        required: false
+        description: Data da reavaliação.
+      - name: Compart
+        type: string
+        required: false
+        domain: ["01", "02", "03"]   # Anexo 49 (L Anexo l.935-939)
+        description: Compartilhamento da garantia. O critério que leva a contagem do Lender a um código está pendente.
+      - name: identification
+        type: string
+        required: false
+        normalize: alphanumeric
+        pattern: '[0-9A-Za-z]{1,21}'   # tipoIdentGar (XSD)
+        description: Identificação de garantia real (chassi, matrícula), como o cliente a registrou. Alimenta Ident.
+      - name: guarantorDocument
+        type: string
+        required: false
+        normalize: alphanumeric
+        description: CPF ou CNPJ do garantidor, lido do CRM. Alimenta Ident da garantia fidejussória (I p.84, tipo 09).
+
+  # ─── Inf: informações adicionais produzidas (I p.86-, p.101; L Anexo 26 l.65 e l.85) ────────────
+  - name: Inf1002
+    description: Inf 1002, adquirida de pessoa não integrante do SFN. Hoje só a recompra de consignado.
+    childOf: {dataset: Op}
+    grain: [contract_id]
+    fields:
+      - name: contract_id
+        type: string
+        required: true
+        description: Operação adquirida.
+      - name: Tp
+        type: string
+        required: true
+        domain: ["1002"]
+        description: Tipo e subtipo da informação adicional (Anexo 26).
+      - name: Cd
+        type: date
+        required: true
+        description: Data da aquisição.
+      - name: Ident
+        type: string
+        required: true
+        pattern: '^[0-9]{8}$'
+        description: Raiz do CNPJ do cedente, oito dígitos.
+      - name: Valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor da negociação (I p.101, natureza 03). L Anexo 26 l.65 pede valor de face (knownGaps inf1002-valor).
+
+  - name: Inf1701
+    description: Inf 1701, reestruturação de instrumento financeiro.
+    childOf: {dataset: Op}
+    grain: [contract_id]
+    fields:
+      - name: contract_id
+        type: string
+        required: true
+        description: Operação reestruturada.
+      - name: Tp
+        type: string
+        required: true
+        domain: ["1701"]
+        description: Tipo e subtipo da informação adicional (Anexo 26).
+      - name: Cd
+        type: date
+        required: true
+        description: Data da reestruturação mais recente.
+
+rules:
+  - id: ipoc-uma-vez
+    severity: error
+    appliesTo: Op
+    check:
+      unique: [IPOC]
+    message: >-
+      O mesmo IPOC aparece em duas operações do arquivo; o BACEN recusa o IPOC repetido (M item 6 h). O sucessor de uma
+      renegociação substancial do art. 22 repete o IPOC do antecessor: a correção vai pelo 3040 inteiro da data-base.
+
+knownGaps:
+  - id: herda-3040
+    description: >-
+      Toda lacuna de br.bcb.scr-3040 vale aqui, porque o corpo é o dele. Com dois holders da mesma raiz de CNPJ, o Cli A de um
+      leva os atributos dele para a raiz no BACEN, como no 3040.
+  - id: base-3040-sem-ipoc
+    description: >-
+      O 3040 só guarda o IPOC na entrega a partir da versão 1.6.0; antes o template dele o compunha. Numa base entregue por um
+      3040 anterior, a operação que sai vai como Op E com IPOC vazio: o Reporter não conta a linha removida como pendência, e o
+      XSD (tipoIpoc) e o BACEN recusam o arquivo inteiro. A correção de uma data-base entregue antes da 1.6.0 vai pelo 3040 inteiro.
+  - id: correcao-do-rascunho-nao-herdada
+    description: >-
+      O que alguém corrigiu à mão no rascunho do 3040 não passa ao 3042 e se refaz no rascunho dele, em todo Cli e Op que sai
+      com I ou A.
+  - id: cli-do-crm-sem-versao
+    description: >-
+      A leitura atual traz os valores do CRM e do mapeamento de hoje, não os da data-base; a base os traz como as entregas
+      aceitas os mandaram. Um valor do CRM que mudou depois da entrega aceita sai num Cli A com o valor de hoje.
+  - id: chave-do-bacen-vai-pelo-3040
+    description: >-
+      O 3042 não muda a chave que o BACEN guarda, o Cd e o Tp do cliente e o IPOC da operação. Uma correção de document, Tp ou IPOC
+      no rascunho sai como A de uma chave que o BACEN não tem, e o arquivo inteiro é recusado (M item 6 e, f). A correção de uma
+      chave vai pelo 3040 inteiro da data-base; a de document ou Tp corrige no mesmo rascunho do 3040 o IPOC de cada operação do
+      cliente e o exitIpoc de cada saída 0316 dele, senão a crítica do BACEN recusa o IPOC que não bate com o Cli.
+  - id: raiz-pj-ja-no-bacen
+    description: >-
+      O Cli é casado por holder_id e o BACEN guarda o cliente PJ pela raiz do CNPJ: a filial cuja primeira operação entra numa
+      data-base em que o BACEN já tem a matriz sai Cli I, e a regra H01 do BACEN recusa o arquivo inteiro. O template não vê a
+      matriz inalterada; essa correção vai pelo 3040 inteiro da data-base. O 3040 inteiro de uma remessa em que matriz e filial
+      operam juntas também é recusado pela crítica I03: o caso é o cli-por-holder do 3040, e o Validador do BCB o pega antes do envio.
+  - id: leitura-vazia-por-escopo
+    description: >-
+      Sem nonEmpty, o 3042 aceita a leitura atual vazia: um escopo da fonte errado gera um rascunho que apaga no BACEN todo cliente
+      da data-base, com Cli E nos PF e Op E nas operações dos PJ. Quem aprova o rascunho confere o escopo.
+  - id: sucessor-art-22-mesmo-ipoc
+    description: >-
+      A renegociação substancial do art. 22 datada dentro de uma data-base já entregue cria um sucessor com contract_id novo e o
+      mesmo IPOC do antecessor: a comparação casa o antecessor como E e o sucessor como I, e a regra ipoc-uma-vez recusa a geração.
+      A correção vai pelo 3040 inteiro da data-base.

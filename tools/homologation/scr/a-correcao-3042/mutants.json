@@ -1,0 +1,54 @@
+[
+  {
+    "name": "Op E escrevendo o Contrt",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "<Op TipoAcao=\"E\" IPOC=\"{{ op.IPOC }}\"/>",
+    "new": "<Op TipoAcao=\"E\" IPOC=\"{{ op.IPOC }}\" Contrt=\"{{ op.Contrt }}\"/>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 9,
+      "field": 1
+    }
+  },
+  {
+    "name": "Cli E de PF escrevendo o Autorzc",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "Tp=\"{{ cli.Tp }}\"/>",
+    "new": "Tp=\"{{ cli.Tp }}\" Autorzc=\"{{ cli.Autorzc }}\"/>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 16,
+      "field": 1
+    }
+  },
+  {
+    "name": "cabecalho sem o TelResp",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": " TelResp=\"{{ Doc3042.TelResp }}\"",
+    "new": "",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 2,
+      "field": 1
+    }
+  },
+  {
+    "name": "PJ removido escrito como Cli E",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "{% if cli.TipoAcao == \"E\" %}A{% else %}{{ cli.TipoAcao }}{% endif %}",
+    "new": "{{ cli.TipoAcao }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 17,
+      "field": 1
+    }
+  }
+]

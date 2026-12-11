@@ -365,6 +365,28 @@ def _cnpj_reason_without_guard() -> str:
     return ("{# ISPB_CNPJ_REASON: ispb observacao #}" + reason[len(guard):-len("{% endif %}")]
             + ispb_cnpj.END_REASON)
 
+ORIGINAL = "br/bcb/scr-3040"
+TWIN = "br/bcb/scr-3042"
+
+
+def _with_twins(bundle: dict, mutate: Callable[[dict], object]) -> None:
+    """Junta o par de gêmeos ao bundle e quebra uma coisa nele."""
+    bundle.update(fixtures.twins())
+    mutate(bundle)
+
+
+def _with_all_twins() -> dict:
+    return {**fixtures.bundle(), **fixtures.twins()}
+
+
+def _original_op(bundle: dict) -> dict:
+    return dataset(bundle[ORIGINAL]["contract"], "Op")
+
+
+def _twin_cli(bundle: dict) -> dict:
+    return dataset(bundle[TWIN]["contract"], "Cli")
+
+
 MUTATIONS: list[Mutation] = [
     # ---------------------------------------------------------------- template
     Mutation(
@@ -3569,6 +3591,70 @@ MUTATIONS: list[Mutation] = [
         lambda b: chained_filter(b, query="base_titulares", column="_id"),
         "lê a coluna '_id' de 'base_titulares', que não seleciona nem agrega",
     ),
+    # ------------------------------------------------------------------ gêmeos
+    Mutation(
+        "gemeos-op-so-no-original",
+        "uma propriedade de campo do Op muda só no 3040, e o 3042 deixa de repeti-lo",
+        lambda b: _with_twins(b, lambda t: _original_op(t)["fields"][2].update(pattern="^[0-9]{5}$")),
+        "o conjunto 'Op' difere",
+    ),
+    Mutation(
+        "gemeos-atributo-so-no-original",
+        "a linha <Op do template do 3040 ganha um atributo que o 3042 não escreve",
+        lambda b: _with_twins(b, lambda t: _mutate_template(
+            t, ORIGINAL, '<Op IPOC="{{ op.contract_id }}"', '<Op IPOC="{{ op.contract_id }}" Seg="{{ cli.Seg }}"')),
+        "o bloco <Op> do template não repete",
+    ),
+    Mutation(
+        "gemeos-acao-nao-e-o-ultimo",
+        "TipoAcao deixa de ser o último campo do Cli do 3042",
+        lambda b: _with_twins(b, lambda t: _twin_cli(t)["fields"].insert(0, _twin_cli(t)["fields"].pop())),
+        "o campo TipoAcao tem de ser o último",
+    ),
+    Mutation(
+        "gemeos-cli-nao-vazio-no-gemeo",
+        "o Cli do 3042 volta a recusar a leitura vazia, e a correção deixaria de apagar no BACEN",
+        lambda b: _with_twins(b, lambda t: _twin_cli(t).update(nonEmpty=True)),
+        "não pode declarar nonEmpty",
+    ),
+    Mutation(
+        "gemeos-conjunto-falta-no-gemeo",
+        "o 3040 ganha um conjunto e o 3042 não, e cada alteração apagaria esses dados no BACEN",
+        lambda b: _with_twins(b, lambda t: t[TWIN]["contract"]["datasets"].pop()),
+        "falta o conjunto 'Op'",
+    ),
+    Mutation(
+        "gemeos-conjunto-so-no-gemeo",
+        "o 3042 ganha um conjunto que o 3040 não tem",
+        lambda b: _with_twins(b, lambda t: t[TWIN]["contract"]["datasets"].append(
+            {"name": "Extra", "description": "Sobra.", "grain": "singleton", "fields": []})),
+        "o conjunto 'Extra' não existe",
+    ),
+    Mutation(
+        "gemeos-cli-so-no-original",
+        "a linha <Cli do 3040 ganha um atributo que o 3042 não escreve",
+        lambda b: _with_twins(b, lambda t: _mutate_template(
+            t, ORIGINAL, '<Cli Cd="{{ cli.holder_id }}"', '<Cli Cd="{{ cli.holder_id }}" X="{{ cli.Seg }}"')),
+        "a linha <Cli do template não repete",
+    ),
+    Mutation(
+        "gemeos-original-sem-linha-cli",
+        "o template do 3040 perde a linha <Cli que a conferência compara",
+        lambda b: _with_twins(b, lambda t: _mutate_template(t, ORIGINAL, "<Cli ", "<Cliente ")),
+        "o template não tem a linha <Cli",
+    ),
+    Mutation(
+        "gemeos-consulta-so-no-gemeo",
+        "o binding de referência do 3042 lê uma consulta que o do 3040 não lê, e a leitura atual deixa de ser a do 3040",
+        lambda b: _with_twins(b, lambda t: t[TWIN]["binding"]["queries"][1].update(table="outra")),
+        "as consultas do binding de referência diferem",
+    ),
+    Mutation(
+        "gemeos-mapeamento-so-no-original",
+        "o binding de referência do 3040 lê o Mod de outra coluna e o do 3042 segue na antiga",
+        lambda b: _with_twins(b, lambda t: t[ORIGINAL]["binding"]["datasets"]["Op"]["fields"]["Mod"].update(column="outra")),
+        "o mapeamento dos conjuntos do binding de referência difere",
+    ),
 ]
 
 
@@ -4229,6 +4315,13 @@ class ValidatorSuite(unittest.TestCase):
         self.assertNotEqual(code, 0, f"a tabela editada à mão deveria reprovar:\n{out}")
         self.assertIn("não é a que tools/tabelas_receita.py gera", out)
 
+    def test_twins_that_repeat_each_other_are_valid(self) -> None:
+        """O 3042 que repete o corpo do 3040 e só acrescenta a ação passa na conferência."""
+        data = fixtures.bundle()
+        data.update(fixtures.twins())
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"o par de gêmeos deveria validar:\n{out}")
+
     def test_real_catalog_is_valid(self) -> None:
         """E o catálogo de verdade também: a suíte não substitui a conferência dele."""
         code, out = _run(TOOLS.parent)
@@ -4304,16 +4397,18 @@ class ValidatorSuite(unittest.TestCase):
 
         crashes: list[str] = []
 
-        for doc in (PLANO, FECHADO, HIER, JANELAS):
+        for doc in (PLANO, FECHADO, HIER, JANELAS, ORIGINAL, TWIN):
+            # Só o par de gêmeos precisa do outro documento junto; os demais não pagam por ele.
+            base = _with_all_twins if doc in (ORIGINAL, TWIN) else fixtures.bundle
             # A árvore é escrita UMA vez e só o contrato mutado (e o índice, que
             # deriva dele) é reescrito por combinação. Escrever as cinco fixturas
             # inteiras mil e seiscentas vezes levava a suíte a mais de um minuto, e
             # suíte que ninguém espera é suíte que ninguém roda.
-            root = self._write(fixtures.bundle())
+            root = self._write(base())
 
-            for path in sorted(_value_paths(fixtures.bundle()[doc]["contract"])):
+            for path in sorted(_value_paths(base()[doc]["contract"])):
                 for name, shape in shapes.items():
-                    data = fixtures.bundle()
+                    data = base()
 
                     if not _set_at(data[doc]["contract"], path, copy.deepcopy(shape)):
                         continue
@@ -4326,7 +4421,7 @@ class ValidatorSuite(unittest.TestCase):
                     if crash is not None:
                         crashes.append(f"{doc} :: {path} = {name} -> {crash}")
 
-            _rewrite_contract(root, doc, fixtures.bundle())
+            _rewrite_contract(root, doc, base())
 
         self.assertEqual(
             [], crashes,

@@ -1,0 +1,43 @@
+[
+  {
+    "holder_id": "h1",
+    "contract_id": "k1",
+    "IPOC": "112223331501111144477735CCB-0001",
+    "Contrt": "CCB-0001",
+    "Mod": "1501",
+    "OrigemRec": "101",
+    "currency": "BRL",
+    "rate_mode": "fixed",
+    "CEP": "01310100",
+    "TaxEft": "26.8241795",
+    "DtContr": "2025-02-03",
+    "VlrContr": "6000.00",
+    "origin": "granted",
+    "DtVencOp": "2028-02-03",
+    "DiaAtraso": 0,
+    "CaracEspecial": "{}",
+    "QtdParcelas": 24,
+    "ProvConsttd": "0.00",
+    "CartProvMin": "C1"
+  },
+  {
+    "holder_id": "h2",
+    "contract_id": "k2",
+    "IPOC": "112223330216211444777CCB-0002",
+    "Contrt": "CCB-0002",
+    "Mod": "0216",
+    "OrigemRec": "101",
+    "currency": "BRL",
+    "rate_mode": "fixed",
+    "CEP": "04538133",
+    "TaxEft": "23.8720532",
+    "DtContr": "2026-12-15",
+    "VlrContr": "250000.00",
+    "origin": "granted",
+    "DtVencOp": "2027-02-10",
+    "DiaAtraso": 0,
+    "CaracEspecial": "{}",
+    "QtdParcelas": 3,
+    "exitType": "0301"
+  }
+]
