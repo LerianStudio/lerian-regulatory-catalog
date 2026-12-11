@@ -58,16 +58,17 @@ contagem de `Cli` do arquivo; ver a lacuna `cli-por-holder`.
 | `Inf` 1002 e 1701 | Lender (`scr_operation_current`) | só as operações que têm a data |
 | `Inf` de saída | Lender (`scr_operation_current`) | só a linha com `exit_type` |
 
-O **Lender só publica CPF ou CNPJ dentro do IPOC**: o de uma pessoa física leva o CPF
+O **Lender só publica o documento do titular dentro do IPOC**: o de uma pessoa física leva o CPF
 inteiro (`ipoc` e `exit_ipoc`). O binding de referência junta as consultas em
 memória, depois da leitura: o titular (`holder_id`, `midaz_organization_id`) vai ao CRM e
 volta com o documento.
 
 `IPOC` é obrigatório. Se o Lender publica `ipoc` NULL para uma operação, o Reporter recusa a geração
 inteira com `RPT-0138`, que nomeia o campo e a linha, e não gera rascunho. O `ipoc` fica NULL quando a
-versão do produto não tem modalidade SCR, o contrato não tem código, o documento da instituição não é um CNPJ
-válido ou o documento do titular é inválido. Corrija essa origem (a modalidade da versão, o CNPJ da
-instituição ou o documento do titular no CRM); o Lender republica a data-base e a geração sai de novo.
+versão do produto não tem modalidade SCR, o documento da instituição não é um CNPJ válido ou o documento do
+titular é inválido. A modalidade a instituição declara na versão, no Lender; o CNPJ da instituição e o documento
+do titular o Midaz não deixa mudar, e a correção pede a operação Lerian. O Lender republica a data-base e a
+geração sai de novo.
 
 ## O que a instituição configura
 

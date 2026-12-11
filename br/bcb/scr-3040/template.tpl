@@ -2,7 +2,7 @@
 {# Define a forma de saída. Formato, domínio e grão vivem no contrato; de onde vem cada valor vive no binding. #}
 {# Aninhamento Doc3040 > Cli > Op > Venc, Gar, Inf: conferido em schema/scr3040.202607.xsd (tipoOperacao). Decimais com ponto (xs:decimal). #}
 {# Parte=1 e TpArq=F: o documento não é particionado (I p.8). TotalCli conta os Cli do arquivo: ver cli-por-holder. #}
-{# Cd: o cliente PJ leva a raiz do CNPJ e o PF leva o CPF inteiro (I p.17-18). O IPOC vem pronto do Lender, composto pela mesma regra (D07.18). DetCli é o CNPJ inteiro, só do PJ. #}
+{# Cd: o cliente PJ leva a raiz do CNPJ e o PF leva o CPF inteiro (I p.17-18). O IPOC vem pronto do Lender, composto pela mesma regra. DetCli é o CNPJ inteiro, só do PJ. #}
 {# NatuOp: 01 para a operação concedida, 03 para a recompra de consignado; a adquirida fica sem (q4-natuop-ccb-comprada). #}
 {# Indx 11 e PercIndx 0 só na taxa prefixada (I p.50); na flutuante os dois ficam de fora (indx-pos-fixado). #}
 {# TpVlrGar 01 escreve VlrOrig e 02 escreve PercGar (I p.79). Ident é o CPF ou CNPJ do garantidor, senão a identificação da garantia real. #}

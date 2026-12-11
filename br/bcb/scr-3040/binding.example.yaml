@@ -16,7 +16,7 @@
 # instituição>`. Sem isso o Reporter recusa a leitura de tabela que o escopo não cobre.
 #
 # O Lender publica o titular por holder_id e midaz_organization_id e o IPOC, que leva o CPF
-# inteiro da PF, nas colunas ipoc e exit_ipoc da visão (D07.18). O documento do cliente e o do
+# inteiro da PF, nas colunas ipoc e exit_ipoc da visão. O documento do cliente e o do
 # garantidor chegam pelo junte da consulta `holders` (o CRM),
 # que o Reporter executa em memória depois das leituras. O CRM tem uma coleção por organização,
 # e a leitura traz a organização de cada linha em `organization_id`.
