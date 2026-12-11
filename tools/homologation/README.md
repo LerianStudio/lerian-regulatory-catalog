@@ -28,7 +28,19 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `k-efinanceira-sem-original` | **Sintético, declarado como tal** | o declarante cujo original foi enviado por outra ferramenta: a primeira geração no Reporter é uma retificação com recibo, aceita sem original (`filing.remittance.reference`), julgada e aprovada; depois dela, um original é recusado com `409 RPT-0203` |
 | `l-efinanceira-exclusoes` | **Sintético, declarado como tal** | as duas exclusões da e-Financeira (`br.rfb.efinanceira-exclusao` e `br.rfb.efinanceira-exclusao-efinanceira`) sobre a organização do cenário J: um evtExclusao e um evtExclusaoeFinanceira julgados elemento a elemento (este com o recibo de 49 posições, o maior do formato), um evtExclusao com o recibo de 15 posições, o menor, um recibo fora do formato recusado na geração em cada documento (`400 RPT-0140`), e o mesmo recibo gerado duas vezes — dois rascunhos aceitos, o anterior `supersededBy` o mais novo, porque sem remessa não há regra de original |
 | `m-efinanceira-abertura` | **Sintético, declarado como tal** | a abertura da e-Financeira (`br.rfb.efinanceira-abertura`) sobre a organização do cenário J: o original de 2026-06 com as datas do semestre, o responsável pela RMF digitado com pontuação (sai só com os algarismos), três responsáveis pela e-Financeira escritos à mão (`rows`) fora da ordem dos CPFs e o representante legal, julgado e só então aprovado; uma retificação sem o representante legal; as duas datas no último dia do semestre (bordas aceitas); uma abertura no meio de 2026-12 (`dtInicio`) e um encerramento no meio (`dtFim`); o CNPJ do responsável pela RMF e dois CPFs com o dígito verificador errado, gerados e escritos como digitados (o Reporter confia na origem do dado; quem confere os dígitos é a Receita); as recusas na geração — data fora do semestre e fim antes do início (`400 RPT-0140` com as datas do semestre), semestre em setembro, `indRetificacao` 3, retificação sem recibo — e a segunda original do semestre, com outra data inicial (`409 RPT-0197`) |
-| `n-efinanceira-fechamento` | **Sintético, declarado como tal** | o fechamento da e-Financeira (`br.rfb.efinanceira-fechamento`) sobre a organização do cenário J, com os indicadores declarados a cada geração: o original de 2026-06 com movimento (`FechamentoMovOpFin` 1) e `sitEspecial` 0 pelo padrão, julgado e só então aprovado; uma retificação com recibo que acrescenta `ContasAReportarCRS` e `ContasAReportarFATCA` 0 (na ordem do XSD); o original de 2026-12 sem movimento (0); uma retificação de 2026-12 com encerramento no meio (`dtFim` 2026-11-30) e `sitEspecial` 1 (extinção); as recusas na geração (`400 RPT-0140`) — `sitEspecial` 4, `contasAReportarCRS` 1, `fechamentoMovOpFin` 2 e ausente, `dtFim` fora do semestre, `indRetificacao` 3 — e a segunda original de 2026-06 (`409 RPT-0197`) |
+| `n-efinanceira-fechamento` | **Sintético, declarado como tal** | o fechamento da e-Financeira (`br.rfb.efinanceira-fechamento`) sobre a organização do cenário J, com os indicadores informados ou, na 1.1.0, derivados (`fromFilings`): o original de 2026-06 com movimento (`FechamentoMovOpFin` 1) e `sitEspecial` 0 pelo padrão, julgado e só então aprovado; uma retificação com recibo que acrescenta `ContasAReportarCRS` e `ContasAReportarFATCA` 0 (na ordem do XSD); o original de 2026-12 sem movimento (0), com CRS e FATCA 0 derivados do cadastro do J; uma retificação de 2026-12 com encerramento no meio (`dtFim` 2026-11-30) e `sitEspecial` 1 (extinção); o indicador de movimento ausente, derivado 0, e a prévia que confere a origem dos três; as recusas na geração (`400 RPT-0140`) — `sitEspecial` 4, `contasAReportarCRS` 1, `fechamentoMovOpFin` 2, `dtFim` fora do semestre, `indRetificacao` 3 — e a segunda original de 2026-06 (`409 RPT-0197`); na 2.0.0, o semestre em curso recusado (`has not closed`): as entradas de 2026-12 até 31/12/2026 e um semestre sempre à frente (2099-12) |
+| `o-efinanceira-movopfin-limites` | **Sintético, declarado como tal** | o limite do evtMovOpFin (`br.rfb.efinanceira-mov-op-fin`, D2) em janeiro a julho de 2026, numa organização só dele, com lançamentos v1 retrodatados: acima em janeiro (2.000,01), abaixo o semestre todo (1.999,99), passa em fevereiro só pelos débitos, passa em março só pelo saldo do fim do mês com o crédito às 22h30 de 31/03 em Brasília (01/04 em UTC), PJ com exatamente 6.000,00 (estrito: ausente) e com 6.000,01, duas contas cada uma abaixo e juntas acima (com uma transferência de mesma titularidade entre elas), carregado do mês em que passou até junho, e o recomeço em julho (ausentes os do primeiro semestre, presente quem passa em julho, e o aviso `sem-abertura` sem a abertura de 2026-12); uma conta de investimento fora da entrega e do limite; a abertura de 2026-06 gerada e aprovada antes; cada mês aprovado, janeiro pedido de novo com `RPT-0197` |
+| `p-efinanceira-movopfin-dezembro` | **Sintético, declarado como tal** | dezembro e o mês do encerramento no evtMovOpFin (D3, art. 7º-A), numa organização só dele: dezembro de 2025 com quem nunca passou do limite (totais 0,00 e o saldo real, inclusive o saldo 0,00), um PJ sem movimento no semestre com o saldo de antes dele, e quem passou em outubro (totais reais); novembro de 2025 sem `vlrUltDia`; uma conta criada no Midaz depois de dezembro e sem movimento até ele, ausente; o mês da execução (`{runMonth}`), com a conta encerrada no dia (`{runDay}`) e retenções confirmada e pendente, é recusado (`has not closed`) até o mês fechar e, depois, gerado e julgado sem mudar o gabarito |
+| `q-efinanceira-movopfin-vinculados` | **Sintético, declarado como tal** | as pessoas ligadas do evtMovOpFin (D5, MS1102) em maio de 2026, numa organização só dele, com as contas criadas no Midaz depois de maio e movimento retrodatado nele (o corte das contas da pessoa ligada, `contasVinculadas`): a conta conjunta com o titular listado como `PRIMARY_HOLDER` no próprio instrumento (não conta duas vezes), um cotitular que é também procurador (relação 1, `NoTitulares` 2), um cotitular com o vínculo encerrado em março (fora da entrega e do `NoTitulares`) e uma procuradora sem cadastro de titular (não declarada; aviso `vinculado-sem-cadastro`); a conta de uma PJ com uma representante legal (3) que tem conta própria abaixo do limite (vai só pela conta da PJ) e um procurador que é também representante (2); a conta de um menor com o responsável (2), um vínculo que termina em 01/05 (vigente no dia 1º) e outro que começa em 01/06 (fora de maio); a conta de uma titular abaixo do limite em que um titular acima é procurador (não vai a ninguém); e a equivalência das partes (o mesmo mês com todas as chaves numa parte e com `REGULATORY_SPLIT_PARTITION_SIZE=2`: os mesmos desfechos e as mesmas chaves) |
+| `r-efinanceira-movopfin-mesma-titularidade` | **Sintético, declarado como tal** | a mesma titularidade (D4) em abril de 2026, numa organização só dele: transferência entre duas contas do mesmo CPF (nos dois lados), de uma conta para outras duas do mesmo CPF (o lado de várias contas lido perna por perna: conta), entre CPFs diferentes (não conta), o lado misto (uma conta do mesmo CPF e uma de outro: nunca conta para quem está do outro lado), e a TED para outra instituição pela conta de liquidação (só no total) |
+| `s-efinanceira-movopfin-sem-titular` | **Sintético, declarado como tal** | as contas de cliente sem titular (D12) em abril de 2026, numa organização só dele: duas com movimento em abril, fora de toda entrega e nomeadas pelo aviso `conta-sem-titular`; uma criada depois de abril com movimento só em maio (não existia em abril: sem aviso); o caixa, conta interna, sem aviso; e o crédito de uma conta sem titular para um titular, no total e fora da mesma titularidade; em maio, gerado de novo a cada execução, a primeira conta sem titular tem um instrumento (`instruments` no cenário, criado sob o Ugo, sem conta) em que o Tito é representante legal: ela fica fora das contas da pessoa ligada, em vez de recusar o mês pelo agrupamento sem titular |
+| `o-efinanceira-movopfin-limites-envelope`, `q-efinanceira-movopfin-vinculados-envelope` | **Sintético, declarado como tal** | o modo envelope do CRM (Midaz com `KMS_VENDOR=hashicorp-vault`): os mesmos dados de O e Q numa organização nova cada (outro CNPJ), com os campos cifrados `tink:v1:` e lidos pelo Reporter com o Vault Transit; o gabarito é o do legado com o CNPJ trocado (de O, só a abertura, janeiro e fevereiro), e os arquivos saem iguais aos do legado (ver "Modo envelope do CRM" abaixo) |
+| `t-efinanceira-resultados` | **Sintético, declarado como tal** | o resultado da Receita (D10) numa organização só dele: março de 2026 com oito declarados aprovado em lote; retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON, aceitando e recusando filhos (recusas com uma e duas ocorrências, um id desconhecido) e aceitando o cadastro, as duas aberturas, o fechamento e as exclusões; os recusados de volta como originais (a recusa libera o período); a exclusão gerada de um filho aceito (evtExclusao 1.1.0), aceita e marcando o filho, e o novo original dele; uma exclusão pendente (`RPT-0282` na segunda); o cadastro excluído pelo evtExclusao e a abertura de 2025-12 pelo evtExclusaoeFinanceira, que marca só a abertura (o fechamento depois dela fica sem marca); uma exclusão digitada com o recibo, que marca o único aceito com ele; a retificação de março em lote sem `nrRecibo`, cada filho com o recibo da última entrega aceita da chave (`RPT-0275` e `RPT-0282` nas que não têm); as recusas da rota de exclusão (`RPT-0277` recusado, sem resultado e já substituído; `RPT-0278` do fechamento; `RPT-0280` recibo digitado); novembro de 2025 depois do fechamento aceito avisa `apos-fechamento` e `sem-abertura` |
+| `u-efinanceira-fechamento-derivado` | **Sintético, declarado como tal** | o Fechamento 1.1 com os indicadores derivados (D11) numa organização só dele: a prévia e a geração de 2026-06 com `fechamentoMovOpFin` 1 da movimentação aceita (base `accepted`), de 2025-12 com 1 da aprovada sem resultado (base `approved`, com a nota), de 2025-06 sem movimentação (0); `contasAReportarCRS` 0 do cadastro aceito com CRS 1 e `contasAReportarFATCA` não derivado (FATCA 2), com o `fromReportId` do cadastro; valores informados registrados como trocados (`overridden`) quando diferem do derivado ou onde nada foi derivado, e não quando iguais; a retificação de 2026-06 sem `nrRecibo`, com o recibo do fechamento aceito |
+| `v-efinanceira-movopfin-estorno-anterior` | **Sintético, declarado como tal** | o estorno de um lançamento de mês anterior no evtMovOpFin (D12) numa organização só dele: dois depósitos retrodatados em novembro de 2026, um deles estornado pelo Midaz no dia da chamada (`{runMonth}`); novembro, gerado depois do estorno, sem o depósito estornado nos totais; o mês do estorno, recusado (`has not closed`) até fechar e, depois, gerado com o estorno fora dos totais e o aviso `estorno-de-mes-anterior` com o mês do original — a leitura dos originais estornados (`originaisAnterioresLidas` + a composição `originaisAnteriores`) que a 1.0.0 do mapeamento de referência somava no PostgreSQL sobre um CASE de constantes (texto) e derrubava a geração |
+| `w-efinanceira-movopfin-cadastro-refeito` | **Sintético, declarado como tal** | o titular apagado e cadastrado de novo com o mesmo CPF no evtMovOpFin, numa organização só dele: o cadastro antigo (`replacedBy`) é criado e apagado pela API antes do novo, que tem a conta e 3.000,00 em novembro de 2026. Documenta a lacuna apagados-no-midaz: a geração do mês termina `Failed` (`failedWith`, "has two kept rows with the same split key"); quando o motor unificar os dois cadastros preferindo o vivo, o gabarito passa a esperar uma entrega só, com o nome e o endereço do cadastro vivo |
+| `x-efinanceira-movopfin-retencao-sem-rotas` | **Sintético, declarado como tal** | a retenção num ledger SEM validação de rotas (`"validateRoutes": false` no cenário, o padrão do Midaz), numa organização só dele: depósitos retrodatados em novembro e dezembro de 2026 e, no dia da execução, uma retenção confirmada na mesma chamada, uma confirmada noutra, uma cancelada e uma pendente. As linhas que o Midaz grava nesse modo (ON_HOLD/debit na retenção, DEBIT/debit na confirmação) estão no cenário; o saldo e os totais seguem a linha DEBIT. Dezembro é recusado até fechar e, de 01/01/2027 em diante, julgado (vlrUltDia 3250,00, totDebitos 250,00) |
+| `y-efinanceira-movopfin-bloqueio-com-rotas`, `z-efinanceira-movopfin-bloqueio-sem-rotas` | **Sintéticos, declarados como tal** | o bloqueio e o desbloqueio no evtMovOpFin, um ledger com validação de rotas (Y) e um sem (Z), em dezembro de 2025: um bloqueio de toda a conta, um débito de 10 no cheque especial, o desbloqueio que grava UNBLOCK/credit 2990 + OVERDRAFT/credit 10 (quita a dívida) e um bloqueio de 50 entre duas contas. vlrUltDia 3040,00 (toda operação menos ON_HOLD e RELEASE) e totCreditos 3000,00 (a transação de bloqueio fora inteira); com só os tipos dos totais, saíam 3000,00 e 3010,00. O Y também tem a retenção entre contas do mesmo titular confirmada noutra execução (as pernas em instantes diferentes) e uma conta sem titular com instrumento cujo representante legal é declarado (fica fora, sem recusar o mês) |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -76,6 +88,18 @@ python3 tools/homologation/homologate.py reports $S --bindings .
 S=tools/homologation/scenario/n-efinanceira-fechamento.json
 python3 tools/homologation/homologate.py setup   $S
 python3 tools/homologation/homologate.py reports $S --bindings .
+
+# A MovOpFin (O a S), o resultado da Receita, a retificação em lote e as exclusões
+# (T), o fechamento derivado (U), o estorno de mês anterior (V) e o cadastro refeito
+# (W, que documenta a recusa da lacuna apagados-no-midaz), a retenção sem validação de
+# rotas (X) e o bloqueio com e sem rotas (Y, Z): organizações
+# próprias, com titulares e contas
+# (ver "MovOpFin de ponta a ponta" abaixo); o setup só monta o que falta
+for S in tools/homologation/scenario/[o-z]-efinanceira-*.json; do
+  case $S in *.state.json|*-envelope.json) continue;; esac
+  python3 tools/homologation/homologate.py setup   $S
+  python3 tools/homologation/homologate.py reports $S --bindings .
+done
 ```
 
 `MIDAZ_URL` (padrão `https://ledger.sandbox.lerian.net`) e `REPORTER_URL` (padrão
@@ -143,6 +167,72 @@ O Midaz grava as operações de uma transação de forma **assíncrona**: a leit
 razão espera até todo lançamento que o `setup` registrou aparecer, e para dizendo
 quais faltam depois de 30s.
 
+Um ledger local que reinicia (recusa a conexão, ou responde 502/503/504) é esperado:
+a chamada é repetida por até uns 4 minutos e, depois disso, para dizendo que o Midaz
+não respondeu. Toda escrita leva `X-Idempotency`, então repetir não duplica.
+
+## Titulares, contas de cliente e os casos da D12 (MovOpFin)
+
+Um cenário que declara `holders` é montado pelo módulo `efinanceira_mov.py`
+(importado só então), sempre pela API do Midaz v4.6.0. Antes de chamar o Midaz,
+o cenário inteiro é conferido: titular, conta, pacote e lançamento de referência
+existem, o papel de cada vinculado é um dos três do Midaz, e nenhum caso que o Midaz
+não retrodata traz data. As chaves, além das de um cenário comum:
+
+- `holders`: `{key, type: NATURAL_PERSON|LEGAL_PERSON, document, name, birthDate?,
+  foundingDate?, address?}` — `POST /v2/organizations/{org}/holders`, com
+  `externalId` `homologacao-<CNPJ da organização>-<key>`, por onde o titular é
+  achado de novo. Depois do `setup`, cada titular é **relido pela API** (documento e
+  nome); a ferramenta nunca lê o CRM no Mongo, que no modo envelope só guarda cifrado.
+- `accounts` com `holder` (a `key` do titular), `accountType`
+  (`DEPOSIT|SAVINGS|INVESTMENT|OTHER_FINANCIAL_INVESTMENTS|NON_RESIDENT|PAYMENT`),
+  `bankingDetails` e `relatedParties` (`[{document, name, role, startDate,
+  endDate?}]`, `role` em `PRIMARY_HOLDER|LEGAL_REPRESENTATIVE|RESPONSIBLE_PARTY`),
+  além de `alias`, `type`, `code` e `name` de toda conta (e `overdraft`/`balances`,
+  se quiser): conta e instrumento numa chamada só (`POST
+  /v2/organizations/{org}/ledgers/{l}/holders/{holder}/accounts`). Depois, a conta
+  tem de responder o titular (`holderId`, só na leitura v2) e o instrumento os
+  vinculados e o `accountType` do cenário. Uma conta sem `holder` é criada pela rota
+  comum: a conta de cliente sem titular (cenário S), ou uma conta interna.
+- `packages`: `{key, label, debit, credit, feeAccount, amount, deferrable?, min?,
+  max?}` — um pacote de tarifa (`POST .../ledgers/{l}/packages`) com uma tarifa fixa
+  `amount` paga por `debit` a `feeAccount`, preso a uma rota de transação própria
+  (`debit`, `credit` e `feeAccount`). `deferrable: true` faz a parte que o pagador
+  não cobre virar dívida de tarifa.
+- `transactions` aceitam `kind`:
+
+  | `kind` | O que o `setup` faz | Datado? |
+  |---|---|---|
+  | (nenhum) ou `transfer` | `POST .../transactions/json` | sim, `date` |
+  | `noted` | anotação (`/transactions/annotation`): operações com `balance_affected = false` | sim |
+  | `block` / `unblock` | `/transactions/block` e `/unblock` | sim |
+  | `hold` | `pending: true` (fica pendente até um `commit`/`cancel`, ou no fim do mês) | **não** |
+  | `commit` / `cancel` | `POST .../transactions/{id}/commit\|cancel` do lançamento `of` | **não** |
+  | `revert` | estorno do lançamento `of`; de uma tarifa diferida já cobrada, devolve (`FEE_REFUND`) | **não** |
+  | `fee` | `POST /v2/transactions/direct` na rota do pacote `package` (`debit`/`credit` iguais aos dele); a tarifa sai como mais um par DEBIT/CREDIT | **não** |
+  | `collect` | cobra a dívida de tarifa da conta `account` (`POST .../fee-debts/collect`, `maxAmount?`): operações `FEE_SETTLEMENT` | **não** |
+
+- Um lançamento com mais de uma perna num lado (cenário R) troca `debit`/`credit` por
+  `debits`/`credits`, cada um `[{account, amount}, ...]`, somando o `amount`; a rota de
+  transação leva a rota de cada perna, uma vez.
+- Uma conta sem vinculados não manda `relatedParties`: o Midaz v4.6.0 recusa a lista vazia
+  como campo inesperado (`0053`).
+- `close`: `[alias, ...]`, depois dos lançamentos — `POST .../accounts/{id}/close`.
+  Uma conta com saldo disponível ou retido não fecha: o `setup` para dizendo qual
+  conta e quanto, e o cenário tem de declarar antes um lançamento que a zere.
+
+O que o Midaz não retrodata é gravado no dia em que o `setup` roda. Esse dia (no
+horário de Brasília) fica no estado como `runDate`, em cada lançamento e encerramento
+e no cenário, e o gabarito o escreve `{runDay}` (`AAAA-MM-DD`) e `{runMonth}`
+(`AAAA-MM`, o do parâmetro `anoMesCaixa`), como o `{crossDay}` do cenário G; onde o
+arquivo escreve o mês (`mesCaixa/anoMesCaixa`, `AAAAMM`), o gabarito escreve
+`{runMonthCompact}`.
+
+Idempotente como o resto: titular, conta, pacote, lançamento e encerramento ficam no
+estado, e o segundo `setup` não cria nada (titulares e pacotes também são achados
+pelo `externalId` e pelo rótulo). Um estado de outra organização ou de outro ledger é
+descartado pelo `setup` e recusado pelo `ledger` e pelo `reports`.
+
 ## e-Financeira: o evtCadDeclarante, as exclusões, a abertura e o fechamento (cenários I a N)
 
 O cadastro do declarante não tem período: não há `dataBase` nem `tipoRemessa`.
@@ -195,8 +285,11 @@ execução, com ou sem `--bindings`, cada assinatura volta ao binding que tinha 
   id do evento NÃO: a correção re-renderiza as mesmas linhas, e o `generatedIds`
   do relatório continua nomeando o id do arquivo. A geração seguinte tem id maior.
 - **`refused`** — recusa na hora: `{"status": 400, "code": "RPT-0140",
-  "detailContains": [...]}` para o recibo na original, a retificação sem recibo e o
-  recibo fora do formato; `{"status": 409, "code": "RPT-0197"}` para a segunda
+  "detailContains": [...]}` para o recibo na original e o recibo fora do formato;
+  `{"status": 409, "code": "RPT-0275"}` para a retificação sem recibo enquanto o
+  último aprovado da entrega não tem resultado da Receita importado (com um aceite
+  importado, o Reporter preenche o recibo dele e a retificação é gerada; por isso os
+  cenários I e M não importam resultado); `{"status": 409, "code": "RPT-0197"}` para a segunda
   original depois da aprovada; `{"status": 409, "code": "RPT-0203"}` para o
   original depois de uma retificação aprovada sem original no Reporter (cenário K).
 - **`errored`** — as regras do contrato (`municipio-da-uf`,
@@ -274,18 +367,291 @@ saem no arquivo tal como digitados.
 **O fechamento (cenário N).** O evtFechamentoeFinanceira tem a mesma entrega da
 abertura (`filing.period: [semestre]`) e, em `EVENT_DOCUMENTS`, o mesmo `period:
 ("semestre",)` — o teste confere que `original` e `period` de cada evento são os do
-`filing` do contrato. Os indicadores (`sitEspecial`,
+`filing` do contrato, e que `closed` é o `closed: true` do parâmetro do período. Desde a
+2.0.0 o semestre do fechamento é `closed`: uma entrada (ou uma prévia) de um semestre que
+ainda não terminou em Brasília espera a recusa `400 RPT-0140` `has not closed` e, do
+primeiro dia do mês seguinte ao último do semestre em diante, é gerada e julgada sem mudar
+o gabarito, como o mês da MovOpFin; `semestre-em-curso` prova a recusa num semestre sempre
+à frente (2099-12). Os indicadores (`sitEspecial`,
 `fechamentoMovOpFin`, `contasAReportarCRS`, `contasAReportarFATCA`) são parâmetros da
-geração, não do mapeamento: cada entrada do gabarito os traz em `parameters`, e o
-único `fills` é o `tpAmb`. Como há um original por semestre, as entradas originais
+geração, não do mapeamento, e o único `fills` é o `tpAmb`. No Fechamento 1.1.0 os três
+indicadores são derivados quando a entrada não os traz em `parameters`: o de movimento
+das movimentações entregues no semestre, CRS e FATCA do cadastro do declarante mais
+novo (o do J, com os dois em 1, deriva 0 e 0, e o 0 derivado não se tira). O N roda
+depois do J, na mesma organização. Como há um original por semestre, as entradas originais
 ficam em semestres diferentes: o de 2026-06 (com movimento) é o aprovado, e os de
 2026-12 (sem movimento) ficam em rascunho. As recusas
-de domínio e a do indicador de movimento ausente são de 2026-12, onde não há
-original aprovado.
+de domínio são de 2026-12, onde não há original aprovado. O original de 2026-06 traz
+CRS e FATCA em 0, derivados do cadastro do J (o N roda depois dele); até 07/12/2026 o
+gabarito o dizia sem os dois, o do aprovado sob a 1.0.0 no ambiente antigo.
+
+## O lado do Reporter: gerações divididas, resultados da Receita, exclusões e prévia
+
+O gabarito de um cenário da e-Financeira aceita, além das entradas de evento acima,
+as que o `efinanceira_mov.py` roda (importado só quando o gabarito as traz). Antes de
+pedir qualquer coisa ao Reporter, o gabarito inteiro é conferido: todo `of` nomeia uma
+entrada listada ANTES que gera uma entrega (nem `refused`, nem `errored`, nem
+resultado ou prévia), um filho só é nomeado de uma geração dividida e entre os
+`children` dela, as chaves são `tpNI|NI`, `children` e `absent` não se cruzam, e o
+`counts` de um resultado é a soma dos desfechos dos eventos dele.
+
+**A geração dividida** (o documento tem `split` em `EVENT_DOCUMENTS`: a MovOpFin, por
+`anoMesCaixa`). Gerada só pela rota de gerações (`POST
+/v1/regulatory/subscriptions/{id}/generations`, `{parameters, only?}`), esperada até
+`Done` ou `Failed` (`timeout`, 1800 s por padrão):
+
+```json
+{"documentId": "br.rfb.efinanceira-mov-op-fin", "label": "junho",
+ "parameters": {"anoMesCaixa": "2026-06", "indRetificacao": "1"}, "only": ["1|12345678909"],
+ "counts": {"kept": 2, "dropped": 1, "skipped": 0},
+ "skipped": [{"key": "2|12345678000195", "code": "RPT-0275"}],
+ "warnings": [{"id": "conta-sem-titular", "count": 2, "values": ["cc-1", "cc-2"]}],
+ "children": {"1|12345678909": {"elements": {"...": "..."}}},
+ "absent": ["1|98765432100"], "approve": true, "rerun": "skipped"}
+```
+
+- `counts` confere as chaves dadas; `skipped` confere o conjunto (chave, código), sem
+  faltar nem sobrar; `warnings` confere os ids (um aviso a mais falha), e de cada um o
+  `count` e os `values` (em qualquer ordem) quando dados.
+- Os filhos são listados (`GET .../generations/{id}/reports`) e baixados de uma vez no
+  zip (`download?status=draft`, ou `final` da aprovada), lido pelo `index.csv`. Cada
+  filho de `children` é julgado como um evento (`elements` debaixo de `evtMovOpFin`,
+  XSD sem a assinatura, `ID` + 18 dígitos acima dos ids julgados antes na execução,
+  nenhum id repetido entre os filhos, o `eventId` do `index.csv` igual ao do arquivo).
+  Um filho gerado que o gabarito não nomeia é "a mais"; um de `absent` gerado falha; um
+  de `children` que não veio falta. O arquivo de cada filho fica em `--out`.
+- `approve: true`: só com tudo certo, os rascunhos são aprovados em lote (`POST
+  .../generations/{id}/approve`, 200 por pedido, com a `draftVersion` de cada um) e
+  têm de ficar todos `Final`.
+- **Idempotente:** numa execução seguinte, a geração mais nova da assinatura com os
+  mesmos parâmetros (e o mesmo `only`) que está `Done`, com filho `Final` e nenhum
+  `Draft`, é julgada no lugar, sem gerar outra, como o original aprovado de um
+  evento. Com `rerun: "skipped"`, uma geração aprovada (nesta execução ou antes) é
+  pedida de novo, e a nova tem de pular TODA chave da aprovada com `RPT-0197`, sem
+  criar filho.
+- `refused` pede a recusa na própria rota de gerações (`RPT-0263`, `RPT-0264`, ...).
+- **O mês que ainda não fechou.** O contrato declara `closed: true`: uma entrada cujo
+  `anoMesCaixa` ainda não terminou em Brasília espera a recusa `400 RPT-0140` dizendo
+  `has not closed`, e do primeiro dia do mês seguinte em diante é gerada e julgada como
+  qualquer outra, sem mudar o gabarito. É assim que o mês da execução (`{runMonth}`), onde o
+  Midaz grava encerramentos, retenções e tarifas, entra num gabarito: os `parameters` e os
+  `elements` de uma entrada aceitam `{runDay}`, `{runMonth}` e `{runMonthCompact}`, trocados pelo dia que o `setup`
+  registrou (sem ele, a execução para antes de pedir qualquer coisa).
+- **A instituição de um cenário com `holders`** leva no escopo, além do de todo cenário, o
+  CRM (`plugin_crm`: `holders` e `aliases` com `organization_id`), as contas e os ledgers
+  (`midaz_onboarding`: `account` e `ledger`) e as transações (`midaz_transaction`:
+  `transaction`), todos pela organização. Sem o CRM no escopo, o Reporter não acha a coleção
+  `holders_<organização>`; sem as contas, uma leitura que o binding deixa larga (as contas
+  sem titular do aviso) alcançaria outras organizações.
+
+**O resultado da Receita** (`"action": "results"`):
+
+```json
+{"action": "results", "label": "retorno-junho", "form": "return-xml", "lot": "v1_1_0",
+ "events": [{"of": "junho", "child": "1|12345678909", "status": "accepted", "receipt": "1-01-001-2026-1"},
+            {"of": "original", "status": "refused", "code": "MS1047", "message": "...",
+             "occurrences": [{"kind": "error", "code": "MS1047", "message": "...", "location": "/eFinanceira/..."}]},
+            {"eventId": "ID999999999999999999", "status": "accepted", "receipt": "...", "outcome": "unknownEvent"}],
+ "counts": {"accepted": 1, "refused": 1, "unknownEvent": 1}}
+```
+
+- `form`: `return-xml` (`POST /v1/regulatory/results/return-xml`), `csv` (`.../csv`) ou
+  `json` (`/v1/regulatory/results`). Cada evento nomeia o relatório por `of` (o
+  `label`; de uma geração, com `child`) ou traz o `eventId` cru (um id que nenhum
+  relatório tem). `outcome` é o desfecho esperado (`accepted`, `refused`, `conflict`,
+  `unknownEvent`, `notFinal`, `institutionMismatch`, `invalid`, `notAttempted`; por
+  padrão, o `status`).
+- **O id do evento** é escrito como o contrato o casa: `filing.eventId.prefix` do
+  contrato que a assinatura serve (lido em `GET .../subscriptions/{id}/contract`) +
+  o valor sorteado; sem `filing.eventId`, o JSON e o CSV mandam o valor cru (o do
+  `index.csv`). O retorno XML escreve sempre `ID` + valor, como a Receita: sob um
+  contrato sem `filing.eventId` o Reporter não o casa, e o gabarito diz o desfecho.
+- **O retorno XML** é montado pela ferramenta: um `retornoLoteEventosAssincrono`
+  (`lot` `v1_1_0`, o vigente, ou `v1_0_0`) com até 50 eventos por arquivo e até 20
+  arquivos por pedido, cada evento um `retornoEvento` v1_5_0 (aceito: `cdRetorno` 0 e
+  `dadosReciboEntrega/numeroRecibo`; recusado: `cdRetorno` 1 e as ocorrências, `tipo`
+  2 erro e 1 aviso), sem assinatura. ANTES de enviar, cada arquivo passa no XSD do lote
+  e cada `retornoEvento` no XSD dele, ambos sem a assinatura; um que não passa PARA a
+  execução e nada é importado. Os XSDs vêm de `br/rfb/e-financeira/schema/` do
+  `--catalog`. O catálogo guarda só o lote v1_1_0: o v1_0_0 é derivado dele trocando o
+  namespace e voltando o `cnpjDeclarante` a numérico (`[0-9]{14}`), cada troca achada
+  exatamente onde se espera. Os arquivos ficam em `--out`.
+- **O CSV** tem uma linha por ocorrência (`;`, as nove colunas do Reporter); o JSON,
+  até 1 000 resultados por pedido.
+- **A resposta** (`RegulatorResultImport`): `source` (`xml`, `csv`, `api`), `received`,
+  cada contagem, o item de todo evento cujo desfecho não é aceito/recusado/duplicado,
+  e, no XML, os eventos e o declarante de cada arquivo. Depois, cada relatório que
+  recebeu resultado é relido: `regulatorResult` com o status, o recibo (aceito) ou o
+  código e as ocorrências (recusado), e o `source`.
+- **Idempotente:** `counts` é o da PRIMEIRA importação. Antes de importar, o resultado
+  que cada relatório já guarda é lido; o evento cujo resultado é o mesmo que vai
+  (mesmo recibo; mesma recusa, mesmos códigos) é esperado `duplicate`.
+
+**A exclusão pelo relatório excluído** (`"action": "exclusion"`, `documentId` da
+exclusão, `of`/`child` do relatório excluído): `POST
+/v1/regulatory/reports/{id}/exclusion-filing` com a assinatura da exclusão da execução
+(`subscribe: false`: a instituição não a assina e o pedido não nomeia nenhuma), o
+`excludes` do rascunho tem de nomear o relatório e o recibo dele, o arquivo é julgado
+(`elements`) e, com `approve`, aprovado. Com `result` (`{form, receipt, lot?}`) a
+aceitação da exclusão é importada (com o recibo excluído) e o relatório excluído tem
+de ficar com `excludedAt` e `excludedByReportId` igual à exclusão. Numa execução
+seguinte, a exclusão aprovada antes (a que marcou o relatório, ou uma `Final` dele que
+a Receita não recusou) é julgada no lugar. `refused` pede a recusa da rota
+(`RPT-0277`, `RPT-0278`, `RPT-0279`, `RPT-0282`, ...).
+
+**Chaves para a segunda execução (cenários T e U).**
+
+- `excludedBy: "<label>"` num original aprovado: a entrada de exclusão listada depois, gerada dele (`of`). Numa execução seguinte, o original a julgar no lugar é o que ela deixou marcado excluído (sem a marca, o que está de pé).
+- `once: true` com `approve`: numa execução seguinte, a entrega aprovada com os mesmos parâmetros (e o mesmo `only`) é julgada no lugar. Numa geração dividida de retificação, outra geração acharia os filhos desta aprovados sem resultado e pularia toda chave com `RPT-0275`; numa exclusão digitada à mão, a segunda seria recusada na aprovação com `RPT-0282`.
+- `marks: [{of, child?, by}]` num resultado: depois da importação, o relatório nomeado tem de estar marcado excluído pelo relatório da entrada `by` (a exclusão digitada é casada pelo recibo).
+- `untouched: [{of, child?}]` numa exclusão com `result`: o relatório nomeado NÃO pode ficar marcado (o Reporter marca só o que a exclusão nomeia).
+- `derivedParameters` numa entrada de evento é conferido contra o que o relatório gerado registrou, como na prévia; em ambos, `fromReportOf: "<label>"` vira o `fromReportId` do relatório daquela entrada nesta execução.
+- Uma entrega aprovada numa execução anterior e julgada no lugar não é conferida pela ordem dos ids desta execução.
+
+**A prévia dos parâmetros derivados** (`"action": "preview"`): `POST
+/v1/regulatory/subscriptions/{id}/derived-parameters` com os `parameters`, sem criar
+nada. `derivedParameters: [{name, derived?, used?, basis?, counted?, overridden?,
+fromReportId?, noteContains?}]` confere os nomes (sem faltar nem sobrar) e cada campo
+dado; `warnings`, como na geração.
+
+**Assinatura do XSD.** `relaxed_schema` tira o import do XMLDSig e o `ds:Signature`
+onde quer que o import aponte (`../../Comum/` nos eventos, `../comum/` nos retornos);
+`resolved_schema` mantém a assinatura e aponta o import para o
+`xmldsig-core-schema.xsd` da pasta do XSD, para conferir um retorno que a Receita
+assinou (um arquivo que traz `xmldsig#` é conferido assim).
+
+Os testes (`test_homologate.py`) rodam estes fluxos contra um Reporter falso. Os que
+precisam dos XSDs do retorno leem o catálogo de `HOMOLOGATION_CATALOG` (por padrão,
+este checkout) e são pulados, dizendo por quê, sem eles ou sem `xmllint`.
 
 **Autenticação.** O script não manda token ao Reporter. Com a autenticação do Reporter ligada,
 a aprovação exige o token de uma **pessoa** (`RPT-0201` para um token de aplicação);
 a homologação roda contra um Reporter sem autenticação.
+
+## MovOpFin de ponta a ponta (cenários O a V)
+
+O evtMovOpFin (`br.rfb.efinanceira-mov-op-fin` 1.0.0) e o Fechamento 1.1 foram
+homologados contra o Midaz v4.6.0 local (legado, e envelope nas variantes) e o Reporter
+da branch da MovOpFin, com o catálogo montado deste checkout. O que cada peça prova:
+
+- **Gerações divididas.** Uma geração por mês (`anoMesCaixa`), um filho por declarado
+  (`tpNI|NI`); os cenários conferem `counts` (mantidos, descartados, pulados), os pulados
+  com o código, os avisos (`conta-sem-titular`, `vinculado-sem-cadastro`,
+  `estorno-de-mes-anterior`, `sem-abertura`, `apos-fechamento`) e cada filho contra o XSD e
+  o gabarito. O (janeiro a julho de 2026) prova o limite, o carregamento até junho e o
+  recomeço em julho; P, dezembro e o mês do encerramento; Q, as pessoas ligadas; R, a
+  mesma titularidade; S, as contas sem titular; V, o estorno de um lançamento de mês
+  anterior (o estorno fica no mês da execução: julga-se do mês seguinte em diante).
+- **Resultados da Receita (T).** Retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e
+  JSON; os recusados de volta como originais; a retificação em lote sem `nrRecibo`, cada
+  filho com o recibo da última entrega aceita (`RPT-0275`/`RPT-0282` nas que não têm); um
+  resultado importado para cada documento da e-Financeira (cadastro, abertura,
+  movimentação, fechamento e as duas exclusões).
+- **Exclusões (T).** O evtExclusao gerado do filho aceito (e do cadastro) marca o excluído
+  quando a aceitação é importada; o evtExclusaoeFinanceira marca só a abertura; as recusas
+  da rota (`RPT-0277`, `RPT-0278`, `RPT-0280`, `RPT-0282`).
+- **Parâmetros derivados (U, e N na 1.1.0).** `fechamentoMovOpFin` da movimentação aceita
+  (base `accepted`) ou só aprovada (base `approved`, com a nota), `contasAReportarCRS`/
+  `FATCA` do cadastro aceito, e o valor informado registrado como trocado (`overridden`)
+  só quando difere do derivado. Um opcional derivado não se apaga na geração: o
+  informado só pode escrever `0`.
+- **O mês da execução.** O Midaz grava no dia da chamada o hold, o commit, o cancel, o
+  estorno, a tarifa v2, a cobrança e o encerramento. As entradas que dependem deles usam
+  `{runMonth}`/`{runDay}` e, enquanto o mês não fecha em Brasília, esperam a recusa
+  `400 RPT-0140` `has not closed`; do primeiro dia do mês seguinte em diante são geradas e
+  julgadas sem mudar o gabarito. Nas execuções de 25/11/2026, as entradas de 2026-11 de P
+  (a conta encerrada no dia e as retenções confirmada e pendente) ficaram nessa recusa:
+  julgam-se a partir de 01/12/2026.
+- **Envelope (variantes de O e Q, ver "Modo envelope do CRM").** Os arquivos saem iguais
+  aos do legado, salvo o CNPJ e o id do evento, também com Q em cinco partes.
+- **Equivalência das partes (Q).** O mesmo mês com todas as chaves numa parte e com
+  `REGULATORY_SPLIT_PARTITION_SIZE=2` (cinco partes): os mesmos mantidos, descartados,
+  pulados e as mesmas chaves.
+
+**A rodada de volume (50 mil declarados).** Na organização do teste de carga do Reporter
+(100 mil titulares, sem endereço nem vinculados), com o `binding.example.yaml` deste
+checkout mais só o corte dos titulares pela metade e o endereço e o CRS como constantes:
+
+| Mês | Situação | Mantidos / criados / falhos | Partes | Tempo total | Parte mais lenta (média) | Pico do worker |
+|---|---|---|---|---|---|---|
+| 2026-10 | `Done` | 50 000 / 49 740 / 260 | 10 | 370 s | 49 s (36 s) | 594 MB de 1 GiB |
+| 2025-12 | `Done` | 50 000 / 49 740 / 260 | 10 | 320 s | 33 s (31 s) | 592 MB de 1 GiB |
+
+Nenhuma concessão perdida, nenhuma reentrega. Os 260 filhos falhos são contas do seed sem
+instrumento (sem `numConta`: `RPT-0138`), o desfecho que o manual descreve. Duas medidas
+ficaram como achado (abaixo): cada filho congela o binding inteiro, e a leitura inteira dos
+cadastros põe um piso de memória.
+
+**O leiaute particionado do Midaz v4.6.0.** Um segundo ledger v4.6.0 sobre bancos vazios
+(as migrações `000051`/`000052` particionam `transaction` e `operation` por `created_at`
+só num banco vazio, como o de todo tenant novo) rodou o cenário O inteiro: os mesmos
+desfechos e os mesmos arquivos do O principal (nenhuma diferença, 68 XMLs no XSD). O
+EXPLAIN das leituras de `operation` mostra a poda por `created_at` e o índice de conta de
+cada partição; as junções com `transaction` (o status e o estorno) não são podadas (achado
+abaixo). O mês de Brasília entra três horas na partição UTC do mês seguinte.
+
+## Modo envelope do CRM (variantes de O e Q)
+
+No modo envelope o Midaz guarda cada campo cifrado do CRM (documento, nome, contato,
+o documento de cada vinculado...) como `tink:v{n}:` com a chave da organização, e a
+chave da organização embrulhada pelo Vault Transit (`transit-st/org-<organização>`). O
+Reporter decifra cada valor com essa chave, que ele desembrulha com a própria AppRole
+só de `decrypt`. As variantes `*-envelope.json` provam que o arquivo sai o mesmo:
+
+- **mesmos dados, organização nova.** O cenário é o de O ou Q com outro CNPJ e outro
+  nome (`legalName`, `doingBusinessAs`, e o CNPJ nos `fills`); titulares, contas,
+  vinculados e lançamentos são os mesmos. O gabarito é o do legado com o CNPJ trocado —
+  os números são os mesmos por construção. De O, o razão é o inteiro, e só a abertura,
+  janeiro e fevereiro são julgados.
+- **a organização tem de nascer com o ledger em envelope.** Ligar o Vault não converte
+  as organizações que já existem (O e Q legado leem igual antes e depois da troca); a
+  criada com o Vault ligado ganha a chave no Transit (`org-<organização>`) e guarda o
+  CRM cifrado. O `setup` da variante roda, portanto, com o ledger em envelope.
+- **compare com o legado.** Os arquivos das duas organizações saem iguais, salvo o CNPJ
+  do declarante e o `id` do evento. Em Q, as mesmas chaves numa parte e com
+  `REGULATORY_SPLIT_PARTITION_SIZE=2` (as partes são cortadas pelo `_id` do cadastro,
+  texto puro).
+
+Ligar e desligar (Midaz local, Vault `midaz-hc-vault` da infra do Midaz, modo
+single-tenant: `transit-st`):
+
+```bash
+# 1. Ledger em envelope: as KMS_* num arquivo FORA do repositório, lido depois do .env
+#    (KMS_VENDOR=hashicorp-vault, KMS_VAULT_ADDR=http://midaz-hc-vault:8200,
+#    KMS_VAULT_AUTH_METHOD=approle, KMS_VAULT_ROLE_ID, KMS_VAULT_SECRET_ID), por um
+#    override do compose do ledger com `env_file: !override [.env, <arquivo>]`
+cd <midaz>/components/ledger
+docker compose -f docker-compose.yml -f <override-envelope> up -d --no-build ledger
+
+# 2. Worker do Reporter com as mesmas KMS_* (a AppRole do Reporter, só decrypt em
+#    transit-st/decrypt/org-*), também por arquivo fora do repositório; ver o
+#    tools/loadtest/README.md do Reporter, § 6
+# 3. As variantes
+for S in tools/homologation/scenario/q-efinanceira-movopfin-vinculados-envelope.json \
+         tools/homologation/scenario/o-efinanceira-movopfin-limites-envelope.json; do
+  MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup   $S
+  MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py reports $S --bindings .
+done
+
+# 4. De volta ao legado: o ledger sem o override (KMS_VENDOR=none do .env), o worker
+#    sem o arquivo de KMS, e o Q de novo: as organizações legado continuam lidas
+docker compose -f docker-compose.yml up -d --no-build ledger
+```
+
+Com o ledger de volta em `none`, a API do Midaz responde `500`/`0046` para os titulares
+de uma organização envelope; e um worker sem KMS recusa a geração dela com `RPT-0272`
+(o registro diz envelope e o worker não tem como decifrar) — nunca um arquivo com o
+valor cifrado.
+
+O que o motor recusa num campo cifrado, e a variante Q mostrou contra o Reporter:
+
+- **partir por campo cifrado:** um `partition` no `document` do cadastro é recusado ao
+  salvar o binding (`400 RPT-0143`, "an encrypted field of plugin_crm; a partition
+  lists plain values"); o binding de referência parte pelo `_id`;
+- **filtrar pelo valor de um campo cifrado** de uma organização envelope: o filtro
+  `document eq` nos titulares termina a geração em `Failed` com `RPT-0271` (os índices
+  de busca do envelope são PRF da organização, que o Reporter não calcula; no legado
+  o mesmo filtro casa pelo hash). `isNull`/`notNull` não pedem valor e passam.
 
 ## SIMBA: o arquivo gerado contra um gabarito, sem Midaz (`simba/`)
 
@@ -316,6 +682,13 @@ template num trecho que um mutante cita: o mutante muda junto, aqui.
 | `a-saldo-e-contraparte` | **Sintético.** EXTRATO: saldo devedor no cheque especial (`1250 D`), saldo devedor abaixo de meio centavo (`000 C`), exatamente meio centavo (`001 D`), bloqueado somado ao disponível, saldo que o ponto flutuante não representa (0,29 ⇒ `029`), códigos 223, 125, 259, 133 e 105, a sessão de uma transação com a tarifa. ORIGEM-DESTINO: contraparte de um Pix do Banco do Brasil (ISPB `00000000` ⇒ `001`), TED sem ISPB (`999`), perna interna com o titular, tarifa com a própria instituição e a linha sem contraparte; o campo 2 é o campo 1 do EXTRATO |
 | `b-cheque-especial` | **Sintético.** O Midaz grava a parte coberta pelo disponível numa operação e a parte tirada (ou paga) do cheque especial em outra, na chave `overdraft`: Pix recebido que paga 70 de dívida (70 + 30), Pix enviado de 100 com 30 disponíveis (30 + 70) e a tarifa da mesma transação toda no cheque especial (0,00 + 1,00). EXTRATO com as duas linhas de cada operação, na mesma sessão, o saldo da linha `overdraft` = menos a dívida (`7000 D`, `7100 D`); ORIGEM-DESTINO com a contraparte do Pix nas duas linhas (Bradesco `237`, Banco do Brasil `001`, CNPJ alfanumérico) e a tarifa com a instituição; CONTAS com saldo devedor no início e no fim (`7000`, `7100`) |
 
+A família `efinanceira/` usa a mesma forma para um evento da e-Financeira: o gabarito é o
+XML de uma entrega (UTF-8, LF), comparado byte a byte do mesmo jeito.
+
+| Cenário | O que cobre |
+|---|---|
+| `efinanceira/movopfin-amostra` | **Sintético.** Uma entrega filha do evtMovOpFin de dezembro de 2026, as linhas como a geração do mês as entrega depois das regras (`keepWhen`, `setUnless`): um declarado (CPF) com uma conta em `contaTitular` (totais, mesma titularidade, saldo negativo `-150,75`) e uma em `contaVinculado` (representante legal da conta de um CNPJ: subtipo `107` com `OECD606`, abertura presencial com celular, encerrada no mês, totais `0,00` abaixo do limite e saldo positivo); o endereço montado das partes. 15 mutantes: o mês com hífen, opcionais omitidos, partes do endereço trocadas, totais trocados entre si, o saldo sem sinal, a relação da pessoa ligada, o número de titulares e o pagamento lidos do conjunto errado. O gabarito passa no XSD sem a assinatura (comando em `br/rfb/efinanceira-mov-op-fin/schema/README.md`) |
+
 O teste que roda os cenários fica no Reporter (o motor) e lê
 `tools/homologation/*/*/scenario.json` a partir da raiz do catálogo em
 `REGULATORY_CATALOG_HOMOLOGATION_DIR`. Um gabarito novo é escrito à mão a partir das
@@ -334,6 +707,17 @@ o gabarito escrito à mão.
 | `c-conglomerado-3040` | **Sintético.** SCR 3040 com o vínculo de conglomerado do Lender: dois clientes PJ no mesmo grupo (`CongEcon="GRUPO-A"`), titular vinculado sem operação (o vínculo não cria `Cli`) e cliente sem vínculo (junte de esquerda, sem o atributo) |
 
 ## O que esta ferramenta já encontrou
+
+- **Contrato sem `filing.eventId` não casa o retorno da Receita.** Os contratos 1.0.0
+  da e-Financeira não declaram `filing.eventId`: o Reporter casa só o valor sorteado
+  cru, e o retorno da Receita escreve `ID` + valor. Importar por JSON ou CSV com o
+  valor cru funciona; o retorno XML só casa com o `filing.eventId` (`prefix: ID`).
+- **Uma cópia de contrato perdida trava a importação.** O Reporter lê, a cada
+  importação, o contrato de TODA assinatura do tenant, ativa ou não; uma assinatura
+  inativa cuja versão não está materializada (no stack local, duas da abertura 1.0.2)
+  torna o documento ilegível, e todo id que não casa um relatório de outro documento
+  fica `not_attempted` (falha fechado, como documentado). Até readotar ou remover a
+  assinatura, nenhum resultado de abertura importa nesse tenant.
 
 - **O Midaz não grava status na operação.** Os bindings filtravam
   `status = APPROVED`, que não casava linha nenhuma: 4010 e 4016 saíam vazios (e o
@@ -379,6 +763,109 @@ o gabarito escrito à mão.
   cenários usam só rubricas do elenco vigente: uma rubrica inventada dentro de um
   grupo existente receberia a natureza do grupo em silêncio, que é o erro que este
   achado descreve.
+- **Midaz v4.6.0: o hold não aceita data.** `pending: true` com `transactionDate` é
+  recusado (`0122`): o hold, como o commit, o cancel e o estorno, é gravado no dia da
+  chamada.
+- **Midaz v4.6.0: a tarifa de pacote só vale na v2**, que não retrodata. Pela v1, a
+  rota de transação com a perna da tarifa é recusada (`0116`: a contagem de rotas não
+  casa); e um crédito v1 numa conta com dívida de tarifa não a cobra. A cobrança é
+  por `fee-debts/collect` (o que a ferramenta usa) ou, pelos testes do Midaz, por um
+  crédito v2, e é ela que grava
+  `FEE_SETTLEMENT`; estornar a transação de origem grava `FEE_REFUND`.
+- **Midaz v4.6.0: o `holderId` só aparece na leitura v2 da conta.** A listagem v1
+  (`GET /v1/.../accounts`) não o traz.
+- **Midaz v4.6.0: fechar logo depois de lançar responde `409` (`0518`).** A conta
+  ainda está persistindo o que recebeu; o `setup` espera e tenta de novo.
+- **A conta criada depois do mês com movimento retrodatado nele (cenários O e P).** O
+  binding da MovOpFin cortava as contas por `account.created_at` até o fim do mês, e o
+  limite soma toda operação datada no semestre. Como o Midaz não retrodata a criação da
+  conta, todo mês anterior ao `setup` saía sem conta nenhuma (janeiro de 2026: 0 entregas,
+  10 declarados descartados), e um histórico carregado com data retroativa levava o titular
+  acima do limite por uma conta que a entrega não mostrava. Corrigido no binding: a conta
+  existe no mês se foi criada até o fim dele ou tem movimento datado até ali.
+- **Reporter: a primeira geração de uma organização nova pode falhar por até 10 minutos.**
+  A coleção `holders_<organização>` criada depois de o worker guardar o esquema do CRM no
+  cache (10 minutos, em processo) não é achada: a geração termina `Failed` com
+  `titulares: RPT-0069`. Sem nada mudar, passa depois do prazo (cenário P, 25/11).
+  Corrigido no Reporter: o worker relê o esquema guardado quando falta a tabela que a
+  leitura nomeia.
+- **Reporter: a prontidão do binding diz "não achada" em colunas que o CRM tem.** O esquema
+  do CRM é a união de no máximo cinco coleções `holders_*`/`aliases_*`, as primeiras pelo
+  nome, e não as da organização da instituição: `addresses.primary.*` e
+  `regulatory_fields.account_type` saem `found: false` embora os arquivos dos cenários O e P
+  os tragam. Não bloqueia a geração. Corrigido no Reporter: a prontidão amostra o CRM da
+  organização da instituição.
+- **Midaz v4.6.0: um documento, um titular (cenário R).** Dois cadastros vivos com o mesmo
+  CPF ou CNPJ na organização são recusados (`409 CRM-0010`, índice único em
+  `search.document`): o caso "mesmo CPF em dois cadastros" não se monta pela API.
+- **A conta sem titular criada depois do mês com movimento retrodatado nele (cenário S).** O
+  aviso `conta-sem-titular` cortava as contas por `account.created_at` até o fim do mês e
+  não nomeava a conta sem titular de um histórico carregado com data retroativa. Corrigido
+  no binding com o corte das contas do titular: criada até o fim do mês ou com movimento
+  datado até ali.
+
+- **Uma versão já materializada não muda de conteúdo (cenários T e U).** O tenant local guardou a
+  MovOpFin 1.0.0 com o `binding.example.yaml` de antes da correção das contas criadas depois do
+  mês; com a correção no catálogo montado, toda assinatura NOVA da MovOpFin 1.0.0 é recusada
+  (`400 RPT-0154`), e só as que já existiam seguem (o `--bindings` troca o binding delas). Uma
+  organização nova precisa da cópia refeita ou de outra versão do documento.
+
+- **Midaz v4.6.0: a lista de vinculados vazia é recusada.** `relatedParties: []` no
+  instrumento responde `0053` (campo inesperado): a conta sem vinculados não manda a
+  chave.
+- **Reporter: o `parentMatch` por uma coluna que o filho guarda sob outro nome
+  esvaziava o arquivo.** O pareamento procurava a coluna da consulta, e não o campo do
+  filho que a lê: toda linha filha ficava sem pai, a regra de manter descartava todo
+  declarado, e o arquivo saía completo e vazio. Corrigido no Reporter: o `Build` recusa
+  um `parentMatch` que nenhum campo do filho lê, e o pareamento passa pelo campo (o
+  validador espelha a recusa).
+- **Reporter: o filtro sobre um dia guardado à meia-noite UTC.** As datas dos vinculados
+  (`related_parties.start_date`/`end_date`) são dias civis gravados à meia-noite UTC; o
+  corte do mês em Brasília deslocava o dia em três horas, e os vínculos que começam ou
+  terminam no dia 1º caíam do lado errado do mês (cenário Q, Hugo e Ivo). Corrigido no Reporter com `civilDate` no
+  filtro (o `civilDate` existia só para a saída) e, no binding, `civilDate: true` nas duas
+  datas; o validador espelha a chave.
+- **Reporter: um erro de SQL do binding era tratado como fonte fora do ar.** Uma consulta
+  que o banco recusa (classes 42 e 22 do Postgres, como `function sum(text)`) saía como
+  `RPT-0070` e era tentada de novo seis vezes. Corrigido: é defeito do binding, `RPT-0143`,
+  sem nova tentativa.
+- **Catálogo: contas de investimento ficam fora da MovOpFin.** O binding mapeava
+  `INVESTMENT` e `OTHER_FINANCIAL_INVESTMENTS` para o subtipo 105 (conta de pagamento
+  pré-paga); investimento é `tpConta` 3, fora da versão 1. Corrigido: essas contas não
+  entram nas leituras nem no limite (cenário O).
+- **Catálogo: soma de texto na fonte (cenário S).** O movimento da conta sem titular
+  somava, na consulta empurrada ao Postgres, uma coluna `compute` constante de texto: o
+  banco recusava (`sum(text)`). Corrigido no binding: a soma é feita em memória. O
+  `Build` do Reporter aceitou a soma; fica como achado de validação.
+
+**Achados em aberto (Fase 4, para depois):**
+
+- **Reporter: cada filho congela o binding inteiro.** Na rodada de 50 mil, cada filho
+  guarda uma cópia do binding (78,9 KB): o Mongo cresce cerca de 1,43 GB por 50 mil
+  filhos, sete vezes o portão da Fase 2. Proposta: congelar uma vez por geração e o
+  filho referenciar pela versão e pelo checksum do binding.
+- **Reporter e catálogo: piso de memória da leitura inteira dos cadastros.** A leitura
+  dos 100 mil titulares põe o worker em cerca de 434 MB antes de qualquer parte
+  (pico de 594 MB de 1 GiB). Proposta: estreitar `cadastros` pelas chaves da parte
+  (união e estreitamento no motor) e, até lá, o chart com mais de 256Mi para o worker.
+- **Reporter e catálogo: as junções com `transaction` não são podadas no leiaute
+  particionado.** No Midaz v4.6.0 de banco novo, as leituras de `operation` são podadas
+  por `created_at`, mas as junções do status (`j0`) e do estorno (`j1`) varrem toda
+  partição de `transaction`. Proposta: casar também `created_at` na junção do status,
+  depois de o time do Midaz confirmar que a transação e as operações dela nascem na mesma
+  partição.
+- **Reporter: o `plugin_crm` é uma fonte só por Reporter.** O CRM vem de um banco
+  configurado por ambiente; um segundo Midaz (o ledger novo do leiaute particionado)
+  teve de gravar o CRM no mesmo banco `crm`. Um tenant com dois bancos de CRM não se
+  atende sem outra fonte.
+- **Reporter: sem caminho de conserto para a cópia perdida de uma assinatura inativa.**
+  O `adopt` recusa a assinatura inativa, e a importação de resultados que casa um id
+  dela falha fechada até a assinatura ser removida (no stack local, removida à mão).
+- **Reporter: `RPT-0154` quando o binding de referência muda sob a mesma versão.** O
+  `binding.example.yaml` faz parte da cópia materializada: corrigi-lo sem subir a versão
+  do documento recusa toda assinatura nova daquela versão. No stack local, o marcador da
+  cópia foi apagado (com backup) a cada correção; numa release, todo conserto do binding
+  sobe a versão.
 
 ## Regras
 
@@ -388,4 +875,5 @@ o gabarito escrito à mão.
 - **O gabarito é escrito à mão.** Mudou um lançamento, refaça a conta e o gabarito.
 - **Commit, cancel e estorno não são retrodatados** pelo Midaz: os casos de
   outubro rodam na data da execução e só entram nos documentos cuja data-base vem
-  depois dela (o 4016 de dezembro).
+  depois dela (o 4016 de dezembro). No v4.6.0 também não o hold, a tarifa de pacote,
+  a cobrança da dívida de tarifa e o encerramento de conta (`{runDay}`).

@@ -1,0 +1,387 @@
+{
+ "_about": "Cenário P — dezembro e o mês do encerramento no evtMovOpFin (D3, art. 7º-A). Sintético. Uma organização só deste cenário. Dezembro de 2025 (semestre de julho a dezembro de 2025, lançamentos v1 retrodatados): Ivo abaixo o ano todo, com um depósito em dezembro (vai com os totais 0,00 e o saldo real 1.300,00); Julia acima em outubro (vai com os totais reais de dezembro, 200,00 e 50,00, e o saldo 2.650,00; em novembro, carregada, sem saldo); Kappa (PJ) sem movimento no semestre e com saldo de antes dele (5.000,00, abaixo de 6.000: totais 0,00 e saldo 5.000,00); Marcos abaixo, com saldo zero no fim de dezembro (o saldo 0,00 sai, MS1108); Lia com a conta criada no Midaz no dia da execução e movimento só em 2026, ausente de dezembro de 2025. O mês do encerramento: a conta da Lia, com depósito e saque retrodatados em outubro e novembro de 2026, é encerrada no dia da execução ({runDay}); no mesmo dia, uma retenção da Julia confirmada (conta como débito) e outra deixada pendente (não conta). O mês da execução só se gera depois de fechar: até lá a geração é recusada (has not closed).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Dezembro (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Dezembro",
+  "legalDocument": "61543220000156",
+  "address": {
+   "line1": "Av. Andrade Neves 1000",
+   "zipCode": "13013161",
+   "city": "Campinas",
+   "state": "SP",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Dezembro",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "ivo",
+   "type": "NATURAL_PERSON",
+   "document": "72130000983",
+   "name": "Ivo Abaixo Ano Todo",
+   "birthDate": "1975-06-15",
+   "address": {
+    "line1": "Rua Barão de Jaguara 100",
+    "zipCode": "13015-001",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "julia",
+   "type": "NATURAL_PERSON",
+   "document": "72130001017",
+   "name": "Julia Acima Outubro",
+   "birthDate": "1983-10-02",
+   "address": {
+    "line1": "Av. Norte-Sul 200",
+    "zipCode": "13025320",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR",
+    "line2": "sala 3"
+   }
+  },
+  {
+   "key": "kappa",
+   "type": "LEGAL_PERSON",
+   "document": "61543250000162",
+   "name": "Kappa Saldo Antigo Ltda",
+   "foundingDate": "2012-09-10",
+   "address": {
+    "line1": "Rua Conceição 300",
+    "zipCode": "13010050",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "marcos",
+   "type": "NATURAL_PERSON",
+   "document": "72130001106",
+   "name": "Marcos Saldo Zero",
+   "birthDate": "1999-01-31",
+   "address": {
+    "line1": "Rua José Paulino 400",
+    "zipCode": "13013001",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "lia",
+   "type": "NATURAL_PERSON",
+   "document": "72130001289",
+   "name": "Lia Conta Encerrada",
+   "birthDate": "2001-12-24",
+   "address": {
+    "line1": "Rua Dr. Quirino 500",
+    "zipCode": "13015081",
+    "city": "Campinas",
+    "state": "SP",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@p-ivo",
+   "holder": "ivo",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Ivo — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8000101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@p-julia",
+   "holder": "julia",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Julia — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8000202",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@p-kappa",
+   "holder": "kappa",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Kappa — conta de pagamento",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8000303",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@p-marcos",
+   "holder": "marcos",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Marcos — conta de depósito",
+   "accountType": "DEPOSIT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8000404",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@p-lia",
+   "holder": "lia",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Lia — conta encerrada no mês da execução",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8000505",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "PK1",
+   "date": "2025-06-10T10:00:00-03:00",
+   "amount": "5000.00",
+   "description": "Kappa: depósito no semestre anterior (abaixo de 6.000)",
+   "debit": "@caixa",
+   "credit": "@p-kappa"
+  },
+  {
+   "key": "PI1",
+   "date": "2025-08-05T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Ivo: depósito de agosto",
+   "debit": "@caixa",
+   "credit": "@p-ivo"
+  },
+  {
+   "key": "PI2",
+   "date": "2025-09-05T10:00:00-03:00",
+   "amount": "300.00",
+   "description": "Ivo: saque de setembro",
+   "debit": "@p-ivo",
+   "credit": "@caixa"
+  },
+  {
+   "key": "PI3",
+   "date": "2025-12-10T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Ivo: depósito de dezembro (zerado no arquivo)",
+   "debit": "@caixa",
+   "credit": "@p-ivo"
+  },
+  {
+   "key": "PJ1",
+   "date": "2025-10-03T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Julia: depósito acima do limite em outubro",
+   "debit": "@caixa",
+   "credit": "@p-julia"
+  },
+  {
+   "key": "PJ2",
+   "date": "2025-12-05T10:00:00-03:00",
+   "amount": "200.00",
+   "description": "Julia: depósito de dezembro",
+   "debit": "@caixa",
+   "credit": "@p-julia"
+  },
+  {
+   "key": "PJ3",
+   "date": "2025-12-15T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Julia: saque de dezembro",
+   "debit": "@p-julia",
+   "credit": "@caixa"
+  },
+  {
+   "key": "PM1",
+   "date": "2025-08-20T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Marcos: depósito de agosto",
+   "debit": "@caixa",
+   "credit": "@p-marcos"
+  },
+  {
+   "key": "PM2",
+   "date": "2025-12-20T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Marcos: saque de dezembro (saldo zero)",
+   "debit": "@p-marcos",
+   "credit": "@caixa"
+  },
+  {
+   "key": "PL1",
+   "date": "2026-10-05T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Lia: depósito de outubro de 2026",
+   "debit": "@caixa",
+   "credit": "@p-lia"
+  },
+  {
+   "key": "PL2",
+   "date": "2026-10-20T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Lia: saque de outubro de 2026",
+   "debit": "@p-lia",
+   "credit": "@caixa"
+  },
+  {
+   "key": "PL3",
+   "date": "2026-11-03T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Lia: depósito de novembro de 2026",
+   "debit": "@caixa",
+   "credit": "@p-lia"
+  },
+  {
+   "key": "PL4",
+   "date": "2026-11-04T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Lia: saque de novembro de 2026 (conta zerada para o encerramento)",
+   "debit": "@p-lia",
+   "credit": "@caixa"
+  },
+  {
+   "key": "PH1",
+   "kind": "hold",
+   "amount": "150.00",
+   "description": "Julia: retenção confirmada no mesmo dia",
+   "debit": "@p-julia",
+   "credit": "@caixa"
+  },
+  {
+   "key": "PH2",
+   "kind": "commit",
+   "of": "PH1"
+  },
+  {
+   "key": "PH3",
+   "kind": "hold",
+   "amount": "100.00",
+   "description": "Julia: retenção pendente no fim do mês",
+   "debit": "@p-julia",
+   "credit": "@caixa"
+  }
+ ],
+ "close": [
+  "@p-lia"
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61543220000156",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "61543220000156",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "123.123.123-87",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  }
+ }
+}

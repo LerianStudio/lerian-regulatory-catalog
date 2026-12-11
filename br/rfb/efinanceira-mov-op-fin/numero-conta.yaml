@@ -1,0 +1,9 @@
+# O tipo do número da conta que cada subtipo leva (decisão D6 do catálogo): OECD602
+# (OBAN, número de conta que não é IBAN) para todo subtipo de conta de depósito, e
+# OECD606 (produto específico de moeda eletrônica, vigente desde 01/01/2026) só para o
+# 107, a conta em moeda eletrônica. Tabela de Tipos de Número de Conta da Receita em
+# br/rfb/e-financeira/tabelas/tipos-numero-conta.txt. A busca é pelo prefixo mais
+# longo: "107" vence "1".
+byPrefix:
+  "1": "OECD602"
+  "107": "OECD606"

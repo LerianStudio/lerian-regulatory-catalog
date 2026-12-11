@@ -31,6 +31,7 @@ import calendar
 import datetime
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -105,11 +106,7 @@ class Midaz:
         if idempotency:
             request.add_header("X-Idempotency", idempotency)
 
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                status, raw = response.status, response.read()
-        except urllib.error.HTTPError as err:
-            status, raw = err.code, err.read()
+        status, raw = self.send(request)
 
         payload = json.loads(raw) if raw else None
 
@@ -117,6 +114,30 @@ class Midaz:
             fail("%s %s -> %d %s" % (method, path, status, json.dumps(payload, ensure_ascii=False)[:800]))
 
         return status, payload
+
+    # A local ledger restarts now and then (a licence-test build every ~2 h): the
+    # connection is refused, or a gateway answers 502/503/504, for a minute or two.
+    # Nothing was applied, so the same request is sent again; a write carries its
+    # X-Idempotency key, which makes a replay of an applied one return the first answer.
+    TRANSIENT = (502, 503, 504)
+    RETRY_DELAYS = (2, 5, 10, 15, 20, 30, 30, 30, 30, 30, 30)
+
+    def send(self, request):
+        for delay in self.RETRY_DELAYS + (None,):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    return response.status, response.read()
+            except urllib.error.HTTPError as err:
+                if err.code not in self.TRANSIENT or delay is None:
+                    return err.code, err.read()
+                reason = "HTTP %d" % err.code
+            except (urllib.error.URLError, ConnectionError) as err:
+                if delay is None:
+                    fail("%s %s: o Midaz não respondeu (%s)" % (request.get_method(), request.full_url, err))
+                reason = str(getattr(err, "reason", err))
+            print("aguardando   %s %s (%s); de novo em %ds" % (request.get_method(), request.selector, reason, delay),
+                  file=sys.stderr)
+            time.sleep(delay)
 
     def get(self, path, ok=(200,)):
         return self.call("GET", path, ok=ok)
@@ -190,17 +211,23 @@ class Ledger:
         # Rotas validadas: sem isso o Midaz não grava route_code nenhum. Tipos de
         # conta validados: um tipo digitado errado vira erro na criação da conta, e
         # não uma rubrica que nunca aparece. Só o setup escreve; reports e ledger
-        # apenas conferem.
+        # apenas conferem. Um cenário com `"validateRoutes": false` deixa as rotas
+        # sem validação, o padrão do Midaz: as operações que ele grava mudam (a
+        # retenção confirmada, por exemplo), e é isso que o cenário prova.
+        routes = self.sc.get("validateRoutes", True)
+        if routes not in (True, False):
+            fail("validateRoutes do cenário é %r; é true ou false" % routes)
         if create:
             self.midaz.call("PATCH", self.lp + "/settings",
-                            {"accounting": {"validateRoutes": True, "validateAccountType": True}})
+                            {"accounting": {"validateRoutes": routes, "validateAccountType": True}})
         _, settings = self.midaz.get(self.lp + "/settings")
         accounting = (settings or {}).get("accounting") or {}
 
-        if not (accounting.get("validateRoutes") and accounting.get("validateAccountType")):
-            fail("o ledger não ficou com validateRoutes e validateAccountType ligados: %s" % settings)
+        if bool(accounting.get("validateRoutes")) != routes or not accounting.get("validateAccountType"):
+            fail("o ledger não ficou com validateRoutes %s e validateAccountType ligado: %s"
+                 % ("ligado" if routes else "desligado", settings))
 
-        print("ledger       %s  %s  (validateRoutes, validateAccountType)" % (self.ledger, name))
+        print("ledger       %s  %s  (%svalidateRoutes, validateAccountType)" % (self.ledger, name, "" if routes else "sem "))
 
     def ensure_asset(self):
         assets = self.midaz.items(self.lp + "/assets")
@@ -230,8 +257,10 @@ class Ledger:
         return self.accounts[alias]
 
     def ensure_accounts(self):
+        # An account the scenario deleted (efinanceira_mov, `delete`) is never created again.
+        gone = ((self.state.get("deleted") or {}).get("accounts") or {})
         for a in self.sc["accounts"]:
-            if self.account(a["alias"]) is None:
+            if a["alias"] not in gone and self.account(a["alias"]) is None:
                 _, created = self.midaz.call("POST", self.lp + "/accounts", {
                     "name": a["name"], "assetCode": "BRL", "type": a["type"], "alias": a["alias"]})
                 self.accounts[a["alias"]] = created
@@ -366,79 +395,129 @@ class Ledger:
 
         return cache[title]
 
+    def split_body(self, t):
+        """An entry with more than one leg on a side: `debits`/`credits`, each a list of
+        `{account, amount}`, in place of `debit`/`credit` (a single leg keeps the plain
+        key). The legs of each side add up to `amount`."""
+        sides = []
+        for many, one in (("debits", "debit"), ("credits", "credit")):
+            legs = t.get(many) or [{"account": t.get(one), "amount": t["amount"]}]
+            if sum(Decimal(p["amount"]) for p in legs) != Decimal(t["amount"]):
+                fail("%s: as pernas de %s somam %s, e o lançamento é de %s"
+                     % (t["key"], many, sum(Decimal(p["amount"]) for p in legs), t["amount"]))
+            sides.append(legs)
+        keys = [[self.leg_route(p["account"]) for p in legs] for legs in sides]
+        leg = lambda p, k: {"accountAlias": p["account"], "chartOfAccounts": "",
+                            "amount": {"asset": "BRL", "value": p["amount"]}, "routeId": self.routes[k]}
+        return {
+            "description": t["description"],
+            "routeId": self.transaction_route_legs(*keys),
+            "metadata": {"homologacao": t["key"]},
+            "send": {
+                "asset": "BRL", "value": t["amount"],
+                "source": {"from": [leg(p, k) for p, k in zip(sides[0], keys[0])]},
+                "distribute": {"to": [leg(p, k) for p, k in zip(sides[1], keys[1])]},
+            },
+        }
+
+    def transaction_route_legs(self, debit_keys, credit_keys):
+        """The transaction route of an entry with several legs: every leg's operation
+        route, once each (Midaz counts the routes against the legs, 0116)."""
+        keys = debit_keys + credit_keys
+        if len(set(keys)) != len(keys):
+            fail("um lançamento de várias pernas com a mesma conta duas vezes: %s -> %s" % (debit_keys, credit_keys))
+        routes = [self.routes[k] for k in keys]
+        title = "%s -> %s [%s]" % (" + ".join(debit_keys), " + ".join(credit_keys), " ".join(r[-8:] for r in routes))
+        cache = self.state.setdefault("transactionRoutes", {})
+        if title not in cache:
+            found = [r for r in self.midaz.items(self.lp + "/transaction-routes") if r.get("title") == title]
+            if found:
+                cache[title] = found[0]["id"]
+            else:
+                _, created = self.midaz.call("POST", self.lp + "/transaction-routes",
+                                             {"title": title, "operationRoutes": routes})
+                cache[title] = created["id"]
+        return cache[title]
+
     def post_transactions(self):
+        for t in self.sc["transactions"]:
+            self.post_one(t)
+
+    def post_one(self, t):
+        """Post one scenario entry, unless the state records it as finished."""
         done = self.state.setdefault("transactions", {})
         slug = self.sc["organization"]["legalDocument"]
+        key = t["key"]
 
-        for t in self.sc["transactions"]:
-            key = t["key"]
+        if key in done and done[key].get("finished"):
+            return
 
-            if key in done and done[key].get("finished"):
-                continue
+        entry = done.setdefault(key, {})
 
-            entry = done.setdefault(key, {})
-
-            if "revert" in t:
-                origin = done.get(t["revert"], {}).get("id")
-                if not origin:
-                    fail("%s estorna %s, que ainda não foi lançado" % (key, t["revert"]))
-                _, reverted = self.midaz.call("POST", "%s/transactions/%s/revert" % (self.lp, origin),
-                                              idempotency="%s-%s" % (slug, key))
-                entry.update(id=reverted["id"], finished=True)
-                save_state(self.state)
-                print("lançamento   %s  estorno de %s -> %s" % (key, t["revert"], reverted["id"]))
-                continue
-
-            if "id" not in entry:
-                debit_alias, credit_alias = t["debit"], t["credit"]
-                debit_key, credit_key = self.leg_route(debit_alias), self.leg_route(credit_alias)
-                source = {"accountAlias": debit_alias, "chartOfAccounts": "",
-                          "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[debit_key]}
-                target = {"accountAlias": credit_alias, "chartOfAccounts": "",
-                          "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[credit_key]}
-                # A leg may name a balance of its account other than `default`: a
-                # block moves an amount from `default` to `bloqueio` and back.
-                if t.get("debitBalance"):
-                    source["balanceKey"] = t["debitBalance"]
-                if t.get("creditBalance"):
-                    target["balanceKey"] = t["creditBalance"]
-                body = {
-                    "description": t["description"],
-                    "routeId": self.transaction_route(debit_key, credit_key),
-                    "metadata": {"homologacao": key},
-                    "send": {
-                        "asset": "BRL", "value": t["amount"],
-                        "source": {"from": [source]},
-                        "distribute": {"to": [target]},
-                    },
-                }
-                if t.get("pending"):
-                    body["pending"] = True
-                if not t.get("now"):
-                    body["transactionDate"] = t["date"]
-                # An ANNOTATION (NOTED) is a transaction that moves no balance: Midaz
-                # writes its operations with balance_affected = false, rubric and
-                # amount included, so a document must leave them out.
-                endpoint = "/transactions/annotation" if t.get("annotation") else "/transactions/json"
-                # A BLOCK or UNBLOCK is a plain transaction whose operations Midaz
-                # types BLOCK/UNBLOCK: available moves between two balances.
-                if t.get("kind") in ("block", "unblock"):
-                    endpoint = "/transactions/" + t["kind"]
-                _, created = self.midaz.call("POST", self.lp + endpoint, body,
-                                             idempotency="%s-%s" % (slug, key))
-                entry["id"] = created["id"]
-                # Saved before the follow-up runs: if the commit or cancel fails, the
-                # next run must find the transaction and not post the hold again —
-                # the idempotency key does not outlive Midaz's retention of it.
-                save_state(self.state)
-
-            if t.get("then"):
-                self.midaz.call("POST", "%s/transactions/%s/%s" % (self.lp, entry["id"], t["then"]),
-                                idempotency="%s-%s-%s" % (slug, key, t["then"]))
-
-            entry["finished"] = True
-            print("lançamento   %s  %s%s" % (key, entry["id"], ("  -> " + t["then"]) if t.get("then") else ""))
+        if "revert" in t:
+            origin = done.get(t["revert"], {}).get("id")
+            if not origin:
+                fail("%s estorna %s, que ainda não foi lançado" % (key, t["revert"]))
+            _, reverted = self.midaz.call("POST", "%s/transactions/%s/revert" % (self.lp, origin),
+                                          idempotency="%s-%s" % (slug, key))
+            entry.update(id=reverted["id"], finished=True)
             save_state(self.state)
+            print("lançamento   %s  estorno de %s -> %s" % (key, t["revert"], reverted["id"]))
+            return
+
+        if "id" not in entry and ("debits" in t or "credits" in t):
+            body = self.split_body(t)
+        elif "id" not in entry:
+            debit_alias, credit_alias = t["debit"], t["credit"]
+            debit_key, credit_key = self.leg_route(debit_alias), self.leg_route(credit_alias)
+            source = {"accountAlias": debit_alias, "chartOfAccounts": "",
+                      "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[debit_key]}
+            target = {"accountAlias": credit_alias, "chartOfAccounts": "",
+                      "amount": {"asset": "BRL", "value": t["amount"]}, "routeId": self.routes[credit_key]}
+            # A leg may name a balance of its account other than `default`: a
+            # block moves an amount from `default` to `bloqueio` and back.
+            if t.get("debitBalance"):
+                source["balanceKey"] = t["debitBalance"]
+            if t.get("creditBalance"):
+                target["balanceKey"] = t["creditBalance"]
+            body = {
+                "description": t["description"],
+                "routeId": self.transaction_route(debit_key, credit_key),
+                "metadata": {"homologacao": key},
+                "send": {
+                    "asset": "BRL", "value": t["amount"],
+                    "source": {"from": [source]},
+                    "distribute": {"to": [target]},
+                },
+            }
+        if "id" not in entry:
+            if t.get("pending"):
+                body["pending"] = True
+            if not t.get("now"):
+                body["transactionDate"] = t["date"]
+            # An ANNOTATION (NOTED) is a transaction that moves no balance: Midaz
+            # writes its operations with balance_affected = false, rubric and
+            # amount included, so a document must leave them out.
+            endpoint = "/transactions/annotation" if t.get("annotation") else "/transactions/json"
+            # A BLOCK or UNBLOCK is a plain transaction whose operations Midaz
+            # types BLOCK/UNBLOCK: available moves between two balances.
+            if t.get("kind") in ("block", "unblock"):
+                endpoint = "/transactions/" + t["kind"]
+            _, created = self.midaz.call("POST", self.lp + endpoint, body,
+                                         idempotency="%s-%s" % (slug, key))
+            entry["id"] = created["id"]
+            # Saved before the follow-up runs: if the commit or cancel fails, the
+            # next run must find the transaction and not post the hold again —
+            # the idempotency key does not outlive Midaz's retention of it.
+            save_state(self.state)
+
+        if t.get("then"):
+            self.midaz.call("POST", "%s/transactions/%s/%s" % (self.lp, entry["id"], t["then"]),
+                            idempotency="%s-%s-%s" % (slug, key, t["then"]))
+
+        entry["finished"] = True
+        print("lançamento   %s  %s%s" % (key, entry["id"], ("  -> " + t["then"]) if t.get("then") else ""))
+        save_state(self.state)
 
 
 def operations(lg, attempts=15):
@@ -472,8 +551,11 @@ def read_operations(lg):
     aliases = {a["alias"] for a in lg.sc["accounts"]} | set(lg.sc.get("readAlso", []))
     seen, out = set(), []
 
+    # An account the scenario deleted (efinanceira_mov, `delete`) is no longer listed,
+    # and its operations still are, read by the id the setup recorded.
+    gone = (lg.state.get("deleted") or {}).get("accounts") or {}
     for alias in sorted(aliases):
-        account = lg.account(alias)
+        account = lg.account(alias) or gone.get(alias)
         if account is None:
             fail("a conta %s não existe; rode setup antes" % alias)
         # The date range is explicit: without it Midaz lists only recent entries, and
@@ -563,6 +645,22 @@ def ensure_institution(rep, sc, org_id):
     # organization.legal_document), so the scope covers that table too: its own row.
     scope = {"midaz_transaction": {"tables": {"operation": {"conditions": conditions}}},
              "midaz_onboarding": {"tables": {"organization": {"conditions": {"id": {"eq": [org_id]}}}}}}
+    if sc.get("holders"):
+        # MovOpFin reads the CRM and the accounts too. The CRM keeps one collection
+        # per organization (holders_<org>, aliases_<org>), and the Reporter picks it
+        # by the scope's organization_id: without it, no crm read resolves. The
+        # accounts, the ledgers and the transactions are bounded to the organization
+        # here as well, so a read the binding leaves wide (the holder-less accounts of
+        # the warning, the organization's ledgers) never reaches another one.
+        scope["midaz_transaction"]["tables"]["transaction"] = {"conditions": conditions}
+        scope["midaz_onboarding"]["tables"]["account"] = {"conditions": conditions}
+        scope["midaz_onboarding"]["tables"]["ledger"] = {"conditions": conditions}
+        scope["plugin_crm"] = {"tables": {"holders": {"conditions": conditions},
+                                          "aliases": {"conditions": conditions}}}
+        # The fee mark of an operation is in the ledger's metadata Mongo, whose
+        # documents carry no organization: the binding reads them only by the ids of
+        # the organization's own operations, so the table is marked shared.
+        scope["midaz_transaction_metadata"] = {"tables": {"operation": {"shared": True}}}
     body = {"name": sc["organization"]["legalName"], "cnpj": cnpj, "scope": scope}
     for i in rep.items("/v1/institutions"):
         if i.get("cnpj") != cnpj:
@@ -901,10 +999,20 @@ def load_expected(args):
     with open(args.expected) as fh:
         expected = json.load(fh)
     check_event_entries(expected["documents"])
+    dates = getattr(args, "dates", None) or {}
     for doc in expected["documents"]:
         if "dataBase" not in doc:
-            # A document with no period (an e-Financeira event) is generated by its
-            # parameters alone, and has no date to fill in.
+            # A document with no data-base (an e-Financeira event) is generated by
+            # its parameters. A MovOpFin entry may name the day Midaz wrote the
+            # undated entries (setup's runDate) in them and in the elements it
+            # expects: {runMonth} as the anoMesCaixa parameter, {runMonthCompact} as
+            # the month the file writes (AAAAMM), {runDay} as a close date.
+            filled = fill_tokens(doc, dates)
+            if any(t in json.dumps(filled) for t in ("{runDay}", "{runMonth}", "{runMonthCompact}")):
+                fail("o gabarito %r usa {runDay}/{runMonth}/{runMonthCompact} e o setup não registrou o dia dos lançamentos; "
+                     "rode setup antes" % doc.get("label"))
+            doc.clear()
+            doc.update(filled)
             continue
         for token, value in (getattr(args, "dates", None) or {}).items():
             doc["dataBase"] = doc["dataBase"].replace(token, value)
@@ -912,6 +1020,19 @@ def load_expected(args):
             fail("o gabarito usa %s e o setup não registrou a data dos lançamentos cross-ledger; rode setup antes"
                  % doc["dataBase"])
     return expected
+
+
+def fill_tokens(value, dates):
+    """`value` with every token of `dates` replaced in its strings, the keys included."""
+    if isinstance(value, str):
+        for token, day in dates.items():
+            value = value.replace(token, day)
+        return value
+    if isinstance(value, dict):
+        return {fill_tokens(k, dates): fill_tokens(v, dates) for k, v in value.items()}
+    if isinstance(value, list):
+        return [fill_tokens(v, dates) for v in value]
+    return value
 
 
 def run_reports(lg, args):
@@ -927,7 +1048,15 @@ def run_reports(lg, args):
     # (fail() exits): the next run starts from the binding this one found.
     atexit.register(restore_bindings, rep, events["bases"])
 
+    mov = None
     for doc in expected["documents"]:
+        if doc.get("action") or EVENT_DOCUMENTS.get(doc.get("documentId"), {}).get("split"):
+            # Gerações divididas, resultados da Receita, exclusões pelo relatório
+            # excluído e a prévia dos parâmetros derivados: efinanceira_mov.
+            if mov is None:
+                import efinanceira_mov as mov
+            failures += mov.run_entry(rep, lg, args, doc, institution, events)
+            continue
         if doc.get("documentId") in EVENT_DOCUMENTS:
             failures += run_event(rep, lg, args, doc, institution, events)
             continue
@@ -1025,13 +1154,16 @@ EVENT_DOCUMENTS = {
         "original": ("indRetificacao", "1"),
         "period": ("semestre",),
     },
-    # O fechamento, como a abertura: um original por semestre.
+    # O fechamento, como a abertura: um original por semestre. Diferente dela, só de
+    # um semestre encerrado (`closed`, o do parâmetro do período no contrato): a
+    # entrada de um semestre que ainda não terminou espera a recusa `has not closed`.
     "br.rfb.efinanceira-fechamento": {
         "schema": "schema/evtFechamentoeFinanceira-v1_5_0.xsd",
         "namespace": "http://www.eFinanceira.gov.br/schemas/evtFechamentoeFinanceira/v1_5_0",
         "event": "evtFechamentoeFinanceira",
         "original": ("indRetificacao", "1"),
         "period": ("semestre",),
+        "closed": True,
     },
     # As exclusões não declaram filing.remittance: sem `original`, nenhuma entrada
     # é tratada como original (nem procurada aprovada, nem julgada antes de outra).
@@ -1045,7 +1177,33 @@ EVENT_DOCUMENTS = {
         "namespace": "http://www.eFinanceira.gov.br/schemas/evtExclusaoeFinanceira/v1_5_0",
         "event": "evtExclusaoeFinanceira",
     },
+    # A movimentação é DIVIDIDA (filing.splitBy): uma geração por mês de caixa, um
+    # filho (um evento) por declarado, cada um com a sua entrega. É gerada só pela
+    # rota de gerações, e o gabarito a julga filho a filho (efinanceira_mov).
+    "br.rfb.efinanceira-mov-op-fin": {
+        "schema": "schema/evtMovOpFin-v1_5_0.xsd",
+        "namespace": "http://www.eFinanceira.gov.br/schemas/evtMovOpFin/v1_5_0",
+        "event": "evtMovOpFin",
+        "original": ("indRetificacao", "1"),
+        "period": ("anoMesCaixa",),
+        "closed": True,
+        "split": True,
+    },
 }
+
+
+def open_period_refusal(document_id, doc, now=None):
+    """The refusal an entry expects today when its document's period is `closed`
+    and has not ended in Brasília, or None when it is generated and judged.
+
+    The period is the first parameter of the document's `period` (the contract's
+    filing.period); `closed` mirrors that parameter's `closed: true`.
+    """
+    spec = EVENT_DOCUMENTS[document_id]
+    period = [(doc.get("parameters") or {}).get(p) for p in spec.get("period") or ()]
+    if not spec.get("closed") or not period or not period[0] or period_closed(period[0], now):
+        return None
+    return dict(doc, refused={"status": 400, "code": "RPT-0140", "detailContains": ["has not closed"]})
 
 
 def is_event_original(document_id, parameters):
@@ -1084,7 +1242,8 @@ def relaxed_schema(official):
     on every run, so it cannot drift from the official one. Removed are the
     import of the XMLDSig schema and the `ds:Signature` element — each exactly
     once; an official file of another shape stops the run instead of being
-    half-derived.
+    half-derived. The import goes wherever it points: `../../Comum/` in the
+    event XSDs, `../comum/` in the Receita's return XSDs.
     """
     if official in _RELAXED:
         return _RELAXED[official]
@@ -1101,6 +1260,42 @@ def relaxed_schema(official):
     with open(derived, "w", encoding="utf-8") as fh:
         fh.write(text)
     _RELAXED[official] = derived
+    return derived
+
+
+# Onde cada XSD oficial importa o XMLDSig: os dos eventos em `../../Comum/`, os do
+# retorno da Receita em `../comum/` (minúsculo). A cópia que o catálogo guarda fica
+# na mesma pasta do XSD, com este nome.
+XMLDSIG_IMPORT = re.compile(r'(<xs:import\s+namespace="http://www\.w3\.org/2000/09/xmldsig#"\s+schemaLocation=")'
+                            r'(\.\./\.\./Comum/|\.\./comum/)(xmldsig-core-schema\.xsd")')
+_RESOLVED = {}
+
+
+def resolved_schema(official):
+    """A copy of the official XSD whose XMLDSig import points at the catalog's own copy.
+
+    For a file that CARRIES its signature (a return the Receita signed): the
+    official import is `../../Comum/` (events) or `../comum/` (returns), folders
+    the catalog does not have; the copy imports `xmldsig-core-schema.xsd` from the
+    official XSD's folder. Exactly one import of either spelling, or the run stops.
+    """
+    if official in _RESOLVED:
+        return _RESOLVED[official]
+    with open(official, encoding="utf-8-sig") as fh:
+        text = fh.read()
+    folder = os.path.dirname(os.path.abspath(official))
+    local = os.path.join(folder, "xmldsig-core-schema.xsd")
+    if len(XMLDSIG_IMPORT.findall(text)) != 1:
+        fail("%s: esperava um import do xmldsig em ../../Comum/ ou ../comum/; o XSD mudou de forma" % official)
+    if not os.path.exists(local):
+        fail("%s: o XSD importa o xmldsig e a pasta dele não tem xmldsig-core-schema.xsd" % official)
+    text = XMLDSIG_IMPORT.sub(lambda m: m.group(1) + pathlib.Path(folder).as_uri() + "/" + m.group(3), text)
+    derived_folder = tempfile.mkdtemp(prefix="xsd-com-assinatura-")
+    atexit.register(shutil.rmtree, derived_folder, True)
+    derived = os.path.join(derived_folder, os.path.basename(official))
+    with open(derived, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    _RESOLVED[official] = derived
     return derived
 
 
@@ -1434,7 +1629,11 @@ def restore_bindings(rep, bases):
             print("binding da assinatura %s restaurado" % subscription)
 
 
-def approved_event_original(rep, document_id, cnpj, parameters=None):
+def plain_cnpj(value):
+    return re.sub(r"[^0-9A-Za-z]", "", value or "").upper()
+
+
+def approved_event_original(rep, document_id, cnpj, parameters=None, excluded=False):
     """The approved original of the declarant's filing, from any subscription, or None.
 
     The Reporter holds one original per declarant and filing period (document, the
@@ -1444,39 +1643,64 @@ def approved_event_original(rep, document_id, cnpj, parameters=None):
     earlier run approved. A document without a period (the registration) has one
     per declarant. A report marked excluded at the regulator no longer stands as
     the original, as in the Reporter's own rule.
-    """
-    def plain(value):
-        return re.sub(r"[^0-9A-Za-z]", "", value or "").upper()
 
+    `excluded` is for an entry a later entry of the gabarito excludes
+    (`excludedBy`): an earlier run left that original marked excluded, and it is
+    the one to judge in place; one not marked (the earlier run stopped before the
+    exclusion) is taken otherwise.
+    """
     period = EVENT_DOCUMENTS.get(document_id, {}).get("period") or ()
     wanted = {name: (parameters or {}).get(name) for name in period}
+    standing, marked = None, None
     for r in rep.items("/v1/reports?regulatory=true&document_id=%s" % urllib.parse.quote(document_id)):
-        if (r.get("status") == "Final" and r.get("remittance") == "original" and not r.get("excludedAt")
-                and plain((r.get("institution") or {}).get("cnpj")) == plain(cnpj)
+        if (r.get("status") == "Final" and r.get("remittance") == "original"
+                and plain_cnpj((r.get("institution") or {}).get("cnpj")) == plain_cnpj(cnpj)
                 and all((r.get("parameters") or {}).get(name) == value for name, value in wanted.items())):
+            if not r.get("excludedAt"):
+                standing = standing or r
+            elif excluded:
+                marked = marked or r
+    return marked or standing
+
+
+def approved_event_filing(rep, document_id, cnpj, parameters):
+    """The approved filing of a document without a remittance (an exclusion typed by
+    hand) with exactly these parameters, of the declarant, that the regulator did
+    not refuse: what an entry marked `once` judges in place in a later run, since
+    a second exclusion of the same receipt would be refused at approval (RPT-0282).
+    Only one generated by hand: an exclusion generated from the filing it excludes
+    (`excludes`) is the exclusion entry's."""
+    for r in rep.items("/v1/reports?regulatory=true&document_id=%s" % urllib.parse.quote(document_id)):
+        if (r.get("status") == "Final" and not r.get("excludes")
+                and (r.get("regulatorResult") or {}).get("status") != "refused"
+                and plain_cnpj((r.get("institution") or {}).get("cnpj")) == plain_cnpj(cnpj)
+                and all((r.get("parameters") or {}).get(k) == v for k, v in (parameters or {}).items())):
             return r
     return None
 
 
-def expect_generation_refusal(rep, subscription, doc, name):
+def expect_generation_refusal(rep, subscription, doc, name, path="/v1/regulatory/reports", body=None):
     """A generation the Reporter must refuse while the caller waits, as the gabarito says.
 
     `refused` carries the HTTP status and the code (400 RPT-0140 by default) and,
-    optionally, `detailContains`: what the refusal has to say.
+    optionally, `detailContains`: what the refusal has to say. `path` and `body`
+    name another route that must refuse (a split generation, an exclusion
+    filing, a preview); by default, the plain generation of the entry's parameters.
     """
     refusal = doc["refused"] if isinstance(doc["refused"], dict) else {}
     want_status, want_code = refusal.get("status", 400), refusal.get("code", "RPT-0140")
-    status, answer = rep.call("POST", "/v1/regulatory/reports",
-                              {"subscriptionId": subscription, "parameters": doc["parameters"]},
-                              ok=(200, 201, 400, 409, 422))
+    if body is None:
+        body = {"subscriptionId": subscription, "parameters": doc["parameters"]}
+    status, answer = rep.call("POST", path, body, ok=(200, 201, 202, 400, 404, 409, 422))
     answer = answer if isinstance(answer, dict) else {}
     detail = answer.get("detail", "") or answer.get("message", "")
     wanted = refusal.get("detailContains") or []
     ok = status == want_status and answer.get("code") == want_code and all(w in detail for w in wanted)
     if ok:
         said = "%d %s %s" % (status, want_code, detail[:150])
-    elif status in (200, 201):
-        said = "foi aceita (report %s), esperado %d %s" % (((answer.get("report") or {}).get("id")), want_status, want_code)
+    elif status in (200, 201, 202):
+        accepted = answer.get("report") or answer.get("generation") or {}
+        said = "foi aceita (%s), esperado %d %s" % (accepted.get("id") or "200", want_status, want_code)
     else:
         said = "respondeu %d %s, esperado %d %s%s: %s" % (status, answer.get("code"), want_status, want_code,
                                                           (" dizendo " + " + ".join(wanted)) if wanted else "",
@@ -1535,25 +1759,44 @@ def check_event_entries(documents):
     """
     seen = {}
     for doc in documents:
-        if doc.get("documentId") not in EVENT_DOCUMENTS:
+        if doc.get("documentId") not in EVENT_DOCUMENTS and not doc.get("action"):
             continue
         label = doc.get("label")
         if label in seen:
             fail("o gabarito repete o label %r (%s e %s): cada entrada precisa de um label só dela"
-                 % (label, seen[label]["documentId"], doc["documentId"]))
+                 % (label, seen[label].get("documentId") or seen[label].get("action"),
+                    doc.get("documentId") or doc.get("action")))
         earlier = doc.get("supersedes")
         if earlier is not None:
             if earlier not in seen:
                 fail("%r: supersedes nomeia %r, que não é uma entrada listada antes no gabarito" % (label, earlier))
-            if seen[earlier]["documentId"] != doc["documentId"]:
+            if seen[earlier].get("documentId") != doc.get("documentId"):
                 fail("%r: supersedes nomeia %r, que é de outro documento (%s, não %s)"
-                     % (label, earlier, seen[earlier]["documentId"], doc["documentId"]))
+                     % (label, earlier, seen[earlier].get("documentId"), doc.get("documentId")))
             # A refused or errored entry is never generated: there is no draft of it
             # for this one to supersede.
             for outcome in ("refused", "errored"):
                 if seen[earlier].get(outcome):
                     fail("%r: supersedes nomeia %r, que é marcada %s e nunca é gerada" % (label, earlier, outcome))
         seen[label] = doc
+    for n, doc in enumerate(documents):
+        # `excludedBy` names the exclusion entry, listed AFTER this one, generated
+        # from it: that is what leaves it marked excluded for the next run.
+        by = doc.get("excludedBy")
+        if by is None:
+            continue
+        later = next((d for d in documents[n + 1:] if d.get("label") == by), None)
+        if later is None or later.get("action") != "exclusion" or later.get("of") != doc.get("label"):
+            fail("%r: excludedBy nomeia %r, que não é uma exclusão listada depois dela, gerada dela (of)"
+                 % (doc.get("label"), by))
+        if not (doc.get("approve") and doc.get("documentId") in EVENT_DOCUMENTS
+                and is_event_original(doc["documentId"], doc.get("parameters"))):
+            fail("%r: excludedBy só vale num original aprovado (approve)" % doc.get("label"))
+    if any(d.get("action") or EVENT_DOCUMENTS.get(d.get("documentId"), {}).get("split") for d in documents):
+        # The entries that drive a split generation, results, exclusions and
+        # previews name earlier entries and children: efinanceira_mov checks them.
+        import efinanceira_mov
+        efinanceira_mov.check_entries(documents)
 
 
 def superseded_problems(rep, run, document_id, earlier_label, report):
@@ -1578,6 +1821,27 @@ def superseded_problems(rep, run, document_id, earlier_label, report):
     return problems
 
 
+def event_subscription(rep, lg, args, document_id, doc, institution, run):
+    """The run's subscription of an event document, with the entry's binding on it.
+
+    The binding is the reference's (`--bindings`) or the one the subscription had,
+    with the scenario's fills for the document and the entry's own on top.
+    Answers the subscription and how the binding was put ("inalterado", "preenchido").
+    """
+    subscription = run["subscriptions"].get(document_id)
+    if subscription is None:
+        subscription = ensure_subscription(rep, document_id, institution,
+                                           contract_version(args.bindings, document_id) if args.bindings else None)
+        run["subscriptions"][document_id] = subscription
+
+    fills = dict((lg.sc.get("fills") or {}).get(document_id) or {})
+    fills.update(doc.get("fills") or {})
+    base = os.path.join(args.bindings, document_dir(document_id), "binding.example.yaml") if args.bindings else None
+    how = apply_filled_binding(rep, subscription, base, fills, doc.get("binding"),
+                               run.setdefault("bases", {}))
+    return subscription, how
+
+
 def run_event(rep, lg, args, doc, institution, run):
     """One gabarito entry of an e-Financeira event: generated, refused or errored, and judged.
 
@@ -1590,20 +1854,16 @@ def run_event(rep, lg, args, doc, institution, run):
     name = EVENT_DOCUMENTS[document_id]["event"]
     cnpj = lg.sc["organization"]["legalDocument"]
 
-    subscription = run["subscriptions"].get(document_id)
-    if subscription is None:
-        subscription = ensure_subscription(rep, document_id, institution,
-                                           contract_version(args.bindings, document_id) if args.bindings else None)
-        run["subscriptions"][document_id] = subscription
-
-    fills = dict((lg.sc.get("fills") or {}).get(document_id) or {})
-    fills.update(doc.get("fills") or {})
-    base = os.path.join(args.bindings, document_dir(document_id), "binding.example.yaml") if args.bindings else None
-    how = apply_filled_binding(rep, subscription, base, fills, doc.get("binding"),
-                               run.setdefault("bases", {}))
+    subscription, how = event_subscription(rep, lg, args, document_id, doc, institution, run)
 
     if doc.get("refused"):
         return expect_generation_refusal(rep, subscription, doc, name)
+
+    # Um período `closed` que ainda não terminou em Brasília é recusado hoje, e a
+    # mesma entrada é gerada e julgada quando ele fecha, sem mudar o gabarito.
+    pending = open_period_refusal(document_id, doc)
+    if pending:
+        return expect_generation_refusal(rep, subscription, pending, name)
 
     started = datetime.datetime.now(datetime.timezone.utc)
     # UM ORIGINAL POR DECLARANTE: aprovado, não se gera outro (RPT-0197). Numa
@@ -1611,8 +1871,12 @@ def run_event(rep, lg, args, doc, institution, run):
     # o original: uma retificação aprovada se gera de novo a cada execução. Um
     # documento sem remessa (as exclusões) não tem original: toda entrada é gerada.
     is_original = is_event_original(document_id, doc["parameters"])
-    final = (approved_event_original(rep, document_id, cnpj, doc["parameters"])
-             if doc.get("approve") and is_original else None)
+    final = None
+    if doc.get("approve") and is_original:
+        final = approved_event_original(rep, document_id, cnpj, doc["parameters"], excluded=bool(doc.get("excludedBy")))
+    elif doc.get("approve") and doc.get("once") and EVENT_DOCUMENTS[document_id].get("original") is None:
+        # An exclusion typed by hand, approved once: a later run judges it in place.
+        final = approved_event_filing(rep, document_id, cnpj, doc["parameters"])
     if final:
         report, got = final["id"], final
     else:
@@ -1637,10 +1901,17 @@ def run_event(rep, lg, args, doc, institution, run):
         # original por declarante, e uma original errada aprovada ficaria Final para
         # sempre naquele CNPJ — toda execução seguinte julgaria aquele arquivo.
         _, _, artifact = rep.raw("GET", "/v1/reports/%s/download" % report)
-        judged, number = judge_event(document_id, artifact, doc, args.catalog, run["ids"])
+        # A filing an earlier run approved is judged without the order of this
+        # run's ids: it was generated before every one of them.
+        judged, number = judge_event(document_id, artifact, doc, args.catalog, None if final else run["ids"])
         problems += judged
         if number is not None:
             run["ids"].append(number)
+        if doc.get("derivedParameters") is not None:
+            import efinanceira_mov
+            _, stored = rep.get("/v1/reports/" + report)
+            problems += efinanceira_mov.derived_problems(
+                stored.get("derivedParameters"), efinanceira_mov.resolve_derived(doc["derivedParameters"], run))
         out = os.path.join(args.out, "%s-%s-%s.xml" % (cnpj, name, label))
         with open(out, "wb") as fh:
             fh.write(artifact)
@@ -1657,6 +1928,7 @@ def run_event(rep, lg, args, doc, institution, run):
             problems += superseded_problems(rep, run, document_id, doc["supersedes"], report)
 
     run["reports"][(document_id, label)] = report
+    run.setdefault("labels", {})[label] = {"document": document_id, "report": report}
     failures = bool(problems)
     print("%-6s %-22s %-28s binding %-10s %-6s report %s" % ("OK" if not problems else "FALHOU", name, label,
                                                              how, status, report))
@@ -2033,6 +2305,13 @@ def main():
         run_organization(args, scenario)
         return
 
+    # A scenario with CRM holders (MovOpFin) is built by its own module, imported
+    # only then; it checks the whole scenario before anything reaches Midaz.
+    crm = None
+    if "holders" in scenario:
+        import efinanceira_mov as crm
+        crm.check_scenario(scenario)
+
     lg = Ledger(Midaz(args.midaz, midaz_header()), scenario, state)
     # Only setup builds. reports and ledger read what setup built, and finding
     # nothing is a refusal: creating an empty organization there judged a file
@@ -2049,14 +2328,20 @@ def main():
             fail("o ledger encontrado não tem os lançamentos que o setup registrou (o Midaz foi recriado?); rode setup antes")
         state.clear()
     state["ledger"] = lg.ledger
+    if crm:
+        crm.adopt_state(lg, state, create=args.command == "setup")
 
     if args.command != "setup":
         missing = setup_missing(lg, state)
         if missing:
             fail("o setup não terminou neste ledger: %d lançamento(s) do cenário sem registro ou fora do Midaz (%s); "
                  "rode setup antes" % (len(missing), ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else "")))
+        if crm:
+            crm.verify(lg)
 
-    if args.command == "setup":
+    if args.command == "setup" and crm:
+        crm.setup(lg)
+    elif args.command == "setup":
         lg.ensure_asset()
         lg.ensure_account_types()
         lg.ensure_accounts()
@@ -2069,6 +2354,9 @@ def main():
     if args.command == "reports":
         args.expected = args.expected or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(args.scenario))),
                                                       "expected", os.path.basename(args.scenario))
+        if crm:
+            # Commit, cancel, revert, fees and closes are dated when setup ran.
+            args.dates = crm.run_dates(state)
         sys.exit(1 if run_reports(lg, args) else 0)
 
     report_ledger(lg)
@@ -2145,4 +2433,7 @@ def run_books(args, scenario, state):
 
 
 if __name__ == "__main__":
+    # efinanceira_mov imports this file as `homologate`: run as a script, it must
+    # find THIS module (its STATE_PATH, its helpers), not load a second copy.
+    sys.modules.setdefault("homologate", sys.modules[__name__])
     main()

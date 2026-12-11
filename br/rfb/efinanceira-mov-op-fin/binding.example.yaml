@@ -1,0 +1,2270 @@
+# Binding do evtMovOpFin — QUEM PREENCHE É O CLIENTE.
+#
+# Exemplo preenchido contra o Midaz v4.6.0 (também lê o v4.4.3: nenhuma coluna nova do
+# v4.6.0 é usada): o CRM (`plugin_crm`: as coleções holders_<org> e aliases_<org>, isto
+# é, titulares e instrumentos), as contas e os ledgers (`midaz_onboarding`, tabelas
+# account e ledger) e as operações com as transações delas (`midaz_transaction`).
+#
+# QUEM É DECLARADO. Toda pessoa com cadastro de titular no CRM da organização
+# (`titulares`), uma linha por cadastro: o Midaz guarda um só cadastro vivo por
+# documento, e um apagado ao lado de um vivo com o mesmo documento recusa a geração do
+# mês (ver O APAGADO NO MIDAZ). Quem não tem conta a
+# declarar no mês, em nenhum dos dois conjuntos de contas, sai pela regra
+# declarado-com-conta do contrato. O endereço é o principal do cadastro, em partes
+# (logradouro, complemento, CEP, cidade, UF), que o template junta.
+#
+# AS CONTAS DO TITULAR (`contaTitular`). Só contas de cliente: com titular
+# (account.holder_id), em BRL, existentes no mês e abertas no fim dele ou encerradas
+# dentro dele, e não apagadas antes dele (`contaAberta`: `contas` menos as de
+# `encerradaAntes` e de `apagadaAntes`; ver O APAGADO NO MIDAZ).
+# Existia no mês a conta criada no Midaz até o fim dele, ou criada depois com movimento
+# datado até ali (um histórico carregado com data retroativa, que o limite soma). A conta
+# interna e a @external não têm titular e não entram. A conta de cliente sem titular
+# fica fora de toda entrega e a geração avisa (`contaSemTitular`). O número, o tipo e
+# a data de abertura vêm do instrumento da conta no CRM (aliases: banking_details e
+# regulatory_fields); conta sem instrumento, ou instrumento sem
+# banking_details.account ou opening_date, recusa a entrega do declarado pelo campo
+# obrigatório, nomeando-o: o Midaz não tem o dado, e inventá-lo seria declarar
+# (knownGap conta-sem-instrumento do contrato).
+#
+# AS CONTAS DE INVESTIMENTO. A conta cujo instrumento é INVESTMENT ou
+# OTHER_FINANCIAL_INVESTMENTS é tpConta 3, que a v1 não declara (D6, D7; knownGap
+# contas-de-investimento-fora do contrato). Ela sai das contas do titular, das da
+# pessoa ligada e do limite (`instrumentosDeInvestimento`, `contaDeInvestimento`),
+# para o limite somar só o que a entrega declara. Um instrumento sem tipo fica. A
+# transferência entre a conta de pagamento e a de investimento do mesmo titular
+# continua de mesma titularidade: o outro lado da transação é lido por conta, de
+# qualquer tipo.
+#
+# AS CONTAS DA PESSOA LIGADA (`contaVinculado`, D5). Cada parte relacionada de um
+# instrumento (cotitular, procurador, representante legal) com cadastro de titular no
+# CRM é declarada, e a conta vai à entrega dela com os valores inteiros. As partes de
+# todos os instrumentos são lidas uma vez por entrega da parte (`partesDasContas`,
+# inteira: a conta da pessoa pode ser de um titular de outra parte), e casadas em
+# memória com os titulares da parte pelo documento, já decifrado (`vinculoDoDeclarado`;
+# um campo cifrado não estreita leitura, mas casa depois dela). Ficam fora: o vínculo
+# encerrado antes do mês (`vinculoEncerrado`) e a parte que é o próprio titular da
+# conta (`titularDoInstrumento`, a junção por conta e documento) — essa conta já está
+# em contaTitular, e assim a chave de Conta não se repete na entrega (MS1102). Quando
+# a pessoa tem mais de um papel na mesma conta, fica um, na ordem 1 > 2 > 3: as
+# somas por papel (`relacoesDaPessoa`) e um `case` encadeado (`relacaoDaPessoa`). As
+# contas dela são lidas pelas ids que o casamento achou (`contasVinculadas`, `narrowBy`)
+# com os mesmos cortes da conta do titular. O titular da conta (NI e tipo, que decidem
+# o limite) vem do cadastro dele (`titularDaConta`, por account.holder_id). A pessoa
+# ligada sem cadastro de titular não é declarada e a geração avisa
+# (`vinculadoSemCadastro`, contado na parte do titular da conta).
+#
+# LER EM PARTES. A geração lê os titulares em partes, cortadas pelo `_id` do cadastro
+# (`partition`); as leituras das contas e dos instrumentos do titular são estreitadas
+# aos titulares da parte (`narrowBy` em holder_id), e as das contas da pessoa ligada
+# às contas que o casamento achou (`narrowBy` em id). Nunca por `document`: o
+# documento é cifrado no CRM, e um campo cifrado não corta nem estreita leitura. O
+# corte é por declarado: o Reporter lê, antes, o `_id` e o documento (decifrado) de
+# cada cadastro e agrupa os `_id` de um mesmo documento na mesma parte; cada parte lê
+# os cadastros dela pelo `_id`. Lidas inteiras, uma vez por entrega da parte:
+# `partesDasContas` e `partesEncerradas` (as partes de todos os instrumentos),
+# `instrumentosApagadosAntes`,
+# `cadastros` (o documento e o tipo de todo titular), `contasSemTitular` e
+# `contasSemTitularCriadasAteOMes` (com o movimento delas, `movimentoSemTitular`) e
+# `livros` (os ledgers). O custo das três primeiras numa organização grande é medido na
+# tarefa 4.4.9. As operações são lidas pelas contas que a parte alcança
+# (`narrowBy` em account_id ou transaction_id), a marca de tarifa delas pelo id da
+# operação (`marcasDeTarifa`), os titulares das contrapartes pelo `_id`
+# (`niDaPerna`) e a transação estornada pelo id dela (`originaisAnterioresLidas`).
+#
+# O MOTOR NÃO EXECUTA anyOf NUM FILTRO. Por isso "aberta no fim do mês OU encerrada
+# dentro dele" é escrito como a leitura das contas menos as encerradas antes do mês
+# (uma junção que marca e um filtro `isNull` na marca), e "vínculo vigente" como os
+# vínculos menos os encerrados antes do mês.
+#
+# O PAPEL DE CADA PARTE (D5, ajustável em `relacoesDaPessoa`): PRIMARY_HOLDER é
+# cotitular (relação 1), RESPONSIBLE_PARTY é procurador (2) e LEGAL_REPRESENTATIVE é
+# representante legal (3); outro papel recusa a geração. O Midaz guarda o titular em
+# account.holder_id; um instrumento que também o lista como PRIMARY_HOLDER não conta
+# duas vezes (`titularDoInstrumento`).
+#
+# O SUBTIPO DA CONTA aparece duas vezes, em `contaTitular` e em `contaVinculado`, com
+# a mesma tabela: troque nas duas. O mesmo para formaAberturaConta, pendente nos dois
+# conjuntos.
+#
+# OS TOTAIS DO MÊS (D12). Por conta, as operações do mês civil em America/Sao_Paulo
+# (`operation.created_at`) que mexem no saldo (`balance_affected`), dos tipos DEBIT,
+# CREDIT, OVERDRAFT, FEE_SETTLEMENT e FEE_REFUND, em BRL, somadas pelo sentido: crédito
+# em totCreditos, débito em totDebitos (`pernas`, `totaisConta`). Ficam fora: os tipos
+# ON_HOLD, RELEASE, BLOCK, UNBLOCK; as OVERDRAFT companheiras de um bloqueio ou
+# desbloqueio (`transacoesDeBloqueio`, `pernasDoCliente`: o desbloqueio quita ou tira do
+# cheque especial com o valor desbloqueado), que a mesma titularidade também deixa
+# fora; a FEE_SETTLEMENT da cobrança de dívida de tarifa no crédito do bloqueio fica; toda
+# transação que não está APPROVED — a lista que o Midaz v4.6.0 dá como a das
+# transações que moveram dinheiro (pkg/constant/transaction.go,
+# SettledTransactionStatuses): a CANCELED, a PENDING (retenção ainda não confirmada),
+# a NOTED (anotação, sem efeito no saldo) e a CREATED, que o Midaz promove a APPROVED
+# antes de gravar e nunca fica na tabela; o estorno e o lançamento que ele estornou, os dois (o estorno
+# é a transação com `parent_transaction_id`; o estornado, a que é pai de outra). A
+# retenção confirmada conta uma vez, pela linha DEBIT que o Midaz grava para ela: com
+# validação de rotas (validateRoutes) na hora da retenção, com a data dela; sem
+# validação, o padrão do Midaz, na hora da confirmação. A pendente não conta e a
+# cancelada nunca conta. A conta sem movimento no mês vai com 0,00.
+#
+# MESMA TITULARIDADE (D4). O crédito ou débito cujo outro lado da transação está numa
+# conta da instituição cujo titular tem o mesmo CPF ou CNPJ que o titular da conta
+# (`mesmaTitularidade`). O outro lado é lido perna por perna (`pernasDasTransacoes`),
+# em qualquer mês (a retenção confirmada no mês seguinte tem as pernas em dois meses),
+# SEM AS PERNAS DE TARIFA: no Midaz v4.6.0 a tarifa é perna da mesma transação, e o
+# motor de tarifas marca cada operação que cria com `feeLeg` = "true" na metadata
+# dela (`marcasDeTarifa`, na fonte `midaz_transaction_metadata`); os tipos
+# FEE_SETTLEMENT e FEE_REFUND (dívida de tarifa) também saem. Assim a transferência
+# entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da
+# tarifa no pagador fica fora da parte de mesma titularidade (fica no total). Lado
+# com conta sem titular (@external, contas internas) ou com titulares diferentes não
+# é mesma titularidade. Compara-se só o titular principal de cada conta, sem os
+# cotitulares (knownGap mesma-titularidade-pelo-titular-principal: o Anexo III
+# compara o conjunto inteiro de titulares). A transferência para conta do mesmo titular em outra
+# instituição não entra (knownGap mesma-titularidade-externa).
+#
+# O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
+# conta até o fim do mês, em todos os saldos dela, menos ON_HOLD e RELEASE, o método
+# de estoque do 4111 (`saldoConta`). Sem corte pelo estorno. O saldo segue a
+# linha DEBIT da retenção, como os totais: a confirmada sai na retenção (com validação
+# de rotas) ou na confirmação (sem), a pendente não é descontada, a cancelada nunca
+# conta. A conta encerrada no mês tem o saldo do encerramento: o Midaz recusa operação
+# em conta encerrada, então nada passa de `closed_at`. O contrato só o escreve em
+# dezembro e no mês do encerramento.
+#
+# O LIMITE (D2, `limiteMensal`). Por titular (CPF ou CNPJ) e mês do semestre até o
+# informado: os créditos, os débitos e o saldo do fim do mês, somados em TODAS as
+# contas do titular que a v1 declara (as de investimento ficam fora). Os créditos e
+# os débitos têm os cortes dos totais (`fluxoMes`; a OVERDRAFT do desbloqueio ainda
+# entra: knownGap credito-do-desbloqueio-no-limite). O saldo do fim de cada mês é a
+# soma do informado, toda operação menos ON_HOLD e RELEASE: o estoque de antes do
+# semestre (`estoqueConta`) mais o corrido dos meses (`saldoMes`, `running` com
+# `opening`), sem os estornos e o que eles estornaram. O semestre recomeça em janeiro e em julho
+# (`of: semester`).
+#
+# QUAIS CONTAS CADA PARTE LÊ. As operações de cada parte são lidas pelas contas de
+# todo titular que a parte alcança (`contasDosTitulares`, sem as de investimento): os
+# titulares da parte e os titulares das contas em que um declarado da parte é pessoa
+# ligada (`titularNoEscopo`). Assim o limite de cada titular soma todas as contas dele, em
+# qualquer parte que elas caiam (o fechamento de docs/engine-boundary.md), e os totais
+# das contas das duas entregas, a do titular e a da pessoa ligada, saem das mesmas
+# leituras. A prontidão lista como aviso (NarrowedEvidenceNote) as leituras
+# estreitadas que os conjuntos de fora da entrega leem — as do limite e as dos avisos
+# (contas, contasEncerradasAntes, instrumentosDeInvestimento, todasContasDosTitulares,
+# fluxoMes, estoqueConta, estornosDoMes, originaisAnterioresLidas): é o esperado.
+#
+# O LEDGER. Toda leitura de `operation` filtra `ledger_id` pelos ledgers da
+# organização, também os apagados (`livros`, lida inteira uma vez; o Midaz apaga um
+# ledger sem olhar as contas dele, e o movimento de antes continua real), e
+# `deleted_at` nulo na operação (o Midaz não apaga operação): os índices de
+# conta do Midaz começam por (organization_id, ledger_id, account_id, ...) e são
+# parciais (deleted_at IS NULL), e sem os dois filtros a leitura varre a tabela. Todo
+# ledger da organização é livro da mesma instituição, como no 4111: um ledger de teste
+# não fica na organização de produção.
+#
+# O APAGADO NO MIDAZ. Nenhuma leitura de conta, cadastro ou instrumento pede
+# `deleted_at` nulo: uma nova geração de um mês passado (a retificação) vê o que
+# existia NAQUELE mês, e o apagado depois dele continua nela e no limite do semestre.
+# O Midaz só apaga a conta sem saldo (apaga os saldos antes, e um saldo com valor
+# recusa o DELETE), apaga junto os instrumentos dela, e só apaga o titular sem conta
+# nem instrumento vivos; conta sem saldo não recebe operação. Por isso: a conta
+# apagada antes do mês sai (`apagadaAntes`, `vinculadaApagadaAntes`, e no aviso
+# `semTitularApagadaAntes`); o instrumento apagado antes do mês sai
+# (`instrumentoApagadoAntes`); o titular apagado entra na leitura e sai pela regra
+# declarado-com-conta quando não tem conta no mês (as contas dele foram apagadas antes
+# dele); e o limite soma todas as contas do titular, apagadas ou não (a apagada não
+# tem movimento depois de apagada). Ficam de fora, sem conserto no mapeamento: o
+# cadastro e o instrumento apagados de vez (hardDelete), e a parte relacionada
+# removida do instrumento, que o Midaz tira da lista (knownGap apagados-no-midaz).
+# O titular apagado e cadastrado de novo com o mesmo documento faz duas linhas do
+# declarado com a mesma chave, e a geração do mês termina Failed para a instituição
+# inteira ("dataset 'declarado' has two kept rows with the same split key"): o
+# conjunto dividido é uma leitura só de tabela, que não pode ser filtrada pelo
+# casamento dos documentos decifrados, e a consolidação do contrato só unifica fontes
+# diferentes. Resolve-se no motor, não aqui (knownGap apagados-no-midaz). A
+# conta apagada sem `closed_at` não vai como encerrada. As leituras sem `deleted_at`
+# nulo não usam os índices parciais do Midaz (account por holder_id, aliases_<org>):
+# varrem por organização, o preço de ver o passado como ele foi.
+#
+# OS AVISOS. Contas de cliente sem titular (`contaSemTitular`), pessoas ligadas sem
+# cadastro (`vinculadoSemCadastro`) e os estornos do mês cujo original é de um mês
+# anterior (`estornoMesAnterior`, com o mês do original): estorno e original ficam fora
+# dos totais, e aquele mês pode ter ido à Receita com o original.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.rfb.efinanceira-mov-op-fin
+contractVersion: 1.0.2
+
+queries:
+  # ---------------------------------------------------------------------------
+  # Os declarados: os titulares do CRM, lidos em partes pelo _id.
+  # ---------------------------------------------------------------------------
+  - name: titulares
+    description: Os cadastros de titular do CRM — cada CPF ou CNPJ é um declarado.
+    dataSource: plugin_crm
+    table: holders
+    compute:
+      # O tipo do NI pelo tipo do cadastro: pessoa natural tem CPF, jurídica CNPJ.
+      - as: tpNI
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: "1"}
+            LEGAL_PERSON: {constant: "2"}
+          otherwise: refuse
+    select:
+      - _id
+      - document
+      - tpNI
+      - name
+      - natural_person.birth_date
+      - addresses.primary.line_1
+      - addresses.primary.line_2
+      - addresses.primary.zip_code
+      - addresses.primary.city
+      - addresses.primary.state
+
+  # ---------------------------------------------------------------------------
+  # As contas dos titulares da parte.
+  # ---------------------------------------------------------------------------
+  - name: contas
+    description: As contas de cliente em BRL dos titulares da parte.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+    select: [id, holder_id, alias, asset_code, closed_at]
+
+  # As criadas no Midaz até o fim do mês. A criada depois só existia no mês se tem
+  # movimento datado até o fim dele (um histórico carregado com data retroativa, que o
+  # limite já soma): `contaAberta` a mantém por esse movimento (`contaMovidaAteOMes`)
+  # e tira a que não tem nenhum.
+  - name: contasCriadasAteOMes
+    description: As contas dos titulares da parte criadas no Midaz até o fim do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, asset_code]
+
+  - name: criadaAteOMes
+    from: contasCriadasAteOMes
+    compute:
+      - as: contaCriadaAteOMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaCriadaAteOMes]
+      measures:
+        - {as: criadaNoMidazAteOMes, fn: sum, of: marca}
+
+  # As encerradas antes do mês: saem (uma conta encerrada não volta à entrega).
+  - name: contasEncerradasAntes
+    description: As contas dos titulares da parte encerradas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  # A marca de cada uma, com o nome da conta trocado para a junção não repetir `id`.
+  - name: encerradaAntes
+    from: contasEncerradasAntes
+    compute:
+      - as: contaEncerradaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaAntes]
+      measures:
+        - {as: encerradaAntesDoMes, fn: sum, of: marca}
+
+  # As apagadas antes do mês: saem, como as encerradas antes. A conta apagada DEPOIS do
+  # início do mês existia nele e fica: o Midaz só apaga conta sem saldo (os saldos são
+  # apagados antes, e um saldo com valor recusa o DELETE), e conta sem saldo não recebe
+  # operação, então o movimento dela é todo de antes do apagamento. Sem isso, apagar a
+  # conta (e o titular) no mês seguinte a tiraria em silêncio de uma nova geração do mês
+  # e do limite do semestre.
+  - name: contasApagadasAntes
+    description: As contas dos titulares da parte apagadas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  - name: apagadaAntes
+    from: contasApagadasAntes
+    compute:
+      - as: contaApagadaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaApagadaAntes]
+      measures:
+        - {as: apagadaAntesDoMes, fn: sum, of: marca}
+
+  # As encerradas dentro do mês: levam a data de encerramento (MS1107). Uma conta
+  # encerrada depois do fim do mês estava aberta nele e vai sem a data.
+  - name: contasEncerradasNoMes
+    description: As contas dos titulares da parte encerradas dentro do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, asset_code, closed_at]
+
+  - name: encerradaNoMes
+    from: contasEncerradasNoMes
+    compute:
+      - as: contaEncerradaNoMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      # A data de encerramento, uma coluna de data: a conta que não encerrou no mês
+      # não acha linha aqui, e a junção a deixa ausente (o campo não sai).
+      - as: dtEncerramento
+        case: {column: asset_code, when: {BRL: {column: closed_at}}, otherwise: {column: closed_at}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaNoMes, dtEncerramento]
+      measures:
+        - {as: encerradaNoMes, fn: sum, of: marca}
+
+  # O instrumento de cada conta (um por conta no Midaz): número, abertura e tipo.
+  - name: instrumentos
+    description: O instrumento de cada conta dos titulares da parte — número, abertura e tipo da conta.
+    dataSource: plugin_crm
+    table: aliases
+    narrowBy: {column: holder_id, query: titulares, as: _id}
+    select: [_id, account_id, banking_details.account, banking_details.opening_date, regulatory_fields.account_type]
+
+  # Os instrumentos apagados antes do mês (de todos os titulares: lidos uma vez por
+  # entrega da parte). O Midaz apaga o instrumento junto com a conta (DELETE da conta,
+  # em cascata) ou sozinho; o apagado antes do mês não vale nele (a conta pode ter
+  # ganhado outro), e o apagado depois vale. Os índices de aliases_<org> são parciais
+  # (deleted_at: null): esta leitura e as que não pedem `deleted_at` nulo varrem a
+  # coleção, o preço de uma nova geração de um mês passado ver o que existia nele.
+  - name: instrumentosApagadosAntes
+    description: Os instrumentos do CRM apagados antes do mês.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: deleted_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [_id, regulatory_fields.account_type]
+
+  - name: instrumentoApagadoAntes
+    from: instrumentosApagadosAntes
+    compute:
+      - as: instrumentoApagado
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [instrumentoApagado]
+      measures:
+        - {as: instrumentoApagadoAntesDoMes, fn: sum, of: marca}
+
+  # O INSTRUMENTO QUE VALE NO MÊS. O Midaz deixa apagar o instrumento de uma conta e
+  # criar outro (o índice único de account_id é parcial em deleted_at): numa nova
+  # geração de um mês passado os dois aparecem. Vale, por conta, nesta ordem:
+  #   1. o que estava em vigor no fim do mês: criado até o fim dele e não apagado até
+  #      ali (`instrumentoNoFim`);
+  #   2. sem ele, o que valeu em algum momento do mês: criado até o fim e não apagado
+  #      antes do início (`instrumentoNoMes`; a conta apagada no mês leva o dela);
+  #   3. sem nenhum dos dois, o vivo hoje (`instrumentoVivo`): a conta migrada com
+  #      movimento retrodatado, cujo único instrumento foi criado depois do mês;
+  #   4. sem vivo, o não apagado antes do mês (`instrumentoNaoApagadoAntes`): a conta
+  #      criada depois do mês, com movimento retrodatado, e apagada depois, com o
+  #      instrumento dela.
+  # Lidos inteiros (o _id e a conta de cada instrumento), como as partes: o instrumento
+  # escolhido dá o número, a abertura e o tipo da conta do titular e da pessoa ligada
+  # (`dadosDoInstrumentoVigente`) e a marca de investimento. As PARTES vêm de todo
+  # instrumento não apagado antes do mês (`parteAtiva`): o vínculo vale pelas datas
+  # dele, e o instrumento trocado no meio do mês leva as partes do antigo até a troca.
+  - name: instrumentosCriadosAteOFim
+    description: Os instrumentos do CRM criados até o fim do mês.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [_id, account_id, regulatory_fields.account_type]
+
+  - name: instrumentosApagadosAteOFim
+    description: Os instrumentos do CRM apagados até o fim do mês.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: deleted_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [_id, regulatory_fields.account_type]
+
+  - name: instrumentosVivos
+    description: Os instrumentos do CRM não apagados.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: deleted_at, operator: isNull}
+    select: [_id, account_id, regulatory_fields.account_type]
+
+  - name: instrumentosTodos
+    description: O id e a conta de cada instrumento do CRM, apagado ou não.
+    dataSource: plugin_crm
+    table: aliases
+    select: [_id, account_id, banking_details.account, banking_details.opening_date, regulatory_fields.account_type]
+
+  - name: instrumentoApagadoAteOFim
+    from: instrumentosApagadosAteOFim
+    compute:
+      - as: apagadoAteOFim
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [apagadoAteOFim]
+      measures:
+        - {as: apagadoAteOFimDoMes, fn: sum, of: marca}
+
+  - name: instrumentoNoFim
+    from: instrumentosCriadosAteOFim
+    join:
+      - query: instrumentoApagadoAteOFim
+        match: {_id: apagadoAteOFim}
+    filters:
+      - {field: apagadoAteOFimDoMes, operator: isNull}
+    compute:
+      - as: idNoFim
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: contaNoFim
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idNoFim, contaNoFim]
+      measures:
+        - {as: emVigorNoFim, fn: sum, of: marca}
+
+  - name: instrumentoNoMes
+    from: instrumentosCriadosAteOFim
+    join:
+      - query: instrumentoApagadoAntes
+        match: {_id: instrumentoApagado}
+    filters:
+      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+    compute:
+      - as: idNoMes
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: contaNoMes
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idNoMes, contaNoMes]
+      measures:
+        - {as: emVigorNoMes, fn: sum, of: marca}
+
+  - name: instrumentoVivo
+    from: instrumentosVivos
+    compute:
+      - as: idVivo
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idVivo]
+      measures:
+        - {as: vivo, fn: sum, of: marca}
+
+  - name: instrumentoNaoApagadoAntes
+    from: instrumentosTodos
+    join:
+      - query: instrumentoApagadoAntes
+        match: {_id: instrumentoApagado}
+    filters:
+      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+    compute:
+      - as: idNaoApagado
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idNaoApagado]
+      measures:
+        - {as: naoApagadoAntes, fn: sum, of: marca}
+
+  - name: contaComInstrumentoVivo
+    from: instrumentosVivos
+    compute:
+      - as: contaTemVivo
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: um
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaTemVivo]
+      measures:
+        - {as: temVivo, fn: only, of: um}
+
+  # As contas que têm instrumento em vigor no fim do mês, e as que têm um em algum
+  # momento dele (a marca "1").
+  - name: contaComInstrumentoNoFim
+    from: instrumentoNoFim
+    compute:
+      - as: contaTemNoFim
+        case: {column: contaNoFim, when: {"0": {column: contaNoFim}}, otherwise: {column: contaNoFim}}
+      - as: um
+        case: {column: contaNoFim, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaTemNoFim]
+      measures:
+        - {as: temNoFim, fn: only, of: um}
+
+  - name: contaComInstrumentoNoMes
+    from: instrumentoNoMes
+    compute:
+      - as: contaTemNoMes
+        case: {column: contaNoMes, when: {"0": {column: contaNoMes}}, otherwise: {column: contaNoMes}}
+      - as: um
+        case: {column: contaNoMes, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaTemNoMes]
+      measures:
+        - {as: temNoMes, fn: only, of: um}
+
+  - name: instrumentoMarcado
+    from: instrumentosTodos
+    join:
+      - query: instrumentoNoFim
+        match: {_id: idNoFim}
+      - query: instrumentoNoMes
+        match: {_id: idNoMes}
+      - query: instrumentoVivo
+        match: {_id: idVivo}
+      - query: instrumentoNaoApagadoAntes
+        match: {_id: idNaoApagado}
+      - query: contaComInstrumentoVivo
+        match: {account_id: contaTemVivo}
+      - query: contaComInstrumentoNoFim
+        match: {account_id: contaTemNoFim}
+      - query: contaComInstrumentoNoMes
+        match: {account_id: contaTemNoMes}
+
+  - name: instrumentoCandidatoVivo
+    from: instrumentoMarcado
+    compute:
+      - as: seNaoNoMes
+        case: {column: temVivo, when: {"1": {column: vivo}}, otherwise: {column: naoApagadoAntes}}
+
+  - name: instrumentoCandidato
+    from: instrumentoCandidatoVivo
+    compute:
+      - as: seNaoNoFim
+        case: {column: temNoMes, when: {"1": {column: emVigorNoMes}}, otherwise: {column: seNaoNoMes}}
+
+  - name: instrumentoVigente
+    from: instrumentoCandidato
+    compute:
+      - as: vale
+        case: {column: temNoFim, when: {"1": {column: emVigorNoFim}}, otherwise: {column: seNaoNoFim}}
+      - as: instrumentoQueVale
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: _id}}, otherwise: {column: _id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: vale, operator: notNull}
+    aggregate:
+      groupBy: [instrumentoQueVale]
+      measures:
+        - {as: instrumentoValeNoMes, fn: sum, of: marca}
+
+  # O número, a abertura e o tipo de cada conta, pelo instrumento que vale no mês.
+  - name: dadosDoInstrumentoVigente
+    from: instrumentosTodos
+    join:
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
+    compute:
+      - as: contaComInstrumento
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaDados
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaComInstrumento]
+      measures:
+        - {as: instrumentosVigentes, fn: sum, of: marcaDados}
+        - {as: numeroDaConta, fn: only, of: banking_details.account}
+        - {as: aberturaDaConta, fn: only, of: banking_details.opening_date}
+        - {as: tipoDaConta, fn: only, of: regulatory_fields.account_type}
+
+  # O instrumento de cada conta que vale no mês, uma linha por conta e sem o `_id` (a
+  # junção com o cadastro já traz o `_id` do titular). O número, a abertura e o tipo
+  # saem por `only`: um campo ausente no instrumento fica nulo (e o campo obrigatório
+  # recusa a entrega, nomeando-o), e dois instrumentos vivos da mesma conta com valores
+  # diferentes também — agrupar por eles seria recusado quando um falta.
+  - name: instrumentoDoMes
+    from: instrumentos
+    compute:
+      - as: marcaInstrumento
+        case: {column: regulatory_fields.account_type, when: {PAYMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    join:
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
+    aggregate:
+      groupBy: [account_id]
+      measures:
+        - {as: instrumentosDaConta, fn: sum, of: marcaInstrumento}
+        - {as: numeroDaConta, fn: only, of: banking_details.account}
+        - {as: aberturaDaConta, fn: only, of: banking_details.opening_date}
+        - {as: tipoDaConta, fn: only, of: regulatory_fields.account_type}
+
+  # ---------------------------------------------------------------------------
+  # As partes relacionadas de TODOS os instrumentos (cotitulares, procuradores,
+  # representantes) vigentes no mês: começaram até o fim dele e não terminaram antes
+  # do início. Lidas inteiras: servem ao número de titulares, às contas da pessoa
+  # ligada (que pode ser de um titular de outra parte) e ao aviso das pessoas sem
+  # cadastro. Cada linha leva o instrumento dela (número, abertura e tipo da conta).
+  # As datas do vínculo (start_date, end_date) são DIAS que o CRM guarda à meia-noite
+  # UTC: `civilDate: true` as compara por esse dia, e não pelo primeiro instante do dia
+  # em America/Sao_Paulo (03:00 UTC), que leria um fim no dia 1º como terminado na
+  # véspera e um início no dia 1º do mês seguinte como começado neste. As datas que
+  # são instantes de verdade (created_at, closed_at) ficam sem a marca.
+  # ---------------------------------------------------------------------------
+  - name: partesDasContas
+    description: As partes relacionadas de todos os instrumentos, iniciadas até o fim do mês, com o instrumento delas.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: related_parties.start_date, operator: lt, civilDate: true, values: [{parameter: anoMesCaixa, at: end}]}
+    select:
+      - _id
+      - account_id
+      - document
+      - banking_details.account
+      - banking_details.opening_date
+      - regulatory_fields.account_type
+      - related_parties._id
+      - related_parties.document
+      - related_parties.role
+
+  - name: partesEncerradas
+    description: As partes relacionadas de todos os instrumentos cujo vínculo terminou antes do mês.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: related_parties.end_date, operator: lt, civilDate: true, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [related_parties._id, related_parties.role]
+
+  - name: vinculoEncerrado
+    from: partesEncerradas
+    compute:
+      - as: parteEncerrada
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties._id}}, otherwise: {column: related_parties._id}}
+      - as: marca
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [parteEncerrada]
+      measures:
+        - {as: vinculoEncerradoAntes, fn: sum, of: marca}
+
+  # O par (conta, documento do titular): a parte com o documento do próprio titular
+  # da conta não é outra pessoa. `document` do instrumento é o do titular da conta.
+  - name: titularDoInstrumento
+    from: partesDasContas
+    compute:
+      - as: contaDoTitular
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: {column: account_id}}
+      - as: documentoDoTitular
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: document}}, otherwise: {column: document}}
+      - as: marca
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoTitular, documentoDoTitular]
+      measures:
+        - {as: parteEhOTitular, fn: sum, of: marca}
+
+  # Cada parte vigente que não é o próprio titular da conta.
+  - name: parteAtiva
+    from: partesDasContas
+    compute:
+      - as: contaDaParte
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: {column: account_id}}
+      - as: uma
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {constant: "1"}}, otherwise: {constant: "1"}}
+    join:
+      - query: vinculoEncerrado
+        match: {related_parties._id: parteEncerrada}
+      - query: titularDoInstrumento
+        match: {account_id: contaDoTitular, related_parties.document: documentoDoTitular}
+      # As partes de todo instrumento que valeu em algum momento do mês ou depois (não
+      # apagado antes dele): o vínculo vale pelas datas dele, e um instrumento trocado
+      # no meio do mês leva as partes do antigo até a troca. O número, a abertura e o
+      # tipo da conta saem do instrumento que vale no mês (`dadosDoInstrumentoVigente`).
+      - query: instrumentoApagadoAntes
+        match: {_id: instrumentoApagado}
+    filters:
+      - {field: instrumentoApagadoAntesDoMes, operator: isNull}
+      - {field: vinculoEncerradoAntes, operator: isNull}
+      - {field: parteEhOTitular, operator: isNull}
+
+  # ---------------------------------------------------------------------------
+  # O número de titulares da conta (NoTitulares, 1 a 99): o titular mais os
+  # cotitulares (PRIMARY_HOLDER) vigentes, cada documento uma vez. Contado uma vez
+  # por conta, para as duas entregas: a do titular e a da pessoa ligada.
+  # ---------------------------------------------------------------------------
+  - name: cotitularAtivo
+    from: parteAtiva
+    filters:
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+    aggregate:
+      groupBy: [contaDaParte, related_parties.document]
+      measures:
+        - {as: vezes, fn: sum, of: uma}
+
+  # Cada cotitular (documento) conta 1 na conta, por mais vínculos que tenha nela.
+  - name: cotitularesPorConta
+    from: cotitularAtivo
+    compute:
+      - as: cotitular
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDaParte]
+      measures:
+        - {as: cotitulares, fn: sum, of: cotitular}
+
+  # Só as contas com cotitular têm linha aqui; a conta que não a encontra na junção
+  # tem um titular só (`temCotitular` nulo, noTitulares 1). Acima de 98 cotitulares a
+  # geração é recusada: o XSD aceita até 99 titulares.
+  - name: titularesPorConta
+    from: cotitularesPorConta
+    compute:
+      - as: contaComCotitular
+        case: {column: cotitulares, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: temCotitular
+        case: {column: cotitulares, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+      - as: titularesComCotitulares
+        case:
+          column: cotitulares
+          when: {
+            "1": {constant: "2"}, "2": {constant: "3"}, "3": {constant: "4"}, "4": {constant: "5"}, "5": {constant: "6"}, "6": {constant: "7"},
+            "7": {constant: "8"}, "8": {constant: "9"}, "9": {constant: "10"}, "10": {constant: "11"}, "11": {constant: "12"}, "12": {constant: "13"},
+            "13": {constant: "14"}, "14": {constant: "15"}, "15": {constant: "16"}, "16": {constant: "17"}, "17": {constant: "18"}, "18": {constant: "19"},
+            "19": {constant: "20"}, "20": {constant: "21"}, "21": {constant: "22"}, "22": {constant: "23"}, "23": {constant: "24"}, "24": {constant: "25"},
+            "25": {constant: "26"}, "26": {constant: "27"}, "27": {constant: "28"}, "28": {constant: "29"}, "29": {constant: "30"}, "30": {constant: "31"},
+            "31": {constant: "32"}, "32": {constant: "33"}, "33": {constant: "34"}, "34": {constant: "35"}, "35": {constant: "36"}, "36": {constant: "37"},
+            "37": {constant: "38"}, "38": {constant: "39"}, "39": {constant: "40"}, "40": {constant: "41"}, "41": {constant: "42"}, "42": {constant: "43"},
+            "43": {constant: "44"}, "44": {constant: "45"}, "45": {constant: "46"}, "46": {constant: "47"}, "47": {constant: "48"}, "48": {constant: "49"},
+            "49": {constant: "50"}, "50": {constant: "51"}, "51": {constant: "52"}, "52": {constant: "53"}, "53": {constant: "54"}, "54": {constant: "55"},
+            "55": {constant: "56"}, "56": {constant: "57"}, "57": {constant: "58"}, "58": {constant: "59"}, "59": {constant: "60"}, "60": {constant: "61"},
+            "61": {constant: "62"}, "62": {constant: "63"}, "63": {constant: "64"}, "64": {constant: "65"}, "65": {constant: "66"}, "66": {constant: "67"},
+            "67": {constant: "68"}, "68": {constant: "69"}, "69": {constant: "70"}, "70": {constant: "71"}, "71": {constant: "72"}, "72": {constant: "73"},
+            "73": {constant: "74"}, "74": {constant: "75"}, "75": {constant: "76"}, "76": {constant: "77"}, "77": {constant: "78"}, "78": {constant: "79"},
+            "79": {constant: "80"}, "80": {constant: "81"}, "81": {constant: "82"}, "82": {constant: "83"}, "83": {constant: "84"}, "84": {constant: "85"},
+            "85": {constant: "86"}, "86": {constant: "87"}, "87": {constant: "88"}, "88": {constant: "89"}, "89": {constant: "90"}, "90": {constant: "91"},
+            "91": {constant: "92"}, "92": {constant: "93"}, "93": {constant: "94"}, "94": {constant: "95"}, "95": {constant: "96"}, "96": {constant: "97"},
+            "97": {constant: "98"}, "98": {constant: "99"}
+          }
+          otherwise: refuse
+    aggregate:
+      groupBy: [contaComCotitular, temCotitular, titularesComCotitulares]
+      measures:
+        - {as: cotitularesDaConta, fn: sum, of: cotitulares}
+
+  # ---------------------------------------------------------------------------
+  # A conta na entrega do titular.
+  # ---------------------------------------------------------------------------
+  # As contas que o mês lê: as da parte que existiam no mês, menos as encerradas antes
+  # dele e as de investimento (tpConta 3, fora da v1). Existia no mês a conta criada no
+  # Midaz até o fim dele, ou criada depois com movimento datado até ele: o mesmo
+  # movimento que o limite soma (`fluxoMes` não corta pela criação da conta), para que
+  # ninguém seja declarado por uma conta que a entrega não mostra.
+  - name: contaLida
+    from: contas
+    join:
+      - query: encerradaAntes
+        match: {id: contaEncerradaAntes}
+      - query: apagadaAntes
+        match: {id: contaApagadaAntes}
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
+      - query: criadaAteOMes
+        match: {id: contaCriadaAteOMes}
+      - query: contaMovidaAteOMes
+        match: {id: contaMovida}
+
+  - name: contaAberta
+    from: contaLida
+    compute:
+      - as: existeNoMes
+        case: {column: criadaNoMidazAteOMes, when: {"1": {constant: "1"}}, otherwise: {column: movidaAteOMes}}
+    filters:
+      - {field: encerradaAntesDoMes, operator: isNull}
+      - {field: apagadaAntesDoMes, operator: isNull}
+      - {field: investimento, operator: isNull}
+      - {field: existeNoMes, operator: notNull}
+
+  - name: contaTitularBase
+    from: contaAberta
+    join:
+      - query: titulares
+        match: {holder_id: _id}
+        type: inner
+      - query: instrumentoDoMes
+        match: {id: account_id}
+      - query: encerradaNoMes
+        match: {id: contaEncerradaNoMes}
+      - query: titularesPorConta
+        match: {id: contaComCotitular}
+      # Os totais, a mesma titularidade e o saldo da conta (a metade da movimentação).
+      - query: totaisConta
+        match: {id: contaTotais}
+      - query: mesmaTitularidade
+        match: {id: contaMesma}
+      - query: saldoConta
+        match: {id: contaSaldo}
+
+  - name: contaTitular
+    from: contaTitularBase
+    compute:
+      # O subtipo da conta (tabela de Subtipos de Conta da Receita), pelo tipo do
+      # instrumento no Midaz. Padrão da Lerian (D6): toda conta de cliente é 105,
+      # conta de pagamento pré-paga. Troque o código do tipo que, na sua instituição,
+      # for outro: 107 para moeda eletrônica (e então o tpNumConta abaixo é OECD606),
+      # 106 para pós-paga. 101 (corrente) e 102 (poupança) a v1 não aceita. INVESTMENT
+      # e OTHER_FINANCIAL_INVESTMENTS não chegam aqui: a conta de investimento é
+      # tpConta 3, fora da v1, e sai da leitura (`contaDeInvestimento`). A mesma
+      # tabela está em `contaVinculado`: troque nas duas.
+      - as: subTpConta
+        case:
+          column: tipoDaConta
+          when:
+            PAYMENT: {constant: "105"}
+            DEPOSIT: {constant: "105"}
+            SAVINGS: {constant: "105"}
+            NON_RESIDENT: {constant: "105"}
+          otherwise: {constant: "105"}
+      # O tipo do número da conta pelo mesmo tipo do instrumento: OECD602 em todo
+      # subtipo, OECD606 só no tipo que você mapear para 107 (o contrato confere o
+      # par, regras tipo-do-numero-pelo-subtipo-*).
+      - as: tpNumConta
+        case:
+          column: tipoDaConta
+          when:
+            PAYMENT: {constant: OECD602}
+            DEPOSIT: {constant: OECD602}
+            SAVINGS: {constant: OECD602}
+            NON_RESIDENT: {constant: OECD602}
+          otherwise: {constant: OECD602}
+      # A data de encerramento (dtEncerramento) vem de `encerradaNoMes`: só a conta
+      # encerrada dentro do mês a tem; nas outras a junção a deixa ausente.
+      # O titular mais os cotitulares vigentes; sem cotitular, 1.
+      - as: noTitulares
+        case: {column: temCotitular, when: {"1": {column: titularesComCotitulares}}, otherwise: {constant: "1"}}
+      # A chave que pareia a linha com o declarado e o pagamento com a conta, com os
+      # NOMES dos campos do contrato (NI, numConta): o Reporter pareia as linhas já
+      # materializadas, que só têm os campos do contrato.
+      - as: NI
+        case: {column: tpNI, when: {"1": {column: document}, "2": {column: document}}, otherwise: refuse}
+      - as: numConta
+        case: {column: tpNI, when: {"1": {column: numeroDaConta}, "2": {column: numeroDaConta}}, otherwise: refuse}
+      # Os totais do mês, a mesma titularidade e o saldo; a conta sem movimento no
+      # mês (ou sem operação nenhuma) vai com 0,00 — a marca nula diz que a junção
+      # não achou linha.
+      - as: totCreditosConta
+        case: {column: marcaTotais, when: {"1": {column: creditosConta}}, otherwise: {constant: "0"}}
+      - as: totDebitosConta
+        case: {column: marcaTotais, when: {"1": {column: debitosConta}}, otherwise: {constant: "0"}}
+      - as: totCreditosMesma
+        case: {column: marcaMesma, when: {"1": {column: creditosMesma}}, otherwise: {constant: "0"}}
+      - as: totDebitosMesma
+        case: {column: marcaMesma, when: {"1": {column: debitosMesma}}, otherwise: {constant: "0"}}
+      - as: saldoUltDia
+        case: {column: marcaSaldo, when: {"1": {column: saldoFimDoMes}}, otherwise: {constant: "0"}}
+
+  # ---------------------------------------------------------------------------
+  # A conta na entrega da pessoa ligada (cotitular, procurador, representante).
+  # ---------------------------------------------------------------------------
+  # Os papéis de cada pessoa em cada conta, somados: uma linha por conta e documento.
+  # O instrumento (número, abertura, tipo) vai junto, por `only` (agrupar por um campo
+  # que falta num instrumento, o tipo, por exemplo, seria recusado).
+  - name: relacoesDaPessoa
+    from: parteAtiva
+    compute:
+      - as: comoCotitular
+        case:
+          column: related_parties.role
+          when: {PRIMARY_HOLDER: {constant: "1"}, RESPONSIBLE_PARTY: {constant: "0"}, LEGAL_REPRESENTATIVE: {constant: "0"}}
+          otherwise: refuse
+      - as: comoProcurador
+        case:
+          column: related_parties.role
+          when: {PRIMARY_HOLDER: {constant: "0"}, RESPONSIBLE_PARTY: {constant: "1"}, LEGAL_REPRESENTATIVE: {constant: "0"}}
+          otherwise: refuse
+      - as: comoRepresentante
+        case:
+          column: related_parties.role
+          when: {PRIMARY_HOLDER: {constant: "0"}, RESPONSIBLE_PARTY: {constant: "0"}, LEGAL_REPRESENTATIVE: {constant: "1"}}
+          otherwise: refuse
+    aggregate:
+      groupBy: [contaDaParte, related_parties.document]
+      measures:
+        - {as: vezesCotitular, fn: sum, of: comoCotitular}
+        - {as: vezesProcurador, fn: sum, of: comoProcurador}
+        - {as: vezesRepresentante, fn: sum, of: comoRepresentante}
+
+  # Um papel por conta e pessoa, na ordem 1 > 2 > 3 (MS1102): sem ser cotitular, é
+  # procurador se o foi alguma vez, senão representante legal. O número, a abertura e
+  # o tipo da conta vêm do instrumento que vale no mês.
+  - name: relacaoSemCotitular
+    from: relacoesDaPessoa
+    join:
+      - query: dadosDoInstrumentoVigente
+        match: {contaDaParte: contaComInstrumento}
+    compute:
+      - as: relacaoSeNaoCotitular
+        case: {column: vezesProcurador, when: {"0": {constant: "3"}}, otherwise: {constant: "2"}}
+
+  - name: relacaoDaPessoa
+    from: relacaoSemCotitular
+    compute:
+      - as: tpRelacaoVinculado
+        case: {column: vezesCotitular, when: {"0": {column: relacaoSeNaoCotitular}}, otherwise: {constant: "1"}}
+
+  # Os declarados da parte por documento (dois cadastros com o mesmo documento são
+  # um), com os nomes trocados para a junção não repetir `document` e `tpNI`.
+  - name: declaradoPorDocumento
+    from: titulares
+    compute:
+      - as: documentoDeclarado
+        case: {column: tpNI, when: {"1": {column: document}, "2": {column: document}}, otherwise: refuse}
+      - as: tpNIDeclarado
+        case: {column: tpNI, when: {"1": {constant: "1"}, "2": {constant: "2"}}, otherwise: refuse}
+      - as: marca
+        case: {column: tpNI, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoDeclarado, tpNIDeclarado]
+      measures:
+        - {as: cadastrosDoDeclarado, fn: sum, of: marca}
+
+  # As contas de que um declarado da parte é pessoa ligada: o casamento, em memória,
+  # do documento da parte com o do cadastro (os dois já decifrados).
+  - name: vinculoDoDeclarado
+    from: relacaoDaPessoa
+    join:
+      - query: declaradoPorDocumento
+        match: {related_parties.document: documentoDeclarado}
+        type: inner
+
+  # As contas que o casamento achou, com os mesmos cortes da conta do titular: de
+  # cliente, em BRL, existentes no mês, menos as encerradas e as apagadas antes dele e
+  # as de investimento; as encerradas dentro dele levam a data.
+  - name: contasVinculadas
+    description: As contas de que um declarado da parte é pessoa ligada, em BRL.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      # A conta sem titular (uma conta v1 do Midaz, que aceita instrumento) não é de
+      # ninguém: fica fora, e o aviso conta-sem-titular a nomeia. Sem o corte, o
+      # agrupamento pelo titular dela recusava o mês inteiro.
+      - {field: holder_id, operator: notNull}
+    select: [id, holder_id, asset_code, closed_at]
+
+  - name: contasVinculadasCriadasAteOMes
+    description: As contas de que um declarado da parte é pessoa ligada, criadas no Midaz até o fim do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, asset_code]
+
+  - name: vinculadaCriadaAteOMes
+    from: contasVinculadasCriadasAteOMes
+    compute:
+      - as: contaCriadaAteOMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaCriadaAteOMes]
+      measures:
+        - {as: criadaNoMidazAteOMes, fn: sum, of: marca}
+
+  - name: contasVinculadasEncerradasAntes
+    description: As contas de que um declarado da parte é pessoa ligada, encerradas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  - name: vinculadaEncerradaAntes
+    from: contasVinculadasEncerradasAntes
+    compute:
+      - as: contaEncerradaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaAntes]
+      measures:
+        - {as: encerradaAntesDoMes, fn: sum, of: marca}
+
+  - name: contasVinculadasApagadasAntes
+    description: As contas de que um declarado da parte é pessoa ligada, apagadas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  - name: vinculadaApagadaAntes
+    from: contasVinculadasApagadasAntes
+    compute:
+      - as: contaApagadaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaApagadaAntes]
+      measures:
+        - {as: apagadaAntesDoMes, fn: sum, of: marca}
+
+  - name: contasVinculadasEncerradasNoMes
+    description: As contas de que um declarado da parte é pessoa ligada, encerradas dentro do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: vinculoDoDeclarado, as: contaDaParte}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, asset_code, closed_at]
+
+  - name: vinculadaEncerradaNoMes
+    from: contasVinculadasEncerradasNoMes
+    compute:
+      - as: contaEncerradaNoMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      # A data de encerramento, uma coluna de data: a conta que não encerrou no mês
+      # não acha linha aqui, e a junção a deixa ausente (o campo não sai).
+      - as: dtEncerramento
+        case: {column: asset_code, when: {BRL: {column: closed_at}}, otherwise: {column: closed_at}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaNoMes, dtEncerramento]
+      measures:
+        - {as: encerradaNoMes, fn: sum, of: marca}
+
+  # Com o mesmo corte da conta do titular: existia no mês (`contaAberta`).
+  - name: contaVinculadaLida
+    from: contasVinculadas
+    join:
+      - query: vinculadaEncerradaAntes
+        match: {id: contaEncerradaAntes}
+      - query: vinculadaApagadaAntes
+        match: {id: contaApagadaAntes}
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
+      - query: vinculadaCriadaAteOMes
+        match: {id: contaCriadaAteOMes}
+      - query: contaMovidaAteOMes
+        match: {id: contaMovida}
+
+  - name: contaVinculadaAberta
+    from: contaVinculadaLida
+    compute:
+      - as: existeNoMes
+        case: {column: criadaNoMidazAteOMes, when: {"1": {constant: "1"}}, otherwise: {column: movidaAteOMes}}
+    filters:
+      - {field: encerradaAntesDoMes, operator: isNull}
+      - {field: apagadaAntesDoMes, operator: isNull}
+      - {field: investimento, operator: isNull}
+      - {field: existeNoMes, operator: notNull}
+
+  # O titular de cada conta, pelo cadastro: o NI e o tipo decidem o limite (D5).
+  - name: titularDaConta
+    from: cadastros
+    compute:
+      - as: titularId
+        case: {column: type, when: {NATURAL_PERSON: {column: _id}, LEGAL_PERSON: {column: _id}}, otherwise: refuse}
+      - as: titularNI
+        case: {column: type, when: {NATURAL_PERSON: {column: document}, LEGAL_PERSON: {column: document}}, otherwise: refuse}
+      - as: titularTpNI
+        case: {column: type, when: {NATURAL_PERSON: {constant: "1"}, LEGAL_PERSON: {constant: "2"}}, otherwise: refuse}
+      - as: marca
+        case: {column: type, when: {NATURAL_PERSON: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [titularId, titularNI, titularTpNI]
+      measures:
+        - {as: cadastrosDoTitular, fn: sum, of: marca}
+
+  - name: contaVinculadoBase
+    from: vinculoDoDeclarado
+    join:
+      - query: contaVinculadaAberta
+        match: {contaDaParte: id}
+        type: inner
+      - query: vinculadaEncerradaNoMes
+        match: {contaDaParte: contaEncerradaNoMes}
+      - query: titularesPorConta
+        match: {contaDaParte: contaComCotitular}
+      # Os mesmos totais da conta na entrega do titular (valores inteiros, D5).
+      - query: totaisConta
+        match: {contaDaParte: contaTotais}
+      - query: mesmaTitularidade
+        match: {contaDaParte: contaMesma}
+      - query: saldoConta
+        match: {contaDaParte: contaSaldo}
+
+  # O titular da conta pelo holder_id que a leitura da conta trouxe (uma junção só
+  # pareia colunas da própria base, daí a composição à parte).
+  - name: contaVinculadoComTitular
+    from: contaVinculadoBase
+    join:
+      - query: titularDaConta
+        match: {holder_id: titularId}
+        type: inner
+
+  - name: contaVinculado
+    from: contaVinculadoComTitular
+    compute:
+      # A mesma tabela de `contaTitular`: troque nas duas.
+      - as: subTpConta
+        case:
+          column: tipoDaConta
+          when:
+            PAYMENT: {constant: "105"}
+            DEPOSIT: {constant: "105"}
+            SAVINGS: {constant: "105"}
+            NON_RESIDENT: {constant: "105"}
+          otherwise: {constant: "105"}
+      - as: tpNumConta
+        case:
+          column: tipoDaConta
+          when:
+            PAYMENT: {constant: OECD602}
+            DEPOSIT: {constant: OECD602}
+            SAVINGS: {constant: OECD602}
+            NON_RESIDENT: {constant: OECD602}
+          otherwise: {constant: OECD602}
+      # dtEncerramento vem de `vinculadaEncerradaNoMes`, ausente se não encerrou no mês.
+      - as: noTitulares
+        case: {column: temCotitular, when: {"1": {column: titularesComCotitulares}}, otherwise: {constant: "1"}}
+      # A chave com os nomes dos campos do contrato, como em `contaTitular`.
+      - as: tpNI
+        case: {column: tpNIDeclarado, when: {"1": {constant: "1"}, "2": {constant: "2"}}, otherwise: refuse}
+      - as: NI
+        case: {column: tpNIDeclarado, when: {"1": {column: documentoDeclarado}, "2": {column: documentoDeclarado}}, otherwise: refuse}
+      - as: numConta
+        case: {column: tpNIDeclarado, when: {"1": {column: numeroDaConta}, "2": {column: numeroDaConta}}, otherwise: refuse}
+      # Os totais do mês, a mesma titularidade e o saldo; a conta sem movimento no
+      # mês (ou sem operação nenhuma) vai com 0,00 — a marca nula diz que a junção
+      # não achou linha.
+      - as: totCreditosConta
+        case: {column: marcaTotais, when: {"1": {column: creditosConta}}, otherwise: {constant: "0"}}
+      - as: totDebitosConta
+        case: {column: marcaTotais, when: {"1": {column: debitosConta}}, otherwise: {constant: "0"}}
+      - as: totCreditosMesma
+        case: {column: marcaMesma, when: {"1": {column: creditosMesma}}, otherwise: {constant: "0"}}
+      - as: totDebitosMesma
+        case: {column: marcaMesma, when: {"1": {column: debitosMesma}}, otherwise: {constant: "0"}}
+      - as: saldoUltDia
+        case: {column: marcaSaldo, when: {"1": {column: saldoFimDoMes}}, otherwise: {constant: "0"}}
+
+  # ---------------------------------------------------------------------------
+  # Os avisos desta metade.
+  # ---------------------------------------------------------------------------
+  # Contas de cliente sem titular.
+  #
+  # >>> ESCOLHA DO CLIENTE: os tipos de conta. "De cliente" é o tipo de conta (o
+  # key_value do account_type no Midaz) que a SUA instituição usa para conta de
+  # cliente — o tipo é seu, não do Midaz. Os valores abaixo são os da homologação
+  # (deposit, conta_pre_paga, passivo), NÃO um padrão: troque-os pelos seus. Eles
+  # estão só nesta leitura; as outras do aviso são estreitadas às contas dela. <<<
+  #
+  # Lidas inteiras (são poucas: só as sem titular), de qualquer data, e cortadas como a
+  # conta do titular: existia no mês a conta criada no Midaz até o fim dele ou criada
+  # depois com movimento datado até ali (`semTitularCriadaAteOMes`,
+  # `semTitularMovidaAteOMes`), menos a encerrada antes do mês e a apagada antes dele
+  # (`semTitularForaDoMes`). A encerrada DENTRO do mês é avisada naquele mês; sem o
+  # movimento, a conta sem titular de um histórico carregado com data retroativa não
+  # seria avisada no mês do movimento dela.
+  - name: contasSemTitular
+    description: As contas de cliente em BRL sem titular, dos tipos de conta de cliente da instituição.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: type, operator: in, values: [deposit, conta_pre_paga, passivo]}
+    select: [id, alias]
+
+  - name: contasSemTitularCriadasAteOMes
+    description: As contas sem titular criadas no Midaz até o fim do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: contasSemTitular, as: id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, asset_code]
+
+  - name: semTitularCriadaAteOMes
+    from: contasSemTitularCriadasAteOMes
+    compute:
+      - as: contaCriadaAteOMes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaCriadaAteOMes]
+      measures:
+        - {as: criadaNoMidazAteOMes, fn: sum, of: marca}
+
+  - name: contasSemTitularEncerradasAntes
+    description: As contas sem titular encerradas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: contasSemTitular, as: id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  - name: semTitularEncerradaAntes
+    from: contasSemTitularEncerradasAntes
+    compute:
+      - as: contaEncerradaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEncerradaAntes]
+      measures:
+        - {as: encerradaAntesDoMes, fn: sum, of: marca}
+
+  - name: contasSemTitularApagadasAntes
+    description: As contas sem titular apagadas antes do mês.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: contasSemTitular, as: id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: deleted_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, asset_code]
+
+  - name: semTitularApagadaAntes
+    from: contasSemTitularApagadasAntes
+    compute:
+      - as: contaApagadaAntes
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaApagadaAntes]
+      measures:
+        - {as: apagadaAntesDoMes, fn: sum, of: marca}
+
+  - name: movimentoSemTitular
+    description: As contas sem titular com alguma operação que mexeu no saldo até o fim do mês.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasSemTitular, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: contaSemTitularMovida
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaSemTitular
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    # A marca é chave do agrupamento aqui, e a soma dela é feita em memória
+    # (`semTitularMovidaAteOMes`), como em `saldoConta`/`contaMovidaAteOMes`: a marca é
+    # texto, e somá-la na leitura da fonte pede ao banco uma soma de texto.
+    aggregate:
+      groupBy: [contaSemTitularMovida, marcaSemTitular]
+      measures:
+        - {as: somaSemTitular, fn: sum, of: amount}
+
+  - name: semTitularMovidaAteOMes
+    from: movimentoSemTitular
+    compute:
+      - as: contaMovida
+        case: {column: marcaSemTitular, when: {"1": {column: contaSemTitularMovida}}, otherwise: {column: contaSemTitularMovida}}
+    aggregate:
+      groupBy: [contaMovida]
+      measures:
+        - {as: movidaAteOMes, fn: sum, of: marcaSemTitular}
+
+  - name: contaSemTitularLida
+    from: contasSemTitular
+    join:
+      - query: semTitularCriadaAteOMes
+        match: {id: contaCriadaAteOMes}
+      - query: semTitularMovidaAteOMes
+        match: {id: contaMovida}
+      - query: semTitularEncerradaAntes
+        match: {id: contaEncerradaAntes}
+      - query: semTitularApagadaAntes
+        match: {id: contaApagadaAntes}
+
+  - name: contaSemTitularNoMes
+    from: contaSemTitularLida
+    compute:
+      - as: existeNoMes
+        case: {column: criadaNoMidazAteOMes, when: {"1": {constant: "1"}}, otherwise: {column: movidaAteOMes}}
+    filters:
+      - {field: existeNoMes, operator: notNull}
+      - {field: encerradaAntesDoMes, operator: isNull}
+      - {field: apagadaAntesDoMes, operator: isNull}
+
+  # O documento e o tipo de todo titular do CRM: o titular da conta da pessoa ligada
+  # (pelo _id) e a pessoa ligada sem cadastro (pelo documento). Lida inteira: a pessoa
+  # ligada e o titular podem estar em outra parte da geração, e o documento, cifrado,
+  # não estreita leitura.
+  - name: cadastros
+    description: O id, o documento e o tipo de cada cadastro de titular do CRM.
+    dataSource: plugin_crm
+    table: holders
+    select: [_id, document, type]
+
+  - name: cadastroPorDocumento
+    from: cadastros
+    compute:
+      - as: documentoCadastrado
+        case: {column: type, when: {NATURAL_PERSON: {column: document}}, otherwise: {column: document}}
+      - as: marca
+        case: {column: type, when: {NATURAL_PERSON: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoCadastrado]
+      measures:
+        - {as: temCadastro, fn: sum, of: marca}
+
+  # As contas que o mês lê, com o apelido, para o aviso nomear. Lidas de
+  # `contaAberta`, não de `contaTitularBase`: um conjunto de aviso não lê a consulta
+  # cortada em partes (`titulares`), que só a entrega de cada parte leva. Assim cada
+  # pessoa sem cadastro é avisada na parte do titular da conta.
+  - name: contaNoEscopo
+    from: contaAberta
+    compute:
+      - as: contaEscopo
+        case: {column: asset_code, when: {BRL: {column: id}}, otherwise: {column: id}}
+      - as: apelidoEscopo
+        case: {column: asset_code, when: {BRL: {column: alias}}, otherwise: {column: alias}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaEscopo, apelidoEscopo]
+      measures:
+        - {as: noEscopo, fn: sum, of: marca}
+
+  - name: vinculadoSemCadastro
+    from: parteAtiva
+    join:
+      - query: contaNoEscopo
+        match: {account_id: contaEscopo}
+        type: inner
+      - query: cadastroPorDocumento
+        match: {related_parties.document: documentoCadastrado}
+    filters:
+      - {field: temCadastro, operator: isNull}
+
+  # ===========================================================================
+  # A MOVIMENTAÇÃO DO MÊS (D2, D4, D12).
+  # ===========================================================================
+
+  # Os ledgers da organização: toda leitura de operation filtra ledger_id por eles
+  # (os índices de conta do Midaz começam por organization_id e ledger_id). Lida
+  # inteira, uma vez. Todo ledger da organização é livro da mesma instituição.
+  - name: livros
+    description: Os ledgers da organização, também os apagados — o filtro de ledger_id de toda leitura de operações.
+    dataSource: midaz_onboarding
+    table: ledger
+    select: [id]
+
+  # ---------------------------------------------------------------------------
+  # Quais contas a parte lê: as de todo titular que ela alcança — os titulares da
+  # parte e os titulares das contas em que um declarado da parte é pessoa ligada.
+  # ---------------------------------------------------------------------------
+  - name: titularDaParte
+    from: titulares
+    compute:
+      - as: idTitularDaParte
+        case: {column: tpNI, when: {"1": {column: _id}, "2": {column: _id}}, otherwise: refuse}
+      - as: marca
+        case: {column: tpNI, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idTitularDaParte]
+      measures:
+        - {as: daParte, fn: sum, of: marca}
+
+  - name: titularDeContaVinculada
+    from: contasVinculadas
+    compute:
+      - as: idTitularVinculado
+        case: {column: asset_code, when: {BRL: {column: holder_id}}, otherwise: {column: holder_id}}
+      - as: marca
+        case: {column: asset_code, when: {BRL: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idTitularVinculado]
+      measures:
+        - {as: deContaVinculada, fn: sum, of: marca}
+
+  # Cada cadastro marcado pelas duas junções (o motor não une duas consultas: as duas
+  # marcas sobre a lista inteira dos cadastros fazem a união).
+  - name: titularesMarcados
+    from: cadastros
+    join:
+      - query: titularDaParte
+        match: {_id: idTitularDaParte}
+      - query: titularDeContaVinculada
+        match: {_id: idTitularVinculado}
+
+  - name: titularNoEscopo
+    from: titularesMarcados
+    compute:
+      - as: noEscopo
+        case: {column: daParte, when: {"1": {constant: "1"}}, otherwise: {column: deContaVinculada}}
+    filters:
+      - {field: noEscopo, operator: notNull}
+
+  # Os instrumentos de investimento (INVESTMENT, OTHER_FINANCIAL_INVESTMENTS) desses
+  # titulares. A conta de investimento é tpConta 3, que a v1 não declara (D6, D7): ela
+  # sai das contas do titular, das da pessoa ligada e do limite. Um instrumento sem
+  # tipo fica: é conta de depósito ou de pagamento até o cliente dizer outra coisa.
+  # Se a sua instituição tem outro tipo de investimento, acrescente-o aqui.
+  - name: instrumentosDeInvestimento
+    description: Os instrumentos de investimento dos titulares que a parte alcança — as contas deles ficam fora da entrega e do limite.
+    dataSource: plugin_crm
+    table: aliases
+    narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
+    filters:
+      - {field: regulatory_fields.account_type, operator: in, values: [INVESTMENT, OTHER_FINANCIAL_INVESTMENTS]}
+    select: [_id, account_id, regulatory_fields.account_type]
+
+  # A marca de cada conta de investimento, com o nome da conta trocado para a junção
+  # não repetir `account_id`.
+  - name: contaDeInvestimento
+    from: instrumentosDeInvestimento
+    compute:
+      - as: contaInvestimento
+        case: {column: regulatory_fields.account_type, when: {INVESTMENT: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marca
+        case: {column: regulatory_fields.account_type, when: {INVESTMENT: {constant: "1"}}, otherwise: {constant: "1"}}
+    join:
+      - query: instrumentoVigente
+        match: {_id: instrumentoQueVale}
+        type: inner
+    aggregate:
+      groupBy: [contaInvestimento]
+      measures:
+        - {as: investimento, fn: sum, of: marca}
+
+  # Todas as contas desses titulares, abertas ou não: o limite soma todas as que a v1
+  # declara (D2), sem as de investimento.
+  - name: todasContasDosTitulares
+    description: As contas em BRL de todo titular que a parte alcança, de qualquer tipo.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+    select: [id, holder_id]
+
+  # As que a v1 declara: as operações da parte são lidas por elas.
+  - name: contasDosTitulares
+    from: todasContasDosTitulares
+    join:
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
+    filters:
+      - {field: investimento, operator: isNull}
+
+  # Cada uma com o CPF ou CNPJ e o tipo do titular, pelo cadastro.
+  - name: contaTitularNI
+    from: contasDosTitulares
+    join:
+      - query: titularDaConta
+        match: {holder_id: titularId}
+        type: inner
+
+  # ---------------------------------------------------------------------------
+  # Os totais do mês por conta (D12).
+  # ---------------------------------------------------------------------------
+  - name: pernas
+    description: As operações do mês que contam nos totais, por transação, conta e sentido.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      # O status da transação e, se ela é um estorno, a que ela estorna.
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id}
+        type: inner
+      # A transação que estorna esta, se houver.
+      - table: transaction
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes, type]
+      measures:
+        - {as: valor, fn: sum, of: amount}
+
+  # As transações de bloqueio e desbloqueio do mês nas contas da parte. Delas saem dos
+  # totais só as linhas do próprio bloqueio: BLOCK e UNBLOCK (fora dos tipos de
+  # `pernas`) e as OVERDRAFT companheiras (o desbloqueio numa conta com dívida no cheque
+  # especial grava, ao lado do UNBLOCK, uma OVERDRAFT/credit que quita a dívida com o
+  # valor desbloqueado; o desbloqueio entre duas contas pode tirar do cheque especial da
+  # origem). A FEE_SETTLEMENT/FEE_REFUND que o crédito de um bloqueio ou desbloqueio
+  # /v2 grava ao cobrar uma dívida de tarifa fica: é tarifa cobrada do cliente.
+  - name: transacoesDeBloqueio
+    description: As transações de bloqueio e desbloqueio do mês nas contas da parte.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [BLOCK, UNBLOCK]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    compute:
+      # O tipo que sai de cada transação de bloqueio: a companheira OVERDRAFT.
+      - as: companheiraDoBloqueio
+        case: {column: type, when: {BLOCK: {constant: OVERDRAFT}, UNBLOCK: {constant: OVERDRAFT}}, otherwise: refuse}
+    aggregate:
+      groupBy: [transaction_id, companheiraDoBloqueio]
+      measures:
+        - {as: valorBloqueado, fn: sum, of: amount}
+
+  # As pernas que são movimento do cliente: sem as OVERDRAFT companheiras de um
+  # bloqueio. Os totais e a mesma titularidade leem daqui, para os dois verem o mesmo.
+  - name: pernasDoCliente
+    from: pernas
+    join:
+      - query: transacoesDeBloqueio
+        match: {transaction_id: transaction_id, type: companheiraDoBloqueio}
+    filters:
+      - {field: valorBloqueado, operator: isNull}
+
+  - name: totaisConta
+    from: pernasDoCliente
+    compute:
+      - as: contaTotais
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaTotais
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+      - as: cred
+        case: {column: direction, when: {credit: {column: valor}, debit: {constant: "0"}}, otherwise: refuse}
+      - as: deb
+        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: valor}}, otherwise: refuse}
+    aggregate:
+      groupBy: [contaTotais, marcaTotais]
+      measures:
+        - {as: creditosConta, fn: sum, of: cred}
+        - {as: debitosConta, fn: sum, of: deb}
+
+  # ---------------------------------------------------------------------------
+  # Mesma titularidade (D4): o outro lado da transação, perna por perna, sem a
+  # tarifa. No Midaz v4.6.0 a tarifa é perna da MESMA transação: o motor de tarifas
+  # grava, em cada operação que ele cria, `feeLeg` = "true" na metadata dela
+  # (pkg/constant/metadata.go, MetadataKeyFeeLeg) — o débito da tarifa no pagador e o
+  # crédito na conta de tarifas. Sem tirá-la, a transferência entre contas do mesmo
+  # titular com tarifa teria do lado do pagador {a outra conta dele, a conta de
+  # tarifas}, um lado misto, e não contaria. Saem também os tipos FEE_SETTLEMENT e
+  # FEE_REFUND (a cobrança e a devolução de uma dívida de tarifa, sempre com a conta
+  # de tarifas do outro lado). O que sobra de cada lado decide; a parte de mesma
+  # titularidade é somada só das pernas que não são tarifa.
+  # ---------------------------------------------------------------------------
+  # Cada perna das transações do mês da parte, uma linha por operação.
+  - name: pernasDasTransacoes
+    description: As pernas das transações do mês da parte, uma linha por operação, sem os tipos de dívida de tarifa.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: transaction_id, query: pernas, as: transaction_id}
+    # SEM o corte do mês: as transações já são as do mês (narrowBy), e as pernas delas
+    # podem ser de outro. Com validação de rotas, a retenção grava o DEBIT da origem na
+    # hora dela e a confirmação grava o CREDIT do destino na hora da confirmação: uma
+    # retenção entre contas do mesmo titular feita no último dia de um mês e
+    # confirmada no seguinte tem as duas pernas em meses diferentes.
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    select: [id, transaction_id, account_id, direction, amount, created_at]
+
+  # A marca de tarifa dessas pernas, na metadata das operações (Mongo do Midaz). Os
+  # documentos dela não têm organização: o escopo da instituição marca a tabela como
+  # compartilhada (shared), e a leitura é estreitada aos ids das operações da parte.
+  - name: marcasDeTarifa
+    description: As pernas dessas transações que o motor de tarifas do Midaz criou (metadata feeLeg).
+    dataSource: midaz_transaction_metadata
+    table: operation
+    narrowBy: {column: entity_id, query: pernasDasTransacoes, as: id}
+    filters:
+      - {field: metadata.feeLeg, operator: eq, values: ["true"]}
+      - {field: deleted_at, operator: isNull}
+    select: [entity_id, metadata.feeLeg]
+
+  - name: pernaDeTarifa
+    from: marcasDeTarifa
+    compute:
+      - as: pernaTarifa
+        case: {column: metadata.feeLeg, when: {"true": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: marca
+        case: {column: metadata.feeLeg, when: {"true": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [pernaTarifa]
+      measures:
+        - {as: tarifa, fn: sum, of: marca}
+
+  # As pernas que não são tarifa, somadas por transação, conta e sentido.
+  - name: pernaSemTarifa
+    from: pernasDasTransacoes
+    join:
+      - query: pernaDeTarifa
+        match: {id: pernaTarifa}
+    filters:
+      - {field: tarifa, operator: isNull}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes]
+      measures:
+        - {as: valor, fn: sum, of: amount}
+
+  # O titular (CPF ou CNPJ) da conta de cada uma dessas pernas; a conta sem titular
+  # (@external, contas internas) fica com o documento nulo.
+  - name: contaDaPerna
+    description: As contas das pernas que não são tarifa, com o titular delas.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: id, query: pernaSemTarifa, as: account_id}
+    select: [id, holder_id]
+
+  - name: niDaPerna
+    description: O CPF ou CNPJ do titular de cada conta dessas pernas.
+    dataSource: plugin_crm
+    table: holders
+    narrowBy: {column: _id, query: contaDaPerna, as: holder_id}
+    select: [_id, document]
+
+  # Sem agrupar: a conta sem titular tem o documento nulo, e um agrupamento por ele
+  # seria recusado.
+  - name: titularDaPerna
+    from: contaDaPerna
+    join:
+      - query: niDaPerna
+        match: {holder_id: _id}
+
+  - name: pernaComTitular
+    from: pernaSemTarifa
+    compute:
+      - as: paraLado
+        case: {column: direction, when: {credit: {constant: debit}, debit: {constant: credit}}, otherwise: refuse}
+    join:
+      - query: titularDaPerna
+        match: {account_id: id}
+
+  # Cada lado de cada transação, sem a tarifa, e o CPF ou CNPJ único dele (nenhum
+  # quando as contas são de titulares diferentes ou uma não tem titular), pela
+  # direção das pernas a que ele é oposto (paraLado).
+  - name: lado
+    from: pernaComTitular
+    aggregate:
+      groupBy: [transaction_id, paraLado]
+      measures:
+        - {as: niOposto, fn: only, of: document}
+
+  # As pernas da parte no mês (lidas por `pernas`, com o corte do mês): a parte soma só
+  # o que é do mês, como os totais; o outro lado (`lado`) é lido em qualquer mês.
+  - name: pernaDoMes
+    from: pernasDoCliente
+    compute:
+      - as: transacaoDoMes
+        case: {column: direction, when: {credit: {column: transaction_id}}, otherwise: {column: transaction_id}}
+      - as: contaDoMes
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: sentidoDoMes
+        case: {column: direction, when: {credit: {constant: credit}, debit: {constant: debit}}, otherwise: refuse}
+      - as: mesDoMes
+        case: {column: direction, when: {credit: {column: mes}}, otherwise: {column: mes}}
+      - as: marca
+        case: {column: direction, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [transacaoDoMes, contaDoMes, sentidoDoMes, mesDoMes]
+      measures:
+        - {as: pernaNoMes, fn: sum, of: marca}
+
+  # As pernas da parte que não são tarifa, com o CPF ou CNPJ do titular da conta delas.
+  - name: pernasProprias
+    from: pernaSemTarifa
+    join:
+      - query: pernaDoMes
+        match: {transaction_id: transacaoDoMes, account_id: contaDoMes, direction: sentidoDoMes, mes: mesDoMes}
+        type: inner
+      - query: contaTitularNI
+        match: {account_id: id}
+        type: inner
+
+  - name: mesmaTitularidade
+    from: pernasProprias
+    compute:
+      - as: contaMesma
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaMesma
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+      - as: creditoMesma
+        case: {column: direction, when: {credit: {column: valor}, debit: {constant: "0"}}, otherwise: refuse}
+      - as: debitoMesma
+        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: valor}}, otherwise: refuse}
+    join:
+      - query: lado
+        match: {transaction_id: transaction_id, direction: paraLado, titularNI: niOposto}
+        type: inner
+    aggregate:
+      groupBy: [contaMesma, marcaMesma]
+      measures:
+        - {as: creditosMesma, fn: sum, of: creditoMesma}
+        - {as: debitosMesma, fn: sum, of: debitoMesma}
+
+  # ---------------------------------------------------------------------------
+  # O saldo no fim do mês (vlrUltDia, D12): toda operação que mexeu no saldo da conta
+  # até ali, em todos os saldos dela, com sinal, menos ON_HOLD e RELEASE. Sem corte
+  # pelo estorno. O saldo segue a linha DEBIT da retenção, como os totais: sem
+  # validação de rotas, o padrão do Midaz, a retenção grava ON_HOLD/debit e a
+  # confirmação um DEBIT/debit à parte; somar os dois contava a retenção confirmada
+  # duas vezes. Com validação, a retenção grava o DEBIT e um ON_HOLD/credit, e a
+  # confirmação o ON_HOLD/debit, que se anulam. Assim a retenção confirmada sai do
+  # saldo na retenção (com rotas) ou na confirmação (sem), a pendente não é
+  # descontada, e a cancelada nunca conta. BLOCK e UNBLOCK ficam, com a companheira
+  # OVERDRAFT que o desbloqueio grava numa conta com dívida no cheque especial: o
+  # bloqueio pode ser entre duas contas, e o desbloqueio quita o cheque especial
+  # (UNBLOCK/credit do resto + OVERDRAFT/credit da dívida); só a soma inteira dá o saldo.
+  # ---------------------------------------------------------------------------
+  - name: saldoConta
+    description: O saldo de cada conta no fim do mês — a soma com sinal das operações até ali.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+      - as: contaSaldo
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaSaldo
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [contaSaldo, marcaSaldo]
+      measures:
+        - {as: saldoFimDoMes, fn: sum, of: comSinal}
+
+  # ---------------------------------------------------------------------------
+  # O limite (D2): por titular e mês do semestre até o informado.
+  # ---------------------------------------------------------------------------
+  # As contas com alguma operação que mexeu no saldo até o fim do mês: a conta criada
+  # no Midaz depois do mês existia nele quando tem movimento datado até ali.
+  - name: contaMovidaAteOMes
+    from: saldoConta
+    compute:
+      - as: contaMovida
+        case: {column: marcaSaldo, when: {"1": {column: contaSaldo}}, otherwise: {column: contaSaldo}}
+    aggregate:
+      groupBy: [contaMovida]
+      measures:
+        - {as: movidaAteOMes, fn: sum, of: marcaSaldo}
+
+  - name: fluxoMes
+    description: Os créditos e os débitos de cada conta dos titulares em cada mês do semestre.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id}
+        type: inner
+      - table: transaction
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: credito
+        case: {column: direction, when: {credit: {column: amount}, debit: {constant: "0"}}, otherwise: refuse}
+      - as: debito
+        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: amount}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [account_id, mes]
+      measures:
+        - {as: cred, fn: sum, of: credito}
+        - {as: deb, fn: sum, of: debito}
+
+  # O saldo do limite (D2b) é o mesmo saldo do informado: toda operação menos ON_HOLD
+  # e RELEASE (o bloqueio e o desbloqueio ficam, com a OVERDRAFT do desbloqueio), sem
+  # os estornos e o que eles estornaram. Os créditos e os débitos são os dos totais
+  # (`fluxoMes`). O mês de cada conta vem do líquido (`saldoMes`), que tem todo mês
+  # com operação; o mês só de bloqueio não tem créditos nem débitos (0).
+  - name: saldoMes
+    description: O líquido de cada conta dos titulares em cada mês do semestre, de toda operação menos ON_HOLD e RELEASE.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id}
+        type: inner
+      - table: transaction
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [account_id, mes]
+      measures:
+        - {as: liq, fn: sum, of: comSinal}
+
+  # O estoque de antes do semestre, por conta (a história inteira até ali).
+  - name: estoqueConta
+    description: O saldo de cada conta dos titulares antes do semestre, sem os estornos e o que eles estornaram.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id}
+        type: inner
+      - table: transaction
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: id}
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
+    aggregate:
+      groupBy: [account_id]
+      measures:
+        - {as: estoque, fn: sum, of: comSinal}
+
+  # O mês de cada conta: o líquido, com os créditos e os débitos do mês ao lado (0
+  # no mês sem movimento dos tipos dos totais).
+  - name: fluxoComSaldoLido
+    from: saldoMes
+    join:
+      - query: fluxoDoMes
+        match: {account_id: contaFluxo, mes: mesFluxo}
+
+  - name: fluxoComSaldo
+    from: fluxoComSaldoLido
+    compute:
+      - as: cred
+        case: {column: marcaFluxo, when: {"1": {column: credFluxo}}, otherwise: {constant: "0"}}
+      - as: deb
+        case: {column: marcaFluxo, when: {"1": {column: debFluxo}}, otherwise: {constant: "0"}}
+
+  # Os créditos e os débitos do mês por conta, com os nomes trocados para a junção.
+  - name: fluxoDoMes
+    from: fluxoMes
+    compute:
+      - as: contaFluxo
+        case: {column: mes, when: {"0": {column: account_id}}, otherwise: {column: account_id}}
+      - as: mesFluxo
+        case: {column: mes, when: {"0": {column: mes}}, otherwise: {column: mes}}
+      - as: marcaFluxo
+        case: {column: mes, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaFluxo, mesFluxo, marcaFluxo]
+      measures:
+        - {as: credFluxo, fn: sum, of: cred}
+        - {as: debFluxo, fn: sum, of: deb}
+
+  - name: fluxoMesNI
+    from: fluxoComSaldo
+    join:
+      - query: contaTitularNI
+        match: {account_id: id}
+        type: inner
+
+  - name: estoqueNI
+    from: estoqueConta
+    join:
+      - query: contaTitularNI
+        match: {account_id: id}
+        type: inner
+
+  - name: saldoAbertura
+    from: estoqueNI
+    aggregate:
+      groupBy: [titularNI]
+      measures:
+        - {as: saldo, fn: sum, of: estoque}
+
+  # Por titular e mês: os créditos, os débitos e o saldo do fim do mês, o estoque de
+  # antes do semestre mais o corrido. Todo mês do semestre até o informado tem linha.
+  - name: limiteMensal
+    from: fluxoMesNI
+    aggregate:
+      groupBy: [titularNI, mes]
+      measures:
+        - {as: creditos, fn: sum, of: cred}
+        - {as: debitos, fn: sum, of: deb}
+        - {as: liquido, fn: sum, of: liq}
+      running:
+        - as: saldoFimMes
+          of: liquido
+          along: mes
+          span: {parameter: anoMesCaixa, of: semester}
+          opening: {query: saldoAbertura, match: {titularNI: titularNI}, column: saldo}
+
+  # ---------------------------------------------------------------------------
+  # O aviso dos estornos do mês cujo original é de um mês anterior (D12).
+  # ---------------------------------------------------------------------------
+  - name: estornosDoMes
+    description: Os estornos do mês nas contas da parte, com a transação que cada um estorna.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id}
+        type: inner
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: estornaDe, operator: notNull}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    aggregate:
+      groupBy: [transaction_id, estornaDe]
+      measures:
+        - {as: valorEstornado, fn: sum, of: amount}
+
+  # As transações estornadas criadas antes do mês, com o mês delas.
+  - name: originaisAnterioresLidas
+    description: As transações estornadas no mês que são de um mês anterior, como o banco as guarda.
+    dataSource: midaz_transaction
+    table: transaction
+    narrowBy: {column: id, query: estornosDoMes, as: estornaDe}
+    derive:
+      - {as: mesOriginal, from: created_at, apply: month}
+    compute:
+      - as: idOriginal
+        case: {column: status, when: {APPROVED: {column: id}}, otherwise: {column: id}}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: start}]}
+    select: [id, status, created_at]
+
+  # A soma da marca fica numa composição: no PostgreSQL, um CASE só de constantes é
+  # texto e SUM(texto) não roda; em memória a constante soma como o número que é.
+  - name: originaisAnteriores
+    description: As transações estornadas no mês que são de um mês anterior, com o mês delas.
+    from: originaisAnterioresLidas
+    compute:
+      - as: marca
+        case: {column: status, when: {APPROVED: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [idOriginal, mesOriginal]
+      measures:
+        - {as: transacoesOriginais, fn: sum, of: marca}
+
+  - name: estornoMesAnterior
+    from: estornosDoMes
+    join:
+      - query: originaisAnteriores
+        match: {estornaDe: idOriginal}
+        type: inner
+
+datasets:
+  declarado:
+    from:
+      query: titulares
+    # Cada parte lê os cadastros dela pelo _id (texto puro, nunca o documento cifrado),
+    # mas o corte é por declarado: o Reporter lê antes o _id e o documento de cada
+    # cadastro e põe todos os _id de um mesmo documento na mesma parte.
+    partition: {column: _id}
+    fields:
+      # Para onde o cliente envia: 2 enquanto testa na produção restrita, 1 em produção.
+      tpAmb:
+        from: manual
+        pendingReason: "o ambiente de destino: 1 produção, 2 produção restrita (testes)"
+      # O Reporter é o gerador que a instituição opera no dia a dia, então a referência
+      # diz 1 (aplicativo da empresa), como na Abertura e no Fechamento.
+      aplicEmi:
+        from: constant
+        value: "1"
+      verAplic:
+        from: constant
+        value: Lerian Reporter
+      # O CNPJ da instituição declarante. O cadastro de titulares não o tem, e a
+      # organização do Midaz não se junta a ele numa leitura em partes: o cliente o
+      # digita uma vez, e o Reporter confere que é o da instituição da entrega.
+      cnpjDeclarante:
+        from: manual
+        pendingReason: "o CNPJ da instituição declarante, 14 posições, sem máscara (o mesmo da organização no Midaz)"
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: document}
+      # A declaração própria do CRS (CRS901 tem, CRS902 não tem). O Midaz não guarda a
+      # resposta e escolher é declarar (D6): sem valor até você preencher.
+      inDeclaracaoPropriaCRS:
+        from: manual
+        pendingReason: "se as pessoas declaradas têm declaração própria do CRS: CRS901 tem, CRS902 não tem"
+      nome: {from: query, column: name}
+      dataNasc: {from: query, column: natural_person.birth_date}
+      # O endereço principal do cadastro, em partes; o template monta o texto livre.
+      # O Midaz guarda o logradouro com o número numa linha (line_1) e o complemento
+      # na outra (line_2), e não tem bairro: numero e bairro ficam sem mapeamento.
+      # Aponte-os se a sua instituição os guarda à parte (em metadata, por exemplo).
+      # Cadastro sem logradouro, CEP, cidade ou UF recusa a entrega daquele declarado
+      # (MS1109).
+      logradouro: {from: query, column: addresses.primary.line_1}
+      complemento: {from: query, column: addresses.primary.line_2}
+      cep: {from: query, column: addresses.primary.zip_code}
+      cidade: {from: query, column: addresses.primary.city}
+      uf: {from: query, column: addresses.primary.state}
+      # A v1 declara residentes no Brasil (D7).
+      paisEndereco:
+        from: constant
+        value: BR
+
+  # O pareamento (parentMatch) nomeia colunas da consulta com os NOMES dos campos do
+  # contrato (tpNI, NI, numConta): o Reporter pareia as linhas já materializadas, que
+  # só levam os campos do contrato.
+  contaTitular:
+    from:
+      query: contaTitular
+    parentMatch: {tpNI: tpNI, NI: NI}
+    fields:
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: NI}
+      titularNI: {from: query, column: document}
+      titularTpNI: {from: query, column: tpNI}
+      tpConta:
+        from: constant
+        value: "1"
+      subTpConta: {from: query, column: subTpConta}
+      tpNumConta: {from: query, column: tpNumConta}
+      numConta: {from: query, column: numConta}
+      dtAberturaConta: {from: query, column: aberturaDaConta}
+      # Presencial (1) ou virtual (2): o Midaz não guarda. A sugestão da Lerian para
+      # IP, SCD e SCFI é 2 (D6). Um valor vale para todas as contas; dê o mesmo em
+      # contaVinculado.
+      formaAberturaConta:
+        from: manual
+        pendingReason: "como as contas foram abertas: 1 presencial, 2 virtual (a sugestão é 2)"
+      # O celular e o MAC address da abertura (MS1222, a partir de 01/01/2027) o Midaz
+      # não guarda; aponte aqui o campo em que a sua instituição os guarda.
+      tpRelacaoDeclarado:
+        from: constant
+        value: "1"
+      noTitulares: {from: query, column: noTitulares}
+      dtEncerramentoConta: {from: query, column: dtEncerramento}
+      # Os totais do mês (D12) e os de mesma titularidade (D4); o contrato os põe em
+      # 0,00 quando o titular não passou do limite (regra totais-sem-limite).
+      totCreditos: {from: query, column: totCreditosConta}
+      totDebitos: {from: query, column: totDebitosConta}
+      totCreditosMesmaTitularidade: {from: query, column: totCreditosMesma}
+      totDebitosMesmaTitularidade: {from: query, column: totDebitosMesma}
+      # O saldo no fim do mês, cortado no encerramento (D12); o contrato só o escreve
+      # em dezembro e no mês do encerramento.
+      vlrUltDia: {from: query, column: saldoUltDia}
+
+  # Uma linha por conta, 999 com 0,00 (D6).
+  pgtosAcumTitular:
+    from:
+      query: contaTitular
+    parentMatch: {tpNI: tpNI, NI: NI, numConta: numConta}
+    fields:
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: NI}
+      numConta: {from: query, column: numConta}
+      tpPgto:
+        from: constant
+        value: "999"
+      totPgtosAcum:
+        from: constant
+        value: "0"
+
+  contaVinculado:
+    from:
+      query: contaVinculado
+    parentMatch: {tpNI: tpNI, NI: NI}
+    fields:
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: NI}
+      # O titular da conta, do cadastro dele: é ele quem decide se a conta vai (D5).
+      titularNI: {from: query, column: titularNI}
+      titularTpNI: {from: query, column: titularTpNI}
+      tpConta:
+        from: constant
+        value: "1"
+      subTpConta: {from: query, column: subTpConta}
+      tpNumConta: {from: query, column: tpNumConta}
+      numConta: {from: query, column: numConta}
+      dtAberturaConta: {from: query, column: aberturaDaConta}
+      # O mesmo valor de contaTitular.
+      formaAberturaConta:
+        from: manual
+        pendingReason: "como as contas foram abertas: 1 presencial, 2 virtual (a sugestão é 2; o mesmo valor das contas do titular)"
+      tpRelacaoDeclarado: {from: query, column: tpRelacaoVinculado}
+      noTitulares: {from: query, column: noTitulares}
+      dtEncerramentoConta: {from: query, column: dtEncerramento}
+      # Os mesmos valores da conta na entrega do titular (valores inteiros, D5).
+      # Os totais do mês (D12) e os de mesma titularidade (D4); o contrato os põe em
+      # 0,00 quando o titular não passou do limite (regra totais-sem-limite).
+      totCreditos: {from: query, column: totCreditosConta}
+      totDebitos: {from: query, column: totDebitosConta}
+      totCreditosMesmaTitularidade: {from: query, column: totCreditosMesma}
+      totDebitosMesmaTitularidade: {from: query, column: totDebitosMesma}
+      # O saldo no fim do mês, cortado no encerramento (D12); o contrato só o escreve
+      # em dezembro e no mês do encerramento.
+      vlrUltDia: {from: query, column: saldoUltDia}
+
+  pgtosAcumVinculado:
+    from:
+      query: contaVinculado
+    parentMatch: {tpNI: tpNI, NI: NI, numConta: numConta}
+    fields:
+      tpNI: {from: query, column: tpNI}
+      NI: {from: query, column: NI}
+      numConta: {from: query, column: numConta}
+      tpPgto:
+        from: constant
+        value: "999"
+      totPgtosAcum:
+        from: constant
+        value: "0"
+
+  # A evidência do limite: nenhuma entrega a leva, as regras do contrato a leem.
+  limiteMensal:
+    from:
+      query: limiteMensal
+    fields:
+      titularNI: {from: query, column: titularNI}
+      mes: {from: query, column: mes}
+      creditos: {from: query, column: creditos}
+      debitos: {from: query, column: debitos}
+      saldoFimMes: {from: query, column: saldoFimMes}
+
+  contaSemTitular:
+    from:
+      query: contaSemTitularNoMes
+    fields:
+      conta: {from: query, column: id}
+      alias: {from: query, column: alias}
+
+  vinculadoSemCadastro:
+    from:
+      query: vinculadoSemCadastro
+    fields:
+      parte: {from: query, column: related_parties._id}
+      conta: {from: query, column: apelidoEscopo}
+
+  estornoMesAnterior:
+    from:
+      query: estornoMesAnterior
+    fields:
+      transacao: {from: query, column: transaction_id}
+      mesOriginal: {from: query, column: mesOriginal}

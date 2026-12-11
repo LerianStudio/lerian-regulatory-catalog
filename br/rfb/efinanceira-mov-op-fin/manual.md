@@ -1,0 +1,699 @@
+# e-Financeira — Movimento de Operações Financeiras (evtMovOpFin)
+
+Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
+10/2026), em produção desde 01/09/2026.
+
+**Versão do documento:** 1.0.2. A 1.0.2 corrige a data de encerramento no mapeamento de
+referência: ela era calculada respondendo, na conta que não encerrou no mês, a marca
+numérica `encerradaNoMes`, e o Reporter que confere o tipo de cada coluna calculada recusa
+uma coluna que mistura data e número. Agora a data vem das leituras das contas encerradas
+no mês (`encerradaNoMes` e `vinculadaEncerradaNoMes`, coluna `dtEncerramento`), e a conta
+que não encerrou no mês fica sem ela, como antes. O arquivo gerado não muda. Quem copiou o
+mapeamento de referência troca nele essas leituras e tira o cálculo de `dtEncerramento` de
+`contaTitular` e `contaVinculado`, ou recomeça do mapeamento de referência.
+
+A 1.0.1 corrige o mapeamento de referência: o mês com o
+estorno de um lançamento de mês anterior não gerava, porque a leitura que soma os originais
+estornados (`originaisAnteriores`) somava, no banco, uma marca que o PostgreSQL lê como
+texto. A leitura agora traz os originais (`originaisAnterioresLidas`) e a soma é feita em
+memória. O contrato e o template não mudam. Adotar a 1.0.1 mantém o mapeamento que está em
+vigor: quem copiou o de referência da 1.0.0 troca nele essa leitura pelas duas da 1.0.1, ou
+recomeça do mapeamento de referência.
+
+**Versão mínima do Reporter:** a que traz a geração do mês dividida por declarado
+(`filing.splitBy`), o id do evento (`filing.eventId`), as regras que mantêm e zeram linhas
+(`keepWhen`, `setUnless`), os avisos da geração (`warnWhen`) e, no mapeamento, o semestre
+(`of: semester`), o total corrido (`running`) e a leitura em partes (`partition`). Um
+Reporter anterior recusa este contrato ao assinar o documento.
+
+## O que é
+
+A movimentação **mensal** de cada pessoa, CPF ou CNPJ, que a instituição declara à Receita:
+as contas dela no mês, com o total de créditos, o total de débitos, os créditos e débitos
+de mesma titularidade e, em dezembro e no mês em que a conta é encerrada, o saldo.
+
+A chave do evento na Receita é o CNPJ da declarante, o tipo e o número do NI do declarado e
+o mês (MS0023). A Receita só recebe o movimento de um mês com a e-Financeira do semestre
+aberta e ainda não fechada (MS1047): envie antes a abertura do semestre
+(`br.rfb.efinanceira-abertura`).
+
+## Uma entrega por CPF ou CNPJ
+
+Cada declarado do mês é uma **entrega à parte**: um arquivo, um evento, um id, um recibo.
+Uma única geração, a **geração do mês**, produz as entregas de todos os declarados de uma
+vez, e cada uma segue sozinha as regras de entrega:
+
+- um original por declarado e mês (um segundo original é recusado, `409 RPT-0197`);
+- a retificação com o recibo do último evento aceito daquele declarado;
+- as correções do rascunho;
+- a marca de "excluída na Receita".
+
+A geração do mês pode ser pedida para todos os declarados ou só para alguns (os CPFs e
+CNPJs que você informa). Os rascunhos são aprovados em lote, e os arquivos baixam num zip
+com um índice que lista o declarado e o id do evento de cada arquivo.
+
+O agrupamento das entregas no Reporter é a geração do mês. Os lotes de até 50 eventos que
+a Receita recebe são montados pela etapa que assina e transmite (ver "O arquivo sai sem
+assinatura").
+
+## O mês
+
+A geração pede o parâmetro `anoMesCaixa` (`AAAA-MM`), e o arquivo leva o mês como `AAAAMM`.
+Só um mês **já encerrado** no horário de Brasília é aceito: a movimentação de um mês aberto
+ainda muda. O mês `13` que o XSD admite nunca é escrito.
+
+Os meses são cortados no dia civil de `America/Sao_Paulo`: uma operação às 23h30 do último
+dia do mês, no horário de Brasília, é daquele mês, mesmo que em UTC já seja o mês seguinte.
+A data de encerramento da conta segue o mesmo fuso.
+
+**Requisito da implantação:** o Reporter tem de rodar com `REPORT_TIMEZONE=America/Sao_Paulo`
+(o padrão). É essa variável, e não o fuso declarado no contrato, que decide quando o mês
+fechou, onde começa e termina o mês que as leituras filtram e o mês de cada operação; o
+fuso do contrato só converte um instante num dia na data de encerramento. Com outro fuso,
+as operações perto da meia-noite caem no mês errado e a data de encerramento pode cair
+fora do mês informado (MS1107). O contrato não confere a variável.
+
+## Quem é declarado
+
+A IN RFB 1571/2015, na redação da IN RFB 2278/2025, manda declarar a conta cujo titular
+movimentou **mais de** R$ 2.000,00 (pessoa física, CPF) ou R$ 6.000,00 (pessoa jurídica,
+CNPJ) no mês (art. 7º; art. 5º, §§ 12 e 14). O contrato aplica a regra assim:
+
+- **Três medidas, cada uma sozinha:** os créditos do mês, os débitos do mês ou o saldo no
+  fim do mês. Qualquer uma acima do limite basta.
+- **Somadas em todas as contas do titular** na instituição, abertas ou encerradas, em
+  todos os ledgers da organização, menos as de investimento, que esta versão não declara
+  (ver "Quais contas entram").
+- **A comparação é estrita:** exatamente R$ 2.000,00 (ou R$ 6.000,00) não obriga a
+  declarar. Os limites estão em `limites.yaml`.
+- **Passou uma vez, vale o semestre:** o titular que passou do limite em algum mês do
+  semestre tem as contas declaradas em todos os meses seguintes do mesmo semestre (Manual de
+  Orientação do Usuário v2.1.2, §1.6). O semestre recomeça em janeiro e em julho.
+- **O estorno e o lançamento que ele estornou ficam fora** das três medidas (ver "Os
+  totais do mês").
+
+**O semestre é recalculado dos dados, a cada geração.** O Reporter não lê as entregas
+anteriores para saber se o titular já passou do limite: ele refaz a conta de cada mês do
+semestre, desde 1º de janeiro ou 1º de julho até o mês pedido. Um lançamento corrigido ou
+estornado depois muda o resultado das gerações seguintes.
+
+**O saldo comparado é o do fim do mês.** A conta de cada mês usa o saldo no último instante
+do mês civil, o mesmo método do saldo informado (ver "O saldo da conta"), e o saldo de
+antes do semestre entra como ponto de partida.
+
+### Dezembro e o mês do encerramento
+
+O art. 7º-A manda declarar, em dezembro e no mês em que a conta é encerrada, também as
+contas abaixo do limite. O contrato as declara nesses meses, e então:
+
+- a conta cujo titular **não** passou do limite em nenhum mês do semestre vai com os
+  quatro totais em **0,00** (créditos, débitos e os dois de mesma titularidade);
+- o saldo (`vlrUltDia`) vai com o **valor real**;
+- a conta cujo titular passou do limite em algum mês do semestre vai com os totais reais.
+
+Os totais em 0,00 são uma **interpretação da Lerian**: o artigo pede a conta e o saldo de
+quem está abaixo do limite, e a Lerian entende que a movimentação abaixo do limite não é
+informada. Se a sua leitura for outra, fale com a Lerian antes de enviar dezembro.
+
+### Quem fica sem entrega
+
+A Receita exige ao menos uma conta no evento (MS1103). O declarado que fica sem nenhuma
+conta a declarar no mês, depois das regras acima, não tem entrega naquele mês.
+
+## Titular e pessoas ligadas
+
+Cada pessoa ligada à conta é um declarado, e a conta vai à entrega de cada uma com os
+**valores inteiros**, sem divisão. Quem decide se a conta vai é sempre o **titular** dela:
+uma pessoa ligada não leva a conta por movimentar acima do limite em outras contas dela.
+
+| No Midaz | Relação no arquivo (`tpRelacaoDeclarado`) |
+|---|---|
+| O titular da conta (`account.holder_id`) | `1` titular |
+| Parte relacionada `PRIMARY_HOLDER` (cotitular) | `1` titular |
+| Parte relacionada `RESPONSIBLE_PARTY` | `2` procurador |
+| Parte relacionada `LEGAL_REPRESENTATIVE` | `3` representante legal |
+
+Outro papel recusa a geração. A tabela fica no mapeamento (`relacoesDaPessoa`) e pode ser
+ajustada à sua base.
+
+Algumas regras de como as pessoas ligadas entram:
+
+- **Uma conta aparece uma vez por declarado** (a chave de `Conta` no evento é
+  `tpConta` + `numConta`, e a Receita recusa a repetição, MS1102). Quando a pessoa tem mais
+  de um papel na mesma conta, fica um, na ordem `1` > `2` > `3`. A parte relacionada que é
+  o próprio titular da conta não é contada de novo.
+- **Só o vínculo vigente no mês:** começou até o fim do mês e não terminou antes do início
+  dele. As datas do vínculo são dias (o CRM as guarda à meia-noite UTC) e são comparadas
+  como dias: o vínculo que termina no dia 1º vale naquele mês, e o que começa no dia 1º
+  do mês seguinte não vale neste.
+- **O número de titulares** (`NoTitulares`) é o titular mais os cotitulares vigentes, cada
+  documento uma vez, o mesmo nas duas entregas. Acima de 99 a geração é recusada.
+- **A pessoa ligada precisa de um cadastro de titular no CRM** com o mesmo CPF ou CNPJ. É
+  dele que vêm o nome e o endereço, que a Receita exige (MS1109). Sem esse cadastro, a
+  pessoa ligada **não é declarada** e a geração avisa (`vinculado-sem-cadastro`), nomeando
+  a conta. O titular da conta nunca deixa de ser declarado por isso. Cadastre a pessoa e
+  gere o mês de novo.
+
+No arquivo, as contas de que o declarado é titular vêm primeiro, e depois aquelas em que
+ele é pessoa ligada.
+
+## Quais contas entram
+
+O mapeamento de referência lê só **contas de cliente**: com titular (`account.holder_id`),
+em BRL, existentes no mês, abertas no fim dele ou encerradas dentro dele. A conta
+encerrada ou apagada num mês anterior não volta. A conta interna e a `@external` não têm
+titular e não entram.
+
+Existia no mês a conta criada no Midaz até o fim dele, ou criada depois com movimento
+datado até ali: um histórico carregado no Midaz com data retroativa (uma migração) entra
+nos meses em que tem movimento, como já entra no limite. A conta criada depois do mês e sem
+movimento até ele não entra, nem em dezembro.
+
+A conta de cliente **sem titular** não entra em nenhuma entrega, porque não há a quem
+declarar, nem na da pessoa ligada a ela por um instrumento (o Midaz aceita instrumento numa
+conta sem titular), e a geração avisa (`conta-sem-titular`), com o apelido de cada uma. O aviso usa o
+mesmo corte: a conta sem titular criada no Midaz depois do mês, mas com movimento datado nele,
+é avisada; a criada depois e sem movimento até o mês, não.
+
+A **conta de investimento** não entra: a conta cujo instrumento tem
+`regulatory_fields.account_type` `INVESTMENT` ou `OTHER_FINANCIAL_INVESTMENTS` é de outro
+tipo (`tpConta` 3), que esta versão não declara. Ela sai das contas do titular, das da
+pessoa ligada e do limite: o limite soma só as contas que a entrega declara, para que
+ninguém seja declarado por um movimento que a entrega não mostra. A transferência entre a
+conta de pagamento e a de investimento do mesmo titular continua contando como mesma
+titularidade. Um instrumento sem tipo entra, como conta de depósito ou de pagamento.
+
+O número da conta, a data de abertura e o tipo vêm do **instrumento** da conta no CRM
+(`banking_details.account`, `banking_details.opening_date`,
+`regulatory_fields.account_type`). Uma conta sem instrumento, ou com o instrumento sem o
+número ou sem a data de abertura, recusa a entrega daquele declarado, nomeando o campo
+que falta. O Reporter confia na origem do dado e não o inventa: a data de criação da conta
+no Midaz não substitui a data de abertura. Complete o instrumento e gere o mês de novo.
+
+**O instrumento que vale no mês.** O Midaz deixa apagar o instrumento de uma conta e criar
+outro. Para cada conta, vale o instrumento em vigor no fim do mês (criado até ali e não
+apagado antes); sem ele, o que valeu em algum momento do mês (a conta apagada no mês leva o
+dela); e, quando nenhum existia no mês (a conta migrada, com movimento retrodatado e o
+instrumento criado depois), o instrumento vivo hoje, ou, se não há vivo (a conta apagada
+depois, com o instrumento dela), o não apagado antes do mês. Esse instrumento dá o número,
+a abertura e o tipo da conta (e a marca de conta de investimento). As **pessoas ligadas**
+vêm de todo instrumento da conta não apagado antes do mês, cada vínculo pelas datas dele:
+o instrumento trocado no meio do mês leva as partes do antigo até a troca, e o cotitular ou
+o representante que só estava no antigo continua no mês.
+
+**O que foi apagado no Midaz depois do mês continua nele.** Uma nova geração de um mês
+passado (uma retificação, por exemplo) vê as contas, os cadastros e os instrumentos que
+existiam naquele mês, mesmo que tenham sido apagados depois, e o limite do semestre soma
+as contas apagadas. O Midaz só apaga uma conta sem saldo, apaga junto o instrumento dela e
+só apaga o cadastro de quem não tem mais conta nem instrumento; o movimento de antes
+continua no razão. Três coisas não voltam: o cadastro e o instrumento apagados de vez
+(`hardDelete`) e a parte relacionada removida do instrumento (o Midaz a tira da lista).
+A conta apagada sem ter sido encerrada não vai como encerrada no mês em que foi apagada:
+encerre a conta antes de apagá-la.
+
+**O titular apagado e cadastrado de novo com o mesmo documento recusa o mês.** O Midaz
+guarda um só cadastro vivo por documento, mas aceita um vivo ao lado de um apagado com o
+mesmo CPF ou CNPJ. Os dois cadastros chegam como duas linhas do mesmo declarado, e o
+Reporter desta versão ainda não as unifica numa só: a geração do mês termina `Failed`
+para a instituição inteira, nenhum declarado sai, e o motivo da falha diz:
+
+> Partition 1 of 1: The split rows do not spell one split key each: The binding cannot be read: dataset 'declarado' has two kept rows with the same split key; each row of the split set is a filing of its own, so its grain must be unique after the rows are read.
+
+Enquanto o Reporter não unificar os dois cadastros (o cadastro vivo valendo), não há
+como gerar pelo Reporter o mês em que os dois existem nem os seguintes, e a API do
+Midaz v4.6.0 não desfaz o apagamento de um cadastro. Para não chegar a isso, não apague
+o cadastro de quem pode voltar a ser cliente: o Midaz só apaga um titular sem conta viva,
+e o cadastro sem conta não é declarado (sai pela regra de quem não tem conta no mês). Se
+já aconteceu, a entrega desses meses vai por outra ferramenta até a versão que unifica.
+
+## Os totais do mês
+
+Por conta, o mapeamento soma as operações do mês civil (`operation.created_at`, em
+America/Sao_Paulo) que:
+
+- mexem no saldo (`balance_affected`);
+- são dos tipos `DEBIT`, `CREDIT`, `OVERDRAFT`, `FEE_SETTLEMENT` e `FEE_REFUND`;
+- são em BRL, de qualquer ledger da organização.
+
+O crédito entra em `totCreditos` e o débito em `totDebitos`. A tarifa cobrada
+(`FEE_SETTLEMENT`) é débito; a tarifa devolvida (`FEE_REFUND`), crédito. A parte do débito
+tirada do cheque especial (`OVERDRAFT`) entra nos totais.
+
+Ficam fora:
+
+- `ON_HOLD`, `RELEASE`, `BLOCK` e `UNBLOCK`;
+- as linhas **do próprio bloqueio ou desbloqueio**: a `OVERDRAFT` que o desbloqueio grava ao
+  lado do `UNBLOCK` (de crédito, numa conta com dívida no cheque especial, quitando a dívida
+  com o valor desbloqueado; ou de débito, quando o desbloqueio entre duas contas tira do
+  cheque especial da origem) não é movimento do cliente. A tarifa que o crédito de um
+  bloqueio ou desbloqueio cobra de uma dívida de tarifa (`FEE_SETTLEMENT`) fica: é tarifa
+  cobrada. Os totais de mesma titularidade deixam fora as mesmas linhas;
+- toda transação que não está `APPROVED`, a única situação que o Midaz dá como de dinheiro
+  movido: a cancelada (`CANCELED`), a pendente (`PENDING`) e a anotação (`NOTED`, sem
+  efeito no saldo);
+- o **estorno e o lançamento que ele estornou, os dois**.
+
+A conta sem movimento no mês vai com 0,00.
+
+**A retenção (hold).** Enquanto pendente, ela não conta. Confirmada, conta uma vez, pela
+linha `DEBIT` que o Midaz grava para ela, e o mês dessa linha depende do ledger:
+
+- **com validação de rotas** (`validateRoutes` ligado): o Midaz grava o débito na hora da
+  **retenção**, com a data dela. Uma retenção criada num mês e confirmada no seguinte fica
+  fora da geração feita antes da confirmação; se você gerar aquele mês de novo, ela entra
+  no mês da retenção;
+- **sem validação de rotas** (o padrão do Midaz): a retenção grava só `ON_HOLD`, e o
+  débito é gravado na hora da **confirmação**, com a data dela. A retenção confirmada conta
+  no mês da confirmação.
+
+O modo vale para cada retenção como estava quando ela foi criada: um ledger que mudou a
+configuração tem retenções dos dois jeitos. Cancelada, a retenção nunca conta.
+
+**O estorno.** O estorno é a transação que aponta outra como origem
+(`parent_transaction_id`); a estornada é a que tem um estorno. Os dois saem dos totais e do
+limite, em qualquer mês em que estejam. Quando o estorno é deste mês e o original é de um
+mês anterior, aquele mês pode já ter ido à Receita com o original: a geração avisa
+(`estorno-de-mes-anterior`), com o mês do original. Retificar aquele mês é decisão sua; se
+você o gerar de novo, o original sai dos totais dele.
+
+## Mesma titularidade
+
+Os totais de mesma titularidade são os créditos e débitos cujo outro lado da transação
+está numa conta **da própria instituição** cujo titular tem o **mesmo CPF ou CNPJ** do
+titular da conta.
+
+**Lacuna desta versão, a corrigir antes da versão candidata.** O Anexo III v1.5.0 (campos
+168 e 169, conforme a IN RFB 2219/2024, art. 8º, IV) define a mesma titularidade como contas
+com **exatamente os mesmos titulares**, em qualquer ordem. Esta versão compara só o
+**titular principal** de cada conta (`account.holder_id`), sem os cotitulares
+(`PRIMARY_HOLDER`), e diverge do Anexo nas contas conjuntas:
+
+- a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana sai
+  **como** mesma titularidade, e pelo Anexo não é;
+- a transferência entre a conta conjunta de Ana (principal) e Bruno e a conta conjunta de
+  Bruno (principal) e Ana sai **fora** da mesma titularidade, e pelo Anexo é.
+
+Entre contas de um titular só, sem cotitular, as duas leituras coincidem, quando cada lado
+da transação é de um titular só. A comparação do conjunto inteiro de titulares vem na
+próxima versão do catálogo.
+
+**Lado misto (lacuna desta versão, a corrigir na mesma versão do catálogo).** Um lado da
+transação com contas de titulares diferentes não conta como mesma titularidade em parte
+nenhuma. Exemplos: Rafael envia, numa transação só, 100,00 para outra conta dele e 100,00
+para Sofia (1:n); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra
+conta de Rafael (n:1). Pela decisão da Lerian, a parte identificável da conta do próprio
+titular nesses casos (os 100,00 e os 60,00) passa a contar como mesma titularidade, e a
+atribuição numa transação n:m fica registrada como interpretação; até lá, o lado misto não
+conta nada. **Interpretação da Lerian para n:m:** numa transação com vários débitos e vários
+créditos de titulares diferentes, nada conta como mesma titularidade, porque não há como
+dizer qual parte de cada débito foi para qual crédito.
+
+- Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
+- **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
+  débito da origem na hora dela e a confirmação grava o crédito do destino na hora da
+  confirmação: uma retenção entre contas do mesmo titular feita num mês e confirmada no
+  seguinte tem as duas pernas em meses diferentes, e cada mês acha o outro lado no outro.
+- Um lado com contas de titulares diferentes, ou com uma conta sem titular (`@external`,
+  contas internas), nunca é.
+- **A tarifa não conta como outro lado.** No Midaz a tarifa é perna da mesma transação, e a
+  conta de tarifas não tem titular. O mapeamento tira do outro lado as pernas que o motor
+  de tarifas do Midaz criou (marcadas `feeLeg` na metadata da operação, lida da fonte
+  `midaz_transaction_metadata`) e as de dívida de tarifa (`FEE_SETTLEMENT`,
+  `FEE_REFUND`): a transferência entre contas do mesmo titular com tarifa conta dos dois
+  lados. O débito da tarifa entra no total do pagador e fica fora da mesma titularidade.
+  Na tarifa **descontada** do valor transferido, o débito do pagador é um só e inclui a
+  tarifa: ele entra inteiro na mesma titularidade do pagador, e o recebedor conta o que
+  recebeu.
+- **O documento é casado como o CRM o guarda.** O Midaz não tira a máscara do CPF ou do
+  CNPJ: `123.456.789-01` num cadastro e `12345678901` em outro não casam, aqui e no
+  casamento das pessoas ligadas. Grave o documento do mesmo jeito em todo o CRM, só os
+  dígitos (ver "O que o cadastro no Midaz precisa ter").
+
+A transferência para conta do mesmo titular em **outra instituição** não entra. O Anexo III
+admite identificá-la pela declaração do cliente, e o Midaz não registra essa declaração.
+
+O total de mesma titularidade sai das mesmas operações do total, uma parte dele, então
+nunca passa do total (MS1072, MS1073).
+
+## O saldo da conta
+
+O Anexo III pede em `vlrUltDia` o saldo do **último dia útil** do ano ou, na conta
+encerrada, do **dia útil imediatamente anterior ao encerramento** (IN RFB 2219/2024,
+art. 10, § 2º). O saldo é obrigatório em dezembro e no mês do encerramento (MS1108), com o
+sinal de menos quando negativo. Nos outros meses ele não sai no arquivo.
+
+O mapeamento de referência escreve o **saldo no fim do último dia do mês**: a soma com sinal,
+até ali, das operações que mexeram no saldo da conta, dos **mesmos tipos dos totais**
+(`DEBIT`, `CREDIT`, `OVERDRAFT`, `FEE_SETTLEMENT`, `FEE_REFUND`), em todos os saldos dela, o
+mesmo método de estoque do 4111, sem as transações canceladas, pendentes e as anotações. Não
+há corte pelo estorno. Na conta encerrada no mês, é o saldo do encerramento, porque o Midaz
+recusa operação em conta encerrada. Como o Midaz só encerra uma conta sem saldo, esse valor
+costuma ser 0,00.
+
+**O saldo da conta encerrada (lacuna desta versão, a corrigir antes da versão candidata).**
+A IN RFB 1571/2015, art. 5º, § 2º, e o Anexo III (`dtEncerramentoConta`) pedem, na conta
+encerrada, o saldo do **dia útil imediatamente anterior ao encerramento**, e é isso que a
+Lerian vai declarar. Esta versão escreve o saldo no instante do encerramento, quase sempre
+0,00 (o Midaz só encerra conta sem saldo; o dinheiro sacado no dia do encerramento já saiu).
+O Reporter ainda não calcula, para cada conta, o dia útil anterior à data dela; a correção
+vem com essa capacidade.
+
+**O saldo segue a linha `DEBIT`, como os totais.** Só `ON_HOLD` e `RELEASE` ficam fora; o
+bloqueio e o desbloqueio (`BLOCK`, `UNBLOCK` e a `OVERDRAFT` que o desbloqueio grava numa
+conta com dívida no cheque especial) ficam, porque o bloqueio pode ser entre duas contas e o
+desbloqueio pode quitar o cheque especial: só a soma inteira dá o saldo. Assim:
+
+- a retenção **confirmada** sai do saldo quando o Midaz grava o débito dela: na retenção,
+  com validação de rotas; na confirmação, sem ela (ver "A retenção", acima);
+- a retenção **pendente** no momento da geração não é descontada: o valor retido ainda é do
+  titular;
+- a retenção **cancelada** nunca conta.
+
+Com validação de rotas, uma retenção aberta no fim do mês e confirmada depois **não** conta
+como dinheiro do titular naquele mês: o débito dela já tem a data da retenção. Sem validação,
+ela conta até a confirmação. Somar as linhas `ON_HOLD` não serve aos dois modos: sem
+validação de rotas a retenção confirmada ficaria descontada duas vezes (a `ON_HOLD` da
+retenção e o `DEBIT` da confirmação).
+
+O valor pode divergir do que o Anexo pede quando há lançamento num dia não útil do fim do
+mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, ou entre o
+último dia útil antes do encerramento e ele). Essa é uma interpretação da Lerian: o saldo é o do
+fim do mês, o mesmo instante que o limite usa, e o calendário de dias úteis fica fora do
+cálculo.
+
+**O saldo do limite e o saldo informado** são do mesmo instante e da mesma soma, toda
+operação menos `ON_HOLD` e `RELEASE` (o bloqueio e o desbloqueio ficam), mas não são o
+mesmo número: o do limite deixa fora o estorno e o que ele estornou, e o informado os soma.
+Eles divergem quando o original é de um mês e o estorno de outro.
+
+**O crédito do desbloqueio no limite (lacuna desta versão).** Os créditos e os débitos do
+limite são os dos totais, por conta e mês. O desbloqueio numa conta com dívida no cheque
+especial grava, ao lado do `UNBLOCK`, uma `OVERDRAFT` de crédito que quita a dívida com o
+valor desbloqueado; os totais do mês a deixam fora, mas os créditos do limite ainda a
+somam, porque o limite lê as operações somadas por conta e mês, sem a transação. O efeito:
+essa quantia pode levar o titular acima do limite de créditos num mês em que, sem ela, ele
+ficaria abaixo. Será corrigido com uma capacidade do Reporter que permita tirar de uma
+leitura somada as operações de uma transação de bloqueio.
+
+## O que você preenche no mapeamento
+
+O Midaz não guarda tudo o que o evento pede. O mapeamento de referência deixa pendente o
+que é escolha da instituição; enquanto um campo obrigatório estiver pendente, o rascunho sai
+com a pendência e não pode ser aprovado nem baixado.
+
+| Campo | O que escolher |
+|---|---|
+| `tpAmb` | `1` produção, `2` produção restrita (testes). |
+| `cnpjDeclarante` | O CNPJ da instituição, 14 posições, sem máscara. O Reporter confere que é o da instituição da entrega. |
+| `inDeclaracaoPropriaCRS` | Se as pessoas declaradas têm declaração própria do CRS: `CRS901` tem, `CRS902` não tem. Sem padrão: escolher é declarar. |
+| `formaAberturaConta` | `1` presencial, `2` virtual. A sugestão para IP, SCD e SCFI é `2`. Um valor vale para todas as contas; dê o mesmo nos dois conjuntos de contas (`contaTitular` e `contaVinculado`). |
+
+**O subtipo da conta.** O mapeamento de referência declara **toda conta de cliente que
+entra como `105`**, conta de pagamento pré-paga, com o tipo do número `OECD602`, seja qual
+for o `regulatory_fields.account_type` do instrumento (`DEPOSIT`, `SAVINGS`, `PAYMENT`,
+`NON_RESIDENT` ou nenhum). Troque o código do tipo que, na sua
+instituição, for outro, na tabela de `contaTitular` e na de `contaVinculado`:
+
+- `107` (conta em moeda eletrônica) leva o tipo do número `OECD606`; o contrato recusa
+  `OECD606` em outro subtipo e `OECD602` no `107`;
+- `106` (conta de pagamento pós-paga), `109` (conta salário) e os demais subtipos de conta de
+  depósito estão no domínio;
+- `101` (conta corrente) e `102` (poupança) não são aceitos nesta versão: o número dessas
+  contas tem a máscara `agência|operação|conta` (MS1040), que o contrato não confere;
+- a conta de investimento é de outro tipo (`tpConta` 3), que esta versão não declara: o
+  `tpConta` é sempre `1`, conta de depósito. O mapeamento de referência tira da leitura as
+  contas de instrumento `INVESTMENT` ou `OTHER_FINANCIAL_INVESTMENTS`
+  (`instrumentosDeInvestimento`), e elas não chegam à tabela do subtipo. Se a sua
+  instituição marca investimento com outro tipo, acrescente-o ao filtro dessa leitura; não
+  o mapeie para um subtipo de conta de depósito.
+
+**O celular e o MAC address da abertura.** A partir de 01/01/2027, a conta aberta de forma
+virtual tem de trazer um dos dois (MS1222). O Midaz não guarda nenhum, e o mapeamento de
+referência não os preenche: aponte em `contaTitular` e `contaVinculado` o campo em que a sua
+instituição os guarda.
+
+**As contas de cliente sem titular — escolha sua.** O aviso lê as contas sem titular dos
+tipos de conta (o `key_value` do tipo de conta no Midaz) que a sua instituição usa para
+conta de cliente. Os tipos do exemplo são os da homologação (`deposit`, `conta_pre_paga`,
+`passivo`), não um padrão: troque-os pelos seus na leitura `contasSemTitular`, a única que
+os lista. O aviso usa o corte da conta do titular: avisa a conta encerrada dentro do mês e
+deixa de fora a encerrada ou apagada antes dele.
+
+**O número e o bairro do endereço.** O Midaz guarda o logradouro com o número numa linha e
+não tem bairro. Se a sua instituição os guarda à parte (em `metadata`, por exemplo), aponte
+`numero` e `bairro` no mapeamento.
+
+**O país do endereço** é `BR`, constante: esta versão declara só residentes no Brasil.
+
+## O que o cadastro no Midaz precisa ter
+
+Para o declarado (o cadastro de titular no CRM):
+
+- `document`: o CPF (11 dígitos) ou o CNPJ (14 posições), **só os dígitos** (e as letras do
+  CNPJ alfanumérico), do mesmo jeito no cadastro e nas partes relacionadas dos
+  instrumentos: o Midaz guarda o documento como recebe, e um com máscara não casa com o
+  mesmo sem ela;
+- `type`: `NATURAL_PERSON` (CPF) ou `LEGAL_PERSON` (CNPJ);
+- `name`: até 100 posições;
+- o endereço principal (`addresses.primary`): `line_1` (logradouro e número, até 100
+  posições), `line_2` (complemento, até 20, opcional), `zip_code` (oito dígitos), `city`
+  (até 32) e `state` (a sigla da UF, duas letras). Sem logradouro, CEP, cidade ou UF, a
+  entrega daquele declarado é recusada, nomeando o campo;
+- `natural_person.birth_date`, opcional, depois de 01/01/1900.
+
+Um cadastro **vivo** por documento: dois vivos o Midaz não aceita, e um apagado ao lado
+de um vivo com o mesmo documento recusa a geração do mês (ver "O que foi apagado no Midaz
+depois do mês continua nele", acima).
+
+Para a conta: o instrumento (alias) com `banking_details.account` (até 50 posições),
+`banking_details.opening_date` e, se você distingue subtipos, `regulatory_fields.account_type`;
+e as partes relacionadas (`related_parties`) com documento, papel e as datas do vínculo.
+
+A Receita proíbe aspas (`"`), apóstrofo (`'`), cerquilha (`#`) e hífen duplo (`--`) no
+conteúdo.
+
+## Avisos
+
+A geração do mês registra avisos. Nenhum recusa a geração: cada um diz o que conferir antes
+de aprovar e enviar.
+
+| Aviso | Quando |
+|---|---|
+| `sem-abertura` | Nenhuma abertura do semestre do mês foi aceita pela Receita (ou aprovada, quando nenhum resultado foi importado). A Receita recusa o movimento sem ela (MS1047). |
+| `apos-fechamento` | Um fechamento aceito cobre o mês. A Receita recusa o movimento de um semestre fechado (MS1047): retifique a abertura, envie o movimento e retifique o fechamento (ver o manual do fechamento). |
+| `conta-sem-titular` | Há contas de cliente sem titular; elas não entram em nenhuma entrega. O aviso lista os apelidos. |
+| `vinculado-sem-cadastro` | Há pessoas ligadas a contas sem cadastro de titular com o mesmo CPF ou CNPJ; elas não são declaradas. O aviso lista as contas. |
+| `estorno-de-mes-anterior` | Há estornos no mês de lançamentos de meses anteriores. O aviso lista os meses dos originais. |
+
+Os dois primeiros avisos citam a MS1047. O mês fora do período da abertura (MS1043) é
+conferido pela Receita: o aviso compara o mês com o semestre da abertura, sem as datas
+`dtInicio` e `dtFim` dela.
+
+O Reporter vê só as entregas dele e os resultados importados. Uma abertura ou um
+fechamento enviados por outra ferramenta não aparecem nos avisos.
+
+## Original, retificação e exclusão
+
+| `indRetificacao` | Quando |
+|---|---|
+| `1` | O original: a primeira entrega do declarado no mês. |
+| `2` | Retificação espontânea: o mês do declarado mudou. |
+| `3` | Retificação a pedido da Receita. |
+
+### Resultado da Receita
+
+A Receita responde por evento, pelo **id** que o arquivo levou (`ID` + 18 dígitos). O
+resultado é importado no Reporter pelo id, de três formas: pela API, pelo XML de retorno
+do lote da Receita ou por um CSV. Cada entrega Final passa a mostrar:
+
+- **Aceita pela Receita**, com o recibo; é ele que a retificação toma;
+- **Recusada pela Receita**, com as ocorrências (código e mensagem). Um original recusado
+  libera o mês daquele declarado: gere um novo original para ele.
+
+Importar o mesmo resultado de novo não muda nada. Um aceite não é trocado por outro
+resultado.
+
+### Retificação
+
+Numa retificação, **deixe o `nrRecibo` em branco**. Cada entrega da geração toma o recibo do
+último evento aceito **do seu declarado** naquele mês, o do resultado importado, e registra
+de onde o tirou. Um recibo digitado numa geração do mês é recusado (`400 RPT-0276`), porque
+cada declarado retifica o próprio evento.
+
+O declarado sem um recibo para tomar (nada aceito, o resultado do último ainda não
+importado, ou o último excluído) fica fora da geração, com `RPT-0275` e o motivo; os
+demais são gerados. Para retificar só alguns declarados, peça a geração do mês só para eles.
+
+Cada geração tira um **id de evento novo** para cada entrega: uma retificação é um evento
+novo, ligado ao anterior pelo recibo.
+
+### Exclusão
+
+Um evento de movimento enviado indevidamente se exclui pela Exclusão de Evento
+(`br.rfb.efinanceira-exclusao`), gerada **a partir da entrega aceita** daquele declarado: o
+Reporter preenche o recibo. Aceita a exclusão, a entrega é marcada "excluída na Receita" e
+o mês daquele declarado volta a aceitar um original. Se a entrega excluída era uma
+retificação, o original e as retificações anteriores daquele declarado no mês deixam de
+contar sem marca. Eles não impedem o original novo (a geração do mês não pula mais o
+declarado com `RPT-0197`), e o fechamento não os conta no indicador de movimento do
+semestre. A Receita só exclui o movimento com a e-Financeira do período em andamento
+(MS1082). O manual da exclusão explica o resto.
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
+
+**Não mande a retificação e a exclusão do mesmo evento no mesmo lote** (Manual de
+Orientação do Usuário v2.1.2, p.62). Montar os lotes é da etapa que transmite.
+
+## O arquivo sai sem assinatura
+
+O XSD oficial exige a assinatura digital (`ds:Signature`) dentro de `<eFinanceira>`. O
+Reporter gera cada evento **sem** ela. Assinar com o e-CNPJ ICP-Brasil do declarante
+(XMLDSig), montar os lotes de até 50 eventos, cifrá-los e transmiti-los à Receita são da
+etapa que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda.
+O recibo ou a recusa que a Receita devolve volta ao Reporter pela importação do resultado.
+
+Por isso o arquivo baixado do Reporter não valida contra o XSD oficial tal como está; a
+pasta `schema/` explica como validar antes e depois da assinatura.
+
+## De onde vem cada valor
+
+O mapeamento de referência lê o Midaz v4.6.0 (e também o v4.4.3: nenhuma coluna nova é
+usada): o CRM (`plugin_crm`, os cadastros de titular e os instrumentos), as contas e os
+ledgers (`midaz_onboarding`), as operações com as transações (`midaz_transaction`) e a
+metadata das operações, para a marca de tarifa (`midaz_transaction_metadata`, o Mongo
+da metadata do ledger). Os documentos dessa metadata não têm organização: no escopo da
+instituição, marque a tabela `operation` dessa fonte como compartilhada (`shared`). O
+mapeamento só a lê pelos ids das operações da própria organização.
+
+| No arquivo | De onde vem |
+|---|---|
+| `id` | Gerado pelo motor para cada entrega. |
+| `indRetificacao` | Parâmetro da geração. |
+| `nrRecibo` | Na retificação, o recibo do último evento aceito do declarado no mês. |
+| `tpAmb` | Você preenche. |
+| `aplicEmi`, `verAplic` | Constantes: `1` (aplicativo da empresa) e `Lerian Reporter`. |
+| `cnpjDeclarante` | Você preenche; conferido contra o cadastro da instituição. |
+| `tpNI` | `type` do cadastro: `NATURAL_PERSON` é `1` (CPF), `LEGAL_PERSON` é `2` (CNPJ). |
+| `NIDeclarado` | `document` do cadastro. |
+| `inDeclaracaoPropriaCRS` | Você preenche. |
+| `NomeDeclarado` | `name` do cadastro. |
+| `DataNasc` | `natural_person.birth_date`, quando houver. |
+| `EnderecoLivre` | Montado do endereço principal do cadastro: `logradouro, número, complemento, bairro/CEP/cidade/UF` (as partes opcionais ausentes saem com a vírgula delas). |
+| `Pais` (endereço) e `Reportavel/Pais` | `BR`. |
+| `anoMesCaixa` | O mês da geração, `AAAAMM`. |
+| `tpConta` | `1` (conta de depósito). |
+| `subTpConta`, `tpNumConta` | Pela tabela do mapeamento sobre `regulatory_fields.account_type`; o padrão é `105` e `OECD602`. |
+| `numConta` | `banking_details.account` do instrumento. |
+| `dtAberturaConta` | `banking_details.opening_date` do instrumento. |
+| `formaAberturaConta` | Você preenche. |
+| `celularAberturaConta`, `MACAddressAberturaConta` | Não saem, até você apontar o campo. |
+| `tpRelacaoDeclarado` | `1` na conta do titular; pelo papel da parte relacionada na da pessoa ligada. |
+| `NoTitulares` | O titular mais os cotitulares vigentes. |
+| `dtEncerramentoConta` | `account.closed_at`, no dia civil de Brasília, só na conta encerrada no mês. |
+| `totCreditos`, `totDebitos` | As operações do mês (ver "Os totais do mês"); `0,00` em dezembro e no encerramento abaixo do limite. |
+| `totCreditosMesmaTitularidade`, `totDebitosMesmaTitularidade` | A parte dos totais com contas do mesmo titular na instituição. |
+| `vlrUltDia` | O saldo no fim do mês, só em dezembro e no mês do encerramento. |
+| `PgtosAcum` | Um grupo, `999` com `0,00`: as contas desta versão não pagam rendimento. |
+
+O arquivo não leva `moeda`: as contas desta versão são em real, e a Receita só exige a moeda
+de conta em moeda estrangeira (MS1154).
+
+## O que o Reporter confere
+
+- O mês já encerrado; o `indRetificacao` (`1`, `2` ou `3`); o recibo recusado no original,
+  tomado do último aceite do declarado na retificação, e recusado se digitado numa geração
+  do mês; um original por declarado e mês entre as entregas do Reporter.
+- Tamanho, domínio e formato de cada campo, pelas tabelas de códigos da Receita: tipo do NI,
+  tipo e subtipo da conta (o subtipo do tipo 1, sem `101` e `102`), tipo do número da conta,
+  relação com a conta (sem o `4`, intermediado), tipo de endereço, UF, pagamento `999` com
+  `0,00` (MS1039).
+- A forma do CPF ou CNPJ (11 dígitos ou 14 posições) e do CNPJ da declarante, que tem de ser
+  o da instituição da entrega.
+- A data de nascimento depois de 01/01/1900.
+- O id do evento: `ID` + 18 dígitos (MS1066), que não se repete entre as gerações do Reporter.
+- Os valores com vírgula decimal, duas casas, sem separador de milhar; o saldo com o sinal de
+  menos quando negativo.
+- A mesma conta uma vez por declarado (MS1102).
+- O `OECD606` só na conta em moeda eletrônica, `107` (MS1238).
+- Ao menos uma conta por declarado (MS1103): o declarado sem conta não tem entrega.
+- O saldo só em dezembro e no mês do encerramento.
+- O grupo `infoConta` em toda conta (MS1058, MS1059) e o namespace da versão 1.5.0 (MS1018).
+- A versão do aplicativo sem aspas, apóstrofo e cerquilha.
+
+## O que o Reporter não confere
+
+- **Dígitos verificadores** do CNPJ da declarante e do CPF ou CNPJ do declarado, e que o
+  tamanho do NI bate com o `tpNI` (MS1002, MS1057): o Reporter confia na origem do dado; a
+  Receita recusa um dígito errado.
+- **Data de nascimento antes de hoje** (MS1178): o motor não compara um campo com o dia da
+  geração.
+- **Mesma titularidade até o total** (MS1072, MS1073): o motor não compara dois campos de uma
+  linha. O mapeamento de referência tira um do outro, das mesmas operações.
+- **Saldo obrigatório em dezembro e no encerramento** (MS1108): o contrato apaga o saldo nos
+  outros meses, mas não o exige nesses. O mapeamento de referência o calcula sempre; um
+  mapeamento seu que não o calcule passa daqui e é recusado pela Receita.
+- **Data de encerramento no mês informado e nunca em dois meses** (MS1107): o mapeamento de
+  referência só lê as contas encerradas dentro do mês; o contrato não compara a data com o
+  mês.
+- **Celular ou MAC address na conta aberta de forma virtual** a partir de 01/01/2027
+  (MS1222).
+- **Abertura do semestre e fechamento aceito** (MS1047) e **mês dentro do período da
+  abertura** (MS1043): o Reporter avisa, pelas entregas dele, e não recusa.
+- **Original ativo na Receita** (MS0023) e **recibo do último evento** (MS1004, MS1006): o
+  Reporter vê só as próprias entregas; um original ou uma retificação enviados por outra
+  ferramenta, só a Receita vê.
+- **Id único na base nacional** (MS1001): um id que outra ferramenta já tenha enviado pela
+  mesma instituição, só a Receita vê.
+- **Ambiente de destino** (MS1163): um `tpAmb` `2` enviado à produção é recusado pela Receita.
+- **Hífen duplo** (`--`) num campo de texto: a Receita recusa (MS1124).
+- **Códigos vigentes na data de recepção** (MS2009, MS2010, MS2014, MS2017, MS2018,
+  MS2022): o domínio do contrato é o que estava vigente em 25/11/2026; uma mudança das
+  tabelas da Receita chega com uma nova versão do documento.
+- **Mesma titularidade com outra instituição**: não entra nos totais (ver "Mesma
+  titularidade").
+- **A mesma conta como titular e como pessoa ligada** do mesmo declarado (MS1102): o
+  contrato confere a repetição dentro de cada conjunto de contas, não entre os dois. Só
+  acontece com o mesmo documento gravado com e sem máscara no CRM.
+- **O fuso da implantação** (`REPORT_TIMEZONE`): ver "O mês".
+- **O tipo do instrumento**: o contrato não vê o `regulatory_fields.account_type`. Quem tira
+  as contas de investimento é o mapeamento (ver "Quais contas entram"); um mapeamento seu
+  que não as tire as declara como conta de depósito.
+- **Retificação e exclusão do mesmo evento no mesmo lote** (Manual de Orientação do Usuário
+  v2.1.2, p.62): montar os lotes é da etapa que transmite.
+- **Assinatura e transmissão**: da etapa que envia o arquivo.
+
+A lista das 77 regras da Receita que valem para o evento, com quem responde por cada uma,
+está em `schema/README.md`.
+
+## Esta versão não atende
+
+- **Residentes no exterior**, os grupos do CRS e do FATCA (`tpDeclarado`, `NIF`,
+  `paisResid`, `PaisNacionalidade`, `Proprietarios`) e `Reportavel` diferente de `BR`. Uma
+  pessoa com residência fiscal no exterior precisa de outra ferramenta nesta versão.
+- **Câmbio** (`Cambio`).
+- **Medidas judiciais** (`MedJudic`): o Midaz não as registra, e toda conta sai com
+  `infoConta`.
+- **Fundos** (`Fundo`) e **intermediários** (`Intermediario`, relação `4`).
+- **Contas remuneradas**: os pagamentos acumulados saem sempre `999` com `0,00`.
+- **Conta corrente e poupança** (`101`, `102`) e **contas de investimento** (`tpConta` 3).
+- **Previdência Privada**: IP, SCD e SCFI não estão entre as instituições habilitadas.
+- **Titular apagado e cadastrado de novo** com o mesmo documento: o mês é recusado para a
+  instituição inteira (ver "O que foi apagado no Midaz depois do mês continua nele").
+
+## Fonte primária
+
+- IN RFB 1571/2015, na redação da IN RFB 2278/2025: art. 5º, §§ 12 e 14; art. 7º; art. 7º-A.
+- IN RFB 2219/2024, art. 10, § 2º, citado pelo Anexo III no campo `vlrUltDia`.
+- Anexo III do manual da e-Financeira — Leiautes do Módulo Movimentação Financeira v1.5.0
+  (ADE Cofis 10/2026, `http://sped.rfb.gov.br/arquivo/download/8233`):
+  `schema/anexo-iii-movimentacao-financeira-v1-5-0.pdf`, com a tabela de regras nas
+  páginas 71 a 91.
+- XSD oficial: `schema/evtMovOpFin-v1_5_0.xsd`.
+- Anexo VI — mensagens de retorno das validações (ADE Cofis 10/2026,
+  `http://sped.rfb.gov.br/arquivo/download/8235`):
+  `br/rfb/e-financeira/schema/anexo-vi-regras-de-validacao.pdf`.
+- Manual de Orientação do Usuário da e-Financeira v2.1.2 (ADE Cofis 10/2026): §1.6 (o
+  semestre), p.25 (restrições de exclusão) e p.62 (retificação e exclusão do mesmo evento
+  em lotes separados).
+- Tabelas de códigos da Receita: `br/rfb/e-financeira/tabelas/`.

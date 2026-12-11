@@ -12,9 +12,18 @@
 # todos os eventos de movimento ou de repasse enviados depois dele. O arquivo leva
 # só o CNPJ da declarante e o recibo de entrega da abertura. A Receita confere que
 # existe uma abertura ativa com aquele recibo, da mesma declarante
-# (REGRA_VALIDA_NR_RECIBO_EVENTO_ABERTURA, MS1117). O Reporter não vê os recibos que
-# a Receita devolve nem fica sabendo da exclusão: aceita a exclusão, a pessoa marca
-# o relatório da abertura excluída como "excluída na Receita".
+# (REGRA_VALIDA_NR_RECIBO_EVENTO_ABERTURA, MS1117).
+#
+# O QUE EXCLUI NO REPORTER (`filing.excludes`): a abertura. Gerada a partir de uma
+# abertura aceita, a exclusão leva o recibo dela; quando o aceite da exclusão é
+# importado, a abertura é marcada como "excluída na Receita" sozinha. Os eventos de
+# movimento que a Receita exclui junto NÃO são marcados: a pessoa os marca à mão,
+# como marca uma exclusão enviada fora do Reporter.
+#
+# PRECISA DO REPORTER COM RESULTADOS: `filing.eventId` (o resultado da Receita
+# importado pelo id do evento) e `filing.excludes` (a exclusão gerada a partir da
+# abertura aceita e a marca automática). Um Reporter anterior recusa o contrato
+# (chave desconhecida).
 #
 # Mesma forma do evtExclusao (br.rfb.efinanceira-exclusao), com outra raiz, outro
 # namespace e outro grupo do recibo. São dois documentos: um documento curado é um
@@ -38,8 +47,8 @@ metadata:
   family: e-financeira   # o agrupamento: os eventos da e-Financeira
   title: e-Financeira — Exclusão da e-Financeira
   summary: >-
-    Exclusão de uma abertura ainda sem fechamento, da e-Financeira ou de Repasse, e de todo evento de movimento ou de repasse enviado depois dela, pelo recibo de entrega da abertura. A Receita confere que a abertura existe e está ativa.
-  version: 1.0.0
+    Exclusão de uma abertura ainda sem fechamento, da e-Financeira ou de Repasse, e de todo evento de movimento ou de repasse enviado depois dela, pelo recibo de entrega da abertura. A Receita confere que a abertura existe e está ativa. Gerada a partir de uma abertura aceita, leva o recibo dela e, aceita, marca só a abertura como excluída.
+  version: 1.1.0
   status: draft
   output: xml
   appliesTo:
@@ -56,15 +65,17 @@ metadata:
 
 parameters:
   # O recibo de entrega da abertura a excluir, da e-Financeira ou de Repasse (A II
-  # p.61, campo 10). Quem transmite é a borda que envia o arquivo, então o Reporter
-  # nunca vê a resposta da Receita: a pessoa digita o recibo ao gerar. O formato é o do XSD (15 a 49
+  # p.61, campo 10). Gerada a partir de uma abertura aceita (filing.excludes), o
+  # Reporter o preenche com o recibo importado dela, e o pedido não o traz
+  # (RPT-0280). Gerada à parte, a pessoa o digita: uma abertura enviada por outra
+  # ferramenta, ou cujo resultado não foi importado. O formato é o do XSD (15 a 49
   # posições, que o próprio padrão garante); que seja de uma abertura ativa desta
   # declarante, só a Receita confere.
   - name: nrReciboEvento
     type: string
     required: true
     pattern: '[0-9]{1,18}-[0-9]{2}-[0-9]{3}-[0-9]{4}-[0-9]{1,18}'
-    description: Recibo de entrega da abertura da e-Financeira a excluir.
+    description: Recibo de entrega da abertura da e-Financeira a excluir; gerada a partir da abertura aceita, o recibo dela.
 
 # ---------------------------------------------------------------------------
 # A entrega.
@@ -73,12 +84,30 @@ parameters:
 # entrega: duas gerações para o mesmo recibo são a mesma entrega. Enquanto as duas
 # são rascunho, a mais nova é a que vale (a anterior aparece como substituída). Sem
 # `remittance`: uma exclusão não se retifica (o leiaute não tem indRetificacao nem
-# nrRecibo), então não há regra de original e substituição — e nada impede aprovar
-# duas exclusões do mesmo recibo: o Reporter não sabe qual foi transmitida (ver
-# knownGaps, exclusao-aprovada-duas-vezes).
+# nrRecibo), então não há regra de original e substituição. Um recibo tem uma
+# exclusão por vez: com uma exclusão dele aprovada e não recusada pela Receita,
+# aprovar outra é recusado (RPT-0282), e, gerada a partir da abertura, também gerar
+# outra.
+#
+# `eventId` — o id do evento é ID + o número gerado no declarante; o resultado da
+# Receita (recibo ou recusa) é importado por ele.
+#
+# `excludes` — o recibo está em nrReciboEvento, e a única entrega que esta exclusão
+# exclui no Reporter é a abertura da e-Financeira. A Receita exclui junto todo
+# evento de movimento ou de repasse enviado depois dela (A II p.60-61); o Reporter
+# marca só a abertura, e os eventos depois dela a pessoa marca à mão (ver
+# knownGaps, eventos-depois-da-abertura). A abertura de Repasse não é documento
+# deste catálogo.
 # ---------------------------------------------------------------------------
 filing:
   period: [nrReciboEvento]
+  eventId:
+    field: declarante.eventId
+    prefix: "ID"
+  excludes:
+    parameter: nrReciboEvento
+    documents:
+      - br.rfb.efinanceira-abertura
 
 datasets:
   - name: declarante
@@ -144,19 +173,19 @@ datasets:
 knownGaps:
   - id: assinatura-e-transmissao
     description: >-
-      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. Pela mesma razão o Reporter não vê o recibo que a Receita devolve — a pessoa digita o recibo da abertura a excluir ao gerar.
+      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo à Receita são da borda que envia o arquivo: cada regulador pede o seu certificado, e o Reporter não o guarda. O recibo que a Receita devolve, o Reporter conhece quando o resultado é importado (pelo id do evento): a exclusão gerada a partir da abertura aceita o leva, e numa gerada à parte a pessoa o digita.
   - id: abertura-ativa-sem-fechamento
     description: >-
-      O recibo tem de ser de um evento de abertura ativo, da e-Financeira ou de Repasse, ainda sem o fechamento, da mesma declarante (REGRA_VALIDA_NR_RECIBO_EVENTO_ABERTURA, A II p.61 e p.63, MS1117). O contrato confere só o formato do recibo digitado; que ele seja de uma abertura em andamento, só a Receita sabe.
+      O recibo tem de ser de um evento de abertura ativo, da e-Financeira ou de Repasse, ainda sem o fechamento, da mesma declarante (REGRA_VALIDA_NR_RECIBO_EVENTO_ABERTURA, A II p.61 e p.63, MS1117). Gerada a partir da abertura, a exclusão leva o recibo importado do aceite dela; um recibo digitado tem só o formato conferido. Que a abertura ainda esteja em andamento, sem o fechamento enviado, só a Receita sabe: o Reporter não confere se o fechamento do semestre foi enviado.
   - id: eventos-depois-da-abertura
     description: >-
-      A Receita exclui, junto com a abertura, todo evento de movimento (operações financeiras, previdência privada) ou de repasse enviado depois dela (A II p.60-61). O Reporter não sabe quais foram: os relatórios desses eventos continuam como estavam até a pessoa marcar cada um como "excluída na Receita".
-  - id: relatorio-excluido-nao-marcado
+      A Receita exclui, junto com a abertura, todo evento de movimento (operações financeiras, previdência privada) ou de repasse enviado depois dela (A II p.60-61). Aceita a exclusão, o Reporter marca só a abertura: não segue a cascata da Receita, porque não sabe quais eventos ela alcançou (os enviados por outra ferramenta, a ordem de chegada na Receita). Os relatórios desses eventos continuam como estavam até a pessoa marcar cada um como "excluída na Receita".
+  - id: so-a-abertura-nomeada-e-marcada
     description: >-
-      O Reporter não fica sabendo da exclusão: ele não liga o recibo digitado a um relatório seu (o recibo é da Receita, e a abertura pode ter sido enviada por outra ferramenta). Depois que a Receita aceita a exclusão, é a pessoa quem marca como "excluída na Receita" o relatório Final da abertura excluída e cada retificação aprovada dela, escolhendo os relatórios. Só os relatórios marcados saem da regra de um original, e uma abertura nova do mesmo período volta a ser aceita; o que não for marcado continua como estava. Uma retificação aprovada que fique sem marca faz a abertura nova ser recusada (RPT-0203): o Reporter não aceita um original depois de uma retificação aprovada que nomeou o recibo que ela substituiu. A marcação exige a versão do Reporter que a traz.
+      Quando o aceite da exclusão é importado, o Reporter marca como "excluída na Receita" a abertura que ela nomeia: a de que foi gerada ou, com o recibo digitado, a única abertura Final aceita com aquele recibo, da mesma instituição; nenhuma ou mais de uma, não marca nada e diz por quê. Só essa abertura leva a marca, mas a marca encerra a cadeia do semestre: excluída uma retificação, a original e as retificações anteriores ficam "retificadas" na Receita (nada ativo, MOU v2.1.3 p.21/32/62, Anexo III p.71-72) e deixam de contar no Reporter sem marca, e a abertura original nova do semestre é aceita. Uma exclusão enviada por outra ferramenta, ou de uma abertura cujo resultado não foi importado, o Reporter não liga a uma entrega sua: a pessoa marca só o relatório Final da abertura que ela excluiu (a última aceita do semestre). Comportamento que segue o Manual de Orientação do Usuário da e-Financeira, ainda não homologado frente à Receita; será confirmado com o primeiro cliente.
   - id: exclusao-aprovada-duas-vezes
     description: >-
-      Duas gerações para o mesmo recibo são a mesma entrega, e a mais nova é a que vale enquanto as duas são rascunho. O Reporter não impede aprovar as duas: sem remessa não há regra de original, e ele não sabe qual exclusão foi transmitida. Uma segunda exclusão da mesma abertura, se transmitida depois da primeira aceita, é recusada pela Receita (a abertura já não está ativa, MS1117).
+      Duas gerações para o mesmo recibo são a mesma entrega, e a mais nova é a que vale enquanto as duas são rascunho. Com uma exclusão do recibo aprovada e não recusada pela Receita, o Reporter recusa aprovar outra (RPT-0282); recusada a primeira, a segunda pode ser aprovada. Uma exclusão da mesma abertura enviada por outra ferramenta o Reporter não vê; transmitida depois da primeira aceita, a Receita a recusa (a abertura já não está ativa, MS1117).
   - id: digitos-verificadores
     description: >-
       Os dígitos verificadores do CNPJ da declarante são conferidos pela Receita (REGRA_VALIDA_CNPJ, A II p.62-63, MS1002). O Reporter não os confere, por princípio: ele confia na origem do dado, a fonte (o Midaz) ou quem digita o valor no mapeamento ou corrige o rascunho, e o contrato confere só o formato que o arquivo exige (quatorze posições, letras e dígitos). Um dígito errado passa daqui como foi informado e é recusado pela Receita.

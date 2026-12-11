@@ -93,6 +93,19 @@ class ReadTable(unittest.TestCase):
         with self.assertRaisesRegex(tr.TableError, "cabeçalho"):
             tr.read_table(table("AD|Andorra|01012009|", header="COD|NOM"), "p", TODAY)
 
+    def test_a_table_published_without_the_header_is_read_when_named(self):
+        raw = "1|Titular|01012014|\r\n5|Beneficiário Final|01012014|\r\n".encode("latin-1")
+        got = tr.read_table(raw, "r", TODAY, header=False)
+        self.assertEqual(got, {"1": "Titular", "5": "Beneficiário Final"})
+
+    def test_a_headerless_table_with_a_header_line_is_refused(self):
+        with self.assertRaisesRegex(tr.TableError, "campo"):
+            tr.read_table(table("1|Titular|01012014|"), "r", TODAY, header=False)
+
+    def test_only_the_tables_the_receita_publishes_headerless_are_read_so(self):
+        self.assertEqual(tr.HEADERLESS, {"tipos-relacao-declarado.txt"})
+        self.assertTrue(tr.HEADERLESS <= set(tr.SOURCES))
+
     def test_a_date_that_is_not_ddmmyyyy_is_refused(self):
         with self.assertRaisesRegex(tr.TableError, "DDMMAAAA"):
             tr.read_table(table("AD|Andorra|2009-01-01|"), "p", TODAY)
@@ -121,6 +134,27 @@ class PublishedTables(unittest.TestCase):
         self.assertIn("OECD207", got["tiposNome"])
         self.assertIn("OECD304", got["tiposEndereco"])
         self.assertIn("FATCA602", got["categoriasDeclarante"])
+
+    def test_every_source_is_a_table_in_the_folder(self):
+        for name in tr.SOURCES:
+            with self.subTest(table=name):
+                self.assertTrue((tr.TABLES_DIR / name).is_file(), f"{name} está em SOURCES e não na pasta")
+
+    def test_the_movement_code_lists_are_the_ones_the_layout_reads(self):
+        # As listas do evtMovOpFin (Anexo III v1.5.0) que a Receita publica como
+        # tabela. O contrato do documento declara subconjuntos delas (v1: residentes
+        # no Brasil, contas de tipo 1); o que importa aqui é a tabela vigente.
+        got = tr.domains(TODAY)
+        self.assertEqual(got["tiposNI"], ["1", "2", "3", "4", "5", "6", "7", "99"])
+        self.assertEqual(got["tiposRelacaoDeclarado"], ["1", "2", "3", "4", "5", "6", "7"])
+        self.assertEqual(got["tiposConta"], ["1", "2", "3", "4"], "5 e 6 saíram de vigência em 2026")
+        self.assertEqual(got["tiposNumeroConta"], ["OECD601", "OECD602", "OECD603", "OECD604", "OECD605", "OECD606"])
+        self.assertEqual(got["tiposPagamento"], ["999", "CRS501", "CRS502", "CRS503", "CRS504",
+                                                 "FATCA501", "FATCA502", "FATCA503", "FATCA504"])
+        deposit = [code for code in got["subtiposConta"] if code.startswith("1")]
+        self.assertEqual(deposit, ["101", "102", "103", "104", "105", "106", "107", "108", "109", "110", "198", "199"])
+        self.assertNotIn("599", got["subtiposConta"], "consórcio de bens saiu de vigência em 2026")
+        self.assertNotIn("601", got["subtiposConta"], "conta em moeda estrangeira saiu de vigência em 2026")
 
     def test_every_municipality_table_is_the_generated_one(self):
         expected = tr.render_municipalities(TODAY)

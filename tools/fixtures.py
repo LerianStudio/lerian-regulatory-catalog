@@ -8,14 +8,24 @@ Constrói, num diretório temporário, um catálogo MÍNIMO E VÁLIDO que exerci
 as construções do formato. Cada prova de mutação parte daqui, quebra uma coisa e
 espera a reprovação correspondente.
 
-Quatro documentos, porque as construções são mutuamente exclusivas num só:
+Oito documentos, porque as construções são mutuamente exclusivas num só:
 
   doc-plano      conjunto ABERTO de linhas (o balancete): grain, consulta agregada,
                  natureza pela tabela de prefixo. É a forma do 4010/4016.
   doc-fechado    conjunto FECHADO (o 4111): rowSet vindo do catálogo, byRowClass com
                  pendência declarada, generatable: false.
-  doc-hierarquia hierarquia e reconciliação (o DIMP): childOf, parentMatch,
-                 refersTo, equalsSumOf, having, consulta composta, derive.
+  doc-hierarquia hierarquia (o DIMP): childOf, parentMatch, consulta composta,
+                 junte de consulta, derive.
+  doc-janelas    conjunto fechado cujas classes leem consultas diferentes.
+  doc-split      uma entrega por linha do conjunto dividido (filing.splitBy), com o
+                 identificador do evento gerado nela (filing.eventId), as regras que
+                 escrevem valores (setUnless) e mantêm linhas (keepWhen), e os avisos
+                 (warnWhen) nas três formas.
+  doc-semestral  parâmetros derivados das entregas de outros documentos (fromFilings):
+                 por haver entrega no semestre, e pelo campo de um singleton.
+  doc-exclusao   a entrega que exclui outra (filing.excludes), pelo recibo dela.
+  doc-compara    comparação com a entrega aceita (compare): marca de ação por linha
+                 (change), exclusão pela ausência ou por condição, newestBy.
 
 São fixtures, não documentos reais: os nomes e códigos são inventados de propósito,
 para ninguém confundir com contrato curado nem copiar daqui para o catálogo.
@@ -80,7 +90,10 @@ PLANO_CONTRACT = {
                      "description": "Abertura."},
                     {"name": "primeiraConta", "type": "date", "required": False, "description": "Primeira conta."}]},
         {"name": "saldos", "description": "Saldo por rubrica.", "grain": ["codigo"], "nonEmpty": True,
-         "hierarchy": {"levels": [1, 1, 1, 2, 2, 2], "checkDigit": 1},
+         # O dígito verificador das contas-mãe é calculado pelos pesos: sem eles o motor
+         # não soletra as linhas de cima (readOpenHierarchy).
+         "hierarchy": {"levels": [1, 1, 1, 2, 2, 2], "checkDigit": 1,
+                       "checkDigitWeights": [9, 3, 7, 9, 3, 7, 9, 3, 7], "checkDigitModulus": 10},
          "consolidation": {"key": ["codigo"], "whenKeyRepeats": "combine",
                            "columns": {"valor": "sum", "naturezaRegistrada": "equal"}},
          "fields": [
@@ -311,30 +324,23 @@ HIER_CONTRACT = {
          "fields": [
              {"name": "codigo", "type": "string", "required": True, "description": "Código do titular."},
              {"name": "tipo", "type": "string", "required": True, "domain": ["PF", "PJ"], "description": "Tipo."},
-             {"name": "cnpj", "type": "string", "length": 14,
-              "requiredWhen": {"field": "tipo", "equals": "PJ"},
-              "forbiddenWhen": {"field": "tipo", "equals": "PF"}},
+             {"name": "cnpj", "type": "string", "length": 14, "description": "CNPJ do titular PJ."},
          ]},
         {"name": "resumos", "description": "Resumo por titular.", "grain": ["codTitular"],
          "consolidation": {"key": ["codTitular"], "columns": {"total": "sum", "inscricao": "first"}},
          "fields": [
-             {"name": "codTitular", "type": "string", "required": True,
-              "refersTo": {"dataset": "titulares", "field": "codigo"}},
+             {"name": "codTitular", "type": "string", "required": True, "description": "Titular."},
              {"name": "total", "type": "decimal", "required": True,
               "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
-              "equalsSumOf": {"dataset": "detalhes", "field": "valor"}},
-             # `via`: a condição lê um campo do conjunto REFERENCIADO por codTitular,
-             # e não do próprio. Está aqui porque nenhuma fixture o usava — e a
-             # varredura só alcança construção que alguma fixture declare, então o
-             # ramo do `via` no validador nunca era executado por ela.
-             {"name": "inscricao", "type": "string",
-              "requiredWhen": {"via": "codTitular", "field": "tipo", "equals": "PJ"},
-              "description": "Inscrição, exigida quando o titular referido é PJ."},
+              "description": "Total do titular."},
+             {"name": "inscricao", "type": "string", "description": "Inscrição do titular."},
          ]},
         {"name": "detalhes", "description": "Detalhe do resumo.",
          "childOf": {"dataset": "resumos"}, "grain": ["id"],
          "fields": [
              {"name": "id", "type": "string", "required": True, "description": "Id do detalhe."},
+             # O titular da linha: o campo que carrega a coluna do pareamento com o resumo.
+             {"name": "codTitular", "type": "string", "required": True, "description": "Titular do detalhe."},
              {"name": "valor", "type": "decimal", "required": True,
               "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ".", "groupSeparator": ""},
               "description": "Valor."},
@@ -355,7 +361,7 @@ HIER_TEMPLATE = """{# Fixture HIER — hierarquia de conjuntos. #}
 {%- for r in resumos %}
 |R|{{ r.codTitular }}|{{ r.total }}|{{ r.inscricao }}|
 {%- for d in r.detalhes %}
-|D|{{ d.id }}|{{ d.valor }}|
+|D|{{ d.id }}|{{ d.codTitular }}|{{ d.valor }}|
 {%- endfor %}
 {%- endfor %}
 """
@@ -366,22 +372,22 @@ HIER_BINDING = {
     "contract": "zz.fixture.hierarquia",
     "contractVersion": "1.0.0",
     "queries": [
+        # Um junte de consulta lê o que as duas entregam: cada lado seleciona
+        # (refuseUnjoinableQueries), e nenhum nome sai dos dois.
         {"name": "base_titulares", "dataSource": "crm", "table": "holders",
+         "select": ["_id", "tipo_pessoa", "documento", "conta", "titular", "tipo", "inscricao"],
          "filters": [{"field": "_id", "operator": "in", "values": [{"parameter": "titularesPedidos"}]}],
          "join": [{"table": "aliases", "match": {"holder_id": "_id"}, "columns": {"apelido": "alias"}}]},
         {"name": "movimento", "dataSource": "fonte_x", "table": "lancamento",
+         "select": ["conta", "ident", "montante", "criado_em"],
          "sourceVersion": {"column": "versao"},
          "join": [{"query": "base_titulares", "match": {"conta": "conta"}}],
-         "derive": [{"as": "dia", "from": "criado_em", "apply": "date"}]},
+         "derive": [{"as": "mes", "from": "criado_em", "apply": "month"}]},
         {"name": "por_titular", "from": "movimento",
          "aggregate": {"groupBy": ["titular", "tipo", "inscricao"],
-                       "measures": [{"as": "total", "fn": "sum", "of": "montante"}]},
-         "having": [{"anyOf": [
-             {"field": "tipo", "operator": "eq", "values": ["PJ"]},
-             {"field": "total", "operator": "gte", "values": ["100.00"]},
-         ]}]},
+                       "measures": [{"as": "total", "fn": "sum", "of": "montante"}]}},
         {"name": "detalhado", "from": "movimento",
-         "aggregate": {"groupBy": ["titular", "ident", "dia"],
+         "aggregate": {"groupBy": ["titular", "ident", "mes"],
                        "measures": [{"as": "valor", "fn": "sum", "of": "montante"}]}},
     ],
     "datasets": {
@@ -396,6 +402,7 @@ HIER_BINDING = {
         "detalhes": {"from": {"query": "detalhado"},
                      "parentMatch": {"codTitular": "titular"},
                      "fields": {"id": {"from": "query", "column": "ident"},
+                                "codTitular": {"from": "query", "column": "titular"},
                                 "valor": {"from": "query", "column": "valor"}}},
     },
     "manualOverrides": [],
@@ -412,8 +419,9 @@ HIER_BINDING = {
 JANELAS_CONTRACT = {
     "apiVersion": APIV,
     "kind": "DocumentContract",
+    # O corte por dia útil lê o calendário que o contrato publica.
     "metadata": _meta("zz.fixture.janelas", "JANELAS", periodicity="daily",
-                      sourceOfTruth={"accountSet": "contas.yaml"}),
+                      sourceOfTruth={"accountSet": "contas.yaml", "calendar": "dias-nao-uteis.yaml"}),
     "parameters": [
         {"name": "dataBase", "type": "date", "required": True, "description": "Dia."},
     ],
@@ -443,6 +451,14 @@ JANELAS_CONTAS = {
         {"codigo": "1100000002", "masked": "1.1.0.00.00.00-2", "measure": "stock", "description": "Estoque A"},
         {"codigo": "3097010000", "masked": "3.0.9.70.10.00-0", "measure": "flow", "description": "Fluxo A"},
     ]
+}
+
+JANELAS_CALENDARIO = {
+    "apiVersion": APIV,
+    "kind": "BusinessCalendar",
+    "weekends": True,
+    "covers": {"from": "2025-01-01", "until": "2027-12-31"},
+    "nonBusinessDays": [{"date": "2026-11-02", "description": "Feriado de fixture."}],
 }
 
 JANELAS_TEMPLATE = """{# Fixture JANELAS — duas janelas sobre o mesmo conjunto. #}
@@ -493,6 +509,264 @@ JANELAS_BINDING = {
 
 
 # ---------------------------------------------------------------------------
+# doc-split — uma entrega por linha do conjunto que `filing.splitBy` nomeia
+#
+# A forma de um documento por declarado: cada pessoa é uma entrega à parte, com o
+# identificador do evento gerado na linha dela (`filing.eventId`), as contas
+# penduradas nela e, ao lado, um conjunto de topo que nenhuma entrega leva (a
+# evidência que uma regra de manter linhas lê) e a tabela de limites por tipo.
+# ---------------------------------------------------------------------------
+
+SPLIT_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.split", "SPLIT"),
+    "parameters": [
+        {"name": "mes", "type": "month", "required": True, "closed": True, "description": "Mês informado."},
+        {"name": "tipoRemessa", "type": "string", "required": True, "domain": ["1", "2"],
+         "description": "Remessa."},
+    ],
+    "filing": {"period": ["mes"],
+               "remittance": {"parameter": "tipoRemessa", "original": "1", "replacement": "2"},
+               "splitBy": "pessoa",
+               "eventId": {"field": "pessoa.eventId", "prefix": "ID"}},
+    "datasets": [
+        {"name": "pessoa", "description": "Uma pessoa; cada linha é uma entrega.", "grain": ["tipo", "documento"],
+         "consolidation": {"key": ["tipo", "documento"], "whenKeyRepeats": "refuse",
+                           "columns": {"nome": "equal", "eventId": "first"}},
+         "fields": [
+             {"name": "tipo", "type": "string", "required": True, "domain": ["1", "2"], "description": "Tipo."},
+             {"name": "documento", "type": "string", "required": True, "description": "Documento."},
+             {"name": "nome", "type": "string", "required": True, "description": "Nome."},
+             # Gerado na linha do conjunto dividido: um valor por entrega.
+             {"name": "eventId", "type": "string", "length": 18, "required": True,
+              "generate": "timeOrderedId", "description": "Identificador do evento."},
+         ]},
+        {"name": "conta", "description": "As contas da pessoa.", "grain": ["numero"],
+         "childOf": {"dataset": "pessoa"},
+         "fields": [
+             {"name": "numero", "type": "string", "required": True, "description": "Número da conta."},
+             # O valor da e-Financeira: vírgula decimal, sem milhar, duas casas exatas e
+             # o sinal admitido (o saldo do último dia pode ser negativo).
+             {"name": "saldo", "type": "decimal", "required": True,
+              "format": {"scale": 2, "scaleIsExact": True, "decimalSeparator": ",", "groupSeparator": "",
+                         "pattern": "-?[0-9]{1,19},[0-9]{2}"},
+              "description": "Saldo."},
+             # Lidos só pela regra de manter linhas: quem é o titular, o tipo dele, quem
+             # representa a conta e quando ela foi encerrada.
+             {"name": "titular", "type": "string", "required": True, "description": "Documento do titular."},
+             {"name": "tipoTitular", "type": "string", "required": True, "domain": ["1", "2"],
+              "description": "Tipo do titular."},
+             {"name": "representante", "type": "string", "required": False,
+              "description": "Documento do representante."},
+             {"name": "encerramento", "type": "date", "required": False, "description": "Encerramento da conta."},
+         ]},
+        # Evidência: lida por regra, nenhuma entrega a leva.
+        {"name": "limite", "description": "Créditos por pessoa e mês.", "grain": ["documento", "mes"],
+         "consolidation": {"key": ["documento", "mes"], "columns": {"creditos": "sum"}},
+         "fields": [
+             {"name": "documento", "type": "string", "required": True, "description": "Documento."},
+             {"name": "mes", "type": "string", "required": True, "description": "Mês."},
+             {"name": "creditos", "type": "decimal", "required": True, "description": "Créditos do mês."},
+         ]},
+        # Lido só por um aviso (hasRows): as contas que ficaram fora por não ter titular.
+        {"name": "contaSemTitular", "description": "Contas sem titular.", "grain": ["numero"],
+         "consolidation": {"key": ["numero"], "columns": {"apelido": "first"}},
+         "fields": [
+             {"name": "numero", "type": "string", "required": True, "description": "Número da conta."},
+             {"name": "apelido", "type": "string", "required": False, "description": "Apelido da conta."},
+         ]},
+    ],
+    "tables": [{"name": "limites", "from": "limites.yaml", "match": "longestPrefix"}],
+    # As contas que vão à entrega: em dezembro todas; fora dele, a encerrada e a de
+    # quem passou do limite (num mês, pelo representante, ou no semestre). Depois, a
+    # pessoa que ficou sem conta sai também. Na ordem: a segunda lê a primeira.
+    "rules": [
+        # O saldo vai zerado na conta de quem não passou do limite no mês, exceto em
+        # dezembro e na encerrada; a regra seguinte decide quais contas vão.
+        {"id": "saldo-sem-limite", "appliesTo": "conta",
+         "transform": {"setUnless": {"set": {"saldo": "0"}, "anyOf": [
+             {"parameter": {"name": "mes", "part": "month", "in": ["12"]}},
+             {"field": {"name": "encerramento", "present": True}},
+             {"exceeds": {"set": "limite", "match": {"documento": "titular"}, "groupBy": ["mes"],
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+         ]}}},
+        {"id": "conta-reportavel", "appliesTo": "conta",
+         "transform": {"keepWhen": {"anyOf": [
+             {"parameter": {"name": "mes", "part": "month", "in": ["12"]}},
+             {"field": {"name": "encerramento", "present": True}},
+             {"exceeds": {"set": "limite", "match": {"documento": "titular"}, "groupBy": ["mes"],
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+             {"exceeds": {"set": "limite", "match": {"documento": "representante"}, "groupBy": ["mes"],
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+             {"exceeds": {"set": "limite", "match": {"documento": "titular"},
+                          "sum": "creditos", "over": {"table": "limites", "key": "tipoTitular"}}},
+         ]}}},
+        {"id": "pessoa-com-conta", "appliesTo": "pessoa",
+         "transform": {"keepWhen": {"anyOf": [{"hasRows": "conta"}]}}},
+    ],
+    # Avisos que não bloqueiam a geração, um por forma: sem a entrega semestral que
+    # cobre o mês, com ela já aceita, e contas que ficaram fora por não ter titular.
+    "warnWhen": [
+        {"id": "sem-semestral", "message": "Não há entrega semestral aprovada que cubra este mês.",
+         "noFiling": {"document": "zz.fixture.semestral", "covering": "mes", "result": "approved"}},
+        {"id": "apos-semestral", "message": "A entrega semestral deste mês já foi aceita.",
+         "filing": {"document": "zz.fixture.semestral", "covering": "mes", "result": "accepted",
+                    "fallback": "approved"}},
+        {"id": "conta-sem-titular", "message": "Contas sem titular ficaram fora da geração.",
+         "hasRows": {"set": "contaSemTitular", "show": "apelido"}},
+    ],
+}
+
+# O limite mensal por tipo de pessoa.
+SPLIT_LIMITES = {"byPrefix": {"1": "2000.00", "2": "6000.00"}}
+
+SPLIT_TEMPLATE = """{# Fixture SPLIT — uma entrega por pessoa. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<documento codigoDocumento="SPLIT" mes="{{ system.mes }}" tipoRemessa="{{ system.tipoRemessa }}">
+{%- for p in pessoa %}
+  <pessoa id="ID{{ p.eventId }}" tipo="{{ p.tipo }}" documento="{{ p.documento }}" nome="{{ p.nome }}">
+{%- for c in p.conta %}
+    <conta numero="{{ c.numero }}" saldo="{{ c.saldo }}" />
+{%- endfor %}
+  </pessoa>
+{%- endfor %}
+</documento>
+"""
+
+SPLIT_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.split",
+    "contractVersion": "1.0.0",
+    "queries": [
+        # A fonte do conjunto dividido, lida uma partição de documentos por vez.
+        {"name": "pessoas", "dataSource": "fonte_x", "table": "pessoa", "select": ["tipo", "documento", "nome"],
+         "filters": [{"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
+        # Estreitada às contas das pessoas da partição.
+        {"name": "contas", "dataSource": "fonte_x", "table": "conta",
+         "select": ["documento", "numero", "saldo", "tipo_titular", "representante", "encerrada_em"],
+         "narrowBy": {"column": "documento", "query": "pessoas", "as": "documento"},
+         "filters": [{"field": "aberta_em", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]},
+        # Os movimentos do semestre até o mês, por documento e mês (o mês derivado do
+        # instante), estreitados às contas da partição: a evidência da regra de manter.
+        {"name": "movimentos", "dataSource": "fonte_x", "table": "movimento",
+         "narrowBy": {"column": "documento", "query": "contas", "as": "documento"},
+         "derive": [{"as": "mes", "from": "data_mov", "apply": "month"}],
+         "filters": [{"field": "data_mov", "operator": "gte",
+                      "values": [{"parameter": "mes", "at": "start", "of": "semester"}]},
+                     {"field": "data_mov", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}],
+         "aggregate": {"groupBy": ["documento", "mes"],
+                       "measures": [{"as": "creditos", "fn": "sum", "of": "valor"},
+                                    {"as": "tipo", "fn": "only", "of": "tipo_pessoa"}]}},
+        # As contas sem titular do mês, lidas inteiras para o aviso.
+        {"name": "contas_sem_titular", "dataSource": "fonte_x", "table": "conta",
+         "select": ["numero", "apelido"],
+         "filters": [{"field": "documento", "operator": "isNull"},
+                     # A abertura é um dia guardado à meia-noite UTC: comparada por esse dia.
+                     {"field": "aberta_em", "operator": "lt", "civilDate": True,
+                      "values": [{"parameter": "mes", "at": "end"}]}]},
+        # O saldo de antes do semestre, que abre o total corrido.
+        {"name": "saldo_anterior", "dataSource": "fonte_x", "table": "movimento",
+         "filters": [{"field": "data_mov", "operator": "lt",
+                      "values": [{"parameter": "mes", "at": "start", "of": "semester"}]}],
+         "aggregate": {"groupBy": ["documento"], "measures": [{"as": "saldo", "fn": "sum", "of": "valor"}]}},
+        # O acumulado mês a mês no semestre, numa composição.
+        {"name": "creditos_mes", "from": "movimentos",
+         "aggregate": {"groupBy": ["documento", "mes"],
+                       "measures": [{"as": "creditos", "fn": "sum", "of": "creditos"},
+                                    {"as": "tipo", "fn": "only", "of": "tipo"}],
+                       "running": [{"as": "acumulado", "of": "creditos", "along": "mes",
+                                    "span": {"parameter": "mes", "of": "semester"},
+                                    "opening": {"query": "saldo_anterior", "match": {"documento": "documento"},
+                                                "column": "saldo"}}]}},
+    ],
+    "datasets": {
+        "pessoa": {"from": {"query": "pessoas"},
+                   "partition": {"column": "documento"},
+                   "fields": {"tipo": {"from": "query", "column": "tipo"},
+                              "documento": {"from": "query", "column": "documento"},
+                              "nome": {"from": "query", "column": "nome"}}},
+        "conta": {"from": {"query": "contas"},
+                  # A pessoa é identificada pelo grão inteiro: tipo e documento.
+                  "parentMatch": {"tipo": "tipo_titular", "documento": "documento"},
+                  "fields": {"numero": {"from": "query", "column": "numero"},
+                             "saldo": {"from": "query", "column": "saldo"},
+                             "titular": {"from": "query", "column": "documento"},
+                             "tipoTitular": {"from": "query", "column": "tipo_titular"},
+                             "representante": {"from": "query", "column": "representante"},
+                             "encerramento": {"from": "query", "column": "encerrada_em"}}},
+        "limite": {"from": {"query": "creditos_mes"},
+                   "fields": {"documento": {"from": "query", "column": "documento"},
+                              "mes": {"from": "query", "column": "mes"},
+                              "creditos": {"from": "query", "column": "acumulado"}}},
+        "contaSemTitular": {"from": {"query": "contas_sem_titular"},
+                            "fields": {"numero": {"from": "query", "column": "numero"},
+                                       "apelido": {"from": "query", "column": "apelido"}}},
+    },
+    "manualOverrides": [],
+}
+
+
+# ---------------------------------------------------------------------------
+# doc-semestral — parâmetros derivados das entregas de outros documentos
+#
+# A forma de um fechamento semestral que diz se houve movimento no semestre: um
+# indicador derivado de haver entrega aceita do documento mensal dentro do
+# semestre (exists/none), e outro lido de um campo do singleton da entrega mais
+# nova de um terceiro documento, traduzido por map (field/map).
+# ---------------------------------------------------------------------------
+
+SEMESTRAL_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.semestral", "SEMESTRAL", periodicity="semiannual"),
+    "parameters": [
+        {"name": "semestre", "type": "month", "required": True, "allowedMonths": ["06", "12"], "span": 6,
+         "description": "Semestre, pelo último mês dele."},
+        # 1 quando o documento mensal tem entrega aceita no semestre, 0 quando não tem;
+        # sem resultado importado, contam as aprovadas.
+        {"name": "movimento", "type": "string", "required": True, "domain": ["0", "1"],
+         "fromFilings": {"document": "zz.fixture.split", "within": "semestre", "result": "accepted",
+                         "fallback": "approved", "yields": {"exists": "1", "none": "0"}},
+         "description": "Houve movimento no semestre."},
+        # A raiz do declarante na entrega aprovada mais nova do plano, de qualquer
+        # período: "1" quando é a raiz da fixture; outra raiz não deriva nada.
+        {"name": "mesmaRaiz", "type": "string", "required": False, "domain": ["0", "1"],
+         "fromFilings": {"document": "zz.fixture.plano", "result": "approved",
+                         "yields": {"field": "institution.cnpj8", "map": {"12345678": "1"}}},
+         "description": "O plano foi entregue pela mesma raiz."},
+    ],
+    "filing": {"period": ["semestre"]},
+    "datasets": [
+        {"name": "declarante", "description": "Declarante.", "grain": "singleton",
+         "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
+                     "pattern": "^[A-Za-z0-9]{8}$", "description": "Raiz do CNPJ."}]},
+    ],
+}
+
+SEMESTRAL_TEMPLATE = """{# Fixture SEMESTRAL — indicadores derivados das entregas. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<documento codigoDocumento="SEMESTRAL" cnpj="{{ declarante.cnpj8 }}" semestre="{{ system.semestre }}" movimento="{{ system.movimento }}" mesmaRaiz="{{ system.mesmaRaiz }}" />
+"""
+
+SEMESTRAL_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.semestral",
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "declarante", "dataSource": "fonte_cadastro", "table": "organizacao"},
+    ],
+    "datasets": {
+        "declarante": {"from": {"query": "declarante"},
+                       "fields": {"cnpj8": {"from": "query", "column": "raiz"}}},
+    },
+    "manualOverrides": [],
+}
+
+
+# ---------------------------------------------------------------------------
 # doc-compara — comparação com a entrega aceita (forma do 3042)
 #
 # Clientes (exclusão pela ausência) e operações (exclusão pela condição `situacao`) com marca
@@ -528,6 +802,8 @@ COMPARA_CONTRACT = {
          "childOf": {"dataset": "clientes"}, "newestBy": "competencia",
          "fields": [
              {"name": "contrato", "type": "string", "required": True, "description": "Contrato."},
+             # A chave do pai: o pareamento pela coluna `titular` precisa de um campo que a leia.
+             {"name": "titular", "type": "string", "required": True, "description": "Titular."},
              {"name": "saldo", "type": "string", "required": False, "description": "Saldo."},
              {"name": "situacao", "type": "string", "required": False, "description": "Situação."},
              {"name": "competencia", "type": "date", "required": False, "description": "Competência da linha."},
@@ -574,6 +850,7 @@ COMPARA_BINDING = {
                                 "nome": {"from": "query", "column": "nome"}}},
         "operacoes": {"from": {"query": "carteira"}, "parentMatch": {"titular": "titular"},
                       "fields": {"contrato": {"from": "query", "column": "contrato"},
+                                 "titular": {"from": "query", "column": "titular"},
                                  "saldo": {"from": "query", "column": "saldo"},
                                  "situacao": {"from": "query", "column": "situacao"},
                                  "competencia": {"from": "query", "column": "competencia"}}},
@@ -585,6 +862,54 @@ COMPARA_BINDING = {
     "manualOverrides": [],
 }
 
+
+# ---------------------------------------------------------------------------
+# doc-exclusao — a entrega que exclui outra (filing.excludes)
+#
+# A forma de uma exclusão de evento: sem dado do evento excluído, só o recibo dele,
+# que faz o período (uma exclusão por recibo), e o identificador do evento gerado no
+# singleton para a resposta do regulador nomeá-lo.
+# ---------------------------------------------------------------------------
+
+EXCLUSAO_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.exclusao", "EXCLUSAO", periodicity="eventual"),
+    "parameters": [
+        {"name": "recibo", "type": "string", "required": True, "pattern": "[0-9]{3}",
+         "description": "Recibo da entrega excluída."},
+    ],
+    "filing": {"period": ["recibo"],
+               "excludes": {"parameter": "recibo", "documents": ["zz.fixture.split"]},
+               "eventId": {"field": "exclusao.eventId", "prefix": "ID"}},
+    "datasets": [
+        {"name": "exclusao", "description": "A exclusão.", "grain": "singleton",
+         "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
+                     "pattern": "^[A-Za-z0-9]{8}$", "description": "Raiz do CNPJ."},
+                    {"name": "eventId", "type": "string", "length": 18, "required": True,
+                     "generate": "timeOrderedId", "description": "Identificador do evento."}]},
+    ],
+}
+
+EXCLUSAO_TEMPLATE = """{# Fixture EXCLUSAO — a exclusão de uma entrega pelo recibo dela. #}
+<?xml version="1.0" encoding="UTF-8"?>
+<documento codigoDocumento="EXCLUSAO" id="ID{{ exclusao.eventId }}" cnpj="{{ exclusao.cnpj8 }}" recibo="{{ system.recibo }}" />
+"""
+
+EXCLUSAO_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.exclusao",
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "declarante", "dataSource": "fonte_cadastro", "table": "organizacao"},
+    ],
+    "datasets": {
+        "exclusao": {"from": {"query": "declarante"},
+                     "fields": {"cnpj8": {"from": "query", "column": "raiz"}}},
+    },
+    "manualOverrides": [],
+}
 
 # A tabela de naturezas do doc-plano (forma do natureza.yaml do 4010), amarrada
 # pelo sha256 ao "elenco" que a fixture publica em zz/fixture/cosif/.
@@ -599,11 +924,18 @@ PLANO_NATUREZA = {
 
 NATUREZAS = {"zz/fixture/plano": PLANO_NATUREZA}
 
+# Tabelas que não são de natureza, por documento: nome do arquivo → conteúdo.
+TABELAS = {"zz/fixture/split": {"limites.yaml": SPLIT_LIMITES},
+           "zz/fixture/janelas": {"dias-nao-uteis.yaml": JANELAS_CALENDARIO}}
+
 DOCS = {
     "zz/fixture/plano": (PLANO_CONTRACT, PLANO_TEMPLATE, PLANO_BINDING, None),
     "zz/fixture/fechado": (FECHADO_CONTRACT, FECHADO_TEMPLATE, FECHADO_BINDING, FECHADO_CONTAS),
     "zz/fixture/hierarquia": (HIER_CONTRACT, HIER_TEMPLATE, HIER_BINDING, None),
     "zz/fixture/janelas": (JANELAS_CONTRACT, JANELAS_TEMPLATE, JANELAS_BINDING, JANELAS_CONTAS),
+    "zz/fixture/split": (SPLIT_CONTRACT, SPLIT_TEMPLATE, SPLIT_BINDING, None),
+    "zz/fixture/semestral": (SEMESTRAL_CONTRACT, SEMESTRAL_TEMPLATE, SEMESTRAL_BINDING, None),
+    "zz/fixture/exclusao": (EXCLUSAO_CONTRACT, EXCLUSAO_TEMPLATE, EXCLUSAO_BINDING, None),
     "zz/fixture/compara": (COMPARA_CONTRACT, COMPARA_TEMPLATE, COMPARA_BINDING, None),
 }
 
@@ -727,6 +1059,7 @@ def bundle() -> dict:
             "binding": deepcopy(binding),
             "contas": deepcopy(contas),
             "natureza": deepcopy(NATUREZAS.get(path)),
+            "tabelas": deepcopy(TABELAS.get(path, {})),
         }
         for path, (contract, template, binding, contas) in DOCS.items()
     }
@@ -759,6 +1092,10 @@ def write(root: Path, data: dict) -> None:
         if parts.get("natureza") is not None:
             (doc_dir / "natureza.yaml").write_text(
                 yaml.safe_dump(parts["natureza"], sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+        for source, table in (parts.get("tabelas") or {}).items():
+            (doc_dir / source).write_text(
+                yaml.safe_dump(table, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
         documents.append(parts.get("indexEntry") or _index_entry(contract, path))
 

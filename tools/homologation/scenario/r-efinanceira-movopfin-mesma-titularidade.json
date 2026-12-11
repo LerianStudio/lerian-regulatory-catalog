@@ -1,0 +1,426 @@
+{
+ "_about": "Cenário R — a mesma titularidade do evtMovOpFin (D4) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Rafael tem três contas e Sofia uma. Entre contas do Rafael: transferência de uma para outra (mesma titularidade nos dois lados), e uma transferência de uma conta para DUAS outras dele (o lado de várias contas, todas do mesmo CPF, lido perna por perna: conta). Entre Rafael e Sofia: transferência simples (não conta), uma transferência do Rafael para uma conta dele E uma da Sofia (o lado misto nunca conta para quem está do outro lado; a perna da conta do Rafael, cujo outro lado é só a conta de origem dele, conta), e o inverso, duas origens (Rafael e Sofia) para uma conta do Rafael. Uma TED do Rafael para outra instituição, pela conta de TED a liquidar (sem titular, de um tipo que não é de cliente): só no total (knownGap mesma-titularidade-externa). O Midaz v4.6.0 não aceita dois cadastros vivos com o mesmo documento na organização (índice único em search.document): o caso 'mesmo CPF em dois cadastros' do plano não se monta pela API. Revisão (M5, M6): a tarifa é perna da mesma transação no Midaz v4.6.0. R10 é uma transferência da conta 1 para a conta 2 do Rafael pelo pacote de tarifa (2,50 à conta de tarifas, sem titular), lançada pela v2 no dia da execução (a tarifa não se retrodata): sem tirar a perna de tarifa do outro lado, o lado do pagador seria {conta 2, conta de tarifas}, misto, e não contaria. Tito (duas contas) movimenta em abril (depósito de 2.500,00 e 1.000,00 da conta 1 para a 2), zera as contas em maio, e no dia da execução as duas contas e o cadastro dele são apagados pela API do Midaz (DELETE da conta, que leva o instrumento junto, e DELETE do titular): uma nova geração de abril tem de declará-lo como se nada tivesse sido apagado.",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Mesma Titularidade (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Mesma Titularidade",
+  "legalDocument": "61546020000157",
+  "address": {
+   "line1": "Av. Afonso Pena 1000",
+   "zipCode": "30130002",
+   "city": "Belo Horizonte",
+   "state": "MG",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Mesma Titularidade",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  },
+  {
+   "keyValue": "liquidacao",
+   "name": "Liquidação com outras instituições",
+   "defaultDirection": "credit"
+  },
+  {
+   "keyValue": "receita",
+   "name": "Receita de tarifas",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "rafa",
+   "type": "NATURAL_PERSON",
+   "document": "72130601120",
+   "name": "Rafael Mesma Titularidade",
+   "birthDate": "1986-05-14",
+   "address": {
+    "line1": "Rua da Bahia 100",
+    "zipCode": "30160011",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR",
+    "line2": "apto 801"
+   }
+  },
+  {
+   "key": "sofia",
+   "type": "NATURAL_PERSON",
+   "document": "72130601200",
+   "name": "Sofia Outra Titular",
+   "birthDate": "1993-02-22",
+   "address": {
+    "line1": "Rua Espírito Santo 200",
+    "zipCode": "30160030",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "tito",
+   "type": "NATURAL_PERSON",
+   "document": "72130601391",
+   "name": "Tito Conta Apagada",
+   "birthDate": "1979-08-30",
+   "address": {
+    "line1": "Rua dos Timbiras 300",
+    "zipCode": "30140060",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@r-ted-a-liquidar",
+   "type": "liquidacao",
+   "code": "4993000003",
+   "name": "Obrigações por TED a liquidar com outras instituições"
+  },
+  {
+   "alias": "@r-rafa-1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Rafael — conta 1",
+   "holder": "rafa",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-rafa-2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Rafael — conta 2",
+   "holder": "rafa",
+   "accountType": "DEPOSIT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400202",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-rafa-3",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Rafael — conta 3",
+   "holder": "rafa",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400303",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-sofia",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Sofia — conta",
+   "holder": "sofia",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400404",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-tarifas",
+   "type": "receita",
+   "code": "7179900003",
+   "name": "Rendas de tarifas"
+  },
+  {
+   "alias": "@r-tito-1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Tito — conta 1",
+   "holder": "tito",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400505",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r-tito-2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Tito — conta 2",
+   "holder": "tito",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8400606",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "R1",
+   "date": "2026-04-02T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Rafael: depósito",
+   "debit": "@caixa",
+   "credit": "@r-rafa-1"
+  },
+  {
+   "key": "R2",
+   "date": "2026-04-03T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Sofia: depósito",
+   "debit": "@caixa",
+   "credit": "@r-sofia"
+  },
+  {
+   "key": "R3",
+   "date": "2026-04-06T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Rafael: conta 1 -> conta 2 (mesma titularidade)",
+   "debit": "@r-rafa-1",
+   "credit": "@r-rafa-2"
+  },
+  {
+   "key": "R4",
+   "date": "2026-04-07T10:00:00-03:00",
+   "amount": "200.00",
+   "description": "Rafael: conta 2 -> conta 3 (mesma titularidade)",
+   "debit": "@r-rafa-2",
+   "credit": "@r-rafa-3"
+  },
+  {
+   "key": "R5",
+   "date": "2026-04-08T10:00:00-03:00",
+   "amount": "400.00",
+   "description": "Rafael -> Sofia (outra titular)",
+   "debit": "@r-rafa-1",
+   "credit": "@r-sofia"
+  },
+  {
+   "key": "R6",
+   "date": "2026-04-09T10:00:00-03:00",
+   "amount": "200.00",
+   "description": "Rafael -> conta 2 dele + Sofia (lado misto)",
+   "debit": "@r-rafa-1",
+   "credits": [
+    {
+     "account": "@r-rafa-2",
+     "amount": "100.00"
+    },
+    {
+     "account": "@r-sofia",
+     "amount": "100.00"
+    }
+   ]
+  },
+  {
+   "key": "R7",
+   "date": "2026-04-10T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Rafael -> contas 2 e 3 dele (várias contas, mesmo CPF)",
+   "debit": "@r-rafa-1",
+   "credits": [
+    {
+     "account": "@r-rafa-2",
+     "amount": "50.00"
+    },
+    {
+     "account": "@r-rafa-3",
+     "amount": "50.00"
+    }
+   ]
+  },
+  {
+   "key": "R8",
+   "date": "2026-04-13T10:00:00-03:00",
+   "amount": "300.00",
+   "description": "Rafael: TED para outra instituição",
+   "debit": "@r-rafa-1",
+   "credit": "@r-ted-a-liquidar"
+  },
+  {
+   "key": "R9",
+   "date": "2026-04-14T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "Rafael (conta 2) + Sofia -> conta 3 do Rafael (lado misto)",
+   "debits": [
+    {
+     "account": "@r-rafa-2",
+     "amount": "60.00"
+    },
+    {
+     "account": "@r-sofia",
+     "amount": "40.00"
+    }
+   ],
+   "credit": "@r-rafa-3"
+  },
+  {
+   "key": "R10",
+   "kind": "fee",
+   "package": "tarifa-mesma",
+   "amount": "100.00",
+   "description": "Rafael: conta 1 -> conta 2 com tarifa de 2,50 (mesma titularidade)",
+   "debit": "@r-rafa-1",
+   "credit": "@r-rafa-2"
+  },
+  {
+   "key": "R11",
+   "date": "2026-04-15T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Tito: depósito",
+   "debit": "@caixa",
+   "credit": "@r-tito-1"
+  },
+  {
+   "key": "R12",
+   "date": "2026-04-16T10:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Tito: conta 1 -> conta 2 (mesma titularidade)",
+   "debit": "@r-tito-1",
+   "credit": "@r-tito-2"
+  },
+  {
+   "key": "R13",
+   "date": "2026-05-04T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Tito: saque que zera a conta 1",
+   "debit": "@r-tito-1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "R14",
+   "date": "2026-05-04T11:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Tito: saque que zera a conta 2",
+   "debit": "@r-tito-2",
+   "credit": "@caixa"
+  }
+ ],
+ "packages": [
+  {
+   "key": "tarifa-mesma",
+   "label": "Tarifa de transferência entre contas do Rafael",
+   "debit": "@r-rafa-1",
+   "credit": "@r-rafa-2",
+   "feeAccount": "@r-tarifas",
+   "amount": "2.50"
+  }
+ ],
+ "delete": {
+  "accounts": [
+   "@r-tito-1",
+   "@r-tito-2"
+  ],
+  "holders": [
+   "tito"
+  ]
+ },
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61546020000157",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "61546020000157",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "123.123.123-87",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  }
+ }
+}

@@ -1,0 +1,1186 @@
+# Contrato do evtMovOpFin — Evento de Movimento de Operações Financeiras da
+# e-Financeira (Receita Federal).
+#
+# QUEM CURA: a Lerian, a partir do Anexo III do manual da e-Financeira, "Leiautes do
+# Módulo Movimentação Financeira" v1.5.0 (ADE Cofis 10/2026; o PDF está em
+# schema/anexo-iii-movimentacao-financeira-v1-5-0.pdf, "A III p.N" abaixo), do XSD
+# oficial (schema/evtMovOpFin-v1_5_0.xsd, em produção desde 01/09/2026), das tabelas
+# de códigos da Receita (br/rfb/e-financeira/tabelas/) e da IN RFB 1571/2015, na
+# redação da IN RFB 2278/2025.
+#
+# O QUE É: a movimentação MENSAL de cada pessoa (CPF ou CNPJ) que a instituição
+# declara: as contas dela no mês, com os totais de créditos e de débitos, os de mesma
+# titularidade e, em dezembro e no mês do encerramento, o saldo da conta. A chave do
+# evento na Receita é cnpjDeclarante + tpNI + NIDeclarado + anoMesCaixa
+# (REGRA_VALIDA_CHAVE_EVENTO, MS0023).
+#
+# UMA ENTREGA POR DECLARADO. Cada linha de `declarado` é uma entrega à parte
+# (`filing.splitBy`): um arquivo, um evento, um id, um recibo, e as regras de
+# entrega (uma original por mês, a retificação com o recibo, as correções, a marca de
+# excluída) valem para cada declarado sozinho. As entregas do mês são agrupadas na
+# geração do mês; assinar e montar os lotes de até 50 eventos da Receita é da borda.
+#
+# QUEM É DECLARADO (IN 1571, art. 7º e art. 5º, §§ 12 e 14; regras `totais-sem-limite`,
+# `saldo-so-no-fim-do-ano-ou-encerramento`, `conta-reportavel` e
+# `declarado-com-conta`):
+#   - a conta vai à entrega quando o TITULAR dela passou do limite em algum mês do
+#     semestre até o informado: créditos, débitos ou saldo do fim do mês, cada um
+#     sozinho, somados em todas as contas do titular (`limiteMensal`), acima de
+#     R$ 2.000,00 (PF) ou R$ 6.000,00 (PJ) (`limites.yaml`). Passou uma vez, a conta é
+#     declarada em todos os meses seguintes do mesmo semestre (Manual de Orientação do
+#     Usuário v2.1.2, §1.6). Os estornos ficam fora dos totais, com o lançamento que
+#     estornaram (o mapeamento os tira);
+#   - em dezembro e no mês em que a conta é encerrada, a conta vai sempre (art. 7º-A),
+#     e a que não passou do limite vai com os totais em 0,00 (interpretação da
+#     Lerian, registrada no manual);
+#   - quem fica sem conta a declarar não tem entrega no mês (o evento exige ao menos
+#     uma Conta, MS1103);
+#   - cada pessoa ligada à conta (titular, cotitular, procurador, representante
+#     legal) é um declarado, e a conta vai à entrega de cada uma com os valores
+#     inteiros: na do titular, em `contaTitular`; na das outras, em `contaVinculado`.
+#     O endereço da pessoa ligada vem do cadastro de titular com o mesmo CPF ou
+#     CNPJ; sem esse cadastro ela não é declarada, e a geração avisa
+#     (vinculado-sem-cadastro). O titular nunca deixa de ser declarado por isso.
+#
+# FORA DO ESCOPO (v1): residentes no exterior e os grupos do CRS e do FATCA
+# (tpDeclarado, NIF, paisResid, Proprietarios, Reportavel diferente de BR); o câmbio
+# (Cambio); as medidas judiciais (MedJudic); fundos (Fundo) e intermediários
+# (Intermediario); os pagamentos acumulados (PgtosAcum sai como 999 com 0,00: as
+# contas de pagamento não são remuneradas); a moeda; a Previdência Privada (IP, SCD e
+# SCFI não estão entre as Instituições Habilitadas).
+#
+# XSD x ANEXO III: onde os dois divergem, vale o XSD, porque é ele que recusa o
+# arquivo (lista completa em schema/README.md): os nomes `inDeclaracaoPropriaCRS`
+# (o Anexo diz indDeclaracaoPropriaCRS), `formaAberturaConta` e `movOpFin`; o
+# `Endereco` com `Pais` obrigatório; indRetificacao 1, 2 ou 3; o id de 13 a 20
+# posições (o contrato escreve 20, ID + 18 dígitos, o que a regra de formação do
+# Anexo III pede).
+#
+# O ARQUIVO SAI SEM ASSINATURA. O XSD oficial exige `ds:Signature`; assinar com o
+# e-CNPJ ICP-Brasil do declarante, montar o lote, cifrá-lo e transmiti-lo são da
+# borda que envia o arquivo à Receita, não do Reporter (ver knownGaps e o manual).
+#
+# PRECISA DO REPORTER COM: `filing.splitBy` e o campo gerado no conjunto dividido,
+# `filing.eventId`, as regras `keepWhen` e `setUnless`, `warnWhen` (avisos de
+# outras entregas e de linhas) e, no mapeamento, o semestre (`of: semester`), o total
+# corrido e a partição da geração. Um Reporter anterior recusa o contrato (chave
+# desconhecida).
+#
+# O motor confia neste contrato; não há validação XSD em runtime. A homologação do
+# catálogo (tools/homologation) é onde o arquivo gerado é validado contra o XSD.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.rfb.efinanceira-mov-op-fin
+  country: BR
+  regulator: RFB
+  document: evtMovOpFin
+  family: e-financeira   # o agrupamento: os eventos da e-Financeira
+  title: e-Financeira — Movimento de Operações Financeiras
+  summary: >-
+    Movimentação mensal de cada CPF ou CNPJ declarado: as contas, os totais de créditos e de débitos do mês, os de mesma titularidade e, em dezembro e no encerramento, o saldo. Uma entrega por declarado, agrupadas na geração do mês; quem é declarado sai do limite da IN 1571 no semestre.
+  version: 1.0.2
+  status: draft
+  output: xml
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  # Um por mês, por declarado.
+  periodicity: monthly
+  # O dia civil de um instante que alimenta um campo date: o fuso das datas
+  # brasileiras. A data de encerramento vem de account.closed_at, um instante; sem o
+  # fuso o Reporter a recusa, e em UTC um encerramento às 23h30 do último dia do mês
+  # cairia no mês seguinte.
+  timezone: America/Sao_Paulo
+  layout:
+    version: "1.5.0"
+    mandatoryFrom: "2026-09-01"
+  sourceOfTruth:
+    layoutManual: http://sped.rfb.gov.br/arquivo/download/8233   # Anexo III — Leiautes do Módulo Movimentação Financeira (ADE Cofis 10/2026)
+    schema: schema/evtMovOpFin-v1_5_0.xsd
+
+parameters:
+  # O mês da movimentação (A III, campo anoMesCaixa; o template o escreve AAAAMM).
+  # Só um mês já encerrado no calendário do Reporter: a movimentação de um mês aberto
+  # ainda muda. O XSD aceita o mês 13 (o 13º, A III); o contrato nunca o escreve.
+  - name: anoMesCaixa
+    type: month
+    required: true
+    closed: true
+    description: Mês da movimentação declarada (AAAA-MM), já encerrado.
+
+  # Original ou retificação (A III, campo indRetificacao): 1 original, 2 retificação
+  # espontânea, 3 retificação a pedido (da Receita). O XSD enumera os três.
+  - name: indRetificacao
+    type: string
+    required: true
+    default: "1"
+    domain: ["1", "2", "3"]
+    description: 1 para o arquivo original, 2 para retificação espontânea, 3 para retificação a pedido da Receita.
+
+  # O recibo do evento que a retificação substitui (A III, campo nrRecibo). Numa
+  # geração do mês, o Reporter o preenche em cada entrega com o recibo que a Receita
+  # devolveu para o original daquele declarado (o resultado importado). O formato é o
+  # do XSD (15 a 49 posições, que o próprio padrão garante).
+  - name: nrRecibo
+    type: string
+    required: false
+    pattern: '[0-9]{1,18}-[0-9]{2}-[0-9]{3}-[0-9]{4}-[0-9]{1,18}'
+    description: Recibo de entrega do evento que esta retificação substitui.
+
+# ---------------------------------------------------------------------------
+# A entrega e a remessa.
+#
+# `period: [anoMesCaixa]` e `splitBy: declarado` — cada declarado de cada mês é uma
+# entrega: um original, depois retificações. A chave da entrega filha é o mês mais o
+# tpNI e o NI do declarado (anoMesCaixa=2026-09&@declarado=1|12345678901), a mesma
+# chave do evento na Receita (MS0023): um segundo original do mesmo declarado no mês
+# é recusado pelo Reporter (RPT-0197), como a Receita recusa.
+#
+# A retificação nomeia o que retifica (`reference: nrRecibo`): exigida na
+# retificação, recusada no original (MS1005).
+#
+# `eventId` — o id do evento é ID + o número gerado na linha do declarado; o
+# resultado da Receita (recibo ou recusa) é importado por ele.
+# ---------------------------------------------------------------------------
+filing:
+  period: [anoMesCaixa]
+  remittance:
+    parameter: indRetificacao
+    original: "1"
+    replacement: ["2", "3"]
+    reference: nrRecibo
+  splitBy: declarado
+  eventId:
+    field: declarado.eventId
+    prefix: "ID"
+
+datasets:
+  # O declarado: uma pessoa (CPF ou CNPJ) e o cabeçalho do evento dela. Cada linha é
+  # uma entrega. Vem de duas fontes — os titulares das contas e as pessoas ligadas a
+  # elas —, e a mesma pessoa nas duas é UM declarado (chave tpNI + NI).
+  - name: declarado
+    description: Uma pessoa declarada (CPF ou CNPJ) — cada linha é uma entrega.
+    grain: [tpNI, NI]
+    consolidation:
+      key: [tpNI, NI]
+      whenKeyRepeats: combine
+      columns:
+        eventId: first
+        tpAmb: equal
+        aplicEmi: equal
+        verAplic: equal
+        cnpjDeclarante: equal
+        inDeclaracaoPropriaCRS: first
+        nome: first
+        dataNasc: first
+        tpEndereco: first
+        logradouro: first
+        numero: first
+        complemento: first
+        bairro: first
+        cep: first
+        cidade: first
+        uf: first
+        paisEndereco: first
+    fields:
+      # O id do evento (A III, atributo id): "ID" + 18 dígitos, único por declarante e
+      # tipo de evento (REGRA_VALIDA_CHAVE_ACESSO, MS1001; REGRA_VALIDA_FORMACAO_ID,
+      # MS1066). O motor tira um número por entrega, ordenado pelo instante da
+      # geração, e o guarda sob um índice único: não se repete entre os relatórios do
+      # tenant. Uma retificação é um evento NOVO, com id novo.
+      - name: eventId
+        type: string
+        length: 18
+        required: true
+        generate: timeOrderedId
+        description: Número do evento (o arquivo leva ID + este número).
+
+      # Ambiente para onde o arquivo vai (A III, campo tpAmb): 1 produção, 2 produção
+      # restrita. O cliente o preenche no mapeamento (ver knownGaps, ambiente-de-destino).
+      - name: tpAmb
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Ambiente de destino — 1 produção, 2 produção restrita.
+
+      # Quem emitiu o arquivo (A III, campo aplicEmi): 1 aplicativo da empresa, 2 outros.
+      - name: aplicEmi
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Emissor do aplicativo — 1 aplicativo da empresa, 2 outros.
+
+      # Versão do aplicativo, 1 a 20 posições (A III, campo verAplic), sem aspas,
+      # apóstrofo e cerquilha, como no Fechamento.
+      - name: verAplic
+        type: string
+        required: true
+        pattern: '^[^"''#]{1,20}$'
+        description: Versão do aplicativo de emissão.
+
+      # O CNPJ da declarante, 14 posições, letras e dígitos (o XSD aceita o CNPJ
+      # alfanumérico). É DADO: vem da base, e a instituição da entrega é conferida
+      # contra ele (RPT-0196). Os dígitos verificadores, só a Receita confere
+      # (REGRA_VALIDA_CNPJ, MS1002; ver knownGaps, digitos-verificadores).
+      - name: cnpjDeclarante
+        type: string
+        length: 14
+        required: true
+        normalize: alphanumeric
+        identifiesInstitution: true
+        pattern: '^[0-9A-Z]{14}$'
+        description: CNPJ da entidade declarante (quatorze posições).
+
+      # O tipo do NI (tabela Tipos de NI, tipos-ni.txt; REGRA_EXISTE_TIPO_NI, MS2003):
+      # 1 CPF, 2 CNPJ. A v1 só declara residentes no Brasil (D7): os NIF, o passaporte
+      # e o "sem NI" não entram.
+      - name: tpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do declarado — 1 CPF, 2 CNPJ.
+
+      # O CPF (11 dígitos) ou o CNPJ (14 posições, letras e dígitos) do declarado
+      # (A III, campo NIDeclarado). O contrato confere a forma; que o tamanho bate com o
+      # tpNI e os dígitos verificadores, a Receita (MS1057, MS1002).
+      - name: NI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do declarado, sem máscara.
+
+      # A pessoa tem declaração própria do CRS (A III, campo inDeclaracaoPropriaCRS; o
+      # Anexo o escreve indDeclaracaoPropriaCRS, vale o XSD): CRS901 tem, CRS902 não
+      # tem. Obrigatório no XSD (1..1) e sem padrão: o Midaz não guarda a resposta, e
+      # escolher é declarar (D6). O cliente o preenche no mapeamento.
+      - name: inDeclaracaoPropriaCRS
+        type: string
+        required: true
+        domain: ["CRS901", "CRS902"]
+        description: Declaração própria do CRS — CRS901 tem, CRS902 não tem.
+
+      # O nome do declarado, 1 a 100 posições (A III, campo NomeDeclarado).
+      - name: nome
+        type: string
+        required: true
+        pattern: '^.{1,100}$'
+        description: Nome ou razão social do declarado.
+
+      # A data de nascimento, opcional para quem só tem conta reportável no Brasil
+      # (A III, campo DataNasc). Depois de 01/01/1900 (REGRA_VALIDA_DATANASC, MS1178);
+      # "antes de hoje" o contrato não confere (ver knownGaps, data-de-nascimento).
+      - name: dataNasc
+        type: date
+        required: false
+        pattern: '^(1900-01-(0[2-9]|[12][0-9]|3[01])|1900-(0[2-9]|1[0-2])-[0-9]{2}|19(0[1-9]|[1-9][0-9])-[0-9]{2}-[0-9]{2}|2[0-9]{3}-[0-9]{2}-[0-9]{2})$'
+        description: Data de nascimento do declarado pessoa física (AAAA-MM-DD).
+
+      # O tipo do endereço (tabela Tipos de Endereço, tipos-endereco.txt;
+      # REGRA_EXISTE_TP_ENDERECO, MS2022). Opcional.
+      - name: tpEndereco
+        type: string
+        required: false
+        domain: ["OECD301", "OECD302", "OECD303", "OECD304", "OECD305"]
+        description: Tipo do endereço — OECD301 a OECD305.
+
+      # O endereço do declarado (A III, grupo Endereco; REGRA_OBRIGATORIO_ENDERECO,
+      # MS1109). O XSD exige ao menos um Endereco; o contrato escreve um, livre
+      # (EnderecoLivre, 1 a 200 posições), que o template monta destas partes no
+      # formato "logradouro, número, complemento, bairro/cep/cidade/UF", como o
+      # CadDeclarante (as partes opcionais ausentes saem com a vírgula delas). Os
+      # limites das partes garantem os 200: 100 + 8 + 20 + 20 + 8 + 32 + 2, mais
+      # três ", " e três "/" = 199. O maior nome de município do país tem 32
+      # posições. Logradouro, CEP, cidade e UF são obrigatórios: um cadastro sem eles
+      # recusa a entrega daquele declarado, nomeando o campo.
+      - name: logradouro
+        type: string
+        required: true
+        pattern: '^.{1,100}$'
+        description: Logradouro do endereço do declarado (com o número, quando o cadastro não o separa).
+      - name: numero
+        type: string
+        required: false
+        pattern: '^.{1,8}$'
+        description: Número do endereço do declarado, quando o cadastro o separa do logradouro.
+      - name: complemento
+        type: string
+        required: false
+        pattern: '^.{1,20}$'
+        description: Complemento do endereço do declarado.
+      - name: bairro
+        type: string
+        required: false
+        pattern: '^.{1,20}$'
+        description: Bairro do endereço do declarado.
+      - name: cep
+        type: string
+        length: 8
+        required: true
+        normalize: digits
+        pattern: '^[0-9]{8}$'
+        description: CEP do endereço do declarado, oito algarismos.
+      - name: cidade
+        type: string
+        required: true
+        pattern: '^.{1,32}$'
+        description: Cidade do endereço do declarado.
+      - name: uf
+        type: string
+        length: 2
+        required: true
+        domain: ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS",
+                 "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC",
+                 "SE", "SP", "TO"]
+        description: Sigla da UF do endereço do declarado.
+
+      # O país do endereço (A III, Endereco.Pais, obrigatório no XSD; tabela Países;
+      # REGRA_EXISTE_PAIS, MS2004). A v1 declara residentes no Brasil (D7): BR, que o
+      # mapeamento preenche como valor.
+      - name: paisEndereco
+        type: string
+        length: 2
+        required: true
+        domain: ["BR"]
+        description: País do endereço do declarado — BR.
+
+  # AS CONTAS DO DECLARADO NO MÊS, EM DOIS CONJUNTOS. A mesma conta aparece na entrega
+  # do titular e na de cada pessoa ligada a ela, com os valores inteiros (D5). O
+  # template escreve as linhas dos dois como <Conta>, primeiro as de contaTitular,
+  # depois as de contaVinculado.
+  #
+  # MS1102 VALE ENTRE OS DOIS POR CONSTRUÇÃO. Dentro de UMA entrega a conta aparece
+  # uma vez só (a chave de Conta no evento é tpConta + numConta, REGRA_VALIDA_CHAVE,
+  # MS1102, e o tpConta é constante). Cada conjunto confere a própria chave (regras
+  # conta-titular-uma-vez-por-declarado e conta-vinculado-uma-vez-por-declarado); entre
+  # os dois não há repetição porque contaVinculado nunca traz uma conta de que o
+  # declarado é o titular (o mapeamento tira a parte que é o próprio titular da conta),
+  # e contaTitular só traz as contas de que ele é o titular.
+  #
+  # As regras do limite e do art. 7º-A (totais-sem-limite, saldo-so-no-fim-do-ano-ou-
+  # encerramento, conta-reportavel) valem igual para os dois conjuntos, e as duas
+  # cópias mudam juntas: quem decide se a conta vai é sempre o TITULAR dela
+  # (titularNI), nunca a pessoa ligada.
+  #
+  # FALHA DA ORIGEM (ver o manual): uma conta sem instrumento no CRM, ou com o
+  # instrumento sem o número da conta (banking_details.account) ou sem a data de
+  # abertura (banking_details.opening_date), não tem como ser declarada; o campo
+  # obrigatório recusa a entrega daquele declarado, nomeando-o. O Reporter confia na
+  # origem e não inventa o dado (ver knownGaps, conta-sem-instrumento).
+
+  # As contas de que o declarado é o TITULAR (tpRelacaoDeclarado 1).
+  - name: contaTitular
+    description: Uma conta de que o declarado é o titular, no mês, com os totais e, em dezembro e no encerramento, o saldo.
+    grain: [tpNI, NI, numConta]
+    childOf: {dataset: declarado}
+    fields:
+      # O declarado a que a linha pertence (pareia a conta com ele; não vai ao
+      # arquivo).
+      - name: tpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do declarado desta linha. Não vai ao arquivo.
+      - name: NI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do declarado desta linha. Não vai ao arquivo.
+
+      # O titular da conta: é ele quem decide se a conta vai à entrega (D5), pelo
+      # limite do tipo dele. Lidos só pelas regras; não vão ao arquivo.
+      - name: titularNI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do titular da conta. Não vai ao arquivo.
+      - name: titularTpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do titular — 1 CPF (limite de R$ 2.000,00), 2 CNPJ (R$ 6.000,00). Não vai ao arquivo.
+
+      # O tipo da conta (tabela Tipos de Conta, tipos-conta.txt; REGRA_EXISTE_TP_CONTA,
+      # MS2009): 1, conta de depósito — a de pagamento é uma conta de depósito para a
+      # e-Financeira. Constante na v1 (D6).
+      - name: tpConta
+        type: string
+        required: true
+        domain: ["1"]
+        description: Tipo da conta — 1 conta de depósito.
+
+      # O subtipo (tabela Subtipos de Conta, subtipos-conta.txt;
+      # REGRA_EXISTE_SUBTP_CONTA, MS2014): um subtipo vigente do tipo 1, cujo primeiro
+      # dígito é o tpConta (REGRA_VALIDA_SUBTP_CONTA, MS1087). O padrão do mapeamento é
+      # 105, conta de pagamento pré-paga; 107 (moeda eletrônica) só quando o cliente o
+      # mapeia. 101 (conta corrente) e 102 (poupança) ficam fora: o número delas tem a
+      # máscara agência|operação|conta (MS1040), que o contrato não confere (ver
+      # knownGaps, conta-corrente-e-poupanca-fora).
+      - name: subTpConta
+        type: string
+        required: true
+        domain: ["103", "104", "105", "106", "107", "108", "109", "110", "198", "199"]
+        description: Subtipo da conta de depósito (tabela de Subtipos de Conta da Receita).
+
+      # O tipo do número da conta (tabela Tipos de Número de Conta,
+      # tipos-numero-conta.txt; REGRA_EXISTE_TP_NUM_CONTA, MS2018): OECD602 (OBAN), e
+      # OECD606 (moeda eletrônica) só para o subtipo 107 (regra
+      # tipo-do-numero-pelo-subtipo). O IBAN (OECD601) não é usado (MS1239).
+      - name: tpNumConta
+        type: string
+        required: true
+        domain: ["OECD602", "OECD606"]
+        description: Tipo do número da conta — OECD602, ou OECD606 na conta em moeda eletrônica.
+
+      # O número da conta, 1 a 50 posições (A III, campo numConta). Com o tpConta
+      # constante, é a chave da Conta no evento (MS1102).
+      - name: numConta
+        type: string
+        required: true
+        pattern: '^.{1,50}$'
+        description: Número da conta.
+
+      # A data de abertura da conta (A III, campo dtAberturaConta).
+      - name: dtAberturaConta
+        type: date
+        required: true
+        description: Data de abertura da conta (AAAA-MM-DD).
+
+      # Como a conta foi aberta (A III, campo formaAberturaConta; FormaAberturaConta no
+      # Anexo, vale o XSD): 1 presencial, 2 virtual. O Midaz não guarda; o cliente o
+      # escolhe no mapeamento, com 2 sugerido (D6).
+      - name: formaAberturaConta
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Forma de abertura da conta — 1 presencial, 2 virtual.
+
+      # O celular usado na abertura, 9 a 50 posições, e o MAC address de onde ela foi
+      # pedida, 12 a 50 (A III; REGRA_OBRIGATORIO_CELULAR_MACADDRESS, MS1222: um dos
+      # dois na conta de depósito aberta de forma virtual a partir de 01/01/2027; ver
+      # knownGaps, celular-ou-mac-a-partir-de-2027). Opcionais.
+      - name: celularAberturaConta
+        type: string
+        required: false
+        pattern: '^.{9,50}$'
+        description: Número do celular usado na abertura da conta.
+      - name: MACAddressAberturaConta
+        type: string
+        required: false
+        pattern: '^.{12,50}$'
+        description: MAC address de onde se pediu a abertura da conta.
+
+      # A relação do declarado com a conta (tabela Tipos de Relação de Declarado,
+      # tipos-relacao-declarado.txt; REGRA_EXISTE_TP_RELACAO_DECLARADO, MS2017): neste
+      # conjunto, sempre 1, titular.
+      - name: tpRelacaoDeclarado
+        type: string
+        required: true
+        domain: ["1"]
+        description: Relação do declarado com a conta — 1 titular.
+
+      # Quantos titulares a conta tem, 1 a 99 (A III, campo NoTitulares;
+      # REGRA_VALIDA_TITULARES_CONTA, MS1070: maior que zero).
+      - name: noTitulares
+        type: integer
+        required: true
+        pattern: '^[1-9][0-9]?$'
+        description: Número de titulares da conta (1 a 99).
+
+      # A data de encerramento, só no mês em que a conta foi encerrada (A III, campo
+      # dtEncerramentoConta; REGRA_VALIDA_DATA_ENCERRAMENTO_CONTA, MS1107). Uma conta
+      # encerrada no mês vai sempre à entrega (art. 7º-A).
+      - name: dtEncerramentoConta
+        type: date
+        required: false
+        description: Data de encerramento da conta, só no mês do encerramento (AAAA-MM-DD).
+
+      # Os totais do mês (A III, grupo BalancoConta): vírgula decimal, sem milhar, duas
+      # casas, nunca negativos. Os de mesma titularidade são os créditos e débitos
+      # entre contas da instituição cujo titular tem o mesmo NI (D4).
+      - name: totCreditos
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de créditos da conta no mês.
+      - name: totDebitos
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de débitos da conta no mês.
+      - name: totCreditosMesmaTitularidade
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de créditos vindos de contas do mesmo titular na instituição.
+      - name: totDebitosMesmaTitularidade
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de débitos para contas do mesmo titular na instituição.
+
+      # O saldo da conta (A III, campo vlrUltDia; REGRA_OBRIGATORIO_VLR_ULT_DIA,
+      # MS1108): obrigatório em dezembro e no mês do encerramento, com o sinal de menos
+      # quando negativo. Nos outros meses não vai ao arquivo (regra
+      # saldo-so-no-fim-do-ano-ou-encerramento). O mapeamento o calcula no fim do mês,
+      # cortado no encerramento (ver knownGaps, saldo-do-ultimo-dia).
+      - name: vlrUltDia
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '-?[0-9]{1,19},[0-9]{2}'}
+        description: Saldo da conta no fim do ano ou no encerramento.
+
+  # As contas em que o declarado é uma PESSOA LIGADA: cotitular (1), procurador (2) ou
+  # representante legal (3), uma relação por conta e declarado, na ordem 1 > 2 > 3;
+  # nunca uma conta de que ele é o titular (essa está em contaTitular). A conta vai
+  # quando o titular DELA passou do limite (D5), com os valores inteiros.
+  - name: contaVinculado
+    description: Uma conta em que o declarado é cotitular, procurador ou representante legal, no mês, com os totais e, em dezembro e no encerramento, o saldo.
+    grain: [tpNI, NI, numConta]
+    childOf: {dataset: declarado}
+    fields:
+      # O declarado a que a linha pertence (pareia a conta com ele; não vai ao
+      # arquivo).
+      - name: tpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do declarado desta linha. Não vai ao arquivo.
+      - name: NI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do declarado desta linha. Não vai ao arquivo.
+
+      # O titular da conta: é ele quem decide se a conta vai à entrega (D5), pelo
+      # limite do tipo dele. Lidos só pelas regras; não vão ao arquivo.
+      - name: titularNI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do titular da conta. Não vai ao arquivo.
+      - name: titularTpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do titular — 1 CPF (limite de R$ 2.000,00), 2 CNPJ (R$ 6.000,00). Não vai ao arquivo.
+
+      # O tipo da conta (tabela Tipos de Conta, tipos-conta.txt; REGRA_EXISTE_TP_CONTA,
+      # MS2009): 1, conta de depósito — a de pagamento é uma conta de depósito para a
+      # e-Financeira. Constante na v1 (D6).
+      - name: tpConta
+        type: string
+        required: true
+        domain: ["1"]
+        description: Tipo da conta — 1 conta de depósito.
+
+      # O subtipo (tabela Subtipos de Conta, subtipos-conta.txt;
+      # REGRA_EXISTE_SUBTP_CONTA, MS2014): um subtipo vigente do tipo 1, cujo primeiro
+      # dígito é o tpConta (REGRA_VALIDA_SUBTP_CONTA, MS1087). O padrão do mapeamento é
+      # 105, conta de pagamento pré-paga; 107 (moeda eletrônica) só quando o cliente o
+      # mapeia. 101 (conta corrente) e 102 (poupança) ficam fora: o número delas tem a
+      # máscara agência|operação|conta (MS1040), que o contrato não confere (ver
+      # knownGaps, conta-corrente-e-poupanca-fora).
+      - name: subTpConta
+        type: string
+        required: true
+        domain: ["103", "104", "105", "106", "107", "108", "109", "110", "198", "199"]
+        description: Subtipo da conta de depósito (tabela de Subtipos de Conta da Receita).
+
+      # O tipo do número da conta (tabela Tipos de Número de Conta,
+      # tipos-numero-conta.txt; REGRA_EXISTE_TP_NUM_CONTA, MS2018): OECD602 (OBAN), e
+      # OECD606 (moeda eletrônica) só para o subtipo 107 (regra
+      # tipo-do-numero-pelo-subtipo). O IBAN (OECD601) não é usado (MS1239).
+      - name: tpNumConta
+        type: string
+        required: true
+        domain: ["OECD602", "OECD606"]
+        description: Tipo do número da conta — OECD602, ou OECD606 na conta em moeda eletrônica.
+
+      # O número da conta, 1 a 50 posições (A III, campo numConta). Com o tpConta
+      # constante, é a chave da Conta no evento (MS1102).
+      - name: numConta
+        type: string
+        required: true
+        pattern: '^.{1,50}$'
+        description: Número da conta.
+
+      # A data de abertura da conta (A III, campo dtAberturaConta).
+      - name: dtAberturaConta
+        type: date
+        required: true
+        description: Data de abertura da conta (AAAA-MM-DD).
+
+      # Como a conta foi aberta (A III, campo formaAberturaConta; FormaAberturaConta no
+      # Anexo, vale o XSD): 1 presencial, 2 virtual. O Midaz não guarda; o cliente o
+      # escolhe no mapeamento, com 2 sugerido (D6).
+      - name: formaAberturaConta
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Forma de abertura da conta — 1 presencial, 2 virtual.
+
+      # O celular usado na abertura, 9 a 50 posições, e o MAC address de onde ela foi
+      # pedida, 12 a 50 (A III; REGRA_OBRIGATORIO_CELULAR_MACADDRESS, MS1222: um dos
+      # dois na conta de depósito aberta de forma virtual a partir de 01/01/2027; ver
+      # knownGaps, celular-ou-mac-a-partir-de-2027). Opcionais.
+      - name: celularAberturaConta
+        type: string
+        required: false
+        pattern: '^.{9,50}$'
+        description: Número do celular usado na abertura da conta.
+      - name: MACAddressAberturaConta
+        type: string
+        required: false
+        pattern: '^.{12,50}$'
+        description: MAC address de onde se pediu a abertura da conta.
+
+      # A relação do declarado com a conta (tabela Tipos de Relação de Declarado,
+      # tipos-relacao-declarado.txt; REGRA_EXISTE_TP_RELACAO_DECLARADO, MS2017): 1
+      # cotitular, 2 procurador, 3 representante legal (D5). Uma só por conta e
+      # declarado, na ordem 1 > 2 > 3 (o mapeamento escolhe). O 4 (intermediado) exige
+      # o grupo Intermediario (MS1071), que a v1 não escreve.
+      - name: tpRelacaoDeclarado
+        type: string
+        required: true
+        domain: ["1", "2", "3"]
+        description: Relação do declarado com a conta — 1 cotitular, 2 procurador, 3 representante legal.
+
+      # Quantos titulares a conta tem, 1 a 99 (A III, campo NoTitulares;
+      # REGRA_VALIDA_TITULARES_CONTA, MS1070: maior que zero).
+      - name: noTitulares
+        type: integer
+        required: true
+        pattern: '^[1-9][0-9]?$'
+        description: Número de titulares da conta (1 a 99).
+
+      # A data de encerramento, só no mês em que a conta foi encerrada (A III, campo
+      # dtEncerramentoConta; REGRA_VALIDA_DATA_ENCERRAMENTO_CONTA, MS1107). Uma conta
+      # encerrada no mês vai sempre à entrega (art. 7º-A).
+      - name: dtEncerramentoConta
+        type: date
+        required: false
+        description: Data de encerramento da conta, só no mês do encerramento (AAAA-MM-DD).
+
+      # Os totais do mês (A III, grupo BalancoConta): vírgula decimal, sem milhar, duas
+      # casas, nunca negativos. Os de mesma titularidade são os créditos e débitos
+      # entre contas da instituição cujo titular tem o mesmo NI (D4).
+      - name: totCreditos
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de créditos da conta no mês.
+      - name: totDebitos
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de débitos da conta no mês.
+      - name: totCreditosMesmaTitularidade
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de créditos vindos de contas do mesmo titular na instituição.
+      - name: totDebitosMesmaTitularidade
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total de débitos para contas do mesmo titular na instituição.
+
+      # O saldo da conta (A III, campo vlrUltDia; REGRA_OBRIGATORIO_VLR_ULT_DIA,
+      # MS1108): obrigatório em dezembro e no mês do encerramento, com o sinal de menos
+      # quando negativo. Nos outros meses não vai ao arquivo (regra
+      # saldo-so-no-fim-do-ano-ou-encerramento). O mapeamento o calcula no fim do mês,
+      # cortado no encerramento (ver knownGaps, saldo-do-ultimo-dia).
+      - name: vlrUltDia
+        type: decimal
+        required: false
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '-?[0-9]{1,19},[0-9]{2}'}
+        description: Saldo da conta no fim do ano ou no encerramento.
+
+  # Os pagamentos acumulados da conta (A III, grupo PgtosAcum, 1..N no XSD), um
+  # conjunto por conjunto de contas. Uma linha, 999 com 0,00 (D6): as contas da v1 não
+  # pagam rendimento. Um conjunto, e não dois campos na conta, para que uma versão com
+  # contas remuneradas acrescente linhas sem mudar a forma.
+  - name: pgtosAcumTitular
+    description: Os pagamentos acumulados de uma conta de contaTitular — uma linha, 999 com 0,00.
+    grain: [tpNI, NI, numConta, tpPgto]
+    childOf: {dataset: contaTitular}
+    fields:
+      - name: tpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do declarado. Não vai ao arquivo.
+      - name: NI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do declarado. Não vai ao arquivo.
+      - name: numConta
+        type: string
+        required: true
+        pattern: '^.{1,50}$'
+        description: Número da conta. Não vai ao arquivo.
+
+      # O tipo do pagamento (tabela Tipos de Pagamento, tipos-pagamento.txt;
+      # REGRA_EXISTE_TP_PGTO, MS2010): 999, não existem pagamentos no período.
+      - name: tpPgto
+        type: string
+        required: true
+        domain: ["999"]
+        description: Tipo de pagamento — 999, não existem pagamentos.
+
+      # O total acumulado no ano: 0,00 com o 999 (REGRA_VALIDA_TP_PGTO, MS1039). O
+      # formato é o de todo valor do evento; o pattern do campo aceita só o zero.
+      - name: totPgtosAcum
+        type: decimal
+        required: true
+        pattern: '^0,00$'
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total acumulado de pagamentos no ano — 0,00.
+
+  - name: pgtosAcumVinculado
+    description: Os pagamentos acumulados de uma conta de contaVinculado — uma linha, 999 com 0,00.
+    grain: [tpNI, NI, numConta, tpPgto]
+    childOf: {dataset: contaVinculado}
+    fields:
+      - name: tpNI
+        type: string
+        required: true
+        domain: ["1", "2"]
+        description: Tipo do NI do declarado. Não vai ao arquivo.
+      - name: NI
+        type: string
+        required: true
+        normalize: alphanumeric
+        pattern: '^([0-9]{11}|[0-9A-Z]{14})$'
+        description: CPF ou CNPJ do declarado. Não vai ao arquivo.
+      - name: numConta
+        type: string
+        required: true
+        pattern: '^.{1,50}$'
+        description: Número da conta. Não vai ao arquivo.
+
+      # O tipo do pagamento (tabela Tipos de Pagamento, tipos-pagamento.txt;
+      # REGRA_EXISTE_TP_PGTO, MS2010): 999, não existem pagamentos no período.
+      - name: tpPgto
+        type: string
+        required: true
+        domain: ["999"]
+        description: Tipo de pagamento — 999, não existem pagamentos.
+
+      # O total acumulado no ano: 0,00 com o 999 (REGRA_VALIDA_TP_PGTO, MS1039). O
+      # formato é o de todo valor do evento; o pattern do campo aceita só o zero.
+      - name: totPgtosAcum
+        type: decimal
+        required: true
+        pattern: '^0,00$'
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
+        description: Total acumulado de pagamentos no ano — 0,00.
+
+  # A EVIDÊNCIA DO LIMITE: créditos, débitos e saldo do fim do mês por titular e mês
+  # do semestre até o informado, somados em todas as contas do titular. Nenhuma
+  # entrega a leva; as regras a leem.
+  - name: limiteMensal
+    description: Créditos, débitos e saldo do fim do mês por titular e mês do semestre — lido pelas regras, não vai ao arquivo.
+    grain: [titularNI, mes]
+    consolidation:
+      key: [titularNI, mes]
+      whenKeyRepeats: combine
+      columns: {creditos: sum, debitos: sum, saldoFimMes: sum}
+    fields:
+      - name: titularNI
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: CPF ou CNPJ do titular.
+      - name: mes
+        type: string
+        required: true
+        pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+        description: Mês (AAAA-MM).
+      - name: creditos
+        type: decimal
+        required: true
+        description: Créditos do titular no mês, sem os estornos.
+      - name: debitos
+        type: decimal
+        required: true
+        description: Débitos do titular no mês, sem os estornos.
+      - name: saldoFimMes
+        type: decimal
+        required: true
+        description: Saldo somado das contas do titular no fim do mês.
+
+  # AVISO: contas de cliente sem titular no Midaz. Não entram em nenhuma entrega
+  # (não há a quem declarar); a geração avisa (warnWhen conta-sem-titular).
+  - name: contaSemTitular
+    description: Contas de cliente sem titular, lidas só para o aviso — não vão ao arquivo.
+    grain: [conta]
+    consolidation:
+      key: [conta]
+      whenKeyRepeats: combine
+      columns: {alias: first}
+    fields:
+      - name: conta
+        type: string
+        required: true
+        description: Identificador da conta no Midaz.
+      - name: alias
+        type: string
+        required: false
+        description: Apelido da conta no Midaz.
+
+  # AVISO: pessoas ligadas a uma conta (cotitular, procurador, representante legal)
+  # sem cadastro de titular no CRM com o mesmo CPF ou CNPJ. O endereço do declarado é
+  # obrigatório (MS1109) e o da pessoa ligada vem desse cadastro: sem ele, ela não é
+  # declarada. O titular da conta não é afetado. A linha é o vínculo (o id da parte
+  # no Midaz), nunca o documento da pessoa: o aviso fica guardado na geração.
+  - name: vinculadoSemCadastro
+    description: Pessoas ligadas a contas sem cadastro de titular no CRM, lidas só para o aviso — não vão ao arquivo.
+    grain: [parte]
+    consolidation:
+      key: [parte]
+      whenKeyRepeats: combine
+      columns: {conta: first}
+    fields:
+      - name: parte
+        type: string
+        required: true
+        description: Identificador do vínculo (a parte relacionada do instrumento) no Midaz.
+      - name: conta
+        type: string
+        required: false
+        description: Apelido da conta a que a pessoa está ligada.
+
+  # AVISO: estornos do mês cujo lançamento original é de um mês anterior. O estorno e
+  # o original ficam fora dos totais; o mês do original pode já ter sido declarado com
+  # ele, e a retificação daquele mês é decisão do cliente (warnWhen
+  # estorno-de-mes-anterior).
+  - name: estornoMesAnterior
+    description: Estornos do mês de lançamentos de meses anteriores, lidos só para o aviso — não vão ao arquivo.
+    grain: [transacao]
+    consolidation:
+      key: [transacao]
+      whenKeyRepeats: combine
+      columns: {mesOriginal: first}
+    fields:
+      - name: transacao
+        type: string
+        required: true
+        description: Transação de estorno no Midaz.
+      - name: mesOriginal
+        type: string
+        required: true
+        pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+        description: Mês do lançamento estornado (AAAA-MM).
+
+# ---------------------------------------------------------------------------
+# Tabelas publicadas com o contrato
+# ---------------------------------------------------------------------------
+tables:
+  - name: limites
+    from: limites.yaml          # tpNI do titular → limite mensal (IN 1571, art. 7º)
+    match: longestPrefix
+  - name: numero-conta
+    from: numero-conta.yaml     # subTpConta → tpNumConta (D6)
+    match: longestPrefix
+
+# ---------------------------------------------------------------------------
+# As regras, na ordem em que o motor as executa: as que escrevem valores antes da
+# que mantém as contas, e a do declarado por último (ela lê as contas que ficaram).
+# ---------------------------------------------------------------------------
+rules:
+  # AS REGRAS DAS CONTAS VALEM IGUAL PARA contaTitular E contaVinculado, uma cópia
+  # para cada conjunto (sufixos -titular e -vinculado); as duas cópias mudam juntas.
+  # Quem decide é sempre o titular da conta (titularNI, titularTpNI).
+  #
+  # totais-sem-limite — art. 7º-A: em dezembro e no mês do encerramento a conta vai
+  # mesmo abaixo do limite, e então os totais vão em 0,00 (interpretação registrada no
+  # manual). A conta cujo titular passou do limite em algum mês do semestre leva os
+  # totais reais. Uma conta abaixo do limite fora de dezembro e do encerramento também
+  # recebe os zeros, e a regra conta-reportavel a tira em seguida.
+  #
+  # saldo-so-no-fim-do-ano-ou-encerramento — o saldo (vlrUltDia) só vai ao arquivo em
+  # dezembro e no mês do encerramento (A III, campo vlrUltDia: "o saldo no último dia
+  # útil do ano ou na data do seu encerramento"; MS1108). Nos outros meses o valor que
+  # o mapeamento calculou é apagado.
+  #
+  # conta-reportavel — quem vai à entrega (IN 1571, art. 7º e 7º-A; art. 5º, §§ 12 e
+  # 14): a conta em dezembro, a encerrada no mês e a do titular que passou do limite —
+  # em créditos, débitos ou saldo do fim do mês, em algum mês do semestre até o
+  # informado. Na conta de uma pessoa ligada, o limite é o do TITULAR (D5): ela não
+  # leva a conta por movimentar acima do limite em outras contas dela.
+  - id: totais-sem-limite-titular
+    appliesTo: contaTitular
+    transform:
+      setUnless:
+        set:
+          totCreditos: "0"
+          totDebitos: "0"
+          totCreditosMesmaTitularidade: "0"
+          totDebitosMesmaTitularidade: "0"
+        anyOf:
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: creditos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: debitos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: saldoFimMes, over: {table: limites, key: titularTpNI}}
+
+  - id: saldo-so-no-fim-do-ano-ou-encerramento-titular
+    appliesTo: contaTitular
+    transform:
+      setUnless:
+        set:
+          vlrUltDia: ""
+        anyOf:
+          - parameter: {name: anoMesCaixa, part: month, in: ["12"]}
+          - field: {name: dtEncerramentoConta, present: true}
+
+  - id: conta-reportavel-titular
+    appliesTo: contaTitular
+    transform:
+      keepWhen:
+        anyOf:
+          - parameter: {name: anoMesCaixa, part: month, in: ["12"]}
+          - field: {name: dtEncerramentoConta, present: true}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: creditos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: debitos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: saldoFimMes, over: {table: limites, key: titularTpNI}}
+
+  - id: totais-sem-limite-vinculado
+    appliesTo: contaVinculado
+    transform:
+      setUnless:
+        set:
+          totCreditos: "0"
+          totDebitos: "0"
+          totCreditosMesmaTitularidade: "0"
+          totDebitosMesmaTitularidade: "0"
+        anyOf:
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: creditos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: debitos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: saldoFimMes, over: {table: limites, key: titularTpNI}}
+
+  - id: saldo-so-no-fim-do-ano-ou-encerramento-vinculado
+    appliesTo: contaVinculado
+    transform:
+      setUnless:
+        set:
+          vlrUltDia: ""
+        anyOf:
+          - parameter: {name: anoMesCaixa, part: month, in: ["12"]}
+          - field: {name: dtEncerramentoConta, present: true}
+
+  - id: conta-reportavel-vinculado
+    appliesTo: contaVinculado
+    transform:
+      keepWhen:
+        anyOf:
+          - parameter: {name: anoMesCaixa, part: month, in: ["12"]}
+          - field: {name: dtEncerramentoConta, present: true}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: creditos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: debitos, over: {table: limites, key: titularTpNI}}
+          - exceeds: {set: limiteMensal, match: {titularNI: titularNI}, groupBy: [mes], sum: saldoFimMes, over: {table: limites, key: titularTpNI}}
+
+  # O declarado sem conta a declarar não tem entrega (REGRA_OBRIGATORIO_CONTA_CAMBIO,
+  # MS1103: ao menos uma Conta, e a v1 não escreve Cambio). Basta uma linha em
+  # qualquer dos dois conjuntos de contas.
+  - id: declarado-com-conta
+    appliesTo: declarado
+    transform:
+      keepWhen:
+        anyOf:
+          - hasRows: contaTitular
+          - hasRows: contaVinculado
+
+  # A mesma conta uma vez só em cada entrega (REGRA_VALIDA_CHAVE, MS1102: a chave de
+  # Conta é tpConta + numConta, e o tpConta é constante). Cada conjunto confere a sua;
+  # entre os dois, a chave não se repete por construção (ver contaTitular).
+  - id: conta-titular-uma-vez-por-declarado
+    severity: error
+    appliesTo: contaTitular
+    check:
+      unique: [tpNI, NI, numConta]
+    message: >-
+      A mesma conta aparece duas vezes entre as contas de que o declarado é o titular (MS1102). Cada conta tem um titular só no Midaz: confira se dois instrumentos do CRM dão o mesmo número de conta.
+
+  - id: conta-vinculado-uma-vez-por-declarado
+    severity: error
+    appliesTo: contaVinculado
+    check:
+      unique: [tpNI, NI, numConta]
+    message: >-
+      A mesma conta aparece duas vezes entre as contas em que o declarado é pessoa ligada (MS1102). O mapeamento escolhe uma relação por conta e declarado: cotitular, depois procurador, depois representante legal.
+
+  # O tipo do número pelo subtipo (D6): OECD606 só na conta em moeda eletrônica (107),
+  # OECD602 nas demais.
+  - id: tipo-do-numero-pelo-subtipo-titular
+    severity: error
+    appliesTo: contaTitular
+    check:
+      equalsLookup: {field: tpNumConta, table: numero-conta, key: subTpConta}
+    message: >-
+      O tipo do número da conta não combina com o subtipo: OECD606 só na conta em moeda eletrônica (subtipo 107), OECD602 nas demais.
+
+  - id: tipo-do-numero-pelo-subtipo-vinculado
+    severity: error
+    appliesTo: contaVinculado
+    check:
+      equalsLookup: {field: tpNumConta, table: numero-conta, key: subTpConta}
+    message: >-
+      O tipo do número da conta não combina com o subtipo: OECD606 só na conta em moeda eletrônica (subtipo 107), OECD602 nas demais.
+
+# ---------------------------------------------------------------------------
+# Avisos da geração: nunca recusam, ficam registrados nela.
+# ---------------------------------------------------------------------------
+warnWhen:
+  # A Receita só recebe o movimento de um mês com a e-Financeira do semestre aberta
+  # (REGRA_VERIFICA_ABERTURA_OP_FIN, MS1047; e o mês dentro do período dela, MS1043).
+  - id: sem-abertura
+    message: Nenhuma Abertura da e-Financeira do semestre deste mês foi aceita (ou aprovada, sem resultado importado); a Receita recusa o movimento sem ela (MS1047).
+    noFiling:
+      document: br.rfb.efinanceira-abertura
+      covering: anoMesCaixa
+      result: accepted
+      fallback: approved
+
+  # E só enquanto o semestre não foi fechado: com o Fechamento aceito, a Receita
+  # recusa o movimento (REGRA_VERIFICA_ABERTURA_OP_FIN, MS1047). Para declarar o mês,
+  # retifica-se a Abertura, envia-se o movimento e retifica-se o Fechamento.
+  - id: apos-fechamento
+    message: O Fechamento da e-Financeira do semestre deste mês já foi aceito; a Receita recusa o movimento de um semestre fechado (MS1047). Retifique a Abertura antes de enviar.
+    filing:
+      document: br.rfb.efinanceira-fechamento
+      covering: anoMesCaixa
+      result: accepted
+
+  - id: conta-sem-titular
+    message: Há contas de cliente sem titular no Midaz; elas não entram em nenhuma entrega. Cadastre o titular e gere o mês de novo.
+    hasRows:
+      set: contaSemTitular
+      show: alias
+
+  - id: vinculado-sem-cadastro
+    message: Há pessoas ligadas a contas sem cadastro de titular no CRM com o mesmo CPF ou CNPJ; sem esse cadastro não há endereço, e elas não são declaradas. O titular da conta não é afetado. Cadastre a pessoa e gere o mês de novo.
+    hasRows:
+      set: vinculadoSemCadastro
+      show: conta
+
+  - id: estorno-de-mes-anterior
+    message: Há estornos neste mês de lançamentos de meses anteriores; estorno e original ficam fora dos totais, e o mês do original pode precisar de retificação.
+    hasRows:
+      set: estornoMesAnterior
+      show: mesOriginal
+
+# ---------------------------------------------------------------------------
+# O que este contrato NÃO confere, e por quê.
+# ---------------------------------------------------------------------------
+knownGaps:
+  - id: assinatura-e-transmissao
+    description: >-
+      O arquivo sai sem `ds:Signature`, que o XSD oficial exige. Assinar com o e-CNPJ ICP-Brasil do declarante, montar os lotes de até 50 eventos, cifrá-los e transmiti-los à Receita são da borda que envia o arquivo. O recibo ou a recusa que a Receita devolve volta ao Reporter pela importação do resultado, casada pelo id do evento.
+  - id: residentes-no-brasil-apenas
+    description: >-
+      A v1 declara só residentes no Brasil (D7): tpNI 1 ou 2, Reportavel e país do endereço BR. Os grupos do CRS e do FATCA (tpDeclarado, NIF, paisResid, PaisNacionalidade, Proprietarios), o câmbio (Cambio), o fundo e o intermediário não saem, e as regras deles (MS1035, MS1068, MS1100, MS1114–MS1116, MS1165, MS1174, MS1214, MS1218, MS1220, MS1236, entre outras) não têm como disparar. Uma pessoa com residência fiscal no exterior precisa de outra ferramenta nesta versão.
+  - id: mesma-titularidade-externa
+    description: >-
+      Os totais de mesma titularidade contam só as transferências entre contas da própria instituição cujo titular tem o mesmo NI (D4). A transferência para conta do mesmo titular em outra instituição, que o Anexo III admite identificar pela declaração do cliente, não entra: o Midaz não registra essa declaração.
+  - id: mesma-titularidade-ate-o-total
+    description: >-
+      O total de créditos de mesma titularidade não pode passar do total de créditos (REGRA_VALIDA_TOT_CREDITOS_TITULAR, MS1072), e o de débitos o dos débitos (REGRA_VALIDA_TOT_DEBITOS_TITULAR, MS1073). O motor ainda não compara dois campos de uma linha: o mapeamento os tira das mesmas operações, uma parte da outra, e a Receita confere.
+  - id: totais-zerados-art-7a
+    description: >-
+      Em dezembro e no mês do encerramento a conta vai à entrega mesmo abaixo do limite (IN 1571, art. 7º-A), e então os totais vão em 0,00, uma interpretação da Lerian do que o artigo pede (a regra totais-sem-limite). O saldo (vlrUltDia) vai com o valor real. Um titular acima do limite em algum mês do semestre leva os totais reais.
+  - id: saldo-do-ultimo-dia
+    description: >-
+      O Anexo III pede o saldo do último dia útil do ano, ou o do dia útil imediatamente anterior ao encerramento (IN RFB 2219/2024, art. 10, § 2º). O mapeamento escreve o saldo no fim do último dia do mês, cortado no instante do encerramento: a soma, até ali, de toda operação da conta menos ON_HOLD e RELEASE (D12). Um lançamento no último dia não útil muda o valor. O saldo e os totais seguem a linha DEBIT da retenção: a retenção confirmada sai do saldo e entra nos débitos quando o Midaz grava o débito dela, na hora da retenção com validação de rotas (validateRoutes) e na hora da confirmação sem ela (o padrão do Midaz); a pendente não é descontada e a cancelada nunca conta. Com validação de rotas, uma retenção aberta no fim do mês e confirmada depois não conta como dinheiro do titular naquele mês. O bloqueio e o desbloqueio (BLOCK, UNBLOCK e a OVERDRAFT que o desbloqueio grava numa conta com dívida no cheque especial) ficam no saldo, porque o bloqueio pode ser entre duas contas e o desbloqueio pode quitar o cheque especial; dos totais e da mesma titularidade saem as linhas do próprio bloqueio (BLOCK, UNBLOCK e as OVERDRAFT companheiras), e a FEE_SETTLEMENT da cobrança de dívida de tarifa no crédito de um bloqueio fica. O saldo do limite (D2b) é do mesmo instante e da mesma soma, toda operação menos ON_HOLD e RELEASE, mas não é o mesmo número: o do limite deixa fora o estorno e o que ele estornou, e o informado os soma; os dois divergem quando um estorno e o original estão em meses diferentes.
+  - id: credito-do-desbloqueio-no-limite
+    description: >-
+      Os créditos e os débitos do limite (D2) são os dos totais, somados por conta e mês. O desbloqueio numa conta com dívida no cheque especial grava, ao lado do UNBLOCK, uma OVERDRAFT de crédito que quita a dívida com o valor desbloqueado. Os totais do mês deixam fora as linhas do próprio bloqueio, mas os créditos do limite ainda somam essa OVERDRAFT: o mapeamento lê o limite somado por conta e mês, sem a transação, e o motor não tira de uma leitura somada as operações de uma transação que outra leitura nomeia. Consequência: essa quantia pode levar o titular acima do limite de créditos (e a conta à entrega) num mês em que, sem ela, ele ficaria abaixo. O saldo do limite não é afetado (é a soma de toda operação menos ON_HOLD e RELEASE). A corrigir com uma capacidade genérica do motor.
+  - id: mesma-titularidade-pelo-titular-principal
+    description: >-
+      O Anexo III v1.5.0, campos 168 e 169 (IN RFB 2219/2024, art. 8º, IV), define a mesma titularidade como contas com exatamente os mesmos titulares, em qualquer ordem. Esta versão compara só o NI do titular principal de cada conta (account.holder_id), sem os cotitulares (PRIMARY_HOLDER), e diverge do Anexo nas contas conjuntas: a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana sai como mesma titularidade, e não é; a transferência entre a conta conjunta de Ana (principal) e Bruno e a de Bruno (principal) e Ana sai fora, e é. Entre contas de um titular só as duas leituras coincidem. A comparação do conjunto de titulares vem na próxima versão do catálogo, antes da versão candidata.
+  - id: mesma-titularidade-lado-misto
+    description: >-
+      Um lado da transação com contas de titulares diferentes não conta como mesma titularidade em parte nenhuma (o mapeamento reduz cada lado a um documento). Exemplos: Rafael envia, numa transação só, 100,00 para outra conta dele e 100,00 para Sofia (1:n, cenário R6); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra conta de Rafael (n:1, cenário R9). Decisão da Lerian: a parte identificável da conta do próprio titular numa transferência 1:n ou n:1 (os 100,00 e os 60,00) conta como mesma titularidade, e numa transação n:m nada conta (interpretação da Lerian: não há como dizer qual parte de cada débito foi para qual crédito). Vem com a comparação do conjunto de titulares (mesma-titularidade-pelo-titular-principal), na próxima versão do catálogo, antes da versão candidata; até lá, o lado misto não conta nada.
+  - id: saldo-obrigatorio-no-fim-do-ano
+    description: >-
+      O saldo é obrigatório em dezembro e no mês do encerramento (REGRA_OBRIGATORIO_VLR_ULT_DIA, MS1108). O contrato o apaga nos outros meses, mas ainda não declara "obrigatório quando" (requiredWhen): um mapeamento que não o calcule em dezembro passa daqui e é recusado pela Receita. O mapeamento de referência o calcula sempre.
+  - id: encerramento-no-mes
+    description: >-
+      A data de encerramento tem de ser do mês informado e não pode aparecer em dois meses para a mesma conta (REGRA_VALIDA_DATA_ENCERRAMENTO_CONTA, MS1107). O contrato não compara uma data com o mês da geração: o mapeamento de referência só lê as contas encerradas dentro do mês, e a Receita confere.
+  - id: saldo-da-conta-encerrada
+    description: >-
+      Na conta encerrada no mês, a IN RFB 1571/2015, art. 5º, § 2º, e o Anexo III (dtEncerramentoConta) pedem o saldo do dia útil imediatamente anterior ao encerramento, e é o que a Lerian vai declarar. Esta versão escreve o saldo no instante do encerramento, quase sempre 0,00: o Midaz só encerra conta sem saldo, e o dinheiro sacado no dia do encerramento já saiu. O motor só calcula dia útil para os limites de um parâmetro (o período da geração), não para uma data de cada conta (closed_at); a correção vem, antes da versão candidata, com uma derivação por linha do dia útil anterior.
+  - id: estorno-e-original
+    description: >-
+      Um estorno e o lançamento que ele estorna ficam fora dos totais e do limite (D12). Quando o original é de um mês anterior, aquele mês pode ter sido declarado com ele: a geração avisa (estorno-de-mes-anterior), e retificar o mês do original é decisão do cliente.
+  - id: vinculados-valores-inteiros
+    description: >-
+      A conta vai à entrega do titular e à de cada pessoa ligada a ela (cotitular, procurador, representante legal) com os valores inteiros, não divididos (D5). Quem decide se a conta vai é o titular: uma pessoa ligada não leva a conta por movimentar acima do limite em outras contas dela. A pessoa ligada só é declarada com um cadastro de titular no CRM com o mesmo CPF ou CNPJ, de onde vêm o nome e o endereço; sem ele, a geração avisa (vinculado-sem-cadastro).
+  - id: conta-sem-instrumento
+    description: >-
+      O número da conta, a data de abertura e o tipo vêm do instrumento da conta no CRM (banking_details e regulatory_fields). Uma conta sem instrumento, ou com o instrumento sem o número ou sem a data de abertura, não tem como ser declarada: o campo obrigatório recusa a entrega do declarado, nomeando-o. O Reporter confia na origem e não inventa o dado (nem a data de criação da conta no lugar da abertura); o cliente completa o instrumento e gera o mês de novo. Registrado no manual.
+  - id: mesma-titularidade-sem-tarifa
+    description: >-
+      O outro lado de uma transação é lido sem as pernas de tarifa (a operação que o motor de tarifas do Midaz marca com feeLeg na metadata) e sem os tipos FEE_SETTLEMENT e FEE_REFUND, e a parte de mesma titularidade é somada só das pernas que não são tarifa: a transferência entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da tarifa fica só no total. Na tarifa descontada do valor transferido (isDeductibleFrom), o débito do pagador é uma perna só, que inclui a tarifa: ela entra inteira na mesma titularidade do pagador, e o recebedor conta o que recebeu. O mapeamento de referência lê a marca na fonte midaz_transaction_metadata; um Midaz sem a marca (anterior ao motor de tarifas v2) trata a tarifa como uma conta sem titular do outro lado, e a transferência não conta.
+  - id: apagados-no-midaz
+    description: >-
+      Uma nova geração de um mês passado vê as contas, os cadastros e os instrumentos apagados depois daquele mês (o mapeamento de referência não pede deleted_at nulo e tira só o apagado antes do mês), e o limite soma as contas apagadas. Não voltam: o cadastro ou o instrumento apagados de vez (hardDelete), e a parte relacionada removida do instrumento, que o Midaz tira da lista do instrumento; a pessoa ligada assim removida some das gerações seguintes de meses em que ela valia. Um cadastro apagado e um vivo com o mesmo documento (o titular apagado e cadastrado de novo; o Midaz guarda um só cadastro vivo por documento) chegam como duas linhas do declarado com a mesma chave, e o motor ainda não as unifica: a geração do mês termina Failed para a instituição inteira ("dataset 'declarado' has two kept rows with the same split key"), sem nenhum declarado. Só a versão do motor que unificar as linhas de uma mesma fonte que repetem a chave, preferindo o cadastro vivo, resolve; até lá esses meses vão por outra ferramenta. A conta apagada sem ter sido encerrada (closed_at) não vai como encerrada no mês em que foi apagada. Do instrumento vale, por conta, o em vigor no fim do mês; sem ele, o que valeu em algum momento do mês; sem nenhum, o vivo hoje (a conta migrada com movimento retrodatado); sem vivo, o não apagado antes do mês. Esse instrumento dá o número, a abertura e o tipo da conta; as pessoas ligadas vêm de todo instrumento da conta não apagado antes do mês, cada vínculo pelas datas dele.
+  - id: fuso-do-corte-do-mes
+    description: >-
+      O mês é cortado no calendário da implantação do Reporter (REPORT_TIMEZONE, America/Sao_Paulo por padrão): ele decide quando o mês fechou, o início e o fim do mês que as leituras filtram e o mês de cada operação. O metadata.timezone deste contrato só converte um instante num dia nos campos de data (dtEncerramentoConta). O documento exige REPORT_TIMEZONE=America/Sao_Paulo: com outro fuso, as operações perto da meia-noite caem no mês errado e a data de encerramento pode cair fora do mês informado (MS1107). O contrato não confere a variável da implantação.
+  - id: documento-com-e-sem-mascara
+    description: >-
+      O casamento do titular, das partes relacionadas e dos cadastros é feito pelo documento como o CRM o guarda: o Midaz não normaliza o documento, e o mesmo CPF gravado com máscara num lugar (123.456.789-01) e sem ela em outro (12345678901) não casa. Então a parte que é o próprio titular conta como outra pessoa (NoTitulares a mais, aviso vinculado-sem-cadastro), e, havendo dois cadastros do mesmo número, um com e outro sem máscara, a mesma conta pode ir ao declarado como titular e como pessoa ligada, que a Receita recusa (MS1102). O contrato confere a repetição dentro de cada conjunto de contas, não entre os dois. Grave o documento do mesmo jeito em todo o CRM, só os dígitos.
+  - id: moeda-omitida
+    description: >-
+      O campo moeda (opcional) não sai: as contas da v1 são em real, e a moeda só é exigida para conta em moeda estrangeira (REGRA_VALIDA_MOEDA, MS1154).
+  - id: celular-ou-mac-a-partir-de-2027
+    description: >-
+      A partir de 01/01/2027, a conta de depósito aberta de forma virtual (formaAberturaConta 2) tem de trazer o celular ou o MAC address da abertura (REGRA_OBRIGATORIO_CELULAR_MACADDRESS, MS1222). O Midaz não guarda nenhum dos dois; o cliente aponta no mapeamento o campo em que os guarda. O contrato não confere a combinação de forma, data e campo.
+  - id: abertura-do-semestre
+    description: >-
+      O movimento só é recebido com a e-Financeira do semestre aberta e o mês dentro do período da Abertura (REGRA_VERIFICA_ABERTURA_OP_FIN, MS1047; REGRA_VALIDA_PERIODO, MS1043). O Reporter avisa, sem recusar, quando nenhuma Abertura do semestre foi aceita (ou aprovada, sem resultado importado); uma Abertura enviada por outra ferramenta, só a Receita vê.
+  - id: apos-o-fechamento
+    description: >-
+      Com o Fechamento do semestre aceito, a Receita recusa o movimento de um mês dele (REGRA_VERIFICA_ABERTURA_OP_FIN, MS1047). O Reporter avisa, sem recusar, quando há um Fechamento aceito que cobre o mês; um Fechamento enviado por outra ferramenta, só a Receita vê.
+  - id: sem-medidas-judiciais
+    description: >-
+      O grupo MedJudic (medida judicial que dispensa a informação da conta) não sai: o Midaz não registra medidas judiciais, e a conta sai sempre com infoConta (REGRA_OBRIGATORIO_INFO_CONTA, MS1058 e MS1059).
+  - id: retificacao-e-exclusao-no-mesmo-lote
+    description: >-
+      Uma retificação e uma exclusão do mesmo evento não podem ir no mesmo lote (Manual de Orientação do Usuário v2.1.2, p.62). Montar os lotes é da borda que transmite.
+  - id: retificacao-do-ultimo-recibo
+    description: >-
+      A retificação deve citar o recibo do último evento aceito, ativo, do mesmo tipo e da mesma declarante (REGRA_VALIDA_NR_RECIBO, MS1004), com a mesma chave (REGRA_MESMO_IDENTIFICADOR, MS1006). Na geração do mês o Reporter usa o recibo importado do original de cada declarado; o contrato confere o formato, e a Receita, se é o último.
+  - id: original-ativo-na-receita
+    description: >-
+      A Receita recusa um original quando já há um evento ativo com a mesma chave, cnpjDeclarante + tpNI + NIDeclarado + anoMesCaixa (REGRA_VALIDA_CHAVE_EVENTO, MS0023). O Reporter recusa o segundo original do mesmo declarado no mês entre os que ele aprovou; um original enviado por outra ferramenta, só a Receita vê.
+  - id: id-unico-na-base-nacional
+    description: >-
+      O id tem de ser único na base nacional para eventos da mesma declarante e do mesmo tipo (REGRA_VALIDA_CHAVE_ACESSO, MS1001). O motor garante que o número não se repete entre as gerações do próprio Reporter, no tenant; um id que outra ferramenta já tenha enviado pela mesma instituição, só a Receita vê.
+  - id: digitos-verificadores
+    description: >-
+      Os dígitos verificadores do CNPJ da declarante e do CPF ou CNPJ do declarado, e que o tamanho do NI bate com o tpNI, são conferidos pela Receita (REGRA_VALIDA_CNPJ, MS1002; REGRA_VALIDA_CPF, MS1057). O Reporter confia na origem do dado e confere só a forma: 11 dígitos ou 14 posições.
+  - id: data-de-nascimento
+    description: >-
+      A data de nascimento tem de ser depois de 01/01/1900 e antes da data atual (REGRA_VALIDA_DATANASC, MS1178). O contrato confere o limite de baixo pela forma da data; o de cima, a data de hoje, não, porque o motor não compara um campo com o dia da geração.
+  - id: contas-de-investimento-fora
+    description: >-
+      A conta de investimento é de outro tipo (tpConta 3), que esta versão não declara: o tpConta é sempre 1, conta de depósito. O mapeamento de referência tira da leitura a conta cujo instrumento no CRM é INVESTMENT ou OTHER_FINANCIAL_INVESTMENTS (regulatory_fields.account_type): ela não vai à entrega do titular nem à da pessoa ligada, e o movimento e o saldo dela não entram no limite (D2), que soma só as contas que a entrega declara. O contrato não vê o tipo do instrumento: um mapeamento que não tire essas contas as declara como conta de depósito. Uma instituição que mantém investimentos precisa de outra ferramenta para declará-los nesta versão.
+  - id: conta-corrente-e-poupanca-fora
+    description: >-
+      Os subtipos 101 (conta corrente) e 102 (poupança) não são aceitos nesta versão: o número dessas contas tem a máscara agência|operação|conta (REGRA_VALIDA_FORMATO_NUM_CONTA, MS1040), que o contrato não confere por subtipo. IP, SCD e SCFI não mantêm essas contas.
+  - id: ambiente-de-destino
+    description: >-
+      Só dados reais (tpAmb 1) vão ao ambiente de produção da e-Financeira, que recusa um arquivo com tpAmb 2 (REGRA_VALIDA_TIPO_AMBIENTE, MS1163). O tpAmb é preenchido pelo cliente no mapeamento; o contrato confere só o domínio.
+  - id: codigos-vigentes-na-recepcao
+    description: >-
+      Os códigos de tipo e subtipo de conta, tipo de número, relação, endereço e pagamento têm de estar vigentes na tabela da Receita na data de recepção do evento (MS2009, MS2014, MS2017, MS2018, MS2022, MS2010). O domínio do contrato é o que estava vigente em 25/11/2026; uma mudança da tabela depois disso chega com uma nova versão do documento.

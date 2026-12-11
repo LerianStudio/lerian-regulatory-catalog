@@ -1,0 +1,23 @@
+[
+  {
+    "eventId": "202612310000004217",
+    "tpAmb": "2",
+    "aplicEmi": "1",
+    "verAplic": "reporter-1.0",
+    "cnpjDeclarante": "11222333000181",
+    "tpNI": "1",
+    "NI": "12345678909",
+    "inDeclaracaoPropriaCRS": "CRS902",
+    "nome": "Maria da Conceição Souza",
+    "dataNasc": "1985-04-12",
+    "tpEndereco": "OECD302",
+    "logradouro": "Rua das Flores",
+    "numero": "100",
+    "complemento": "apto 12",
+    "bairro": "Jardim Paulista",
+    "cep": "01310100",
+    "cidade": "São Paulo",
+    "uf": "SP",
+    "paisEndereco": "BR"
+  }
+]

@@ -1,0 +1,8 @@
+# O limite mensal de movimentação por tipo de titular (IN RFB 1571/2015, art. 7º,
+# na redação da IN RFB 2278/2025): mais de R$ 2.000,00 para pessoa física (tpNI 1,
+# CPF) e mais de R$ 6.000,00 para pessoa jurídica (tpNI 2, CNPJ), em créditos, em
+# débitos ou no saldo do fim do mês, cada um sozinho. A comparação é ESTRITA
+# (`exceeds`): exatamente o limite não obriga a declarar.
+byPrefix:
+  "1": "2000.00"
+  "2": "6000.00"

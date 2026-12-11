@@ -1,0 +1,661 @@
+{
+ "_about": "Cenário O — o limite do evtMovOpFin (D2) no primeiro semestre de 2026 e o recomeço em julho. Sintético. Só lançamentos v1 retrodatados; nenhum hold, tarifa, estorno nem encerramento (que o Midaz grava no dia da execução). Uma organização só deste cenário, um ledger, contas de cliente com titular (instrumento PAYMENT, DEPOSIT, SAVINGS e uma INVESTMENT), todos os titulares com endereço (os PJ também, e sem data de nascimento), a contrapartida no @caixa. Ana: acima em janeiro (2.000,01 em créditos e débitos), carregada até junho. Bruno: 1.999,99 de créditos e de débitos, nunca acima. Carla: passa em fevereiro só pelos débitos (2.000,50; créditos 1.800,00, saldo 1.599,50). Diego: passa em março só pelo saldo do fim do mês (2.000,01), com o crédito que o faz passar às 22h30 de 31/03 em Brasília (01/04 em UTC). Acme (PJ): exatamente 6.000,00 (não passa: estrito). Beta (PJ): 6.000,01. Elisa: duas contas, cada uma abaixo e juntas acima (créditos 1.200 + 1.500), com uma transferência entre as duas (mesma titularidade). Fabio: passa em fevereiro, abaixo de março a junho (carregado até junho) e abaixo em julho (o semestre recomeça: ausente). Gabriela: 1.500 na conta de pagamento e 3.000 na de investimento, que fica fora da entrega e do limite (ausente). Helena: só em julho, acima (o mês de julho tem entrega).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Limites (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Limites",
+  "legalDocument": "61543210000110",
+  "address": {
+   "line1": "Av. Brigadeiro Faria Lima 1500",
+   "zipCode": "01452000",
+   "city": "São Paulo",
+   "state": "SP",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Limites",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "ana",
+   "type": "NATURAL_PERSON",
+   "document": "72130000126",
+   "name": "Ana Limite Janeiro",
+   "address": {
+    "line1": "Rua Augusta 100",
+    "zipCode": "01304000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR",
+    "line2": "apto 12"
+   },
+   "birthDate": "1985-03-14"
+  },
+  {
+   "key": "bruno",
+   "type": "NATURAL_PERSON",
+   "document": "72130000207",
+   "name": "Bruno Abaixo Semestre",
+   "address": {
+    "line1": "Rua da Consolação 200",
+    "zipCode": "01302000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1990-07-01"
+  },
+  {
+   "key": "carla",
+   "type": "NATURAL_PERSON",
+   "document": "72130000398",
+   "name": "Carla Debitos Fevereiro",
+   "address": {
+    "line1": "Av. Rebouças 300",
+    "zipCode": "05402-000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1978-11-30"
+  },
+  {
+   "key": "diego",
+   "type": "NATURAL_PERSON",
+   "document": "72130000479",
+   "name": "Diego Saldo Marco",
+   "address": {
+    "line1": "Rua Oscar Freire 400",
+    "zipCode": "01426000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1982-01-09"
+  },
+  {
+   "key": "acme",
+   "type": "LEGAL_PERSON",
+   "document": "61543240000127",
+   "name": "Acme Exato Seis Mil Ltda",
+   "address": {
+    "line1": "Av. Paulista 500",
+    "zipCode": "01310100",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR",
+    "line2": "conj 51"
+   },
+   "foundingDate": "2010-04-01"
+  },
+  {
+   "key": "beta",
+   "type": "LEGAL_PERSON",
+   "document": "61543230000191",
+   "name": "Beta Acima Seis Mil Ltda",
+   "address": {
+    "line1": "Rua Funchal 600",
+    "zipCode": "04551060",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR",
+    "line2": "andar 6"
+   },
+   "foundingDate": "2010-04-01"
+  },
+  {
+   "key": "elisa",
+   "type": "NATURAL_PERSON",
+   "document": "72130000550",
+   "name": "Elisa Duas Contas",
+   "address": {
+    "line1": "Rua Haddock Lobo 700",
+    "zipCode": "01414000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1995-05-20"
+  },
+  {
+   "key": "fabio",
+   "type": "NATURAL_PERSON",
+   "document": "72130000630",
+   "name": "Fabio Semestre Inteiro",
+   "address": {
+    "line1": "Rua Teodoro Sampaio 800",
+    "zipCode": "05405000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1970-12-25"
+  },
+  {
+   "key": "gabi",
+   "type": "NATURAL_PERSON",
+   "document": "72130000711",
+   "name": "Gabriela Investimento",
+   "address": {
+    "line1": "Rua Cardeal Arcoverde 900",
+    "zipCode": "05407000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1988-08-08"
+  },
+  {
+   "key": "helena",
+   "type": "NATURAL_PERSON",
+   "document": "72130000800",
+   "name": "Helena Julho",
+   "address": {
+    "line1": "Rua Pamplona 1000",
+    "zipCode": "01405000",
+    "city": "São Paulo",
+    "state": "SP",
+    "country": "BR"
+   },
+   "birthDate": "1992-02-29"
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@o-ana",
+   "holder": "ana",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Ana Limite Janeiro — conta 7000101",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000101",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   },
+   "relatedParties": [
+    {
+     "document": "72130000126",
+     "name": "Ana Limite Janeiro",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-12-01"
+    }
+   ]
+  },
+  {
+   "alias": "@o-bruno",
+   "holder": "bruno",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Bruno Abaixo Semestre — conta 7000202",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000202",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-carla",
+   "holder": "carla",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Carla Debitos Fevereiro — conta 7000303",
+   "accountType": "DEPOSIT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000303",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-diego",
+   "holder": "diego",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Diego Saldo Marco — conta 7000404",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000404",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-acme",
+   "holder": "acme",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Acme Exato Seis Mil Ltda — conta 7000505",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000505",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-beta",
+   "holder": "beta",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Beta Acima Seis Mil Ltda — conta 7000606",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000606",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-elisa-1",
+   "holder": "elisa",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Elisa Duas Contas — conta 7000707",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000707",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-elisa-2",
+   "holder": "elisa",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Elisa Duas Contas — conta 7000708",
+   "accountType": "SAVINGS",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000708",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-fabio",
+   "holder": "fabio",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Fabio Semestre Inteiro — conta 7000809",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000809",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-gabi",
+   "holder": "gabi",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Gabriela Investimento — conta 7000910",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000910",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-gabi-inv",
+   "holder": "gabi",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Gabriela Investimento — conta 7000911",
+   "accountType": "INVESTMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7000911",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  },
+  {
+   "alias": "@o-helena",
+   "holder": "helena",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Helena Julho — conta 7001012",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "7001012",
+    "type": "TRAN",
+    "openingDate": "2025-12-01"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "OA1",
+   "date": "2026-01-05T10:00:00-03:00",
+   "amount": "2000.01",
+   "description": "Ana: depósito acima do limite",
+   "debit": "@caixa",
+   "credit": "@o-ana"
+  },
+  {
+   "key": "OA2",
+   "date": "2026-01-20T10:00:00-03:00",
+   "amount": "2000.01",
+   "description": "Ana: saque de tudo",
+   "debit": "@o-ana",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OB1",
+   "date": "2026-01-06T10:00:00-03:00",
+   "amount": "1999.99",
+   "description": "Bruno: depósito abaixo do limite",
+   "debit": "@caixa",
+   "credit": "@o-bruno"
+  },
+  {
+   "key": "OB2",
+   "date": "2026-02-10T10:00:00-03:00",
+   "amount": "1999.99",
+   "description": "Bruno: saque abaixo do limite",
+   "debit": "@o-bruno",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OC1",
+   "date": "2026-01-07T10:00:00-03:00",
+   "amount": "1800.00",
+   "description": "Carla: depósito de janeiro",
+   "debit": "@caixa",
+   "credit": "@o-carla"
+  },
+  {
+   "key": "OC2",
+   "date": "2026-02-05T10:00:00-03:00",
+   "amount": "1800.00",
+   "description": "Carla: depósito de fevereiro",
+   "debit": "@caixa",
+   "credit": "@o-carla"
+  },
+  {
+   "key": "OC3",
+   "date": "2026-02-25T10:00:00-03:00",
+   "amount": "2000.50",
+   "description": "Carla: saque acima do limite (só débitos)",
+   "debit": "@o-carla",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OD1",
+   "date": "2026-01-08T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Diego: depósito de janeiro",
+   "debit": "@caixa",
+   "credit": "@o-diego"
+  },
+  {
+   "key": "OD2",
+   "date": "2026-02-08T10:00:00-03:00",
+   "amount": "400.00",
+   "description": "Diego: depósito de fevereiro",
+   "debit": "@caixa",
+   "credit": "@o-diego"
+  },
+  {
+   "key": "OD3",
+   "date": "2026-03-31T22:30:00-03:00",
+   "amount": "100.01",
+   "description": "Diego: depósito às 22h30 de 31/03 em Brasília (01h30 de 01/04 em UTC)",
+   "debit": "@caixa",
+   "credit": "@o-diego"
+  },
+  {
+   "key": "OD4",
+   "date": "2026-04-15T10:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Diego: saque de abril",
+   "debit": "@o-diego",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OE1",
+   "date": "2026-01-09T10:00:00-03:00",
+   "amount": "6000.00",
+   "description": "Acme: depósito igual ao limite",
+   "debit": "@caixa",
+   "credit": "@o-acme"
+  },
+  {
+   "key": "OE2",
+   "date": "2026-01-21T10:00:00-03:00",
+   "amount": "6000.00",
+   "description": "Acme: saque igual ao limite",
+   "debit": "@o-acme",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OF1",
+   "date": "2026-01-09T11:00:00-03:00",
+   "amount": "6000.01",
+   "description": "Beta: depósito acima do limite",
+   "debit": "@caixa",
+   "credit": "@o-beta"
+  },
+  {
+   "key": "OF2",
+   "date": "2026-01-22T10:00:00-03:00",
+   "amount": "6000.01",
+   "description": "Beta: saque de tudo",
+   "debit": "@o-beta",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OG1",
+   "date": "2026-01-05T11:00:00-03:00",
+   "amount": "1200.00",
+   "description": "Elisa: depósito na conta 1",
+   "debit": "@caixa",
+   "credit": "@o-elisa-1"
+  },
+  {
+   "key": "OG2",
+   "date": "2026-01-06T11:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Elisa: depósito na conta 2",
+   "debit": "@caixa",
+   "credit": "@o-elisa-2"
+  },
+  {
+   "key": "OG3",
+   "date": "2026-01-10T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Elisa: da conta 1 para a conta 2 (mesma titularidade)",
+   "debit": "@o-elisa-1",
+   "credit": "@o-elisa-2"
+  },
+  {
+   "key": "OG4",
+   "date": "2026-06-20T10:00:00-03:00",
+   "amount": "700.00",
+   "description": "Elisa: saque da conta 1",
+   "debit": "@o-elisa-1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OG5",
+   "date": "2026-06-21T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Elisa: saque da conta 2",
+   "debit": "@o-elisa-2",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OH1",
+   "date": "2026-02-03T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Fabio: depósito acima do limite",
+   "debit": "@caixa",
+   "credit": "@o-fabio"
+  },
+  {
+   "key": "OH2",
+   "date": "2026-02-04T10:00:00-03:00",
+   "amount": "2500.00",
+   "description": "Fabio: saque de tudo",
+   "debit": "@o-fabio",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OH3",
+   "date": "2026-03-10T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Fabio: depósito pequeno",
+   "debit": "@caixa",
+   "credit": "@o-fabio"
+  },
+  {
+   "key": "OH4",
+   "date": "2026-06-10T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "Fabio: saque pequeno",
+   "debit": "@o-fabio",
+   "credit": "@caixa"
+  },
+  {
+   "key": "OH5",
+   "date": "2026-07-10T10:00:00-03:00",
+   "amount": "10.00",
+   "description": "Fabio: depósito de julho, abaixo",
+   "debit": "@caixa",
+   "credit": "@o-fabio"
+  },
+  {
+   "key": "OI1",
+   "date": "2026-01-11T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Gabriela: depósito na conta de pagamento",
+   "debit": "@caixa",
+   "credit": "@o-gabi"
+  },
+  {
+   "key": "OI2",
+   "date": "2026-01-12T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Gabriela: aplicação na conta de investimento",
+   "debit": "@caixa",
+   "credit": "@o-gabi-inv"
+  },
+  {
+   "key": "OJ1",
+   "date": "2026-07-15T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Helena: depósito de julho acima do limite",
+   "debit": "@caixa",
+   "credit": "@o-helena"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61543210000110",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "61543210000110",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "123.123.123-87",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  }
+ }
+}

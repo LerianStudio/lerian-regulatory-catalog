@@ -3,6 +3,13 @@
 Evento de Informações da Entidade Declarante, leiaute v1.5.0 (ADE Cofis 10/2026), em
 produção desde 01/09/2026.
 
+**Versão do documento:** 1.1.0. A 1.1 importa o resultado da Receita pelo id do evento e
+toma o recibo guardado na retificação. Quem assinou a 1.0.0 adota a 1.1.0 quando quiser;
+o que foi preenchido no mapeamento é levado junto. O arquivo gerado não muda.
+
+**Versão mínima do Reporter:** a que traz o id do evento (`filing.eventId`) e o recibo
+guardado. Um Reporter anterior recusa este contrato ao assinar o documento.
+
 ## O que é
 
 O cadastro da instituição na e-Financeira: CNPJ, razão social, endereço, situação no CRS
@@ -24,11 +31,17 @@ A geração pede o parâmetro `indRetificacao`:
 | `2` | Retificação espontânea: o cadastro mudou e a instituição corrige. |
 | `3` | Retificação a pedido: a Receita pediu a correção. |
 
-Numa retificação, informe também `nrRecibo`: o número do recibo de entrega do evento que
-está sendo retificado — o do **último** evento aceito. A Receita devolve o recibo a quem
-transmitiu o arquivo; o Reporter não o vê, então você o digita ao gerar. O formato é
-conferido na hora (`999999999999999999-99-999-9999-999999999999999999`); qual é o último
-recibo, só a Receita sabe.
+Numa retificação, o `nrRecibo` é o número do recibo de entrega do evento que está sendo
+retificado — o do **último** evento aceito. Você pode:
+
+- **deixá-lo em branco**: o Reporter toma o recibo do último cadastro aceito, o do
+  resultado importado (ver "Resultado da Receita"), e registra no relatório de onde o
+  tirou. Sem um recibo para tomar, a geração é recusada (`409 RPT-0275`), dizendo por
+  quê: nada aceito, o resultado do último ainda não importado, ou o último excluído;
+- **digitá-lo**, quando o cadastro foi enviado por outra ferramenta ou o resultado não foi
+  importado. O formato é conferido na hora
+  (`999999999999999999-99-999-9999-999999999999999999`); qual é o último recibo, só a
+  Receita sabe.
 
 Um original já aprovado impede outro original da mesma instituição. Uma retificação que
 informa o recibo não precisa de um original aprovado no Reporter: o original pode ter
@@ -36,6 +49,46 @@ sido enviado por outra ferramenta.
 
 Cada geração tira um **id de evento novo** (`ID` + 18 dígitos, ordenado pelo instante da geração): uma
 retificação é um evento novo, ligado ao anterior pelo recibo, nunca pelo id.
+
+## Resultado da Receita
+
+A Receita responde por evento, pelo **id** que o arquivo levou (`ID` + 18 dígitos). O
+resultado é importado no Reporter pelo id, de três formas: pela API, pelo XML de retorno
+do lote da Receita ou por um CSV. O cadastro Final passa a mostrar:
+
+- **Aceito pela Receita**, com o recibo; é ele que a retificação e a exclusão tomam;
+- **Recusado pela Receita**, com as ocorrências (código e mensagem). Um original recusado
+  libera a instituição: gere um novo original.
+
+Importar o mesmo resultado de novo não muda nada. Um aceite não é trocado por outro
+resultado: o evento aceito fica na base da Receita até uma exclusão o tirar.
+
+O fechamento do semestre (`br.rfb.efinanceira-fechamento` 1.1) lê do cadastro mais novo,
+aceito ou, sem resultado importado, aprovado, a situação no CRS e no FATCA
+(`inDeclaranteCRS`, `inDeclaranteFATCA`) para derivar os indicadores de inexistência de
+contas.
+
+## Excluir o cadastro
+
+A Receita só exclui o cadastro **enquanto nenhum outro evento da instituição foi
+enviado** (MS1081, Anexo VI): na prática, antes da primeira abertura. Depois, o cadastro
+não se exclui; ele se corrige pela **retificação**.
+
+A exclusão é a **Exclusão de Evento** (`br.rfb.efinanceira-exclusao` 1.1), gerada **a
+partir do cadastro aceito**: o Reporter preenche o recibo dele, e um cadastro sem aceite
+importado não tem exclusão (`409 RPT-0277`). Com uma exclusão dele aprovada e não
+recusada, a retificação que tomaria o recibo é recusada (`409 RPT-0282`). Quando o
+**aceite** da exclusão é importado, o cadastro é marcado como **"excluída na Receita"**
+sozinho, e um novo original da instituição volta a ser aceito. Excluída uma retificação,
+só ela é marcada, mas a marca encerra a cadeia: o original e as retificações anteriores
+ficam "retificados" na Receita e deixam de contar no Reporter, sem marca. Eles não impedem
+o original novo, e o fechamento não lê mais deles os indicadores de CRS e FATCA. Uma
+exclusão enviada por outra ferramenta, você marca à mão, só no cadastro que ela excluiu
+(o último aceito). O Reporter não confere se outros eventos já foram enviados: a Receita
+recusa a exclusão (MS1081).
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
 
 ## O arquivo sai sem assinatura
 
@@ -55,7 +108,8 @@ você preenche uma vez no mapeamento.
 | No arquivo | De onde vem |
 |---|---|
 | `id` | Gerado pelo motor a cada geração. |
-| `indRetificacao`, `nrRecibo` | Parâmetros da geração. |
+| `indRetificacao` | Parâmetro da geração. |
+| `nrRecibo` | Parâmetro da geração; em branco na retificação, o recibo do último cadastro aceito. |
 | `tpAmb` | Você preenche: `1` produção, `2` produção restrita (testes). |
 | `aplicEmi`, `verAplic` | Constantes: `1` (aplicativo da empresa) e `Lerian Reporter`. |
 | `cnpjDeclarante` | `organization.legal_document`, conferido contra o cadastro da instituição. |
@@ -98,7 +152,8 @@ correção; o hífen duplo o Reporter não confere (ver abaixo).
 - Que tipo de entidade, NIF e país de residência não se repetem.
 - Que um NIF informado não é "not required" (e variantes) nem começa por nove números em
   sequência.
-- Original único por instituição; recibo exigido na retificação e recusado no original.
+- Original único por instituição; recibo recusado no original e, na retificação, digitado
+  ou tomado do último cadastro aceito.
 
 ## O que o Reporter não confere
 
@@ -109,7 +164,8 @@ correção; o hífen duplo o Reporter não confere (ver abaixo).
   Orientação do Usuário da e-Financeira v1.2, §6.2).
 - **NIF de um só caractere repetido** (`AAAAAAAAA`): a Receita recusa (MS1233).
 - **Razão social igual à do Cadastro CNPJ**: o nome vem da sua base.
-- **Recibo do último evento**: só o formato é conferido.
+- **Recibo do último evento**: o tomado é o do último cadastro aceito no Reporter; um
+  recibo digitado tem só o formato conferido.
 
 ## Fonte primária
 
@@ -117,3 +173,6 @@ correção; o hífen duplo o Reporter não confere (ver abaixo).
   (ADE Cofis 10/2026): `schema/anexo-ii-leiautes-gerais-v1-5-0.pdf`.
 - XSD oficial: `schema/evtCadDeclarante-v1_5_0.xsd`.
 - Tabelas de códigos da Receita: `br/rfb/e-financeira/tabelas/`.
+- Anexo VI — mensagens de retorno das validações (ADE Cofis 10/2026,
+  `br/rfb/e-financeira/schema/anexo-vi-regras-de-validacao.pdf`): MS1081, a exclusão do
+  cadastro.

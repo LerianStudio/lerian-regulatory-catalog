@@ -1,0 +1,206 @@
+{
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/v-efinanceira-movopfin-estorno-anterior.json, das regras do estorno (D12: o estorno e o lançamento que ele estornou ficam fora dos totais e do limite, em qualquer mês em que estejam; o aviso estorno-de-mes-anterior quando o original é de um mês anterior) e do XSD evtMovOpFin-v1_5_0. Novembro de 2026 é gerado e julgado hoje; o mês do estorno ({runMonth}, o dia em que o setup chamou o estorno no Midaz) é uma recusa esperada até fechar e, do primeiro dia do mês seguinte em diante, é gerado e julgado com isto. O mês do estorno é o que prova a leitura dos originais estornados (originaisAnterioresLidas e a composição originaisAnteriores): na 1.0.0 do mapeamento de referência, a soma da marca rodava no PostgreSQL sobre um CASE de constantes, que ele tipa como texto, e a geração do mês terminava em erro. Escrito para o setup de 07/12/2026 ({runMonth} = 2026-12, um dezembro: a conta vai com o saldo do fim do mês; o arquivo escreve o mês AAAAMM, {runMonthCompact}). Sem a abertura de 2026-12 nesta organização: os dois meses avisam sem-abertura.",
+ "documents": [
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "novembro",
+   "parameters": {
+    "anoMesCaixa": "2026-11",
+    "indRetificacao": "1"
+   },
+   "_note": "Vera, 3000,00 em créditos (V1). O depósito de 500,00 (V2) foi estornado no mês da execução: já é a transação estornada, e fica fora dos totais de novembro, gerado depois do estorno. Acima do limite (3000,00 > 2000,00): declarada. Fora de dezembro, conta aberta: sem vlrUltDia. Nenhum estorno em novembro: sem o aviso estorno-de-mes-anterior.",
+   "counts": {
+    "kept": 1,
+    "dropped": 0,
+    "skipped": 0
+   },
+   "skipped": [],
+   "warnings": [
+    {
+     "id": "sem-abertura"
+    }
+   ],
+   "children": {
+    "1|72130101070": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61547310000115",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130101070",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Vera Estorno Anterior",
+      "ideDeclarado/DataNasc": "1988-03-14",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Av. Afonso Pena 500/30130001/Belo Horizonte/MG",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202611",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8600101"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    }
+   }
+  },
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "mes-do-estorno",
+   "parameters": {
+    "anoMesCaixa": "{runMonth}",
+    "indRetificacao": "1"
+   },
+   "_note": "O mês da execução ({runMonth}), PENDENTE ATÉ O MÊS FECHAR: o estorno (V3) o Midaz grava no dia da chamada, e o contrato só gera mês encerrado (closed: true). Até lá, 400 RPT-0140 'has not closed'; depois, gerado e julgado com isto. A geração TERMINA (Done): é o que a 1.0.0 do mapeamento de referência não fazia. O estorno de 500,00 fica fora dos totais (0,00 e 0,00). Vera continua declarada, levada do mês em que passou do limite (novembro) até o fim do semestre. Dezembro: vlrUltDia é o saldo do fim do mês, sem corte pelo estorno (3000,00 + 500,00 - 500,00). Avisa estorno-de-mes-anterior com o mês do original (2026-11) e sem-abertura.",
+   "counts": {
+    "kept": 1,
+    "dropped": 0,
+    "skipped": 0
+   },
+   "skipped": [],
+   "warnings": [
+    {
+     "id": "estorno-de-mes-anterior",
+     "count": 1,
+     "values": [
+      "2026-11"
+     ]
+    },
+    {
+     "id": "sem-abertura"
+    }
+   ],
+   "children": {
+    "1|72130101070": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61547310000115",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130101070",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Vera Estorno Anterior",
+      "ideDeclarado/DataNasc": "1988-03-14",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Av. Afonso Pena 500/30130001/Belo Horizonte/MG",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "{runMonthCompact}",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8600101"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": [
+       "3000,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    }
+   }
+  }
+ ]
+}
