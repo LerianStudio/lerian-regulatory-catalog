@@ -1,5 +1,5 @@
 {
-  "description": "Sintetico. SCR 3042 pelo binding de referencia, data-base 2027-02, com a leitura atual vazia: o dataset publicou a versao da data-base sem nenhuma operacao (so o declarante responde) e o 3040 aceito tinha dois clientes. A comparacao decide, sem recusa de leitura vazia: o PF h3 sai como Cli E so com Cd e Tp, sem filhos, e o PJ h4 sai como Cli A com uma Op E por operacao dele (k5 e k6), nunca como Cli E, porque o Cd do PJ e a raiz do CNPJ. Os campos do cliente e do cabecalho saem em branco, como na referencia sem os valores manuais.",
+  "description": "Sintetico. SCR 3042 pelo binding de referencia, data-base 2027-02, com a leitura atual vazia: o dataset publicou a versao da data-base sem nenhuma operacao (so o declarante responde) e o 3040 aceito tinha dois clientes. A comparacao decide, sem recusa de leitura vazia: o PF h3 sai como Cli E so com Cd e Tp, sem filhos, e o PJ h4 sai como Cli A com uma Op E por operacao dele (k5 e k6), nunca como Cli E, porque o Cd do PJ e a raiz do CNPJ. So o cabecalho sai em branco (valores manuais pendentes na referencia, rascunho sem download, por isso este gabarito nao passa no XSD); os campos do PJ removido vem da base.",
   "documents": [
     "br/bcb/scr-3042"
   ],

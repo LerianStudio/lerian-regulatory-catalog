@@ -3649,6 +3649,12 @@ MUTATIONS: list[Mutation] = [
         lambda b: _with_twins(b, lambda t: t[TWIN]["binding"]["queries"][1].update(table="outra")),
         "as consultas do binding de referência diferem",
     ),
+    Mutation(
+        "gemeos-mapeamento-so-no-original",
+        "o binding de referência do 3040 lê o Mod de outra coluna e o do 3042 segue na antiga",
+        lambda b: _with_twins(b, lambda t: t[ORIGINAL]["binding"]["datasets"]["Op"]["fields"]["Mod"].update(column="outra")),
+        "o mapeamento dos conjuntos do binding de referência difere",
+    ),
 ]
 
 

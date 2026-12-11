@@ -9,7 +9,7 @@
 
 A substituição parcial do Documento 3040 (M item 1): corrige uma data-base que o SCR já processou
 mandando só o que mudou, em vez de reenviar o 3040 inteiro. Cada `Cli` e cada `Op` leva `TipoAcao`:
-`I` inclusão, `A` alteração, `E` exclusão. O 3042 não tem `Remessa`, `Parte`, `TpArq` nem `TotalCli`.
+`I` inclusão, `A` alteração, `E` exclusão. O 3042 não leva `Remessa`, `Parte`, `TpArq` nem `TotalCli` (o XSD aceita `TpArq` e `TotalCli` como opcionais).
 
 ## Quando usar
 
@@ -78,7 +78,7 @@ e a classe do 3042 é `br.gov.bcb.scr2.validador.linhacomando.ValidadorIfLinhaCo
 
     java -Xms512m -Xmx1024m -cp 'lib/*:classes' br.gov.bcb.scr2.validador.linhacomando.ValidadorIfLinhaComando3042 /caminho/absoluto/arquivo.xml
 
-O caminho do arquivo é **absoluto**: com caminho relativo o validador responde "Erro inesperado: null". Aceito é `Remessa passou
+O caminho do arquivo é **absoluto**: com caminho relativo, ou com um arquivo sem um atributo obrigatório do `Doc3042`, o validador responde "Erro inesperado: null", sem regra. Aceito é `Remessa passou
 na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
 
 ## Os limites

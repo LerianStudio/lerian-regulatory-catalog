@@ -11,7 +11,7 @@
 # alteração substitui todos os dados do IPOC (M item 6 f), por isso o corpo é o do 3040 inteiro: a
 # conferência dos gêmeos do validador do catálogo (tools/gemeos.py) prende a cópia ao original.
 #
-# O QUE O 3042 NÃO TEM: Remessa, Parte, TpArq e TotalCli (M item 7; X l.30).
+# O QUE O 3042 NÃO LEVA: Remessa, Parte, TpArq e TotalCli (M item 7; o XSD aceita TpArq e TotalCli como opcionais, X l.30).
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
