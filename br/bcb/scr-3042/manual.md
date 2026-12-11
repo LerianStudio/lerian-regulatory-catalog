@@ -1,0 +1,88 @@
+# SCR Documento 3042 - Correção do documento 3040
+
+> Documento de leitura. Explica o que este regulatório é e quando usá-lo. **Não repete o
+> contrato**: campos, formatos, domínios e lacunas estão em `contract.yaml`, e é ele que vale.
+> Citação: "M item N" é o `Manual_SubstituicaoParcial_3042.pdf` fixado em `schema/` (origem, data e
+> SHA-256 em `schema/README.md`).
+
+## O que é
+
+A substituição parcial do Documento 3040 (M item 1): corrige uma data-base que o SCR já processou
+mandando só o que mudou, em vez de reenviar o 3040 inteiro. Cada `Cli` e cada `Op` leva `TipoAcao`:
+`I` inclusão, `A` alteração, `E` exclusão. O 3042 não tem `Remessa`, `Parte`, `TpArq` nem `TotalCli`.
+
+## Quando usar
+
+É opcional. A Carta Circular 3.869 (art. 2º §6º) dá três caminhos para retificar um 3040: um 3040
+novo e inteiro, um 3042, ou o Painel de Gestão do SCR. O BACEN orienta o 3040 inteiro como
+procedimento prioritário e cobra tarifa especial pelo 3042 (M, "Importante!"). O Lender já sustenta o
+reenvio inteiro: republica a data-base mudada como versão nova, e o 3040 gerado depois a traz. Use o
+3042 quando o 3040 inteiro não serve.
+
+## As premissas do manual (item 6)
+
+1. O 3040 original está processado no SCR (a).
+2. No máximo 50.000 registros por arquivo (b); o Reporter não os conta.
+3. `TipoAcao` é obrigatório em `Cli` e `Op` (c).
+4. As críticas do 3040 valem para o 3042, e o Validador do BCB roda o 3042 (d); a recepção acrescenta
+   verificações, e um erro recusa o arquivo inteiro (e).
+5. Uma alteração substitui todos os dados do IPOC, sem reaproveitar nada: o arquivo leva a operação
+   inteira, com `Venc`, `Gar` e `Inf` (f). Um `Op` A exige o `Cli` A, mesmo sem mudança no cliente.
+6. Uma inclusão leva todos os atributos da operação, e o `Cli` junto se o 3040 não o tinha (g).
+7. Nenhum IPOC se repete no arquivo (h).
+8. Uma saída 0316 exige o IPOC de origem no 3040 processado ou no próprio 3042 (j).
+9. O processamento é semanal, nos fins de semana: um arquivo por instituição, data-base e janela de
+   segunda a sexta, e só o último da janela vale (k, l).
+
+## O que cobre
+
+O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `CartProvMin`) mais `TipoAcao`.
+O `br/bcb/scr-3040` é o original: a conferência do validador do catálogo reprova qualquer mudança no
+corpo dele que o 3042 não repita, e a mudança vai nos dois com as duas versões subidas.
+
+- **`E` leva só a chave.** `<Op TipoAcao="E" IPOC="..."/>`; um `Cli` E de pessoa física, `<Cli TipoAcao="E" Cd Tp/>` com o CPF
+  inteiro e sem filhos (M item 8). A linha de um E traz todos os campos da versão enviada; o arquivo escreve só a chave.
+- **Cliente PJ removido sai como `Cli` A com um `Op` E por operação**, nunca como `Cli` E. O `Cd` do PJ é a raiz do CNPJ, e
+  um `Cli` E apagaria no BACEN todas as operações daquela raiz, também as da matriz ou da filial que continua (M item 8).
+- **Cabeçalho.** `DtBase`, `CNPJ`, `NomeResp`, `EmailResp` e `TelResp` (M item 7), mais `MetodApPE` e `MetodDifTJE`: o manual
+  não os lista e o XSD os tem como opcionais, mas o Validador do BCB aplica ao 3042 a crítica C69 e recusa o arquivo de uma
+  instituição que não é fundo sem os dois.
+
+## O envio
+
+Pelo STA (Carta-Circular 3.588). Tipo de arquivo `ASCR342`, visível com o perfil `SSCR300` (M item 4; o texto do item diz
+"Documento 3040", mas o código é o do 3042). Nem o catálogo nem o Reporter modelam o STA.
+
+## Rodar o Validador do BCB em linha de comando
+
+Antes de enviar. O `SCR3040_Validador.zip` está em `https://www.bcb.gov.br/content/estabilidadefinanceira/Leiaute_de_documentos/scrdoc3040/`,
+e a classe do 3042 é `br.gov.bcb.scr2.validador.linhacomando.ValidadorIfLinhaComando3042`. Com Java 8, depois de extrair o zip:
+
+    java -Xms512m -Xmx1024m -cp 'lib/*:classes' br.gov.bcb.scr2.validador.linhacomando.ValidadorIfLinhaComando3042 /caminho/absoluto/arquivo.xml
+
+O caminho do arquivo é **absoluto**: com caminho relativo o validador responde "Erro inesperado: null". Aceito é `Remessa passou
+na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
+
+## Os limites
+
+- **50.000 registros por arquivo** (M item 6 b). O Reporter não os conta: acima disso o BACEN recusa o arquivo inteiro, o resultado
+  `refused` registrado no Reporter devolve tudo ao arquivo seguinte, e a correção grande vai pelo 3040 inteiro.
+- **24 datas-base** depois do envio do 3040 corrigido (Carta Circular 3.869, art. 2º §7º).
+- **Um arquivo por janela** de segunda a sexta, por data-base (M item 6 k, l).
+- **A chave que o BACEN guarda não muda**: o `Cd` e o `Tp` do cliente e o IPOC da operação. A correção de um `Cd`, de um `Tp` ou de um
+  IPOC vai pelo 3040 inteiro da data-base, e a de `document` ou `Tp` corrige no mesmo rascunho o IPOC de cada operação do cliente e o
+  `exitIpoc` de cada saída 0316 dele.
+- **Filial nova sob uma raiz de CNPJ que o BACEN já tem**: o `Cli` sai `I`, e a regra H01 do BACEN recusa o arquivo inteiro. Vai pelo 3040
+  inteiro da data-base. Matriz e filial com operação na mesma remessa são dois `Cli` com o mesmo `Cd`, e o 3040 inteiro também é
+  recusado (crítica I03): confira com o Validador antes de enviar.
+- **Sucessor do art. 22**: a renegociação substancial datada dentro de uma data-base já entregue cria um sucessor com o mesmo IPOC do
+  antecessor. A comparação o lê como `E` e `I` do mesmo IPOC, e a regra `ipoc-uma-vez` recusa a geração. A correção vai pelo 3040 inteiro.
+- **Validador e as lacunas do 3040.** O corpo é o do 3040, e as críticas C70, C79 e C85 do Validador recusam uma operação viva de
+  modalidade 1 a 13 enquanto o 3040 não produz `ClasAtFin`, `VlrContBr` e `RendMes` (lacuna `cont-inst-fin-res4966` do 3040). A
+  saída (Inf 03xx) é isenta de C70 e C79.
+
+## O que este documento ainda não entrega
+
+As lacunas estão em `knownGaps` do contrato: o que o 3040 deixa de produzir vale aqui; a correção à mão feita no rascunho do 3040 não
+passa ao 3042; os valores do CRM não têm versão; uma leitura atual vazia apaga no BACEN todo cliente da data-base, e quem aprova o
+rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `CartProvMin` e `Agreg` ficam fora, como no 3040.
