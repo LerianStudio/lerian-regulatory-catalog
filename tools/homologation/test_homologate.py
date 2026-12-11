@@ -1200,6 +1200,7 @@ class FakeRegulatory:
 
     def __init__(self, prefix="ID"):
         self.reports, self.generations, self.calls = {}, {}, []
+        self.subscriptions = []  # {id, documentId, institutionId, status}: what the list answers
         self.prefix = prefix
         self.next_id = 100
         self.plan = {}          # what the next generation creates: {children: {key: v}, skipped, warnings, dropped}
@@ -1261,6 +1262,9 @@ class FakeRegulatory:
         if method == "GET" and route == "/v1/reports":
             document = urllib_parse_qs(path).get("document_id")
             return 200, {"items": [r for r in self.reports.values() if r["documentId"] == document]}
+        if method == "GET" and route == "/v1/regulatory/subscriptions":
+            status = urllib_parse_qs(path).get("status")
+            return 200, {"items": [dict(s) for s in self.subscriptions if s["status"] == status]}
         if method == "GET" and route.endswith("/contract"):
             return 200, {"filing": {"eventId": {"field": "evento.eventId", "prefix": self.prefix}} if self.prefix else {}}
         if route.endswith("/generations") and method == "POST":
@@ -1452,6 +1456,25 @@ class MovOpFinReporter(unittest.TestCase):
         # Without once, a replacement is generated again.
         self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
         self.assertEqual(self.entry(self.generation(parameters=dict(params))), 0, self.stdout)
+        self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/sub-fin/generations")), 1)
+
+    def test_an_approved_generation_of_an_earlier_subscription_is_judged_in_place(self):
+        # A new version of the document replaced the subscription: the old pin is kept
+        # deactivated with the generation it approved, which is still the original.
+        self.rep.subscriptions = [
+            {"id": "sub-old", "documentId": MOV, "institutionId": "inst-1", "status": "inactive"},
+            {"id": "sub-other", "documentId": MOV, "institutionId": "inst-2", "status": "inactive"}]
+        self.rep.add_generation("sub-old", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.rep.add_generation("sub-other", self.PARAMS, {"1|11111111111": "x"}, status="Final")
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertEqual(self.rep.posts("/v1/regulatory/subscriptions/"), [], "nothing is generated again")
+        self.assertIn("(a aprovada antes)", self.stdout)
+
+    def test_an_approved_generation_of_another_institution_is_not_reused(self):
+        self.rep.subscriptions = [{"id": "sub-other", "documentId": MOV, "institutionId": "inst-2", "status": "active"}]
+        self.rep.add_generation("sub-other", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
         self.assertEqual(len(self.rep.posts("/v1/regulatory/subscriptions/sub-fin/generations")), 1)
 
     def test_an_approved_generation_judged_in_place_keeps_its_warnings(self):

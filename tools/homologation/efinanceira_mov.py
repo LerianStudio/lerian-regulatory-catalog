@@ -876,25 +876,46 @@ def wait_generation(rep, generation, timeout):
         time.sleep(2)
 
 
-def approved_generation(rep, subscription, doc):
-    """The newest generation of the subscription with the entry's parameters (and
+def institution_subscriptions(rep, subscription, document_id, institution):
+    """The run's subscription first, then the institution's other subscriptions of the
+    document, deactivated or not.
+
+    A new version of the document replaces the subscription (the old pin is kept, with
+    its reports), and the original the old one approved is still the original of its
+    keys: asked again under the new pin, every key would skip with RPT-0197. The
+    approved generation is therefore looked for in all of them, as an event's approved
+    original is found by document and CNPJ in any subscription.
+    """
+    found = [subscription]
+    for status in ("active", "inactive"):
+        for item in rep.items("/v1/regulatory/subscriptions?status=%s" % status):
+            if (item.get("documentId") == document_id and item.get("institutionId") == institution
+                    and item["id"] not in found):
+                found.append(item["id"])
+    return found
+
+
+def approved_generation(rep, subscriptions, doc):
+    """The newest generation of the subscriptions with the entry's parameters (and
     `only`) whose children are approved: Done, with a Final child and no Draft left.
     The list leaves out `only`, `skipped` and `warnings`, so each candidate is read
-    whole before it is compared and judged."""
+    whole before it is compared and judged. `subscriptions` is the run's one or the
+    ids `institution_subscriptions` found, the run's first."""
     want_only = sorted(tuple(k.split("|")) for k in doc.get("only") or [])
-    for listed in rep.items("/v1/regulatory/subscriptions/%s/generations" % subscription):
-        if listed.get("status") != "Done":
-            continue
-        if any((listed.get("parameters") or {}).get(k) != v for k, v in doc["parameters"].items()):
-            continue
-        _, g = rep.get("/v1/regulatory/generations/" + listed["id"])
-        if sorted(tuple(k) for k in g.get("only") or []) != want_only:
-            continue
-        base = "/v1/regulatory/generations/%s/reports?limit=1&status=" % g["id"]
-        _, finals = rep.get(base + "Final")
-        _, drafts = rep.get(base + "Draft")
-        if (finals or {}).get("items") and not (drafts or {}).get("items"):
-            return g
+    for subscription in [subscriptions] if isinstance(subscriptions, str) else subscriptions:
+        for listed in rep.items("/v1/regulatory/subscriptions/%s/generations" % subscription):
+            if listed.get("status") != "Done":
+                continue
+            if any((listed.get("parameters") or {}).get(k) != v for k, v in doc["parameters"].items()):
+                continue
+            _, g = rep.get("/v1/regulatory/generations/" + listed["id"])
+            if sorted(tuple(k) for k in g.get("only") or []) != want_only:
+                continue
+            base = "/v1/regulatory/generations/%s/reports?limit=1&status=" % g["id"]
+            _, finals = rep.get(base + "Final")
+            _, drafts = rep.get(base + "Draft")
+            if (finals or {}).get("items") and not (drafts or {}).get("items"):
+                return g
     return None
 
 
@@ -1072,7 +1093,7 @@ def generation_entry(rep, lg, args, doc, institution, run):
     # RPT-0275, so its children and the receipts they took are judged in place.
     reused = None
     if doc.get("approve") and (h.is_event_original(document_id, doc["parameters"]) or doc.get("once")):
-        reused = approved_generation(rep, subscription, doc)
+        reused = approved_generation(rep, institution_subscriptions(rep, subscription, document_id, institution), doc)
     if reused:
         gen = reused
     else:
