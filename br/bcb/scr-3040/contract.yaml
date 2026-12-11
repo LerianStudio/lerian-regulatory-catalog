@@ -328,8 +328,8 @@ datasets:
         required: false          # ausente na operação que saiu no mês (crítica C79 a isenta) e na sem medição de provisão
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: >-
-          Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; 0.00 no contrato baixado
-          a prejuízo (L Doc3040 l.137). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
+          Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; (L Doc3040 l.137); 0.00 no contrato baixado
+          a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -589,9 +589,9 @@ knownGaps:
     description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
   - id: cont-inst-fin-res4966
     description: >-
-      De ContInstFinRes4966 saem só CartProvMin e VlrContBr. ClasAtFin (crítica C70) e, quando a instituição informa MetodDifTJE="N",
-      TJE (C73) também são obrigatórios e não são produzidos: o arquivo é recusado por essas críticas até que o contrato os traga.
-      TJE e MetodDifTJE esperam resposta externa. A C74 (CartProvMin), a C79 (VlrContBr) e a C70 isentam a operação de saída (Inf 03xx).
+      De ContInstFinRes4966 saem só CartProvMin e VlrContBr. ClasAtFin (C70), RendMes (C85, modalidades 1 a 13 fora da operação em
+      prejuízo) e, quando a instituição informa MetodDifTJE="N", TJE (C73) também são obrigatórios e não são produzidos: o arquivo é
+      recusado por essas críticas até que o contrato os traga. A C74 (CartProvMin), a C79 (VlrContBr) e a C70 isentam a operação de saída (Inf 03xx).
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft

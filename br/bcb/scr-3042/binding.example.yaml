@@ -32,7 +32,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.scr-3042
-contractVersion: 1.0.0
+contractVersion: 1.2.0
 
 # Os campos abaixo não têm fonte viva e o leiaute os obriga: a remessa sai como rascunho, e
 # a instituição os informa (manualOverrides) ou liga a fonte antes de enviar.
