@@ -1,0 +1,44 @@
+{
+  "name": "03-so-juros",
+  "_about": "MOD IV 2.4.3.2, pagamento so de juros em 01/10/2027: 3.000,00 menos Selic 2.200,00 = 800,00.",
+  "params": {
+    "perApur": "2027-10",
+    "subPer": "1",
+    "finEvt": "11"
+  },
+  "generated_at": "2027-10-08T15:00:00Z",
+  "institution_cnpj": "11222333000181",
+  "rows": {
+    "declarante": [
+      {
+        "cnpj": "11222333000181",
+        "tpAmb": "2",
+        "aplicEmi": "1",
+        "verAplic": "Lerian Reporter"
+      }
+    ],
+    "adquirente": [
+      {
+        "holder_id": "holder-1",
+        "cod_bc": "1010",
+        "document": "12345678000195",
+        "tp_insc_adq": "1"
+      }
+    ],
+    "detOper": [
+      {
+        "holder_id": "holder-1",
+        "cod_bc": "1010",
+        "receipt_id": "receipt-3",
+        "dh_oper": "2027-10-01T08:00:00.000-03:00",
+        "v_bc_apur": "721.70",
+        "p_ibs_mun": "0.050000",
+        "v_ibs_mun": "0.36",
+        "p_ibs_uf": "0.050000",
+        "v_ibs_uf": "0.36",
+        "p_cbs": "10.750000",
+        "v_cbs": "77.58"
+      }
+    ]
+  }
+}

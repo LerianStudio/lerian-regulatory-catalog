@@ -3769,12 +3769,10 @@ def check_nature_copies() -> None:
 FIELD_TYPES = {"string", "integer", "decimal", "boolean", "date", "month"}
 NORMALIZATIONS = {"digits", "alphanumeric"}
 CHECK_DIGITS = {"cnpj"}
-GENERATORS = {"timeOrderedId"}
-# Dígitos do maior número que o gerador emite (59 bits); o motor recusa um
-# length menor.
-GENERATED_MIN_LENGTH = 18
-# O preenchimento é escrito a cada geração; nenhum arquivo precisa de mais.
-GENERATED_MAX_LENGTH = 64
+# Cada gerador e as posições que o campo declara. O número ordenado (59 bits) tem 18 dígitos no
+# maior valor, e o preenchimento é escrito a cada geração, então nenhum arquivo precisa de mais de 64.
+# O instante e a sequência têm as 19 posições que o gerador escreve.
+GENERATORS = {"timeOrderedId": (18, 64), "instantSequence": (19, 19)}
 # O identificador da instituição que o motor confere contra a declarante.
 MAX_SCALE = 34
 MONTHS_OF_YEAR = {f"{m:02d}" for m in range(1, 13)}
@@ -3825,6 +3823,15 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
         _check_hierarchy(doc_dir, name, ds)
         _check_generated_set(doc_dir, name, ds, split_set_name(contract))
         _check_not_after(doc_dir, name, ds)
+
+    # O instante gerado é lido no fuso do documento; sem ele o motor recusa o contrato.
+    metadata = contract.get("metadata")
+    if not (isinstance(metadata, dict) and metadata.get("timezone")):
+        for ds in datasets_of(contract):
+            for f in fields_of(ds):
+                if f.get("generate") == "instantSequence":
+                    fail(f"{doc_dir.relative_to(ROOT)}: {ds.get('name')}.{f.get('name')}.generate é instantSequence, "
+                         f"que se lê no fuso do documento; declare metadata.timezone")
 
     _check_calendar(doc_dir, contract)
 
@@ -4014,13 +4021,13 @@ def _check_generate(where: str, field: dict, ftype, length) -> None:
     if not isinstance(generate, str) or generate not in GENERATORS:
         fail(f"{at} é {generate!r}; o motor gera {sorted(GENERATORS)}")
         return
+    low, high = GENERATORS[generate]
     if ftype != "string":
         fail(f"{at} está num campo do tipo {ftype!r}; o número gerado é escrito como texto, com zeros à esquerda")
         return
     if (not isinstance(length, int) or isinstance(length, bool)
-            or not GENERATED_MIN_LENGTH <= length <= GENERATED_MAX_LENGTH):
-        fail(f"{at} exige length de {GENERATED_MIN_LENGTH} (os dígitos do maior número gerado) a "
-             f"{GENERATED_MAX_LENGTH}; o campo declara {length!r}")
+            or not low <= length <= high):
+        fail(f"{at} exige length de {low} a {high}; o campo declara {length!r}")
         return
     for conflict in ("prefixOf", "identifiesInstitution", "expects", "normalize", "checkDigit", "domain", "pattern"):
         if field.get(conflict) is not None:

@@ -6090,6 +6090,40 @@ class ValidatorSuite(unittest.TestCase):
                 code, out = _run(self._write(data))
                 self.assertEqual(code, 0, f"filing.eventId.prefix {prefix!r} deveria validar:\n{out}")
 
+    def test_a_generated_field_lives_on_the_split_set(self) -> None:
+        """O motor aceita o campo gerado no conjunto de `splitBy` (um valor por arquivo entregue).
+
+        `instantSequence` tem as 19 posições do gerador e nenhuma outra; `timeOrderedId` vai de 18 a 64.
+        """
+        for generate, length, accepted in (
+            ("timeOrderedId", 18, True), ("instantSequence", 19, True), ("instantSequence", 18, False),
+        ):
+            with self.subTest(generate=generate, length=length):
+                data = fixtures.bundle()
+                titulares = dataset(data[HIER]["contract"], "titulares")
+                titulares["fields"].append(
+                    {"name": "eventoId", "type": "string", "length": length, "required": True,
+                     "generate": generate, "description": "Id do evento."})
+                if isinstance(titulares.get("consolidation"), dict):
+                    titulares["consolidation"].setdefault("columns", {})["eventoId"] = "first"
+                code, out = _run(self._write(data))
+                if accepted:
+                    self.assertEqual(code, 0, f"{generate} de {length} posições deveria validar:\n{out}")
+                else:
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("exige length de 19 a 19", out)
+
+    def test_an_instant_sequence_needs_the_document_timezone(self) -> None:
+        """O motor lê o instante no fuso do documento e recusa `instantSequence` sem `metadata.timezone`."""
+        data = fixtures.bundle()
+        dataset(data[HIER]["contract"], "titulares")["fields"].append(
+            {"name": "eventoId", "type": "string", "length": 19, "required": True,
+             "generate": "instantSequence", "description": "Id do evento."})
+        del data[HIER]["contract"]["metadata"]["timezone"]
+        code, out = _run(self._write(data))
+        self.assertNotEqual(code, 0)
+        self.assertIn("declare metadata.timezone", out)
+
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""
         code, out = _run(self._write(fixtures.bundle()))

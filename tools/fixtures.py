@@ -301,7 +301,7 @@ FECHADO_BINDING = {
 HIER_CONTRACT = {
     "apiVersion": APIV,
     "kind": "DocumentContract",
-    "metadata": _meta("zz.fixture.hierarquia", "HIER"),
+    "metadata": _meta("zz.fixture.hierarquia", "HIER", timezone="America/Sao_Paulo"),
     # Um semestre (span) e duas datas que caem nele, a final não antes da inicial.
     "parameters": [{"name": "dataBase", "type": "month", "required": True, "span": 6,
                     "description": "Semestre, pelo mês em que termina."},
