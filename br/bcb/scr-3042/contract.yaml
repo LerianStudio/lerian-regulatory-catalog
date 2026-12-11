@@ -11,7 +11,7 @@
 # alteração substitui todos os dados do IPOC (M item 6 f), por isso o corpo é o do 3040 inteiro: a
 # conferência dos gêmeos do validador do catálogo (tools/gemeos.py) prende a cópia ao original.
 #
-# O QUE O 3042 NÃO TEM: Remessa, Parte, TpArq, TotalCli, MetodApPE e MetodDifTJE (M item 7; X l.30).
+# O QUE O 3042 NÃO TEM: Remessa, Parte, TpArq e TotalCli (M item 7; X l.30).
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -54,7 +54,8 @@ filing:
 
 datasets:
   # ─── Cabeçalho: Doc3042 (M item 7; L planilha l.7-8; X l.30) ─────────────────────────────
-  # MetodApPE e MetodDifTJE são opcionais no XSD e o manual não os lista: ficam fora.
+  # MetodApPE e MetodDifTJE são opcionais no XSD e o manual não os lista (item 7), mas o Validador do BCB aplica a
+  # regra C69 do 3040 ao 3042 e recusa o arquivo de uma instituição que não é fundo sem os dois: ficam, como no 3040.
   - name: Doc3042
     description: Cabeçalho do documento. DtBase vem do parâmetro; ver template.tpl.
     grain: singleton
@@ -91,6 +92,17 @@ datasets:
         required: true
         pattern: '^[^\r\n|"]{1,14}$'   # tipoTelResp (schema/scr3040.202607.xsd:886-893)
         description: Telefone corporativo do responsável (I p.8 pede DDTTTTTTTT).
+      - name: MetodApPE
+        type: string
+        required: true
+        domain: [C, S]           # I p.9: C completa, S simplificada
+        description: Metodologia de apuração da provisão para perdas esperadas.
+      - name: MetodDifTJE
+        type: string
+        required: true
+        domain: [S, N]           # I p.9
+        description: Se a instituição usa a metodologia diferenciada de taxa de juros efetiva (art. 75 da Res. BCB 352).
+
 
   # ─── Cli: um por cliente (I p.10-16; L Doc3040 l.13-34) ──────────────────────────────────
   - name: Cli

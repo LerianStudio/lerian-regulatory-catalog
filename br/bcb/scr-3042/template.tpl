@@ -1,10 +1,10 @@
 {# SCR Documento 3042 - correção parcial do 3040. O corpo repete o template do 3040 (tools/gemeos.py prende a cópia); só TipoAcao e o ramo de exclusão são do 3042. #}
-{# Doc3042 leva só DtBase, CNPJ, NomeResp, EmailResp e TelResp (manual do 3042, item 7; XSD l.30): sem Remessa, Parte, TpArq, TotalCli, MetodApPE e MetodDifTJE. #}
+{# Doc3042 leva DtBase, CNPJ, NomeResp, EmailResp e TelResp (manual do 3042, item 7; XSD l.30): sem Remessa, Parte, TpArq e TotalCli. MetodApPE e MetodDifTJE saem porque o Validador do BCB os exige (regra C69). #}
 {# Ramo 1, Cli E de PF: o manual manda só TipoAcao, Cd e Tp (item 8); o CPF inteiro é o Cd. #}
 {# Ramo 2, o resto: o Cli do 3040 com TipoAcao. Um PJ removido sai como Cli A com uma Op E por operação, nunca como Cli E: o Cd do PJ é a raiz do CNPJ, e um Cli E apagaria no BACEN também as operações da matriz ou da filial de mesma raiz (item 8). #}
 {# Op E sai só com TipoAcao e IPOC (item 8); Op I e A saem como a Op do 3040. #}
 <?xml version="1.0" encoding="UTF-8"?>
-<Doc3042 DtBase="{{ system.dataBase }}" CNPJ="{{ Doc3042.cnpj8 }}" NomeResp="{{ Doc3042.NomeResp }}" EmailResp="{{ Doc3042.EmailResp }}" TelResp="{{ Doc3042.TelResp }}">
+<Doc3042 DtBase="{{ system.dataBase }}" CNPJ="{{ Doc3042.cnpj8 }}" NomeResp="{{ Doc3042.NomeResp }}" EmailResp="{{ Doc3042.EmailResp }}" TelResp="{{ Doc3042.TelResp }}" MetodApPE="{{ Doc3042.MetodApPE }}" MetodDifTJE="{{ Doc3042.MetodDifTJE }}">
 {%- for cli in Cli %}
 {%- if cli.TipoAcao == "E" and cli.Tp != "2" %}
   <Cli TipoAcao="E" Cd="{% if cli.Tp == "2" %}{{ cli.cnpjRoot }}{% else %}{{ cli.document }}{% endif %}" Tp="{{ cli.Tp }}"/>
