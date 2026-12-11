@@ -625,7 +625,7 @@ _ORIGINAL_CONTRACT = {
         {"name": "Doc3040", "description": "Cabeçalho.", "grain": "singleton",
          "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
                      "description": "Raiz do CNPJ."}]},
-        {"name": "Cli", "description": "Um cliente.", "grain": ["holder_id"],
+        {"name": "Cli", "description": "Um cliente.", "grain": ["holder_id"], "nonEmpty": True,
          "consolidation": {"key": ["holder_id"], "columns": {"Seg": "first"}},
          "fields": [{"name": "holder_id", "type": "string", "required": True, "description": "Titular."},
                     {"name": "Seg", "type": "string", "required": True, "description": "Segmento."}]},
@@ -688,6 +688,7 @@ def twins() -> dict:
     for ds in contract["datasets"][1:]:
         ds["fields"].append(deepcopy(action))
     contract["datasets"][1]["consolidation"]["columns"]["TipoAcao"] = "first"
+    del contract["datasets"][1]["nonEmpty"]
 
     template = (_ORIGINAL_TEMPLATE.replace("Doc3040", "Doc3042").replace("<Cli", "<Cli" + gemeos.CLI_SNIPPET, 1)
                 .replace("<Op", "<Op" + gemeos.OP_SNIPPET, 1))

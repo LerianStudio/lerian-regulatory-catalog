@@ -18,6 +18,7 @@ ORIGINAL = "br.bcb.scr-3040"
 TWIN_HEADER = "Doc3042"
 ORIGINAL_HEADER = "Doc3040"
 ACTION = "TipoAcao"
+CLI = "Cli"
 CLI_SNIPPET = ' TipoAcao="{% if cli.TipoAcao == "E" %}A{% else %}{{ cli.TipoAcao }}{% endif %}"'
 OP_SNIPPET = ' TipoAcao="{{ op.TipoAcao }}"'
 
@@ -96,6 +97,14 @@ def twin_problems(contracts: dict, dirs: dict) -> list[str]:
     problems: list[str] = []
     mine = {s["name"]: s for s in _twin_body(contracts[TWIN], problems)}
     theirs = {s["name"]: s for s in _body(contracts[ORIGINAL], ORIGINAL_HEADER)}
+
+    # A leitura atual de uma correção pode sair vazia: quem decide é a comparação, não o nonEmpty do 3040.
+    if "nonEmpty" in mine.get(CLI, {}):
+        problems.append(f"{TWIN}: o conjunto '{CLI}' não pode declarar nonEmpty (uma leitura vazia vira E na "
+                        f"comparação em vez de recusa); {WHY}")
+    for ds in (mine.get(CLI), theirs.get(CLI)):
+        if ds is not None:
+            ds.pop("nonEmpty", None)
 
     for name in theirs.keys() - mine.keys():
         problems.append(f"{TWIN}: falta o conjunto '{name}' do {ORIGINAL}; {WHY}")

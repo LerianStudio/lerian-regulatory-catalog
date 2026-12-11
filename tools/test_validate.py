@@ -3612,6 +3612,12 @@ MUTATIONS: list[Mutation] = [
         "o campo TipoAcao tem de ser o último",
     ),
     Mutation(
+        "gemeos-cli-nao-vazio-no-gemeo",
+        "o Cli do 3042 volta a recusar a leitura vazia, e a correção deixaria de apagar no BACEN",
+        lambda b: _with_twins(b, lambda t: _twin_cli(t).update(nonEmpty=True)),
+        "não pode declarar nonEmpty",
+    ),
+    Mutation(
         "gemeos-conjunto-falta-no-gemeo",
         "o 3040 ganha um conjunto e o 3042 não, e cada alteração apagaria esses dados no BACEN",
         lambda b: _with_twins(b, lambda t: t[TWIN]["contract"]["datasets"].pop()),
