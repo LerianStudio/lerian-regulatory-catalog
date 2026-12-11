@@ -8,6 +8,7 @@
 {# seq é a posição do recebimento, de 001. Decimais com ponto, nas escalas do contrato. Sem cMun, NIF nem moeda estrangeira (knownGaps). #}
 <?xml version="1.0" encoding="UTF-8"?>
 <DeRE xmlns="http://www.dere.gov.br/schemas/evtOperFinanc/v1_0_0">
+{%- if system.finEvt != "11" %}{% fail "D-2211: só o original (finEvt 11) é gerado; devolução e cancelamento esperam o F6" %}{% endif %}
 {%- for a in adquirente %}
 {%- if a.detOper|length > 999 %}{% fail "D-2211: mais de 999 recebimentos de um adquirente no subperíodo" %}{% endif %}
 {%- with first=a.detOper|first last=a.detOper|last doc=a.document|stringformat:"%020s" %}

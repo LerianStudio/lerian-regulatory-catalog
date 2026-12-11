@@ -50,13 +50,15 @@ prorrogação** quando o último dia cai em sábado, domingo ou feriado:
 | 4 | 22 até o dia anterior ao subperíodo 5 | dia 4 do mês seguinte |
 | 5 | os três últimos dias do mês | dia 7 do mês seguinte |
 
-A geração pede `perApur` (AAAA-MM) e `subPer` (1 a 5). O Reporter não calcula os blocos: o Lender escreve o
+A geração pede `perApur` (AAAA-MM) e `subPer` (1 a 5); `finEvt` fica em 11, o único que o template gera. O Reporter não calcula os blocos: o Lender escreve o
 `sub_per` de cada recebimento, e o binding filtra por ele. Cada par `perApur` e `subPer` é uma entrega, e
 cada adquirente com código de base é um arquivo dela. **Cada subperíodo é gerado e
-enviado uma vez.** O Reporter não recusa gerar de novo um subperíodo já enviado: um arquivo regerado leva
-novo `id` e, se mudou o primeiro ou o último dia de recebimento do adquirente, outra chave de agrupamento
-que a Receita aceita, e declara os dias já enviados outra vez. **Não transmita arquivos regerados de
-adquirentes já enviados.**
+enviado uma vez.** O Reporter recusa gerar ou aprovar um segundo original do subperíodo de um adquirente já
+aprovado (RPT-0197): um arquivo regerado com outro primeiro ou último dia de recebimento teria outra chave de
+agrupamento, que a Receita aceitaria como outro original, e declararia os dias já enviados outra vez. Um
+recebimento tardio num subperíodo já enviado é pulado com RPT-0197 e listado na geração; só pode ser declarado
+quando o F6 trouxer devolução e retificação. Para declarar o subperíodo de novo depois de uma exclusão na
+Receita, marque o filing como excluído no Reporter.
 
 ## A linha do dataset que o documento lê
 

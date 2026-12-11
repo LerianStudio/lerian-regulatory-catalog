@@ -12,8 +12,9 @@
 # alíquotas) está em manual.md.
 #
 # SÓ O ORIGINAL (finEvt 11). Devolução (31) e cancelamento (41) pedem a chave e a sequência do original já
-# enviado, que o Reporter ainda não guarda; ficam em knownGaps. Por isso o contrato não declara `remittance`, e o Reporter NÃO
-# recusa a regeração de um subperíodo já enviado: gerar de novo declara de novo todos os recebimentos dele
+# enviado, que o Reporter ainda não guarda; ficam em knownGaps, e o template recusa gerá-los. O finEvt é a
+# remessa do filing: o Reporter recusa gerar ou aprovar um segundo original de um adquirente e código de base
+# de um subperíodo já aprovado (RPT-0197), e um recebimento tardio vira linha pulada, não declarada de novo
 # (knownGaps serie-0001).
 #
 # O ARQUIVO SAI SEM ASSINATURA. O XSD exige `ds:Signature`; cada evento é assinado individualmente pelo
@@ -65,10 +66,22 @@ parameters:
     description: >-
       Subperíodo de recebimento: 1 dias 1 a 7, 2 dias 8 a 14, 3 dias 15 a 21, 4 do dia 22 ao dia anterior ao
       subperíodo 5, 5 os três últimos dias do mês.
+  # A finalidade do evento (LEI campo 2). Só o 11 sai: o template recusa 31 e 41 até o F6.
+  - name: finEvt
+    type: string
+    required: true
+    default: "11"
+    domain: ["11", "31", "41"]
+    description: Finalidade do evento, 11 original, 31 devolução e 41 cancelamento.
 
-# A entrega: um subperíodo de um mês, e um evento por adquirente e código de base dentro dele.
+# A entrega: um subperíodo de um mês, e um evento por adquirente e código de base dentro dele. Cada filho do
+# split estende o período com o grão do adquirente: dois adquirentes do mesmo subperíodo não se bloqueiam.
 filing:
   period: [perApur, subPer]
+  remittance:
+    parameter: finEvt
+    original: "11"
+    replacement: ["31", "41"]
   splitBy: adquirente
 
 datasets:
@@ -234,11 +247,12 @@ knownGaps:
   - id: serie-0001
     description: >-
       A série da chave (GGGG) é sempre 0001: um evento é um adquirente, um código de base e as datas reais do
-      primeiro e do último recebimento do subperíodo. O Reporter NÃO recusa gerar de novo um subperíodo já
-      enviado (o contrato não declara `remittance`, RPT-0197 não dispara). Um recebimento tardio que muda D1
-      ou D2 produz outra chave de agrupamento com série 0001, que a Receita aceita: regerar declara os dias já
-      enviados outra vez e dobra a base de crédito. Até o F6, um recebimento tardio num subperíodo já enviado
-      não é suportado, e o cliente não transmite arquivos regerados de adquirentes já enviados.
+      primeiro e do último recebimento do subperíodo. O Reporter recusa gerar ou aprovar um segundo original
+      do subperíodo de um adquirente já aprovado (`filing.remittance`, RPT-0197), porque um evento regerado com
+      D1 ou D2 diferente teria outra chave que a Receita aceitaria como outro original, e dobraria a base de
+      crédito. Um recebimento tardio num subperíodo já enviado é pulado com RPT-0197 e listado na geração, não
+      declarado de novo; só sai quando o F6 trouxer devolução e retificação. Para declarar o subperíodo de novo
+      depois de uma exclusão na Receita, marque o filing como excluído no Reporter.
       Responde: a Lerian.
   - id: mais-de-999-recebimentos
     description: >-
