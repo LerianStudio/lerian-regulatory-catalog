@@ -35,13 +35,8 @@
     "count": 1
   },
   {
-    "old": "      TpCtrl:\n        from: manual\n        pendingReason: Sem fonte viva (obrigatório só para PJ).\n",
+    "old": "      TpCtrl:\n        from: manual\n        pendingReason: Sem fonte viva (obrigatório só para PJ; o template só o escreve para PJ).\n",
     "new": "      TpCtrl: {from: query, column: tp_ctrl}\n",
-    "count": 1
-  },
-  {
-    "old": "      FatAnual:\n        from: manual\n        pendingReason: Sem fonte viva; o CRM guarda o faturamento e a renda, e o Reporter ainda não os lê aqui.\n",
-    "new": "      FatAnual: {from: query, column: fat_anual}\n",
     "count": 1
   },
   {
@@ -55,8 +50,8 @@
     "count": 1
   },
   {
-    "old": "    select: [_id, organization_id, document, created_at, tp_cli]\n",
-    "new": "    select: [_id, organization_id, document, created_at, tp_cli, autorzc, porte, tp_ctrl, fat_anual]\n",
+    "old": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual]\n",
+    "new": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, autorzc, porte, tp_ctrl]\n",
     "count": 1
   }
 ]
