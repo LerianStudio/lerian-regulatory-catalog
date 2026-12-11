@@ -402,8 +402,11 @@ encerrada no **fim do dia útil anterior ao dia do encerramento**, pelo calendá
 anteriores a esse corte. Um encerramento numa terça corta na segunda; num sábado, domingo ou
 na segunda seguinte, corta na sexta (e um feriado entre eles empurra o corte para o dia útil
 antes dele). Uma conta encerrada que não teve operação até o corte sai com 0,00. O calendário
-cobre 2025-01-01 a 2027-12-31: um encerramento fora dele recusa a geração do mês, e o
-calendário se estende com uma nova versão do documento.
+cobre 2025-01-01 a 2027-12-31. A recusa vem do **dia útil anterior** ao encerramento, quando
+ele cai fora da cobertura do calendário, e não da data de encerramento em si: uma conta encerrada
+em 2025-01-02 tem o dia útil anterior em 2024-12-31 (o 2025-01-01 é feriado), que está antes de
+2025-01-01, e a geração do mês é recusada. O calendário se estende com uma nova versão do
+documento.
 
 **O saldo segue a linha `DEBIT`, como os totais.** Só `ON_HOLD` e `RELEASE` ficam fora; o
 bloqueio e o desbloqueio (`BLOCK`, `UNBLOCK` e a `OVERDRAFT` que o desbloqueio grava numa
@@ -426,6 +429,14 @@ O valor pode divergir do que o Anexo pede em dezembro, quando há lançamento nu
 útil entre o último dia útil do ano e o dia 31: o saldo é o do fim do mês, o mesmo instante
 que o limite usa, e o último dia útil do ano não é o corte. Essa é uma interpretação da
 Lerian. Na conta encerrada, o corte é o dia útil anterior (acima).
+
+O calendário trata o dia 31/12 como dia útil, como as cópias dele nos documentos do BCB: só
+não é quando cai em sábado ou domingo, e em 2025, 2026 e 2027 cai numa quarta, quinta e sexta.
+Para o `vlrUltDia` de dezembro isso quer dizer que, nesses anos, o último dia útil do ano é o
+próprio dia 31 e o saldo do fim do mês é o do último dia útil, sem diferença para o que o Anexo
+pede. E uma conta encerrada em janeiro tem o corte em 31/12 quando o encerramento cai no
+primeiro dia útil do ano seguinte (2026-01-02 corta em 2025-12-31). Não é uma regra nova do
+mapeamento: é o que o calendário já diz.
 
 **O saldo do limite e o saldo informado** são do mesmo instante e da mesma soma, toda
 operação menos `ON_HOLD` e `RELEASE` (o bloqueio e o desbloqueio ficam), mas não são o

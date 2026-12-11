@@ -1,24 +1,30 @@
-# Calendário de dias úteis para as remessas ao BCB — CURADORIA DA LERIAN.
+# Calendário de dias úteis da e-Financeira (MovOpFin) — CURADORIA DA LERIAN.
 #
 # O motor do Reporter não sabe quais dias são úteis: lê este arquivo, fixado na
-# assinatura junto com o contrato. Ele decide onde cada período é cortado:
-#   * o balancete (4010/4016) fecha no ÚLTIMO DIA ÚTIL do mês (leiaute §3.2.2.b);
-#   * o volume do 4111 (3.0.9.70.XX) de sábado, domingo e feriado nacional vai para
-#     o PRIMEIRO DIA ÚTIL seguinte, mesmo no mês seguinte (instruções §4.2.2.b);
-#   * o 4111 só é gerado para dia útil: as remessas são por data-base de dia útil,
-#     em sequência, e feriado nacional não tem remessa.
+# assinatura junto com o contrato. Na MovOpFin ele decide um corte só: o saldo da conta
+# encerrada no mês (vlrUltDia) é o do fim do DIA ÚTIL ANTERIOR ao dia do encerramento
+# (Anexo III; IN RFB 2219/2024, art. 10, § 2º). Um encerramento numa terça corta na
+# segunda; num sábado, domingo ou na segunda seguinte, corta na sexta; e um feriado
+# entre eles empurra o corte para o dia útil antes dele.
+#
+# É o MESMO calendário nacional dos documentos do BCB (balancete 4010/4016 e 4111): uma
+# só curadoria, copiada em cada documento porque cada um é materializado sozinho. O
+# que muda é só o uso que cada documento faz dele, e as entradas abaixo são idênticas.
 #
 # Sábado e domingo nunca são dias úteis (weekends: true). Abaixo, os feriados
-# NACIONAIS fixados em lei federal. Feriado local NÃO entra: as instruções mandam
-# remeter nesses dias, repetindo os saldos do dia útil anterior.
+# NACIONAIS fixados em lei federal. Feriado local NÃO entra: uma conta encerrada num
+# dia que só é feriado local corta pelo calendário nacional. O dia 31/12 é dia útil
+# neste calendário (como nas cópias do BCB), salvo quando cai em sábado ou domingo.
 #
 # Também não são dias úteis: Carnaval (segunda e terça), Sexta-feira da Paixão e
 # Corpus Christi. Não são feriados nacionais por lei federal, mas não são dias
-# úteis bancários, e a remessa segue o calendário bancário. São móveis (contados
+# úteis bancários, e o corte segue o calendário bancário. São móveis (contados
 # a partir da Páscoa): conferir as datas a cada extensão da cobertura.
 #
-# Um dia fora de `covers` é recusado: o calendário não sabe nada além do que lista.
-# Estender a cobertura antes do fim dela é parte da curadoria anual.
+# Um dia fora de `covers` é recusado: o calendário não sabe nada além do que lista, e
+# o dia útil anterior a um encerramento em 2025-01-02 é 2024-12-31, que está fora da
+# cobertura: a geração é recusada. Estender a cobertura antes do fim dela é parte da
+# curadoria anual.
 apiVersion: reporter.lerian.io/v1alpha1
 kind: BusinessCalendar
 weekends: true
