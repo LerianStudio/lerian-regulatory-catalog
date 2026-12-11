@@ -1,9 +1,9 @@
 {
- "_about": "Cenário R2 — a mesma titularidade do evtMovOpFin como comparação do CONJUNTO de titulares (D4; Anexo III v1.5.0, campos 168 e 169; IN RFB 2219/2024, art. 8º, IV) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Lara, Mário e Nina têm contas conjuntas, e o titular de uma conta é o `holder_id` dela; o outro titular vem do instrumento, como PRIMARY_HOLDER. Conjuntos: lm-1 e lm-2 {Lara, Mário} (Lara titular); ml-1 e ml-2 {Mário, Lara} (Mário titular), o MESMO conjunto, em outra ordem; lara {Lara}; ln {Nina, Lara}. J1: conjunta {Lara, Mário} para a conta só da Lara (não é mesma titularidade, apesar do mesmo titular principal). J2: conjunta {Lara, Mário} para a {Mário, Lara} (é). J3 (1:n): a conjunta manda 150,00 para a {Mário, Lara} e 50,00 para a conta só da Lara: a parte identificável conta (150,00 nas duas pontas) e a da Lara não. J4: {Lara, Mário} para {Nina, Lara}, o mesmo tamanho e um cotitular em comum, mas Mário falta no conjunto de lá (não é). J5 (n:m, conjuntos diferentes): nada conta. J6 (n:m, todas as contas do mesmo conjunto): cada perna conta inteira. J7 (n:1): a conjunta {Lara, Mário} e a conta só da Lara mandam 40,00 e 10,00 para uma {Mário, Lara}: a perna única do destino conta os 40,00 que vieram do mesmo conjunto, e a conta de origem do mesmo conjunto conta os 40,00 inteiros. Em maio todas as contas são zeradas: nenhuma passa do limite por saldo depois de abril.",
+ "_about": "Cenário R2 — a mesma titularidade do evtMovOpFin como comparação do CONJUNTO de titulares (D4; Anexo III v1.5.0, campos 168 e 169; IN RFB 2219/2024, art. 8º, IV) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Lara, Mário e Nina têm contas conjuntas, e o titular de uma conta é o `holder_id` dela; o outro titular vem do instrumento, como PRIMARY_HOLDER. Conjuntos: lm-1 e lm-2 {Lara, Mário} (Lara titular); ml-1 e ml-2 {Mário, Lara} (Mário titular), o MESMO conjunto, em outra ordem; lara {Lara}; ln {Nina, Lara}. J1: conjunta {Lara, Mário} para a conta só da Lara (não é mesma titularidade, apesar do mesmo titular principal). J2: conjunta {Lara, Mário} para a {Mário, Lara} (é). J3 (1:n): a conjunta manda 150,00 para a {Mário, Lara} e 50,00 para a conta só da Lara: a parte identificável conta (150,00 nas duas pontas) e a da Lara não. J4: {Lara, Mário} para {Nina, Lara}, o mesmo tamanho e um cotitular em comum, mas Mário falta no conjunto de lá (não é). J5 (n:m, conjuntos diferentes): nada conta. J6 (n:m, todas as contas do mesmo conjunto): cada perna conta inteira. J7 (n:1): a conjunta {Lara, Mário} e a conta só da Lara mandam 40,00 e 10,00 para uma {Mário, Lara}: a perna única do destino conta os 40,00 que vieram do mesmo conjunto, e a conta de origem do mesmo conjunto conta os 40,00 inteiros. Em maio todas as contas são zeradas: nenhuma passa do limite por saldo depois de abril. J8 (n:m assimétrica, regra por perna): débitos {lm-1 {Lara, Mário} 30,00, conta só da Lara 20,00} e créditos {ml-1 {Mário, Lara} 25,00, ml-2 {Mário, Lara} 25,00}: o débito de 30,00 da lm-1 conta inteiro (as duas contas do outro lado são do mesmo conjunto), e o de 20,00 da conta só da Lara não conta (o outro lado é de dois titulares); os dois créditos não contam, porque o outro lado de cada um inclui a conta só da Lara, de conjunto diferente, e cada crédito é uma entre duas pernas do lado dele (não há parte identificável). Débitos de mesma titularidade 30,00 e créditos 0,00. OS CPFs DESTE CENÁRIO TÊM DÍGITO VERIFICADOR INVÁLIDO DE PROPÓSITO: o Reporter confia na origem do dado e só confere a forma (11 dígitos), e a conferência dos dígitos é da Receita (knownGap digitos-verificadores).",
  "organization": {
-  "legalName": "e-Financeira MovOpFin Titularidade Conjunta 1.1 (sintética, homologação)",
-  "doingBusinessAs": "MovOpFin Titularidade Conjunta 1.1",
-  "legalDocument": "61546050000163",
+  "legalName": "e-Financeira MovOpFin Titularidade Conjunta 1.1 B (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Titularidade Conjunta 1.1 B",
+  "legalDocument": "61546060000107",
   "address": {
    "line1": "Av. Afonso Pena 1000",
    "zipCode": "30130002",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão MovOpFin Titularidade Conjunta 1.1",
+ "ledger": "Razão MovOpFin Titularidade Conjunta 1.1 B",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -391,9 +391,35 @@
    "credit": "@r2-ml-2"
   },
   {
+   "key": "J8",
+   "date": "2026-04-29T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "n:m assimétrica: {Lara, Mário} 30 + {Lara} 20 -> {Mário, Lara} 25 + {Mário, Lara} 25",
+   "debits": [
+    {
+     "account": "@r2-lm-1",
+     "amount": "30.00"
+    },
+    {
+     "account": "@r2-lara",
+     "amount": "20.00"
+    }
+   ],
+   "credits": [
+    {
+     "account": "@r2-ml-1",
+     "amount": "25.00"
+    },
+    {
+     "account": "@r2-ml-2",
+     "amount": "25.00"
+    }
+   ]
+  },
+  {
    "key": "Z1",
    "date": "2026-05-05T10:00:00-03:00",
-   "amount": "2455.00",
+   "amount": "2425.00",
    "description": "Saque que zera @r2-lm-1",
    "debit": "@r2-lm-1",
    "credit": "@caixa"
@@ -409,7 +435,7 @@
   {
    "key": "Z3",
    "date": "2026-05-05T10:00:00-03:00",
-   "amount": "3400.00",
+   "amount": "3425.00",
    "description": "Saque que zera @r2-ml-1",
    "debit": "@r2-ml-1",
    "credit": "@caixa"
@@ -417,7 +443,7 @@
   {
    "key": "Z4",
    "date": "2026-05-05T10:00:00-03:00",
-   "amount": "530.00",
+   "amount": "555.00",
    "description": "Saque que zera @r2-ml-2",
    "debit": "@r2-ml-2",
    "credit": "@caixa"
@@ -433,7 +459,7 @@
   {
    "key": "Z6",
    "date": "2026-05-05T10:00:00-03:00",
-   "amount": "320.00",
+   "amount": "300.00",
    "description": "Saque que zera @r2-lara",
    "debit": "@r2-lara",
    "credit": "@caixa"
@@ -442,14 +468,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61546050000163",
+   "declarado.cnpjDeclarante": "61546060000107",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "61546050000163",
+   "responsavelRMF.cnpj": "61546060000107",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",

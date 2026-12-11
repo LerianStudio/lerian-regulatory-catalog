@@ -1,9 +1,9 @@
 {
  "_about": "Cenário Q — as pessoas ligadas do evtMovOpFin (D5, MS1102) em maio de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados; as contas são criadas no Midaz no dia do setup, depois de maio, e existem em maio pelo movimento datado nele (o corte da 76091ea, aqui também nas contas da pessoa ligada, contasVinculadas). Ana (acima: 5.000,00) é titular de uma conta conjunta: o próprio instrumento a lista como PRIMARY_HOLDER (não conta duas vezes), Bruno é cotitular E procurador nela (uma relação só, 1, e NoTitulares 2), Gil foi cotitular até março (vínculo encerrado: fora da entrega e do NoTitulares) e Joana, procuradora, não tem cadastro de titular (não é declarada; aviso vinculado-sem-cadastro). Bruno e Carla têm contas próprias abaixo do limite: vão só pela conta em que são ligados. Acme (PJ, acima: 8.000,00) tem Carla como representante legal (3) e Davi como procurador e representante (2, a menor). Lucas, menor (acima: 3.000,00), tem Fabio responsável (2), Hugo responsável com o vínculo terminando em 01/05 (vigente no dia 1º: vai) e Ivo responsável a partir de 01/06 (fora de maio). Ana é procuradora na conta da Carla, que está abaixo do limite: a conta não vai a ninguém (quem decide é o titular). Equivalência das partes: o mesmo mês gerado com o tamanho de parte padrão (todas as chaves numa parte) e com REGULATORY_SPLIT_PARTITION_SIZE=2 dá os mesmos desfechos e as mesmas chaves (README).",
  "organization": {
-  "legalName": "e-Financeira MovOpFin Vinculados (sintética, homologação)",
-  "doingBusinessAs": "MovOpFin Vinculados",
-  "legalDocument": "61546010000111",
+  "legalName": "e-Financeira MovOpFin Vinculados B (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Vinculados B",
+  "legalDocument": "61661030000133",
   "address": {
    "line1": "Rua XV de Novembro 1000",
    "zipCode": "80020310",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão MovOpFin Vinculados",
+ "ledger": "Razão MovOpFin Vinculados B",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -390,14 +390,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61546010000111",
+   "declarado.cnpjDeclarante": "61661030000133",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "61546010000111",
+   "responsavelRMF.cnpj": "61661030000133",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",

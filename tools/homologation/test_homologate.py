@@ -559,6 +559,7 @@ class FakeMidaz:
 
     def __init__(self):
         self.holders, self.accounts, self.instruments, self.balances = {}, {}, {}, {}
+        self.deleted_instruments = []
         self.posts, self.bodies = [], []
         self.seq = 0
 
@@ -587,6 +588,16 @@ class FakeMidaz:
         if route == V2O + "/holders" and method == "GET":
             return 200, {"items": [x for x in self.holders.values()
                                    if x["externalId"] == q.get("external_id") and not x.get("deletedAt")]}
+        if route.startswith(V2O + "/holders/") and "/instruments/" in route and method == "DELETE":
+            self.deleted_instruments.append(self.instruments.pop(
+                next(k for k, v in self.instruments.items() if v["id"] == route.rsplit("/", 1)[1])))
+            return 204, None
+        if route.startswith(V2O + "/holders/") and route.endswith("/instruments") and method == "POST":
+            self.instruments[body["accountId"]] = {"id": self.new_id("inst"), "accountId": body["accountId"],
+                                                   "relatedParties": body.get("relatedParties"),
+                                                   "bankingDetails": body.get("bankingDetails"),
+                                                   "regulatoryFields": body.get("regulatoryFields")}
+            return 201, self.instruments[body["accountId"]]
         if route.startswith(V2O + "/holders/") and method == "DELETE":
             holder = self.holders.get(route.rsplit("/", 1)[1])
             if any(a.get("holderId") == holder["id"] and not a.get("deletedAt") for a in self.accounts.values()):
@@ -768,6 +779,37 @@ class MovOpFinSetup(unittest.TestCase):
         crm.ensure_holder_accounts()
         midaz.instruments[crm.state["holderAccounts"]["@acme"]["id"]]["relatedParties"] = []
         self.assertIn("@acme", self.stopped(crm.check_holder_accounts))
+
+    def test_an_instrument_history_replaces_the_live_instrument_one_step_at_a_time_once(self):
+        midaz = FakeMidaz()
+        history = [{"bankingDetails": {"branch": "0001", "account": "1999"}},
+                   {"bankingDetails": {"branch": "0001", "account": "1999"},
+                    "relatedParties": [{"document": "27182818205", "name": "Rep", "role": "LEGAL_REPRESENTATIVE",
+                                        "startDate": "2026-01-01"}]},
+                   {"bankingDetails": {"branch": "0001", "account": "1999"}}]
+        sc = crm_scenario(instrumentHistory={"@ana": history})
+        efinanceira_mov.check_scenario(sc)
+        state = {}
+        for _ in range(2):
+            crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+            crm.ensure_holders()
+            crm.ensure_holder_accounts()
+            crm.swap_instruments()
+        ana = state["holderAccounts"]["@ana"]["id"]
+        # The account's own instrument and the first two steps are deleted, once; the last step is live.
+        self.assertEqual(len(midaz.deleted_instruments), 3)
+        self.assertEqual(midaz.instruments[ana]["bankingDetails"]["account"], "1999")
+        self.assertFalse(midaz.instruments[ana].get("relatedParties"))
+        self.assertEqual([r for r in midaz.deleted_instruments[2].get("relatedParties") or []][0]["role"],
+                         "LEGAL_REPRESENTATIVE")
+        # The live instrument is judged against the last step, not the account's own parties.
+        efinanceira_mov.Crm(self.ledger(midaz, sc, state)).check_holder_accounts()
+
+    def test_an_instrument_history_names_an_account_of_a_holder(self):
+        err = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+            efinanceira_mov.check_scenario(crm_scenario(instrumentHistory={"@caixa": [{}]}))
+        self.assertIn("não é uma conta de titular", err.getvalue())
 
     def test_a_delete_runs_once_and_nothing_deleted_is_created_again(self):
         midaz = FakeMidaz()
@@ -1201,6 +1243,8 @@ class FakeRegulatory:
     def __init__(self, prefix="ID"):
         self.reports, self.generations, self.calls = {}, {}, []
         self.subscriptions = []  # {id, documentId, institutionId, status}: what the list answers
+        self.version = "1.1.0"   # the document version the catalog carries and every generation ran under
+        self.adopted_at = "2026-12-11T00:00:00Z"  # when a subscription not listed above adopted it
         self.prefix = prefix
         self.next_id = 100
         self.plan = {}          # what the next generation creates: {children: {key: v}, skipped, warnings, dropped}
@@ -1227,7 +1271,7 @@ class FakeRegulatory:
         for key, value in children.items():
             kids[key] = self.add_report(MOV, status=status, value=value, splitKey=key.split("|"), generationId=gid)
         self.generations[gid] = {"id": gid, "subscriptionId": subscription, "parameters": dict(parameters),
-                                 "only": only, "status": "Done",
+                                 "documentVersion": self.version, "only": only, "status": "Done",
                                  "counts": {"kept": len(kids) + dropped, "dropped": dropped, "created": len(kids),
                                             "skipped": len(skipped or []), "failed": 0},
                                  "skipped": skipped or [], "warnings": warnings or [], "_children": kids}
@@ -1265,6 +1309,13 @@ class FakeRegulatory:
         if method == "GET" and route == "/v1/regulatory/subscriptions":
             status = urllib_parse_qs(path).get("status")
             return 200, {"items": [dict(s) for s in self.subscriptions if s["status"] == status]}
+        if method == "GET" and route == "/v1/regulatory/documents":
+            return 200, {"items": [{"id": MOV, "version": self.version}]}
+        if method == "GET" and len(parts) == 4 and parts[:3] == ["v1", "regulatory", "subscriptions"]:
+            known = next((dict(s) for s in self.subscriptions if s["id"] == parts[3]), {"id": parts[3]})
+            known.setdefault("adoptedVersion", self.version)
+            known.setdefault("adoptionHistory", [{"version": known["adoptedVersion"], "adoptedAt": self.adopted_at}])
+            return 200, known
         if method == "GET" and route.endswith("/contract"):
             return 200, {"filing": {"eventId": {"field": "evento.eventId", "prefix": self.prefix}} if self.prefix else {}}
         if route.endswith("/generations") and method == "POST":
@@ -1402,14 +1453,15 @@ class MovOpFinReporter(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.args = types.SimpleNamespace(bindings=None, catalog=str(CATALOG), out=self.folder.name)
-        self.lg = types.SimpleNamespace(sc={"organization": {"legalDocument": "11444777000161"}})
+        self.lg = types.SimpleNamespace(sc={"organization": {"legalDocument": "11444777000161"}}, state={})
         self.run_state = {"subscriptions": {}, "ids": [], "bases": {}, "reports": {}}
 
         def subscribe(rep, lg, args, document_id, doc, institution, run):
             run["subscriptions"][document_id] = "sub-" + document_id.split("-")[-1]
             return run["subscriptions"][document_id], "inalterado"
 
-        for patch in (mock.patch.object(homologate, "event_subscription", side_effect=subscribe),
+        for patch in (mock.patch.object(homologate, "save_state"),
+                      mock.patch.object(homologate, "event_subscription", side_effect=subscribe),
                       mock.patch.object(homologate, "judge_event", side_effect=fake_judge),
                       mock.patch.object(efinanceira_mov.time, "sleep")):
             patch.start()
@@ -1469,6 +1521,46 @@ class MovOpFinReporter(unittest.TestCase):
         self.assertEqual(self.entry(self.generation()), 0, self.stdout)
         self.assertEqual(self.rep.posts("/v1/regulatory/subscriptions/"), [], "nothing is generated again")
         self.assertIn("(a aprovada antes)", self.stdout)
+
+    def test_a_reused_generation_prints_its_subscription_and_contract_version(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertIn("assinatura sub-fin, adotou a 1.1.0", self.stdout)
+        self.assertIn("contrato 1.1.0 da geração; catálogo na 1.1.0", self.stdout)
+
+    def test_a_reused_generation_of_an_old_contract_version_fails(self):
+        self.rep.version = "1.0.2"
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.rep.version = "1.1.0"
+        self.assertEqual(self.entry(self.generation()), 1, self.stdout)
+        self.assertIn("contrato 1.0.2 da geração; catálogo na 1.1.0", self.stdout)
+        self.assertIn("é do contrato 1.0.2", self.stdout)
+
+    def test_a_reused_generation_whose_subscription_pinned_an_old_version_fails(self):
+        self.rep.subscriptions = [{"id": "sub-fin", "documentId": MOV, "institutionId": "inst-1", "status": "active",
+                                   "adoptedVersion": "1.0.2"}]
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.assertEqual(self.entry(self.generation()), 1, self.stdout)
+        self.assertIn("a assinatura da geração aprovada adotou a 1.0.2", self.stdout)
+
+    def test_a_generation_approved_here_records_the_digest_and_a_changed_checkout_fails_the_reuse(self):
+        self.rep.plan = {"children": {"1|11111111111": "a", "1|22222222222": "b"}}
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        gid = next(iter(self.rep.generations))
+        recorded = self.lg.state["generationFingerprints"][gid]
+        self.assertEqual(recorded, efinanceira_mov.fingerprint(self.args, MOV))
+        # Judged in place by the next run: the same checkout, the same digest.
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertIn("conteúdo conferido pela impressão digital", self.stdout)
+        # The checkout changes under the same version number: the evidence is refused.
+        self.lg.state["generationFingerprints"][gid] = "0" * 64
+        self.assertEqual(self.entry(self.generation()), 1, self.stdout)
+        self.assertIn("mudaram desde que esta geração foi aprovada", self.stdout)
+
+    def test_a_generation_approved_before_the_digest_is_judged_by_version_and_says_so(self):
+        self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")
+        self.assertEqual(self.entry(self.generation()), 0, self.stdout)
+        self.assertIn("só pela versão (aprovada antes da impressão digital)", self.stdout)
 
     def test_an_approved_generation_of_another_institution_is_not_reused(self):
         self.rep.subscriptions = [{"id": "sub-other", "documentId": MOV, "institutionId": "inst-2", "status": "active"}]

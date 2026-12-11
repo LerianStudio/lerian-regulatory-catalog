@@ -1,9 +1,9 @@
 {
  "_about": "Cenário T — o resultado da Receita (D10), a retificação em lote com o recibo guardado e as exclusões geradas do relatório aceito. Sintético. Uma organização só deste cenário. Oito pessoas físicas, cada uma acima do limite em março de 2026 só pelos créditos (2.100,00 a 2.800,00, lançamentos v1 retrodatados; Davi também saca 400,00), e Ana acima em novembro de 2025 (3.000,00 depositados e sacados no mês). O cadastro do declarante, a abertura de 2025-12 e a de 2026-06, e o fechamento de 2025-12 são gerados e aprovados; os retornos da Receita importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON aceitam e recusam filhos de março, e aceitam cada evento; os recusados (Carla, Elisa, Gina) voltam como originais; Hugo é excluído e reenviado; Bruno fica com a exclusão pendente; Fábio é excluído por uma exclusão digitada com o recibo; o cadastro e a abertura de 2025-12 são excluídos; a retificação de março em lote toma o recibo de cada um. Novembro de 2025 vem depois do fechamento aceito.",
  "organization": {
-  "legalName": "e-Financeira Resultados da Receita 1.1 (sintética, homologação)",
-  "doingBusinessAs": "Resultados da Receita 1.1",
-  "legalDocument": "62431100000200",
+  "legalName": "e-Financeira Resultados da Receita 1.1 B (sintética, homologação)",
+  "doingBusinessAs": "Resultados da Receita 1.1 B",
+  "legalDocument": "61661060000140",
   "address": {
    "line1": "Rua Regente Feijó 700",
    "zipCode": "13013050",
@@ -12,7 +12,7 @@
    "country": "BR"
   }
  },
- "ledger": "Razão Resultados da Receita 1.1",
+ "ledger": "Razão Resultados da Receita 1.1 B",
  "accountTypes": [
   {
    "keyValue": "ativo",
@@ -352,14 +352,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "62431100000200",
+   "declarado.cnpjDeclarante": "61661060000140",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "62431100000200",
+   "responsavelRMF.cnpj": "61661060000140",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
