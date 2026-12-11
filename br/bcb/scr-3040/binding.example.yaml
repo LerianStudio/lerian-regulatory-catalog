@@ -79,7 +79,15 @@ queries:
             NATURAL_PERSON: {column: natural_person.monthly_gross_income.value}
             LEGAL_PERSON: {column: legal_person.annual_gross_revenue.value}
           otherwise: refuse
-    select: [_id, organization_id, document, created_at, tp_cli, fat_anual]
+      # A moeda da mesma cifra: o contrato recusa a que não é BRL, em vez de arquivar o valor como reais.
+      - as: income_currency
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {column: natural_person.monthly_gross_income.currency}
+            LEGAL_PERSON: {column: legal_person.annual_gross_revenue.currency}
+          otherwise: refuse
+    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, income_currency]
 
   - name: conglomerados
     description: O código do conglomerado econômico de cada titular vinculado na data-base, como o operador do cliente o gravou no Lender.
@@ -225,6 +233,7 @@ datasets:
         from: manual
         pendingReason: Sem fonte viva (obrigatório só para PJ; o template só o escreve para PJ).
       FatAnual: {from: query, column: fat_anual}
+      income_currency: {from: query, column: income_currency}
       CongEcon: {from: query, column: code}
 
   Op:

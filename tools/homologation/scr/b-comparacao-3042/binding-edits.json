@@ -50,8 +50,8 @@
     "count": 1
   },
   {
-    "old": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual]\n",
-    "new": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, autorzc, porte, tp_ctrl]\n",
+    "old": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, income_currency]\n",
+    "new": "    select: [_id, organization_id, document, created_at, tp_cli, fat_anual, income_currency, autorzc, porte, tp_ctrl]\n",
     "count": 1
   }
 ]
