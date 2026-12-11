@@ -62,7 +62,8 @@ aceita mais nova da data-base, que o Reporter tem das entregas.
    fica `generatable: false`, como o dele.
 4. **O resultado do BACEN de cada entrega, registrado no Reporter**, a do 3040 e a de cada 3042. Só uma entrega com o resultado
    `accepted` vira base; sem entrega aceita da data-base a geração recusa e diz qual entrega espera o resultado. Um 3042 que o BACEN
-   recusou (`refused`) não muda a base: o que ele levava volta ao arquivo seguinte.
+   recusou (`refused`) não muda a base: o que ele levava volta ao arquivo seguinte. Um 3040 entregue antes da versão 1.6.0 do
+   contrato não guarda o IPOC (ver os limites).
 5. **A correção à mão do 3040 se refaz.** O que alguém corrigiu no rascunho do 3040 não passa ao 3042: o rascunho dele pede a mesma
    correção em todo `Cli` e `Op` que sai com `I` ou `A`.
 
@@ -95,6 +96,9 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
   recusado (crítica I03): confira com o Validador antes de enviar.
 - **Sucessor do art. 22**: a renegociação substancial datada dentro de uma data-base já entregue cria um sucessor com o mesmo IPOC do
   antecessor. A comparação o lê como `E` e `I` do mesmo IPOC, e a regra `ipoc-uma-vez` recusa a geração. A correção vai pelo 3040 inteiro.
+- **Base de um 3040 anterior à versão 1.6.0**: aquele 3040 compunha o IPOC no template e não o guardava. Uma operação que sai dessa
+  base vai como `<Op TipoAcao="E" IPOC=""/>`, que o Validador e o BACEN recusam (o IPOC tem ao menos uma posição). O Reporter ainda não
+  recusa esse rascunho: a correção dessa data-base vai pelo 3040 inteiro.
 - **Validador e as lacunas do 3040.** O corpo é o do 3040, e as críticas C70, C79 e C85 do Validador recusam uma operação viva de
   modalidade 1 a 13 enquanto o 3040 não produz `ClasAtFin`, `VlrContBr` e `RendMes` (lacuna `cont-inst-fin-res4966` do 3040). A
   saída (Inf 03xx) é isenta de C70 e C79.
@@ -102,5 +106,5 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
 ## O que este documento ainda não entrega
 
 As lacunas estão em `knownGaps` do contrato: o que o 3040 deixa de produzir vale aqui; a correção à mão feita no rascunho do 3040 não
-passa ao 3042; os valores do CRM não têm versão; uma leitura atual vazia apaga no BACEN todo cliente da data-base, e quem aprova o
+passa ao 3042; os valores do CRM não têm versão; uma base de 3040 anterior à versão 1.6.0 não traz o IPOC; uma leitura atual vazia apaga no BACEN todo cliente da data-base, e quem aprova o
 rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `CartProvMin` e `Agreg` ficam fora, como no 3040.

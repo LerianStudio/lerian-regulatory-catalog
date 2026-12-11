@@ -493,6 +493,11 @@ knownGaps:
     description: >-
       Toda lacuna de br.bcb.scr-3040 vale aqui, porque o corpo é o dele. Com dois holders da mesma raiz de CNPJ, o Cli A de um
       leva os atributos dele para a raiz no BACEN, como no 3040.
+  - id: base-3040-sem-ipoc
+    description: >-
+      O 3040 só guarda o IPOC na entrega a partir da versão 1.6.0; antes o template dele o compunha. Numa base entregue por um
+      3040 anterior, a operação que sai vai como Op E com IPOC vazio: o Reporter não conta a linha removida como pendência, e o
+      XSD (tipoIpoc) e o BACEN recusam o arquivo inteiro. A correção de uma data-base entregue antes da 1.6.0 vai pelo 3040 inteiro.
   - id: correcao-do-rascunho-nao-herdada
     description: >-
       O que alguém corrigiu à mão no rascunho do 3040 não passa ao 3042 e se refaz no rascunho dele, em todo Cli e Op que sai
