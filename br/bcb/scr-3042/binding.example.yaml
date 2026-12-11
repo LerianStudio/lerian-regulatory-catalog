@@ -256,6 +256,7 @@ datasets:
       exitValue: {from: query, column: exit_value}
       exitIpoc: {from: query, column: exit_ipoc}
       CartProvMin: {from: query, column: provision_carteira}
+      VlrContBr: {from: query, column: gross_carrying_amount}
       OrigemRec:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).

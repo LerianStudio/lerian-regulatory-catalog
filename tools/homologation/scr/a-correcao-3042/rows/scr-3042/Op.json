@@ -18,7 +18,8 @@
     "CaracEspecial": "{}",
     "QtdParcelas": 24,
     "ProvConsttd": "0.00",
-    "CartProvMin": "C1"
+    "CartProvMin": "C1",
+    "VlrContBr": "6000.00"
   },
   {
     "holder_id": "h2",

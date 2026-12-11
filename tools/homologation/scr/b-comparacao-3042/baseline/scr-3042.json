@@ -55,7 +55,8 @@
       "CaracEspecial": "{}",
       "QtdParcelas": 24,
       "ProvConsttd": "10.00",
-      "CartProvMin": "C1"
+      "CartProvMin": "C1",
+      "VlrContBr": "6000.00"
     },
     {
       "holder_id": "h1",
@@ -76,7 +77,8 @@
       "CaracEspecial": "{}",
       "QtdParcelas": 12,
       "ProvConsttd": "20.00",
-      "CartProvMin": "C1"
+      "CartProvMin": "C1",
+      "VlrContBr": "4000.00"
     },
     {
       "holder_id": "h3",
@@ -97,7 +99,8 @@
       "CaracEspecial": "{}",
       "QtdParcelas": 12,
       "ProvConsttd": "40.00",
-      "CartProvMin": "C1"
+      "CartProvMin": "C1",
+      "VlrContBr": "8000.00"
     },
     {
       "holder_id": "h4",
@@ -118,7 +121,8 @@
       "CaracEspecial": "{}",
       "QtdParcelas": 12,
       "ProvConsttd": "450.00",
-      "CartProvMin": "C1"
+      "CartProvMin": "C1",
+      "VlrContBr": "90000.00"
     }
   ],
   "Venc": [

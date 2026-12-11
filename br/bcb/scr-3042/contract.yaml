@@ -26,7 +26,7 @@ metadata:
   summary: >-
     Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
     por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
-  version: 1.0.0
+  version: 1.2.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -325,6 +325,13 @@ datasets:
         description: >-
           Carteira da provisão mínima (Res. BCB 352/2023 art. 81), a do contrato: a da versão do produto sem garantia, baixada pelas
           garantias vinculadas no dia à de menor provisão (art. 81 §1º). Sai em ContInstFinRes4966/CartProvMin (XSD tipoCarteira).
+      - name: VlrContBr
+        type: decimal
+        required: false          # ausente na operação que saiu no mês (crítica C79 a isenta) e na sem medição de provisão
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; 0.00 no contrato baixado
+          a prejuízo (L Doc3040 l.137). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
       - name: TipoAcao
         type: string
         domain: [I, A, E]
