@@ -86,7 +86,7 @@ documents:
     document: evtOperFinanc
     family: dere
     title: DeRE D-2211 — Operações de Crédito
-    version: 1.0.0
+    version: 1.0.1
     status: draft
     periodicity: weekly
     appliesTo:

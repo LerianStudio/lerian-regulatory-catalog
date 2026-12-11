@@ -7,11 +7,13 @@
 # Reporter resolve no único schema da fonte que a tem. Quando a fonte expõe a visão em mais de um schema,
 # o cliente escreve a chave com o schema (`schema__visão`).
 #
-# O ESCOPO DA FONTE `lender` É ESCRITO À MÃO. A proposta automática de instituições só cobre a tabela de
-# organização do Midaz e tabela com coluna `organization_id`, e a visão tem `midaz_organization_id`. No
-# escopo da instituição, a fonte `lender` lista a visão (dere_d2211_receipt_current), pelo mesmo nome sem
-# schema das consultas, com a condição `midaz_organization_id = <organização da instituição>`. Sem isso o
-# Reporter recusa a leitura de tabela que o escopo não cobre.
+# O ESCOPO DAS FONTES `lender` E `plugin_crm` É ESCRITO À MÃO. A proposta automática de instituições só
+# cobre a tabela de organização do Midaz e tabela com coluna `organization_id` de fonte relacional, e
+# recusa fonte MongoDB (RPT-0174). No escopo da instituição, a fonte `lender` lista a visão
+# (dere_d2211_receipt_current), pelo mesmo nome sem schema das consultas, com a condição
+# `midaz_organization_id = <organização da instituição>`, e a fonte `plugin_crm` lista a coleção
+# `holders` com a condição `organization_id = <organização da instituição>`. Sem isso o Reporter recusa
+# a leitura de tabela que o escopo não cobre (RPT-0181).
 #
 # SEM DADO PESSOAL NO LENDER. O Lender publica o adquirente por holder_id (borrower_holder_id) e
 # midaz_organization_id. O CPF ou CNPJ chega pelo junte da consulta `holders` (o CRM), que o Reporter
@@ -27,7 +29,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.dere-d2211
-contractVersion: 1.0.0
+contractVersion: 1.0.1
 
 queries:
   - name: declarante
@@ -129,9 +131,10 @@ datasets:
   detOper:
     from:
       query: recebimentos
-    # As colunas de cada linha que carregam a chave do pai (holder_id e cod_bc do adquirente).
+    # O valor é a coluna da consulta filha (recebimentos) que carrega a chave do pai; a visão do Lender
+    # chama o titular de borrower_holder_id.
     parentMatch:
-      holder_id: holder_id
+      holder_id: borrower_holder_id
       cod_bc: cod_bc
     fields:
       holder_id: {from: query, column: borrower_holder_id}
