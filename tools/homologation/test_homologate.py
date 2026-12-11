@@ -17,6 +17,7 @@ import csv
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -1556,6 +1557,54 @@ class MovOpFinReporter(unittest.TestCase):
         self.lg.state["generationFingerprints"][gid] = "0" * 64
         self.assertEqual(self.entry(self.generation()), 1, self.stdout)
         self.assertIn("mudaram desde que esta geração foi aprovada", self.stdout)
+
+    def test_the_digest_covers_the_files_the_contract_names_not_a_fixed_list(self):
+        names = [name for name, _ in efinanceira_mov.fingerprint_sources(self.args, MOV)]
+        self.assertEqual(names[-1], "binding.example.yaml")
+        for expected in ("contract.yaml", "template.tpl", "dias-nao-uteis.yaml", "limites.yaml",
+                         "numero-conta.yaml", "schema/evtMovOpFin-v1_5_0.xsd"):
+            self.assertIn(expected, names)
+        self.assertNotIn("http", " ".join(names))
+
+    def test_the_digest_hashes_the_binding_of_bindings_and_the_rest_of_the_catalog(self):
+        other = Path(self.folder.name) / "bindings"
+        target = other / homologate.document_dir(MOV)
+        target.mkdir(parents=True)
+        (target / "binding.example.yaml").write_text("queries: []\n")
+        before = efinanceira_mov.fingerprint(self.args, MOV)
+        self.args.bindings = str(other)
+        sources = dict(efinanceira_mov.fingerprint_sources(self.args, MOV))
+        self.assertEqual(sources["binding.example.yaml"], str(target / "binding.example.yaml"))
+        self.assertTrue(sources["contract.yaml"].startswith(str(CATALOG)), "the contract is the catalog's")
+        self.assertNotEqual(efinanceira_mov.fingerprint(self.args, MOV), before)
+        first = efinanceira_mov.fingerprint(self.args, MOV)
+        (target / "binding.example.yaml").write_text("queries: []\n# a comment\n")
+        self.assertNotEqual(efinanceira_mov.fingerprint(self.args, MOV), first)
+
+    def test_the_digest_is_byte_exact_a_comment_changes_it(self):
+        copy = Path(self.folder.name) / "catalog"
+        shutil.copytree(CATALOG / homologate.document_dir(MOV), copy / homologate.document_dir(MOV))
+        self.args.catalog = str(copy)
+        before = efinanceira_mov.fingerprint(self.args, MOV)
+        template = copy / homologate.document_dir(MOV) / "template.tpl"
+        template.write_bytes(template.read_bytes() + b" ")
+        self.assertNotEqual(efinanceira_mov.fingerprint(self.args, MOV), before)
+
+    def test_different_catalog_and_bindings_roots_are_refused_unless_said_on_purpose(self):
+        other = Path(self.folder.name) / "bindings"
+        other.mkdir()
+        self.args.bindings = str(other)
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                efinanceira_mov.check_roots(self.args)
+        self.assertIn("--distinct-roots", err.getvalue())
+        self.assertIn(str(other), err.getvalue())
+        self.assertIn(str(CATALOG), err.getvalue())
+        self.args.distinct_roots = True
+        efinanceira_mov.check_roots(self.args)
+        self.args.distinct_roots = False
+        self.args.bindings = str(CATALOG)
+        efinanceira_mov.check_roots(self.args)
 
     def test_a_generation_approved_before_the_digest_is_judged_by_version_and_says_so(self):
         self.rep.add_generation("sub-fin", self.PARAMS, {"1|11111111111": "a", "1|22222222222": "b"}, status="Final")

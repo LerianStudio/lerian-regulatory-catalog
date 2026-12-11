@@ -2287,6 +2287,8 @@ def main():
     parser.add_argument("--reporter", default=DEFAULT_REPORTER)
     parser.add_argument("--expected", help="gabarito (padrão: expected/<cenário>.json)")
     parser.add_argument("--bindings", help="raiz de um catálogo cujos binding.example.yaml são aplicados às assinaturas antes de gerar")
+    parser.add_argument("--distinct-roots", action="store_true",
+                        help="--catalog e --bindings são checkouts diferentes de propósito (sem isto a rodada MovOpFin recusa)")
     parser.add_argument("--catalog", default=os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
     parser.add_argument("--out", default=tempfile.gettempdir(), help="onde guardar os arquivos gerados")
     args = parser.parse_args()
@@ -2311,6 +2313,7 @@ def main():
     if "holders" in scenario:
         import efinanceira_mov as crm
         crm.check_scenario(scenario)
+        crm.check_roots(args)
 
     lg = Ledger(Midaz(args.midaz, midaz_header()), scenario, state)
     # Only setup builds. reports and ledger read what setup built, and finding

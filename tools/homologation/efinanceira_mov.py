@@ -973,9 +973,58 @@ def approved_generation(rep, subscriptions, doc):
 
 
 # What the Reporter materializes from a checkout's document when a subscription adopts it: the
-# contract, the template, the reference binding and the catalog files the contract reads.
-MATERIALIZED = ("contract.yaml", "template.tpl", "binding.example.yaml", "limites.yaml", "numero-conta.yaml",
-                "dias-nao-uteis.yaml")
+# contract, the template, the reference binding and the files the contract names (the files of
+# metadata.sourceOfTruth and the tables it reads with `from: <file>.yaml`).
+FIXED_FILES = ("contract.yaml", "template.tpl")
+BINDING_FILE = "binding.example.yaml"
+
+
+def contract_files(folder):
+    """The files, relative to the document folder, that the contract names: each value of
+    metadata.sourceOfTruth that is a file in the folder (a URL is not) and each `from: x.yaml`
+    table. Read from the contract text, as contract_version does: the harness has no YAML parser."""
+    path = os.path.join(folder, "contract.yaml")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    names = []
+    block = re.search(r"^  sourceOfTruth:[ \t]*\n((?:    .*\n|[ \t]*\n)+)", text, re.M)
+    for line in (block.group(1).splitlines() if block else []):
+        found = re.match(r"""^    [\w-]+:\s*["']?([^"'\s#]+)["']?""", line)
+        if found and "://" not in found.group(1):
+            names.append(found.group(1))
+    names += re.findall(r"""^\s*from:\s*["']?([^"'\s#]+\.ya?ml)["']?""", text, re.M)
+    return sorted({n for n in names if os.path.isfile(os.path.join(folder, n))})
+
+
+def fingerprint_sources(args, document_id):
+    """(name, path) of every file the digest covers, in a fixed order: the contract, the template
+    and the files the contract names come from the catalog root the Reporter mounts (`--catalog`);
+    the reference binding comes from the root that is applied to the subscriptions (`--bindings`,
+    or the catalog without it)."""
+    folder = os.path.join(args.catalog, h.document_dir(document_id))
+    binding_folder = os.path.join(getattr(args, "bindings", None) or args.catalog, h.document_dir(document_id))
+    named = sorted(set(FIXED_FILES) | set(contract_files(folder)))
+    sources = [(name, os.path.join(folder, name)) for name in named]
+    sources.append((BINDING_FILE, os.path.join(binding_folder, BINDING_FILE)))
+    return sources
+
+
+def check_roots(args):
+    """Refuses a run whose `--catalog` and `--bindings` are different checkouts, unless
+    `--distinct-roots` says they are meant to be: the contract and the template the Reporter
+    materializes come from the catalog it mounts, the binding from `--bindings`, and a digest
+    of two checkouts says nothing about either."""
+    bindings = getattr(args, "bindings", None)
+    if not bindings or os.path.realpath(bindings) == os.path.realpath(args.catalog):
+        return
+    if getattr(args, "distinct_roots", False):
+        return
+    h.fail("--catalog (%s) e --bindings (%s) são raízes diferentes: o contrato e o modelo vêm do catálogo que o "
+           "Reporter monta, o mapeamento de --bindings, e a impressão digital das evidências cobriria dois "
+           "checkouts. Aponte os dois para o mesmo, ou passe --distinct-roots se for de propósito"
+           % (args.catalog, bindings))
 
 
 def catalog_version(rep, document_id):
@@ -986,12 +1035,10 @@ def catalog_version(rep, document_id):
 
 
 def fingerprint(args, document_id):
-    """A digest of what the Reporter materializes from this checkout's document: the contract,
-    the template, the reference binding and the catalog files the contract reads."""
-    folder = os.path.join(args.catalog, h.document_dir(document_id))
+    """A byte-exact digest of what the Reporter materializes from the document (see
+    fingerprint_sources): comments and whitespace count, so a reworded comment changes it."""
     digest = hashlib.sha256()
-    for name in MATERIALIZED:
-        path = os.path.join(folder, name)
+    for name, path in fingerprint_sources(args, document_id):
         if os.path.exists(path):
             with open(path, "rb") as fh:
                 digest.update(name.encode() + b"\0" + fh.read() + b"\0")
@@ -1018,7 +1065,7 @@ def reuse_problems(rep, lg, args, gen, document_id):
     recorded = (lg.state.get("generationFingerprints") or {}).get(gen.get("id"))
     print("         geração aprovada %s: assinatura %s, adotou a %s em %s; contrato %s da geração; catálogo na %s; "
           "conteúdo %s" % (gen.get("id"), gen.get("subscriptionId"), adopted, adopted_at, gen.get("documentVersion"),
-                           current, "conferido pela impressão digital" if recorded else "só pela versão (aprovada antes da impressão digital)"))
+                           current, "conferido pela impressão digital (exata em bytes: comentário e espaço contam)" if recorded else "só pela versão (aprovada antes da impressão digital)"))
     problems = []
     if current is None:
         problems.append("o Reporter não carrega %s; a geração aprovada não tem versão de catálogo para conferir"
@@ -1032,8 +1079,8 @@ def reuse_problems(rep, lg, args, gen, document_id):
                         % (adopted, current))
     if recorded and recorded != fingerprint(args, document_id):
         problems.append("o contrato, o modelo ou o mapeamento de referência do checkout mudaram desde que esta geração "
-                        "foi aprovada: é o mesmo número de versão e outro conteúdo; use uma organização nova ou gere "
-                        "de novo")
+                        "foi aprovada: é o mesmo número de versão e outro conteúdo (a impressão digital é exata em "
+                        "bytes: um comentário ou um espaço mudado conta); use uma organização nova ou gere de novo")
     return problems
 
 
