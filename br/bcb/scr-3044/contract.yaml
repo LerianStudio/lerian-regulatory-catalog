@@ -311,12 +311,12 @@ knownGaps:
       cancelamento como exclusão ou como mudança de saldo. Renegociação (I ex.7 a 9), prejuízo (I ex.33 a 36), aquisição,
       portabilidade (tpMotivo 1) e assunção de dívida (tpMotivo 2, I ex.37) ainda não saem; o tpMotivo está no contrato e sai
       quando o Lender o publicar.
-  - id: ipoc-escape-json
+  - id: pagamento-mesmo-ipoc-no-dia
     description: >-
-      O IPOC entra no JSON pelo escape HTML do motor: & < > e ' saem como entidade, e a barra invertida sai crua e invalida o
-      JSON. O número de contrato do cliente aceita esses caracteres e o IPOC o leva sem mudança. Até o Reporter escrever a
-      string com escape JSON, um IPOC com um deles sai errado e o pattern de ipoc não o recusa de propósito: recusaria o arquivo
-      inteiro por meses.
+      O pagamento do dia é um por IPOC e dia, e o motor fica com a linha mais nova do lote. Dois contratos que mantêm o mesmo
+      IPOC (antecessor e sucessor de uma renegociação) com pagamento no mesmo dia e no mesmo lote recusam a geração (RPT-0138), e
+      um fato tardio de um deles, de lote posterior, substitui o do outro em vez de somar: o BCB pede o total do dia (I §B.2,
+      ex.4b). Precisa que o Reporter reduza cada contrato ao seu evento mais novo e some por IPOC e dia, o que ainda não faz.
   - id: data-hora-remessa
     description: >-
       dataHoraRemessa sai como o ate às 23:59:59 (maior ou igual a toda posição, I T01) e não como a hora da geração. O arquivo

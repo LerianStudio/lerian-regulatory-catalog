@@ -9,7 +9,7 @@
 {%- for op in operacoes %}
     {
       "acao": {{ op.acao }},
-      "ipoc": "{{ op.ipoc }}",
+      "ipoc": "{% autoescape off %}{{ op.ipoc|replace:"\\:\\\\" }}{% endautoescape %}",
       "saldoDevedor": {{ op.saldoDevedor }},
       "dataSaldoDevedor": "{{ op.dataSaldoDevedor }}",
       "atraso": "{{ op.atraso }}"
