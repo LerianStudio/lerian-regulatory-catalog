@@ -131,7 +131,7 @@ estes campos em branco, porque o leiaute os obriga e nenhuma fonte viva os tem:
 
 - `Doc3040`: `NomeResp`, `EmailResp`, `TelResp` (`DDTTTTTTTT`), `MetodApPE` (C ou S), `MetodDifTJE` (S ou N);
 - `Op`: `OrigemRec` (Anexo 4) e `CEP`;
-- `Cli`: `Autorzc`, `PorteCli` e `FatAnual`.
+- `Cli`: `Autorzc` e `PorteCli`. `FatAnual` vem do CRM (renda mensal do PF, faturamento anual do PJ); `TpCtrl` só sai para PJ.
 
 Informe-os em `manualOverrides` do binding da instituição ou ligue uma fonte. Passam a ser
 campos comuns do arquivo.

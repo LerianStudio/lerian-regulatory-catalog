@@ -32,14 +32,14 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.scr-3042
-contractVersion: 1.0.0
+contractVersion: 1.1.0
 
 # Os campos abaixo não têm fonte viva e o leiaute os obriga: a remessa sai como rascunho, e
 # a instituição os informa (manualOverrides) ou liga a fonte antes de enviar.
 generatable: false
 incompleteReason: >-
   O perfil de reporte da instituição (responsável, metodologias, origem dos recursos, CEP) e o
-  cadastro de risco do cliente (autorização, porte, faturamento) não têm fonte viva no Lender.
+  cadastro de risco do cliente (autorização, porte) não têm fonte viva no Lender.
 incompleteFields:
   - Doc3042.NomeResp
   - Doc3042.EmailResp
@@ -48,7 +48,6 @@ incompleteFields:
   - Doc3042.MetodDifTJE
   - Cli.Autorzc
   - Cli.PorteCli
-  - Cli.FatAnual
   - Op.OrigemRec
   - Op.CEP
 
@@ -62,7 +61,7 @@ queries:
         operator: isNull
 
   - name: holders
-    description: Os titulares do CRM do Midaz. Alimenta o documento e o tipo do cliente e do garantidor.
+    description: Os titulares do CRM do Midaz. Alimenta o documento, o tipo e o faturamento ou a renda do cliente e o documento do garantidor.
     dataSource: plugin_crm
     table: holders
     # O tipo no CRM é NATURAL_PERSON ou LEGAL_PERSON; o Anexo 11 do 3040 pede 1 ou 2. Outro
@@ -75,7 +74,16 @@ queries:
             NATURAL_PERSON: {constant: "1"}
             LEGAL_PERSON: {constant: "2"}
           otherwise: refuse
-    select: [_id, organization_id, document, created_at, tp_cli]
+      # Renda mensal do PF (cifrada no CRM) ou faturamento anual do PJ, na mesma coluna: o Reporter abre o valor cifrado
+      # pelo caminho de onde o caso o leu. Quem escolhe o caso é o tipo, que não é cifrado.
+      - as: fat_anual
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {column: natural_person.monthly_gross_income.value}
+            LEGAL_PERSON: {column: legal_person.annual_gross_revenue.value}
+          otherwise: refuse
+    select: [_id, organization_id, document, created_at, tp_cli, fat_anual]
 
   - name: conglomerados
     description: O código do conglomerado econômico de cada titular vinculado na data-base, como o operador do cliente o gravou no Lender.
@@ -219,10 +227,8 @@ datasets:
         pendingReason: O Reporter deriva o porte na data-base e ainda não o executa.
       TpCtrl:
         from: manual
-        pendingReason: Sem fonte viva (obrigatório só para PJ).
-      FatAnual:
-        from: manual
-        pendingReason: Sem fonte viva; o CRM guarda o faturamento e a renda, e o Reporter ainda não os lê aqui.
+        pendingReason: Sem fonte viva (obrigatório só para PJ; o template só o escreve para PJ).
+      FatAnual: {from: query, column: fat_anual}
       CongEcon: {from: query, column: code}
 
   Op:
