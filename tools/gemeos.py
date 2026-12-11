@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import yaml
+
 TWIN = "br.bcb.scr-3042"
 ORIGINAL = "br.bcb.scr-3040"
 TWIN_HEADER = "Doc3042"
@@ -90,6 +92,27 @@ def _template_problems(original: str, twin: str) -> list[str]:
     return problems
 
 
+def _binding_problems(dirs: dict) -> list[str]:
+    """As consultas e o mapeamento do binding de referência do 3042 são os do 3040 (a leitura atual repete).
+
+    A base não tem consulta e TipoAcao nunca é mapeado: o motor os traz da comparação.
+    """
+    try:
+        binds = {k: yaml.safe_load((dirs[k] / "binding.example.yaml").read_text(encoding="utf-8")) for k in (TWIN, ORIGINAL)}
+    except (OSError, yaml.YAMLError):
+        return []  # a falta do arquivo e o YAML malformado são de check_binding_example
+    if not all(isinstance(b, dict) and isinstance(b.get("datasets"), dict) for b in binds.values()):
+        return []
+
+    mine = {(ORIGINAL_HEADER if k == TWIN_HEADER else k): v for k, v in binds[TWIN]["datasets"].items()}
+    problems = []
+    if binds[TWIN].get("queries") != binds[ORIGINAL].get("queries"):
+        problems.append(f"{TWIN}: as consultas do binding de referência diferem das do {ORIGINAL}; {WHY}")
+    if mine != binds[ORIGINAL]["datasets"]:
+        problems.append(f"{TWIN}: o mapeamento dos conjuntos do binding de referência difere do {ORIGINAL}; {WHY}")
+    return problems
+
+
 def twin_problems(contracts: dict, dirs: dict) -> list[str]:
     if TWIN not in contracts or ORIGINAL not in contracts:
         return []
@@ -119,4 +142,4 @@ def twin_problems(contracts: dict, dirs: dict) -> list[str]:
     except OSError:
         return problems
 
-    return problems + _template_problems(tpl[ORIGINAL], tpl[TWIN])
+    return problems + _template_problems(tpl[ORIGINAL], tpl[TWIN]) + _binding_problems(dirs)

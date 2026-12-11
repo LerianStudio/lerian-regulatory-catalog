@@ -45,12 +45,22 @@ parameters:
     required: true
     # Só mês encerrado: a correção de uma data-base lê a última versão publicada da competência.
     closed: true
+    # Carta Circular 3.869, art. 2º §7º: a correção vale até a 24ª data-base depois do envio do 3040, que sai no mês seguinte à
+    # data-base dele. O BACEN segue como árbitro; o limite só recusa o que nunca seria aceito.
+    maxMonthsBack: 24
     description: Data-base do 3040 a corrigir, no formato AAAA-MM.
 
 # A entrega: toda geração da data-base é a mesma entrega, uma por vez. Sem `remittance`: o Doc3042 não
 # tem Remessa (M item 7; X l.30).
 filing:
   period: [dataBase]
+
+# A base é o estado que o BACEN guarda depois da entrega aceita mais nova da data-base, do 3040 ou de um 3042 anterior; sem
+# entrega aceita a geração recusa. O motor compara a leitura atual com ela por Cli e por Op e escreve TipoAcao.
+compare:
+  documents: [br.bcb.scr-3040, br.bcb.scr-3042]
+  period: same
+  whenNone: refuse
 
 datasets:
   # ─── Cabeçalho: Doc3042 (M item 7; L planilha l.7-8; X l.30) ─────────────────────────────
@@ -177,6 +187,7 @@ datasets:
       - name: TipoAcao
         type: string
         domain: [I, A, E]
+        change: {added: I, changed: A, removed: E}    # campo de marca: o motor o escreve, nenhum binding o mapeia
         description: Ação sobre o cliente, I inclusão, A alteração, E exclusão (M item 6 c e f).
 
   # ─── Op: uma por operação do cliente (I p.17-72; L Doc3040 l.39-65) ──────────────────────
@@ -317,6 +328,7 @@ datasets:
       - name: TipoAcao
         type: string
         domain: [I, A, E]
+        change: {added: I, changed: A, removed: E}
         description: Ação sobre a operação, I inclusão, A alteração, E exclusão (M item 6 c e f).
 
 

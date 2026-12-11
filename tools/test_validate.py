@@ -3643,6 +3643,12 @@ MUTATIONS: list[Mutation] = [
         lambda b: _with_twins(b, lambda t: _mutate_template(t, ORIGINAL, "<Cli ", "<Cliente ")),
         "o template não tem a linha <Cli",
     ),
+    Mutation(
+        "gemeos-consulta-so-no-gemeo",
+        "o binding de referência do 3042 lê uma consulta que o do 3040 não lê, e a leitura atual deixa de ser a do 3040",
+        lambda b: _with_twins(b, lambda t: t[TWIN]["binding"]["queries"][1].update(table="outra")),
+        "as consultas do binding de referência diferem",
+    ),
 ]
 
 

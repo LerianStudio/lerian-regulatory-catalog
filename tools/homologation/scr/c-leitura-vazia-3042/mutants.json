@@ -1,0 +1,28 @@
+[
+  {
+    "name": "PJ removido escrito como Cli E",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "{%- if cli.TipoAcao == \"E\" and cli.Tp != \"2\" %}",
+    "new": "{%- if cli.TipoAcao == \"E\" %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 4,
+      "field": 1
+    }
+  },
+  {
+    "name": "Op E escrevendo o Contrt",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "<Op TipoAcao=\"E\" IPOC=\"{{ op.IPOC }}\"/>",
+    "new": "<Op TipoAcao=\"E\" IPOC=\"{{ op.IPOC }}\" Contrt=\"{{ op.Contrt }}\"/>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 5,
+      "field": 1
+    }
+  }
+]

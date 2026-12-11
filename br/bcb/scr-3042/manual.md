@@ -48,6 +48,24 @@ corpo dele que o 3042 não repita, e a mudança vai nos dois com as duas versõe
   não os lista e o XSD os tem como opcionais, mas o Validador do BCB aplica ao 3042 a crítica C69 e recusa o arquivo de uma
   instituição que não é fundo sem os dois.
 
+## O que a instituição configura
+
+O 3042 lê o que o 3040 lê e mais nada: não há consulta da base, porque a base é o estado que o BACEN guarda depois da entrega
+aceita mais nova da data-base, que o Reporter tem das entregas.
+
+1. **Leitura das visões.** `SELECT` nas visões que o binding do 3040 já lê (`scr_operation_current`, `scr_maturity_current`,
+   `scr_guarantee_current` e `scr_connected_counterparty_current`), para o mesmo papel do Reporter. O 3042 não pede grant a mais.
+2. **Escopo da fonte `lender`.** O mesmo do 3040: as quatro visões, cada uma com a condição
+   `midaz_organization_id = <organização da instituição>`. Sem ele o Reporter recusa a leitura.
+3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`, `MetodDifTJE`,
+   `Cli.Autorzc`, `PorteCli`, `FatAnual`, `Op.OrigemRec` e `CEP`). Enquanto os do 3040 estiverem pendentes, o mapeamento do 3042
+   fica `generatable: false`, como o dele.
+4. **O resultado do BACEN de cada entrega, registrado no Reporter**, a do 3040 e a de cada 3042. Só uma entrega com o resultado
+   `accepted` vira base; sem entrega aceita da data-base a geração recusa e diz qual entrega espera o resultado. Um 3042 que o BACEN
+   recusou (`refused`) não muda a base: o que ele levava volta ao arquivo seguinte.
+5. **A correção à mão do 3040 se refaz.** O que alguém corrigiu no rascunho do 3040 não passa ao 3042: o rascunho dele pede a mesma
+   correção em todo `Cli` e `Op` que sai com `I` ou `A`.
+
 ## O envio
 
 Pelo STA (Carta-Circular 3.588). Tipo de arquivo `ASCR342`, visível com o perfil `SSCR300` (M item 4; o texto do item diz
@@ -67,7 +85,7 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
 
 - **50.000 registros por arquivo** (M item 6 b). O Reporter não os conta: acima disso o BACEN recusa o arquivo inteiro, o resultado
   `refused` registrado no Reporter devolve tudo ao arquivo seguinte, e a correção grande vai pelo 3040 inteiro.
-- **24 datas-base** depois do envio do 3040 corrigido (Carta Circular 3.869, art. 2º §7º).
+- **24 datas-base** depois do envio do 3040 corrigido (Carta Circular 3.869, art. 2º §7º). O Reporter recusa na hora a data-base com mais de 24 meses antes do último mês fechado.
 - **Um arquivo por janela** de segunda a sexta, por data-base (M item 6 k, l).
 - **A chave que o BACEN guarda não muda**: o `Cd` e o `Tp` do cliente e o IPOC da operação. A correção de um `Cd`, de um `Tp` ou de um
   IPOC vai pelo 3040 inteiro da data-base, e a de `document` ou `Tp` corrige no mesmo rascunho o IPOC de cada operação do cliente e o
