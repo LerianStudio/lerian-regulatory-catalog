@@ -77,6 +77,7 @@ PLANO = "zz/fixture/plano"
 FECHADO = "zz/fixture/fechado"
 HIER = "zz/fixture/hierarquia"
 JANELAS = "zz/fixture/janelas"
+COMPARA = "zz/fixture/compara"
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +236,79 @@ def chained_filter(bundle: dict, **value) -> dict:
     source = {"query": "por_titular", "column": "titular", **value}
     query(bundle[HIER]["binding"], "detalhado")["filters"] = [
         {"field": "titular", "operator": "in", "values": [source]}]
+    return bundle
+
+
+def compara(bundle: dict) -> dict:
+    """O contrato de COMPARA, o documento que compara com a entrega aceita."""
+    return bundle[COMPARA]["contract"]
+
+
+def mark(bundle: dict, ds_name: str = "operacoes") -> dict:
+    """O campo de marca (`acao`) de um conjunto de COMPARA."""
+    return field(compara(bundle), ds_name, "acao")
+
+
+def removal(bundle: dict, **change) -> dict:
+    """COMPARA com o `change` da marca de `operacoes` trocado: as chaves dadas sobre as da fixture."""
+    mark(bundle)["change"].update(change)
+    return bundle
+
+
+def operacoes_remove_when(bundle: dict, **when) -> dict:
+    """COMPARA com a condição de exclusão de `operacoes` (modo explícito) trocada: `when` sobre a da fixture."""
+    mark(bundle)["change"]["removedWhen"].update(when)
+    return bundle
+
+
+def by_absence(bundle: dict) -> dict:
+    """COMPARA em que `operacoes` exclui pela ausência, como `clientes`: sem `removedWhen`."""
+    mark(bundle)["change"].pop("removedWhen")
+    return bundle
+
+
+def never_removes(bundle: dict) -> dict:
+    """COMPARA em que nenhum dos dois conjuntos marcados exclui: a marca só tem added e changed."""
+    for name in ("clientes", "operacoes"):
+        mark(bundle, name)["change"].pop("removed")
+    mark(bundle)["change"].pop("removedWhen")
+    return bundle
+
+
+def derived_from(bundle: dict, ds_name: str, source: str) -> dict:
+    """COMPARA com um campo `curto` de um conjunto, cortado de `source`."""
+    dataset(compara(bundle), ds_name)["fields"].append(
+        {"name": "curto", "type": "string", "required": False, "length": 1, "prefixOf": source,
+         "description": "Primeira posição."})
+    return bundle
+
+
+def second_mark(bundle: dict) -> dict:
+    dataset(compara(bundle), "clientes")["fields"].append(
+        {"name": "acao2", "type": "string", "required": False, "domain": ["I", "A"],
+         "change": {"added": "I", "changed": "A"}, "description": "Segunda marca."})
+    return bundle
+
+
+def contains_on(bundle: dict, target: str) -> dict:
+    compara(bundle)["rules"] = [
+        {"id": "tem-titular", "severity": "error", "appliesTo": target,
+         "check": {"contains": {"field": "titular" if target == "clientes" else "contrato", "values": ["1"]}}}]
+    return bundle
+
+
+def extra_period(bundle: dict) -> dict:
+    """COMPARA com um período de entrega que o PLANO, do alcance, não declara."""
+    contract = compara(bundle)
+    contract["parameters"].append(
+        {"name": "ano", "type": "string", "required": False, "description": "Ano."})
+    contract["filing"]["period"] = ["dataBase", "ano"]
+    return bundle
+
+
+def mapped_mark(bundle: dict) -> dict:
+    """COMPARA com o binding mapeando a marca de `clientes` a uma coluna."""
+    bundle[COMPARA]["binding"]["datasets"]["clientes"]["fields"]["acao"] = {"from": "query", "column": "acao"}
     return bundle
 
 
@@ -1793,6 +1867,30 @@ MUTATIONS: list[Mutation] = [
         "não nomeia período que feche",
     ),
     Mutation(
+        "parametro-limite-de-meses-nao-positivo",
+        "maxMonthsBack zero ou negativo recusaria toda data-base, inclusive a do último mês fechado",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"maxMonthsBack": 0}),
+        "é um inteiro positivo",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-em-texto",
+        "maxMonthsBack escrito como texto não é número de meses que o motor leia",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"maxMonthsBack": "24"}),
+        "é um inteiro positivo",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-sem-fechamento",
+        "maxMonthsBack conta a partir do último mês fechado, e um mês aberto não o tem",
+        lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"closed": False}),
+        "declara maxMonthsBack e não é um month closed",
+    ),
+    Mutation(
+        "parametro-limite-de-meses-em-tipo-errado",
+        "maxMonthsBack fora de um parâmetro month não conta mês de nada",
+        lambda b: parameter(b[PLANO]["contract"], "tipoRemessa").update({"maxMonthsBack": 24}),
+        "declara maxMonthsBack e não é um month closed",
+    ),
+    Mutation(
         "parametro-fechado-nao-booleano",
         "closed escrito como texto passaria por verdadeiro sem ninguém ter decidido",
         lambda b: parameter(b[PLANO]["contract"], "dataBase").update({"closed": "sim"}),
@@ -3095,6 +3193,274 @@ MUTATIONS: list[Mutation] = [
         "filtro 'titular' de 'por_titular': lê o parâmetro 'titularesPedidos', que é uma lista (multiple), com 'gte'",
     ),
 
+    # ---------------------------------------------------------- compare, newestBy e change (FC-16.2)
+    Mutation(
+        "compare-chave-desconhecida",
+        "uma chave que o motor não conhece no bloco compare",
+        lambda b: compara(b)["compare"].update({"extra": 1}),
+        "declara 'extra', que o motor não conhece; compare aceita",
+    ),
+    Mutation(
+        "compare-documentos-vazio",
+        "sem documento nenhum não há de onde tirar a base",
+        lambda b: compara(b)["compare"].update({"documents": []}),
+        "compare.documents é []",
+    ),
+    Mutation(
+        "compare-documentos-repetido",
+        "o mesmo documento duas vezes na lista",
+        lambda b: compara(b)["compare"].update({"documents": ["zz.fixture.compara", "zz.fixture.compara"]}),
+        "compare.documents nomeia 'zz.fixture.compara' duas vezes",
+    ),
+    Mutation(
+        "compare-sem-whennone",
+        "whenNone ausente decidiria em silêncio entre recusar e mandar o arquivo inteiro",
+        lambda b: compara(b)["compare"].pop("whenNone"),
+        "compare.whenNone é None",
+    ),
+    Mutation(
+        "compare-periodo-fora-do-vocabulario",
+        "um período que não é same nem any",
+        lambda b: compara(b)["compare"].update({"period": "all"}),
+        "compare.period é 'all'",
+    ),
+    Mutation(
+        "compare-any-com-outro-documento",
+        "entre períodos a trava da aprovação cobre só o próprio documento",
+        lambda b: compara(b)["compare"].update({"period": "any"}),
+        "com `period: any`; entre períodos só o próprio documento",
+    ),
+    Mutation(
+        "compare-documento-fora-do-catalogo",
+        "a base nomeia um documento que o catálogo não tem",
+        lambda b: compara(b)["compare"].update({"documents": ["zz.fixture.compara", "zz.fixture.nada"]}),
+        "'zz.fixture.nada', que não é documento do catálogo",
+    ),
+    Mutation(
+        "compare-periodo-com-outro-nome",
+        "o `same` casa pelo período gravado: com outro nome o documento do alcance nunca acha a base",
+        extra_period,
+        "declaram os mesmos parâmetros de período, com os mesmos nomes",
+    ),
+    Mutation(
+        "compare-sem-filing",
+        "sem filing não há entrega de que tirar a base",
+        lambda b: compara(b).pop("filing"),
+        "compare precisa de um bloco `filing` que não seja dividido",
+    ),
+    Mutation(
+        "compare-com-split-by",
+        "uma entrega dividida tem várias entregas por período: a base não é uma",
+        lambda b: compara(b)["filing"].update({"splitBy": "clientes"}),
+        "compare precisa de um bloco `filing` que não seja dividido",
+    ),
+    Mutation(
+        "compare-sem-campo-de-marca",
+        "compare sem nenhum conjunto que leve a marca",
+        lambda b: [mark(b, n).pop("change") for n in ("clientes", "operacoes")],
+        "nenhum conjunto tem um campo com `change`",
+    ),
+    Mutation(
+        "marca-sem-compare",
+        "um campo de marca sem bloco compare não tem base",
+        lambda b: compara(b).pop("compare"),
+        "o contrato não tem bloco `compare`",
+    ),
+    Mutation(
+        "change-nulo",
+        "change escrito e vazio",
+        lambda b: mark(b).update({"change": None}),
+        "change é None",
+    ),
+    Mutation(
+        "change-chave-desconhecida",
+        "uma chave que o motor não conhece em change",
+        lambda b: removal(b, extra="x"),
+        "declara 'extra', que o motor não conhece; change aceita",
+    ),
+    Mutation(
+        "change-sem-added",
+        "sem o texto da inclusão a linha nova sairia sem marca",
+        lambda b: mark(b)["change"].pop("added"),
+        ".change.added é None",
+    ),
+    Mutation(
+        "change-sem-changed",
+        "sem o texto da alteração a linha alterada sairia sem marca",
+        lambda b: mark(b)["change"].pop("changed"),
+        ".change.changed é None",
+    ),
+    Mutation(
+        "change-escreve-valor-fora-do-dominio",
+        "a marca escreve um texto que o domain do campo não lista",
+        lambda b: removal(b, added="X"),
+        "escreve 'X', que o `domain` do campo não lista",
+    ),
+    Mutation(
+        "marca-que-nao-e-texto",
+        "a marca é escrita como texto",
+        lambda b: mark(b).update({"type": "decimal"}),
+        "está num campo do tipo 'decimal'; a marca é escrita como texto",
+    ),
+    Mutation(
+        "marca-obrigatoria",
+        "uma linha que a comparação deixa sem marca não teria o que escrever",
+        lambda b: mark(b).update({"required": True}),
+        "está num campo required",
+    ),
+    Mutation(
+        "marca-derivada",
+        "uma posição, uma resposta: o contrato corta o campo e o motor o marca",
+        lambda b: mark(b).update({"prefixOf": "nome"}),
+        "que o contrato deriva (prefixOf) ou que o motor gera (generate)",
+    ),
+    Mutation(
+        "marca-gerada",
+        "uma posição, uma resposta: o motor gera o campo e o marca",
+        lambda b: mark(b).update({"generate": "timeOrderedId"}),
+        "que o contrato deriva (prefixOf) ou que o motor gera (generate)",
+    ),
+    Mutation(
+        "removedwhen-sem-removed",
+        "a condição de excluir precisa da marca com que exclui",
+        lambda b: mark(b)["change"].pop("removed"),
+        "removedWhen está declarado sem `removed`",
+    ),
+    Mutation(
+        "removedwhen-chave-desconhecida",
+        "uma chave que o motor não conhece em removedWhen",
+        lambda b: operacoes_remove_when(b, extra="x"),
+        "declara 'extra', que o motor não conhece; removedWhen aceita",
+    ),
+    Mutation(
+        "removedwhen-sem-equals",
+        "a condição sem o texto que a cumpre",
+        lambda b: operacoes_remove_when(b, equals=None),
+        ".removedWhen.equals é None",
+    ),
+    Mutation(
+        "removedwhen-campo-inexistente",
+        "a condição lê um campo que o conjunto não declara",
+        lambda b: operacoes_remove_when(b, field="nada"),
+        "é outro campo de 'operacoes' que uma origem preenche",
+    ),
+    Mutation(
+        "removedwhen-campo-e-a-propria-marca",
+        "a marca não decide a exclusão que ela própria escreve",
+        lambda b: operacoes_remove_when(b, field="acao"),
+        "é outro campo de 'operacoes' que uma origem preenche",
+    ),
+    Mutation(
+        "removedwhen-campo-derivado",
+        "um campo que o contrato deriva não é lido da origem",
+        lambda b: operacoes_remove_when(derived_from(b, "operacoes", "situacao"), field="curto"),
+        "é outro campo de 'operacoes' que uma origem preenche",
+    ),
+    Mutation(
+        "marca-em-conjunto-de-uma-linha",
+        "as linhas casam pelo grain, e um singleton não tem",
+        lambda b: dataset(compara(b), "institution")["fields"].append(
+            {"name": "acao", "type": "string", "required": False, "domain": ["I", "A"],
+             "change": {"added": "I", "changed": "A"}, "description": "Ação."}),
+        "está num conjunto de uma linha, fechado (rowSet) ou sem chaves de grain",
+    ),
+    Mutation(
+        "marca-no-grain",
+        "o motor escreve a marca: ela não identifica a linha",
+        lambda b: dataset(compara(b), "clientes").update({"grain": ["titular", "acao"]}),
+        "está num campo do grain",
+    ),
+    Mutation(
+        "dois-campos-de-marca",
+        "um conjunto tem uma marca",
+        second_mark,
+        "clientes tem dois campos com `change`",
+    ),
+    Mutation(
+        "marca-origem-de-derivado",
+        "o derivado leria a marca escrita depois da linha",
+        lambda b: derived_from(b, "clientes", "acao"),
+        "é a origem de um campo derivado (prefixOf)",
+    ),
+    Mutation(
+        "marcado-sob-pai-nao-marcado",
+        "a linha excluída não teria pai no arquivo",
+        lambda b: mark(b, "clientes").pop("change"),
+        "operacoes é marcado e pende de 'clientes', que não é de uma linha nem marcado",
+    ),
+    Mutation(
+        "ausencia-sob-pai-que-nao-exclui-assim",
+        "a linha de um pai que fica não tem base de onde sair",
+        lambda b: (by_absence(b), mark(b, "clientes")["change"].pop("removed")),
+        "operacoes exclui uma linha pela ausência sob 'clientes'",
+    ),
+    Mutation(
+        "carregado-sem-grain",
+        "as linhas carregadas casam pelo grain",
+        lambda b: dataset(compara(b), "vencimentos").pop("grain"),
+        "vencimentos pende de um conjunto marcado e não declara chaves de grain",
+    ),
+    Mutation(
+        "newestby-em-conjunto-que-a-comparacao-ignora",
+        "a ordem só serve onde a comparação marca ou carrega",
+        lambda b: dataset(compara(b), "institution").update({"newestBy": "cnpj8"}),
+        "institution.newestBy está num conjunto que a comparação nem marca nem carrega",
+    ),
+    Mutation(
+        "newestby-campo-inexistente",
+        "a ordem nomeia um campo que o conjunto não declara",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "nada"}),
+        "nomeia 'nada', que o conjunto não declara",
+    ),
+    Mutation(
+        "newestby-campo-do-grain",
+        "a ordem é um campo que a origem dá, não o que identifica a linha",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "contrato"}),
+        "que o motor preenche ou o grain guarda",
+    ),
+    Mutation(
+        "newestby-campo-de-marca",
+        "a ordem é um campo que a origem dá, não o que o motor escreve",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "acao"}),
+        "que o motor preenche ou o grain guarda",
+    ),
+    Mutation(
+        "newestby-nao-e-data",
+        "a ordem é uma data ou um mês",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": "saldo"}),
+        "a ordem é uma data ou um mês",
+    ),
+    Mutation(
+        "newestby-nao-e-nome",
+        "newestBy é o nome de um campo",
+        lambda b: dataset(compara(b), "operacoes").update({"newestBy": ["competencia"]}),
+        "é ['competencia']; é o nome do campo date ou month",
+    ),
+    Mutation(
+        "contains-sobre-conjunto-marcado",
+        "um arquivo em que nada mudou seria recusado",
+        lambda b: contains_on(b, "clientes"),
+        "tem uma checagem `contains` sobre 'clientes'",
+    ),
+    Mutation(
+        "contains-sobre-conjunto-carregado",
+        "o conjunto carregado também sai vazio quando nada mudou",
+        lambda b: contains_on(b, "vencimentos"),
+        "tem uma checagem `contains` sobre 'vencimentos'",
+    ),
+    Mutation(
+        "binding-mapeia-a-marca",
+        "o motor escreve a marca e recusaria o binding que a mapeia",
+        lambda b: mapped_mark(b),
+        "que o motor escreve da comparação com a entrega aceita (change)",
+    ),
+    Mutation(
+        "linha-a-mao-escreve-a-marca",
+        "uma linha escrita à mão não escreve o que o motor preenche",
+        lambda b: b[COMPARA]["binding"]["datasets"].update(
+            {"clientes": {"rows": [{"titular": "1", "acao": "I"}]}}),
+        "escreve 'acao', que o motor preenche",
+    ),
     # ------------------------------------------- filtro encadeado {query, column}
     Mutation(
         "valor-de-consulta-com-chave-a-mais",
@@ -3452,11 +3818,34 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(root)
         self.assertEqual(code, 0, f"o documento de quatro níveis deveria validar e o schema/ e o "
                                   f"contrato de cinco níveis ficar de fora:\n{out}")
-        self.assertIn("5 documento(s) conferido(s)", out)
+        self.assertIn("6 documento(s) conferido(s)", out)
 
         code, out = _run(self._write(with_family(broken=True)))
         self.assertEqual(code, 1, f"o contrato de quatro níveis deveria ser conferido:\n{out}")
         self.assertIn(f"{familia}", out)
+
+    def test_a_comparison_in_every_removal_mode_is_valid(self) -> None:
+        """Ausência (sem `removedWhen`), explícito (a fixture) e nunca (sem `removed`) validam.
+
+        Sem isso, uma conferência apertada demais reprovaria o 3044, que exclui só pela
+        condição, e a suíte só veria as recusas.
+        """
+        modes = {
+            "ausência": by_absence,
+            "explícito": lambda b: b,
+            "nunca": never_removes,
+        }
+        for name, apply in modes.items():
+            with self.subTest(mode=name):
+                code, out = _run(self._write(apply(fixtures.bundle())))
+                self.assertEqual(code, 0, f"o modo {name} deveria validar:\n{out}")
+
+    def test_a_comparison_across_periods_of_its_own_document_is_valid(self) -> None:
+        """`period: any` com só o próprio documento: a base do 3044, que atravessa os períodos."""
+        data = fixtures.bundle()
+        compara(data)["compare"].update({"documents": ["zz.fixture.compara"], "period": "any", "whenNone": "empty"})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"a comparação entre períodos do próprio documento deveria validar:\n{out}")
 
     def test_a_filter_read_from_another_query_is_valid(self) -> None:
         """`{query, column}`: o `in` lê os valores de uma coluna de outra consulta.
@@ -3554,6 +3943,40 @@ class ValidatorSuite(unittest.TestCase):
                 code, out = _run(self._write(data))
                 self.assertEqual(code, 0, f"filing.eventId.prefix {prefix!r} deveria validar:\n{out}")
 
+    def test_a_generated_field_lives_on_the_split_set(self) -> None:
+        """O motor aceita o campo gerado no conjunto de `splitBy` (um valor por arquivo entregue).
+
+        `instantSequence` tem as 19 posições do gerador e nenhuma outra; `timeOrderedId` vai de 18 a 64.
+        """
+        for generate, length, accepted in (
+            ("timeOrderedId", 18, True), ("instantSequence", 19, True), ("instantSequence", 18, False),
+        ):
+            with self.subTest(generate=generate, length=length):
+                data = fixtures.bundle()
+                titulares = dataset(data[HIER]["contract"], "titulares")
+                titulares["fields"].append(
+                    {"name": "eventoId", "type": "string", "length": length, "required": True,
+                     "generate": generate, "description": "Id do evento."})
+                if isinstance(titulares.get("consolidation"), dict):
+                    titulares["consolidation"].setdefault("columns", {})["eventoId"] = "first"
+                code, out = _run(self._write(data))
+                if accepted:
+                    self.assertEqual(code, 0, f"{generate} de {length} posições deveria validar:\n{out}")
+                else:
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("exige length de 19 a 19", out)
+
+    def test_an_instant_sequence_needs_the_document_timezone(self) -> None:
+        """O motor lê o instante no fuso do documento e recusa `instantSequence` sem `metadata.timezone`."""
+        data = fixtures.bundle()
+        dataset(data[HIER]["contract"], "titulares")["fields"].append(
+            {"name": "eventoId", "type": "string", "length": 19, "required": True,
+             "generate": "instantSequence", "description": "Id do evento."})
+        del data[HIER]["contract"]["metadata"]["timezone"]
+        code, out = _run(self._write(data))
+        self.assertNotEqual(code, 0)
+        self.assertIn("declare metadata.timezone", out)
+
     def test_fixtures_are_valid(self) -> None:
         """A base é válida — sem isso, toda mutação passaria por acidente."""
         code, out = _run(self._write(fixtures.bundle()))
@@ -3568,6 +3991,7 @@ class ValidatorSuite(unittest.TestCase):
         """
         data = fixtures.bundle()
         data[PLANO]["contract"]["filing"]["period"] = []
+        compara(data)["compare"]["documents"] = ["zz.fixture.compara"]  # o alcance declara o mesmo período
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"period: [] deveria validar:\n{out}")
 

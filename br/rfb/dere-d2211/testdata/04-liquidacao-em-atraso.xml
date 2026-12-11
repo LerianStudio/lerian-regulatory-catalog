@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DeRE xmlns="http://www.dere.gov.br/schemas/evtOperFinanc/v1_0_0">
+  <evtOperFinanc id="DeRE22111000000112223332027032212000000001">
+    <ideEvento>
+      <finEvt>11</finEvt>
+      <tpAmb>2</tpAmb>
+      <aplicEmi>1</aplicEmi>
+      <verAplic>Lerian Reporter</verAplic>
+    </ideEvento>
+    <ideContrib>
+      <nrInsc>11222333</nrInsc>
+    </ideContrib>
+    <idePeriodo>
+      <perApur>2027-03</perApur>
+      <subPer>3</subPer>
+    </idePeriodo>
+    <infoOper>
+      <gOper>
+        <chAgrup>11222333BR2000000000529982247251010202703161600018</chAgrup>
+        <codBC>1010</codBC>
+        <idePartes>
+          <infoAdq>
+            <CPF>52998224725</CPF>
+          </infoAdq>
+        </idePartes>
+        <dadosOper>
+          <detOper seq="001">
+            <dhOper>2027-03-16T14:00:00.000-03:00</dhOper>
+            <qualifOper>
+              <indMoedaEstr>0</indMoedaEstr>
+            </qualifOper>
+            <gBC>
+              <vBCApur>1578.71</vBCApur>
+            </gBC>
+            <gTributos>
+              <vBCTrib>1578.71</vBCTrib>
+              <pIBSMunTrib>0.050000</pIBSMunTrib>
+              <vIBSMunTrib>0.79</vIBSMunTrib>
+              <pIBSUFTrib>0.050000</pIBSUFTrib>
+              <vIBSUFTrib>0.79</vIBSUFTrib>
+              <pCBSTrib>10.750000</pCBSTrib>
+              <vCBSTrib>169.71</vCBSTrib>
+            </gTributos>
+          </detOper>
+        </dadosOper>
+      </gOper>
+    </infoOper>
+  </evtOperFinanc>
+</DeRE>

@@ -20,7 +20,13 @@ O validador oficial (Java) não está neste repositório: **rode-o sobre o arqui
 Cabeçalho (`Doc3040`), `Cli`, `Op`, `Venc`, `Gar` e dois `Inf`: 1002 (adquirida de pessoa não
 integrante do SFN, hoje só a recompra de consignado) e 1701 (reestruturação), mais o `Inf`
 de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, `Sicor`, `ConIpocs`,
-`ContInstFinRes4966`, `Estagio`, `Perda` e os demais `Inf`.
+`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `CartProvMin`.
+
+**`CartProvMin`.** Sai em `ContInstFinRes4966`, depois dos `Inf`, quando o Lender traz a coluna `provision_carteira`: a carteira
+(C1 a C5, Res. BCB 352 art. 81) da provisão do contrato, que uma garantia vinculada baixa para a de menor provisão. Fica ausente na
+operação que saiu no mês e na sem medição de provisão. `ClasAtFin`, `VlrContBr` e, com `MetodDifTJE="N"`, `TJE` seguem fora (lacuna
+`cont-inst-fin-res4966`): o validador do BACEN recusa o arquivo pelas críticas C70, C79 e C73 até que entrem. Antes de adotar esta versão,
+a instituição precisa do Lender com a migration 000540 aplicada, senão o binding lê uma coluna que não existe.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`
@@ -44,7 +50,7 @@ contagem de `Cli` do arquivo; ver a lacuna `cli-por-holder`.
 |---|---|---|
 | `Doc3040` (CNPJ) | organização do Midaz | a raiz de 8 dígitos é cortada pelo motor |
 | `Doc3040` (responsável, metodologias) | perfil de reporte da instituição | sem fonte viva: pendência |
-| `Cli` | Lender (`scr_operation_current`) e CRM do Midaz | o Lender nomeia o titular; o CRM dá documento, tipo e criação |
+| `Cli` | Lender (`scr_operation_current`, `scr_connected_counterparty_current`) e CRM do Midaz | o Lender nomeia o titular; o CRM dá documento, tipo e criação; o vínculo dá `CongEcon` |
 | `Op` | Lender (`scr_operation_current`) | uma linha por contrato no livro na data-base |
 | `Op` (`IPOC`, `Inf` 0316 `Cd`) | Lender (`scr_operation_current`, colunas `ipoc` e `exit_ipoc`) | composto pelo Lender, o template só imprime |
 | `Venc` | Lender (`scr_maturity_current`) | um atributo `vCOD` por código com valor |
@@ -57,20 +63,27 @@ inteiro (`ipoc` e `exit_ipoc`). O binding de referência junta as consultas em
 memória, depois da leitura: o titular (`holder_id`, `midaz_organization_id`) vai ao CRM e
 volta com o documento.
 
+`IPOC` é obrigatório. Se o Lender publica `ipoc` NULL para uma operação, o Reporter recusa a geração
+inteira com `RPT-0138`, que nomeia o campo e a linha, e não gera rascunho. O `ipoc` fica NULL quando a
+versão do produto não tem modalidade SCR, o contrato não tem código, o documento da instituição não é um CNPJ
+válido ou o documento do titular é inválido. Corrija essa origem (a modalidade da versão, o CNPJ da
+instituição ou o documento do titular no CRM); o Lender republica a data-base e a geração sai de novo.
+
 ## O que a instituição configura
 
 1. **Fontes de dados.** Três: `lender` (o Postgres do tenant), `midaz_onboarding` e `plugin_crm`.
 2. **Escopo da fonte `lender`, escrito à mão.** A proposta automática de instituições só cobre
    a tabela de organização do Midaz e tabela com coluna `organization_id`, e as visões do
-   Lender têm `midaz_organization_id`. No escopo da instituição, liste as **três visões**
-   (`scr_operation_current`, `scr_maturity_current`, `scr_guarantee_current`), pelo mesmo
+   Lender têm `midaz_organization_id`. No escopo da instituição, liste as **quatro visões**
+   (`scr_operation_current`, `scr_maturity_current`, `scr_guarantee_current`,
+   `scr_connected_counterparty_current`), pelo mesmo
    nome sem schema que as consultas usam, cada uma com a condição
    `midaz_organization_id = <organização da instituição>`. Sem isso o Reporter recusa a leitura.
 3. **Permissão no banco do tenant do Lender**, para o papel de banco do Reporter, e nada mais:
 
-       GRANT SELECT ON scr_operation_current, scr_maturity_current, scr_guarantee_current TO <papel do Reporter>;
+       GRANT SELECT ON scr_operation_current, scr_maturity_current, scr_guarantee_current, scr_connected_counterparty_current TO <papel do Reporter>;
 
-   O Reporter só lê as três visões, nunca uma tabela operacional do Lender. A migração do
+   O Reporter só lê as quatro visões, nunca uma tabela operacional do Lender. A migração do
    Lender não dá esse grant: o papel é por ambiente.
 4. **Job do Lender ligado.** O dataset só existe depois que o job diário de publicação roda
    para a competência; o 3040 de um mês lê a última versão publicada dela.
@@ -78,7 +91,7 @@ volta com o documento.
 
 ## A versão que a remessa leu
 
-As consultas que leem as três visões declaram, no binding de referência, a coluna de versão
+As consultas que leem as quatro visões declaram, no binding de referência, a coluna de versão
 (`version`) e a de digest (`dataset_digest`). Com isso o Reporter guarda, junto com a remessa, a
 versão de cada visão que ela leu. Nos documentos recentes, em rascunho ou já aprovados (por padrão,
 gerados nos últimos 400 dias e conferidos de hora em hora), ele marca a remessa quando a visão
@@ -97,10 +110,18 @@ recomeçar e informe-a de novo depois. Quem personalizou o mapeamento acrescenta
 visões: recomeçar trocaria as outras edições pela referência. Adotar sem uma das duas coisas deixa o
 mapeamento sem a declaração, e a remessa não é marcada.
 
-A versão 1.3.0 lê o IPOC do Lender em vez de compô-lo. Adote-a só depois que o Lender do ambiente
+A versão 1.6.0 lê o IPOC do Lender em vez de compô-lo. Adote-a só depois que o Lender do ambiente
 publicar `ipoc`: sem a coluna, a leitura da visão falha. Quem personalizou o mapeamento acrescenta
 `IPOC` e `exitIpoc` ao `Op`. Num rascunho, ao corrigir `Cli.document` ou `Cli.Tp`, corrija também o `IPOC` de cada operação do cliente e o
 `exitIpoc` de cada saída 0316 dele: a correção não os recompõe, e a crítica do BACEN recusa o IPOC que não bate com o `Cli`.
+O `exitIpoc` de uma 0316 tem de ser igual ao `IPOC` (já corrigido) da operação sucessora na mesma remessa: a crítica do BACEN exige que o `Cd` da 0316 bata com o IPOC de outra operação do arquivo.
+
+Quem adota a versão 1.4.0 antes de o ambiente ter a visão `scr_connected_counterparty_current` do
+Lender, o grant do Reporter nela e a visão no escopo da fonte `lender` falha na geração: a leitura
+não acha a relação. Quem personalizou o mapeamento acrescenta a consulta `conglomerados`, o junte
+dela em `clientes` e o mapeamento `Cli.CongEcon` da referência. O vínculo que o operador grava
+aparece a partir da próxima data-base publicada depois dele; um mês gerado de novo lê o grupo
+vigente naquela data-base (DEC-LMS-95).
 
 ## Rascunho até a instituição completar
 

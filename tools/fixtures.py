@@ -8,7 +8,7 @@ Constrói, num diretório temporário, um catálogo MÍNIMO E VÁLIDO que exerci
 as construções do formato. Cada prova de mutação parte daqui, quebra uma coisa e
 espera a reprovação correspondente.
 
-Três documentos, porque as construções são mutuamente exclusivas num só:
+Quatro documentos, porque as construções são mutuamente exclusivas num só:
 
   doc-plano      conjunto ABERTO de linhas (o balancete): grain, consulta agregada,
                  natureza pela tabela de prefixo. É a forma do 4010/4016.
@@ -61,7 +61,7 @@ PLANO_CONTRACT = {
     "metadata": _meta("zz.fixture.plano", "PLANO"),
     "parameters": [
         {"name": "dataBase", "type": "month", "required": True, "allowedMonths": ["06", "12"],
-         "closed": True, "description": "Competência."},
+         "closed": True, "maxMonthsBack": 24, "description": "Competência."},
         {"name": "tipoRemessa", "type": "string", "required": True, "default": "I", "domain": ["I", "S"],
          "description": "Remessa."},
     ],
@@ -288,7 +288,7 @@ FECHADO_BINDING = {
 HIER_CONTRACT = {
     "apiVersion": APIV,
     "kind": "DocumentContract",
-    "metadata": _meta("zz.fixture.hierarquia", "HIER"),
+    "metadata": _meta("zz.fixture.hierarquia", "HIER", timezone="America/Sao_Paulo"),
     # Um semestre (span) e duas datas que caem nele, a final não antes da inicial.
     "parameters": [{"name": "dataBase", "type": "month", "required": True, "span": 6,
                     "description": "Semestre, pelo mês em que termina."},
@@ -490,6 +490,100 @@ JANELAS_BINDING = {
 }
 
 
+# ---------------------------------------------------------------------------
+# doc-compara — comparação com a entrega aceita (forma do 3042)
+#
+# Clientes (exclusão pela ausência) e operações (exclusão pela condição `situacao`) com marca
+# de ação (I, A, E), vencimentos carregados abaixo da operação. A base é a entrega de qualquer dos dois documentos do alcance no mesmo período.
+# ---------------------------------------------------------------------------
+
+COMPARA_CONTRACT = {
+    "apiVersion": APIV,
+    "kind": "DocumentContract",
+    "metadata": _meta("zz.fixture.compara", "COMPARA"),
+    "parameters": [
+        {"name": "dataBase", "type": "month", "required": True, "allowedMonths": ["06", "12"],
+         "closed": True, "description": "Competência."},
+        {"name": "tipoRemessa", "type": "string", "required": True, "default": "I", "domain": ["I", "S"],
+         "description": "Remessa."},
+    ],
+    "filing": {"period": ["dataBase"], "approve": "newest", "allowEmpty": True,
+               "remittance": {"parameter": "tipoRemessa", "original": "I", "replacement": "S"}},
+    "compare": {"documents": ["zz.fixture.compara", "zz.fixture.plano"], "period": "same", "whenNone": "refuse"},
+    "datasets": [
+        {"name": "institution", "description": "Declarante.", "grain": "singleton",
+         "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
+                     "pattern": "^[A-Za-z0-9]{8}$", "description": "Raiz do CNPJ."}]},
+        {"name": "clientes", "description": "Clientes.", "grain": ["titular"],
+         "childOf": {"dataset": "institution"},
+         "fields": [
+             {"name": "titular", "type": "string", "required": True, "description": "Titular."},
+             {"name": "nome", "type": "string", "required": False, "description": "Nome."},
+             {"name": "acao", "type": "string", "required": False, "length": 1, "domain": ["I", "A", "E"],
+              "change": {"added": "I", "changed": "A", "removed": "E"}, "description": "Ação."},
+         ]},
+        {"name": "operacoes", "description": "Operações do cliente.", "grain": ["contrato"],
+         "childOf": {"dataset": "clientes"}, "newestBy": "competencia",
+         "fields": [
+             {"name": "contrato", "type": "string", "required": True, "description": "Contrato."},
+             {"name": "saldo", "type": "string", "required": False, "description": "Saldo."},
+             {"name": "situacao", "type": "string", "required": False, "description": "Situação."},
+             {"name": "competencia", "type": "date", "required": False, "description": "Competência da linha."},
+             {"name": "acao", "type": "string", "required": False, "length": 1, "domain": ["I", "A", "E"],
+              "change": {"added": "I", "changed": "A", "removed": "E",
+                         "removedWhen": {"field": "situacao", "equals": "baixada"}},
+              "description": "Ação."},
+         ]},
+        {"name": "vencimentos", "description": "Vencimentos da operação.", "grain": ["contrato", "vcod"],
+         "childOf": {"dataset": "operacoes"},
+         "fields": [
+             {"name": "contrato", "type": "string", "required": True, "description": "Contrato."},
+             {"name": "vcod", "type": "string", "required": True, "description": "Faixa."},
+             {"name": "valor", "type": "string", "required": False, "description": "Valor."},
+         ]},
+    ],
+}
+
+COMPARA_TEMPLATE = """{# Fixture COMPARA — o que mudou desde a entrega aceita. #}
+|H|{{ institution.cnpj8 }}|{{ system.dataBase }}|
+{%- for c in institution.clientes %}
+|C|{{ c.titular }}|{{ c.nome }}|{{ c.acao }}|
+{%- for o in c.operacoes %}
+|O|{{ o.contrato }}|{{ o.saldo }}|{{ o.situacao }}|{{ o.competencia }}|{{ o.acao }}|
+{%- for v in o.vencimentos %}
+|V|{{ v.contrato }}|{{ v.vcod }}|{{ v.valor }}|
+{%- endfor %}
+{%- endfor %}
+{%- endfor %}
+"""
+
+COMPARA_BINDING = {
+    "apiVersion": APIV,
+    "kind": "DocumentBinding",
+    "contract": "zz.fixture.compara",
+    "contractVersion": "1.0.0",
+    "queries": [
+        {"name": "carteira", "dataSource": "fonte_x", "table": "carteira"},
+    ],
+    "datasets": {
+        "institution": {"fields": {"cnpj8": {"from": "constant", "value": "12345678"}}},
+        "clientes": {"from": {"query": "carteira"},
+                     "fields": {"titular": {"from": "query", "column": "titular"},
+                                "nome": {"from": "query", "column": "nome"}}},
+        "operacoes": {"from": {"query": "carteira"}, "parentMatch": {"titular": "titular"},
+                      "fields": {"contrato": {"from": "query", "column": "contrato"},
+                                 "saldo": {"from": "query", "column": "saldo"},
+                                 "situacao": {"from": "query", "column": "situacao"},
+                                 "competencia": {"from": "query", "column": "competencia"}}},
+        "vencimentos": {"from": {"query": "carteira"}, "parentMatch": {"contrato": "contrato"},
+                        "fields": {"contrato": {"from": "query", "column": "contrato"},
+                                   "vcod": {"from": "query", "column": "faixa"},
+                                   "valor": {"from": "query", "column": "valor"}}},
+    },
+    "manualOverrides": [],
+}
+
+
 # A tabela de naturezas do doc-plano (forma do natureza.yaml do 4010), amarrada
 # pelo sha256 ao "elenco" que a fixture publica em zz/fixture/cosif/.
 ELENCO_PATH = "zz/fixture/cosif/elenco.pdf"
@@ -508,6 +602,7 @@ DOCS = {
     "zz/fixture/fechado": (FECHADO_CONTRACT, FECHADO_TEMPLATE, FECHADO_BINDING, FECHADO_CONTAS),
     "zz/fixture/hierarquia": (HIER_CONTRACT, HIER_TEMPLATE, HIER_BINDING, None),
     "zz/fixture/janelas": (JANELAS_CONTRACT, JANELAS_TEMPLATE, JANELAS_BINDING, JANELAS_CONTAS),
+    "zz/fixture/compara": (COMPARA_CONTRACT, COMPARA_TEMPLATE, COMPARA_BINDING, None),
 }
 
 
