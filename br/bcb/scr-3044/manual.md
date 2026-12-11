@@ -59,5 +59,4 @@ Nem o catálogo nem o Reporter modelam o STA.
 ## Os limites
 
 Os limites e as lacunas deste documento (a distância da base, a janela de seis meses, o 3050, os eventos que o Lender ainda não
-publica) estão em `knownGaps` do contrato. O pagamento de cada operação sai somado por dia no contrato que a abriu a partir do
-Lender 4.12.0; antes disso, veja `pagamento-mesmo-ipoc-no-dia`.
+publica) estão em `knownGaps` do contrato.
