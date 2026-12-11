@@ -1566,11 +1566,19 @@ queries:
   # valor desbloqueado; o desbloqueio entre duas contas pode tirar do cheque especial da
   # origem). A FEE_SETTLEMENT/FEE_REFUND que o crédito de um bloqueio ou desbloqueio
   # /v2 grava ao cobrar uma dívida de tarifa fica: é tarifa cobrada do cliente.
+  #
+  # Lidas INTEIRAS, de toda a organização, e não pelas contas da parte: a OVERDRAFT
+  # companheira não é dinheiro do cliente onde quer que caia, e o desbloqueio entre duas
+  # contas grava o UNBLOCK numa conta (de outro titular, talvez, ou de outra parte) e a
+  # OVERDRAFT que quita a dívida em outra. Lida pelas contas da parte, a OVERDRAFT de uma
+  # conta cujo UNBLOCK está fora da parte ficaria nos totais, enquanto o limite (que tira as
+  # companheiras de todo bloqueio da organização: `companheirasDoBloqueio`) a tiraria: a
+  # mesma operação valeria nos dois lados do mesmo cálculo. Uma linha por transação, do mês:
+  # o teto é o das transações de bloqueio de um mês, ~150.000.
   - name: transacoesDeBloqueio
-    description: As transações de bloqueio e desbloqueio do mês nas contas da parte.
+    description: As transações de bloqueio e desbloqueio do mês em toda a organização.
     dataSource: midaz_transaction
     table: operation
-    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
@@ -1748,7 +1756,7 @@ queries:
   # ---------------------------------------------------------------------------
   # A MESMA TITULARIDADE, PERNA POR PERNA (D4). Duas contas são de mesma titularidade
   # quando o CONJUNTO de titulares é o mesmo, em qualquer ordem (Anexo III v1.5.0,
-  # campos 168 e 169; IN RFB 2219/2024, art. 8º, IV): o titular principal da conta
+  # campos 168 e 169; IN RFB 1571/2015, art. 5º, § 22): o titular principal da conta
   # (account.holder_id) mais os cotitulares (PRIMARY_HOLDER) vigentes no mês, cada
   # documento uma vez, o mesmo conjunto que dá o NoTitulares (`titularesPorConta`).
   #
@@ -2191,8 +2199,17 @@ queries:
     filters:
       - {field: investimento, operator: isNull}
 
+  # A janela: da abertura do mês de negócio (o fim do último dia útil do mês anterior, `calendar:
+  # business`) ao fim do mês. O corte de cada conta (o fim do dia útil anterior ao dia do
+  # encerramento, que é do mês) nunca fica antes dela: o último dia útil anterior a um dia do
+  # mês é, no mínimo, o último dia útil do mês anterior, e o corte é o instante seguinte a ele,
+  # que é a abertura da janela. O que é anterior à janela entra por uma soma só, no banco
+  # (`historicoDasEncerradas`); só a janela é lida operação por operação. O teto de linhas
+  # passa a ser o das operações de UMA conta encerrada dentro da janela, não o da história dela.
+  # A cobertura do calendário (2025-01-01 em diante) vale também para a abertura: o mês
+  # 2025-01 não tem o último dia útil do mês anterior no calendário e a geração dele é recusada.
   - name: operacoesDasEncerradas
-    description: As operações até o fim do mês das contas encerradas no mês, com o sinal, uma linha por operação.
+    description: As operações da janela do mês das contas encerradas no mês, com o sinal, uma linha por operação.
     dataSource: midaz_transaction
     table: operation
     narrowBy: {column: account_id, query: encerradasDosTitulares, as: id}
@@ -2211,8 +2228,43 @@ queries:
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: situacao, operator: in, values: [APPROVED]}
       - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, calendar: business}]}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
     select: [account_id, created_at]
+
+  # A história anterior à janela, somada no banco por conta, com os mesmos cortes da soma do
+  # saldo (`saldoContaLido`): sem ON_HOLD e RELEASE, só o que mexeu no saldo e foi aprovado,
+  # em BRL, sem corte pelo estorno. Sai com `contaHist` e `marcaHist`, os nomes que o
+  # `opening` do corrido pareia.
+  - name: historicoDasEncerradas
+    description: A soma com sinal das operações anteriores à janela do mês, por conta encerrada no mês.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: encerradasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+      - as: contaHist
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaHist
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: start, calendar: business}]}
+    aggregate:
+      groupBy: [contaHist, marcaHist]
+      measures:
+        - {as: historico, fn: sum, of: comSinal}
 
   # O instante do encerramento de cada operação da conta (a derivação lê uma coluna que a
   # base da composição já carrega, então a junção vem antes).
@@ -2223,11 +2275,18 @@ queries:
         match: {account_id: id}
         type: inner
 
-  # O corte de cada linha e a soma das operações anteriores a ele, por conta.
-  - name: operacoesAteOCorte
+  # O corte de cada linha e a soma das operações anteriores a ele, por conta: a história
+  # anterior à janela (`opening`) mais o corrido dos meses da janela até o corte. O corrido
+  # junta as duas partes numa conta só (o motor não soma duas colunas) e dá a conta que só
+  # tem história, sem operação na janela, uma linha por mês do semestre. Os meses do corrido
+  # são os do semestre do mês informado: uma janela que abrisse no semestre anterior (31/12 ou
+  # 30/06 em fim de semana; nenhum dos dois cai na cobertura do calendário, até 2027) seria
+  # recusada pelo motor, nunca somada a menos.
+  - name: operacoesDoCorte
     from: operacoesComEncerramento
     derive:
       - {as: corte, from: closed_at, apply: previousBusinessDayEnd}
+      - {as: mesDaOperacao, from: created_at, apply: month}
     compute:
       - as: contaSomaEnc
         case: {column: id, when: {"0": {column: account_id}}, otherwise: {column: account_id}}
@@ -2236,9 +2295,21 @@ queries:
     filters:
       - {field: created_at, operator: lt, values: [{column: corte}]}
     aggregate:
-      groupBy: [contaSomaEnc, marcaSomaEnc]
+      groupBy: [contaSomaEnc, marcaSomaEnc, mesDaOperacao]
       measures:
-        - {as: somaAteOCorte, fn: sum, of: comSinal}
+        - {as: liquidoDoMes, fn: sum, of: comSinal}
+      running:
+        - as: somaAteOCorte
+          of: liquidoDoMes
+          along: mesDaOperacao
+          span: {parameter: anoMesCaixa, of: semester}
+          opening: {query: historicoDasEncerradas, match: {contaSomaEnc: contaHist, marcaSomaEnc: marcaHist}, column: historico}
+
+  # O corrido do mês informado, o último do semestre até ali: história + janela até o corte.
+  - name: operacoesAteOCorte
+    from: operacoesDoCorte
+    filters:
+      - {field: mesDaOperacao, operator: eq, values: [{parameter: anoMesCaixa}]}
 
   # Uma linha por conta encerrada no mês, também a que não tem operação antes do corte
   # (0,00): sem ela o saldo do fim do mês, que já tem o dinheiro do dia do encerramento,
@@ -2322,7 +2393,7 @@ queries:
   # entregaria só os da sua parte. Uma leitura que exclui por `nin` não é lida em lotes:
   # a lista de ids tem de caber numa leitura só (65.535 parâmetros e 4 MiB de filtro).
   - name: bloqueiosDoSemestre
-    description: Os ids das transações de bloqueio e desbloqueio do semestre até o mês, em todos os ledgers da organização.
+    description: Os ids das transações de bloqueio e desbloqueio do semestre até o mês, em todos os ledgers da organização, um por transação.
     dataSource: midaz_transaction
     table: operation
     filters:
@@ -2331,7 +2402,13 @@ queries:
       - {field: type, operator: in, values: [BLOCK, UNBLOCK]}
       - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
       - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
-    select: [transaction_id]
+    # Uma linha por TRANSAÇÃO, somada no banco: o bloqueio entre duas contas grava duas
+    # operações (BLOCK/UNBLOCK) e a leitura por operação passaria o teto de linhas com o
+    # dobro. O teto é o das transações de bloqueio do semestre, ~150.000.
+    aggregate:
+      groupBy: [transaction_id]
+      measures:
+        - {as: valorDoBloqueio, fn: sum, of: amount}
 
   - name: companheirasDoBloqueio
     description: Os ids das operações OVERDRAFT dessas transações — a quitação da dívida do cheque especial no desbloqueio.

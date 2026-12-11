@@ -3,7 +3,7 @@
 # O motor do Reporter não sabe quais dias são úteis: lê este arquivo, fixado na
 # assinatura junto com o contrato. Na MovOpFin ele decide um corte só: o saldo da conta
 # encerrada no mês (vlrUltDia) é o do fim do DIA ÚTIL ANTERIOR ao dia do encerramento
-# (Anexo III; IN RFB 2219/2024, art. 10, § 2º). Um encerramento numa terça corta na
+# (Anexo III; IN RFB 1571/2015, art. 5º, § 2º). Um encerramento numa terça corta na
 # segunda; num sábado, domingo ou na segunda seguinte, corta na sexta; e um feriado
 # entre eles empurra o corte para o dia útil antes dele.
 #
