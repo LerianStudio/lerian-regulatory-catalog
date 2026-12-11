@@ -3345,6 +3345,51 @@ MUTATIONS: list[Mutation] = [
         "deixa fora de 'documento' os valores da consulta 'derivada_das_contas'",
     ),
     Mutation(
+        "exclusao-por-consulta-lida-dentro-de-anyof",
+        "o motor lê os valores de uma consulta também dentro de anyOf: uma composição que os lê assim é cortada como a que os lê solta",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+            {"name": "lida_por_anyof", "from": "saldo_anterior", "filters": [
+                {"anyOf": [{"field": "documento", "operator": "in",
+                            "values": [{"query": "contas", "column": "documento"}]}]}]}),
+            query(b[SPLIT]["binding"], "movimentos")["filters"].append(
+                {"field": "documento", "operator": "nin",
+                 "values": [{"query": "lida_por_anyof", "column": "documento"}]})),
+        "deixa fora de 'documento' os valores da consulta 'lida_por_anyof'",
+    ),
+    Mutation(
+        "derivada-de-um-mes-derivado",
+        "um mês guarda 'AAAA-MM', de que nenhum mês se lê: o motor recusa a derivada, e a geração com linhas seria recusada",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"].append(
+            {"as": "mes2", "from": "mes", "apply": "month"}),
+        "deriva de 'mes', que já é um mês derivado",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-de-um-mes-derivado-na-cadeia",
+        "o mês derivado de uma consulta de que esta compõe também não é um instante",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+            {"name": "mes_de_mes", "from": "movimentos",
+             "derive": [{"as": "mes3", "from": "mes", "apply": "month"}]})),
+        "deriva de 'mes', que já é um mês derivado",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-duas-vezes",
+        "um nome, um valor: a segunda derivada substituiria a primeira",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"].append(
+            {"as": "mes", "from": "data_mov", "apply": "month"}),
+        "é derivada duas vezes",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-com-nome-de-coluna-de-junte",
+        "a derivada que se chama como uma coluna que o junte de tabela traz teria dois valores",
+        lambda b: query(b[SPLIT]["binding"], "movimentos").update(
+            {"join": [{"table": "aliases", "match": {"holder_id": "documento"}, "columns": {"mes": "alias"}}]}),
+        "é também uma coluna que o junte de 'aliases' traz",
+        engine=True,
+    ),
+    Mutation(
         "derivada-nao-lista",
         "derive é a lista das colunas calculadas",
         lambda b: query(b[SPLIT]["binding"], "movimentos").update({"derive": {"as": "mes"}}),

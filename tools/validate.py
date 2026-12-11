@@ -2697,6 +2697,24 @@ COLUMN_VALUE_OPERATORS = ("eq", "gt", "gte", "lt", "lte", "nin")
 DERIVE_FAMILY = {"month": "texto", "previousBusinessDayEnd": "instante"}
 
 
+def _derived_months_along_the_chain(queries: dict[str, dict], query: dict) -> set[str]:
+    """Os nomes que são um mês derivado na consulta ou ao longo da sua cadeia `from`.
+
+    espelha derivedAlongTheChain: só `month` guarda um mês; `previousBusinessDayEnd` guarda um instante.
+    """
+    months: set[str] = set()
+    seen: set[object] = set()
+    walking: object = query
+    while isinstance(walking, dict) and walking.get("name") not in seen:
+        seen.add(walking.get("name"))
+        for derive in walking.get("derive") if isinstance(walking.get("derive"), list) else []:
+            if isinstance(derive, dict) and derive.get("apply") == "month" and isinstance(derive.get("as"), str):
+                months.add(derive["as"])
+        following = walking.get("from")
+        walking = queries.get(following) if isinstance(following, str) else None
+    return months
+
+
 def _check_row_calendar(doc_dir: Path, contract: dict, binding: dict) -> None:
     """O que o motor confere na derivada por linha e na comparação de duas colunas.
 
@@ -2718,9 +2736,26 @@ def _check_row_calendar(doc_dir: Path, contract: dict, binding: dict) -> None:
     for qname, query in queries.items():
         at = f"{where}: consulta '{qname}'"
         derives = query.get("derive")
+        months = _derived_months_along_the_chain(queries, query)
+        named: set[str] = set()
         for derive in derives if isinstance(derives, list) else []:
             if not isinstance(derive, dict):
                 continue
+            # espelha refuseAmbiguousDerives: um nome, um valor; e um mês não é lido como instante.
+            as_name = derive.get("as")
+            if isinstance(as_name, str) and as_name:
+                if as_name in named:
+                    fail(f"{at}: a derivada '{as_name}' é derivada duas vezes; um nome, um valor")
+                named.add(as_name)
+                for join in query.get("join") if isinstance(query.get("join"), list) else []:
+                    brought = join.get("columns") if isinstance(join, dict) else None
+                    if isinstance(brought, dict) and as_name in brought:
+                        fail(f"{at}: a derivada '{as_name}' é também uma coluna que o junte de "
+                             f"'{join.get('table')}' traz; um nome, um valor")
+            source = derive.get("from")
+            if isinstance(source, str) and source in months:
+                fail(f"{at}: a derivada '{as_name}' deriva de '{source}', que já é um mês derivado: ela guarda "
+                     "um mês, não um instante; derive do instante de que '" + source + "' foi derivada")
             if isinstance(derive.get("apply"), str) and derive["apply"] in DERIVE_COMPOSITION_ONLY:
                 if query.get("from") is None:
                     fail(f"{at}: a derivada '{derive.get('as')}' aplica {derive.get('apply')!r} numa leitura de "
@@ -3321,10 +3356,19 @@ def _check_partitioned_reads(doc_dir: Path, contract: dict, binding: dict) -> No
                 return False
             edges = _stage_edges(query)
             if query.get("from") is not None:  # numa composição, o filtro lê as linhas da origem antes do estágio
-                for condition in query.get("filters") if isinstance(query.get("filters"), list) else []:
-                    for value in (condition.get("values") if isinstance(condition, dict) else None) or []:
-                        if is_query_value(value) and isinstance(value.get(QUERY_VALUE_KEYS[0]), str):
-                            edges.append(value[QUERY_VALUE_KEYS[0]])
+
+                def upstreams(conditions: object) -> None:
+                    # espelha upstreamsOf: percorre anyOf e allOf
+                    for condition in conditions if isinstance(conditions, list) else []:
+                        if not isinstance(condition, dict):
+                            continue
+                        for value in condition.get("values") if isinstance(condition.get("values"), list) else []:
+                            if is_query_value(value) and isinstance(value.get(QUERY_VALUE_KEYS[0]), str):
+                                edges.append(value[QUERY_VALUE_KEYS[0]])
+                        upstreams(condition.get("anyOf"))
+                        upstreams(condition.get("allOf"))
+
+                upstreams(query.get("filters"))
             return any(reaches(edge) for edge in edges)
 
         return reaches(name)
