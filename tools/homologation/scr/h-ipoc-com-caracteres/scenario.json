@@ -1,0 +1,19 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-11, sobre um IPOC com & < > ' e barras invertidas (o numero de contrato do cliente os aceita e o IPOC o leva sem mudanca): o arquivo e um JSON valido e o IPOC lido do JSON e o que o Lender guarda, sem entidade HTML e com a barra invertida escapada. Sem base, a operacao e o pagamento saem com acao 1.",
+  "documents": [
+    "br/bcb/scr-3044"
+  ],
+  "bindings": {
+    "br/bcb/scr-3044": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "ate": "2023-12-11"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "12345678000195"
+  }
+}

@@ -3592,7 +3592,8 @@ def produced_columns(
 
         base = base | joined_columns
 
-    return base | derived
+    # O compute de uma composição entrega a coluna calculada, como o motor a devolve.
+    return base | derived | (_as_names(query.get("compute")) or set())
 
 
 def condition_fields(node: object) -> tuple[set[str], list[object]]:

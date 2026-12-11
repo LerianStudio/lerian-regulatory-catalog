@@ -1,0 +1,15 @@
+[
+  {
+    "name": "ipoc sem escape da barra invertida",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "{{ op.ipoc|replace:\"\\\\:\\\\\\\\\" }}",
+    "new": "{{ op.ipoc }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 8,
+      "field": 1
+    }
+  }
+]

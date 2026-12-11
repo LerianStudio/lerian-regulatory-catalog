@@ -1,6 +1,6 @@
 [
-  {"_id": "0192a001-1111-7000-8000-000000000001", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11444777000161", "created_at": "2026-02-10T13:00:00Z", "tp_cli": "2"},
-  {"_id": "0192a001-2222-7000-8000-000000000002", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "34028316000103", "created_at": "2026-03-05T18:30:00Z", "tp_cli": "2"},
-  {"_id": "0192a001-3333-7000-8000-000000000003", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "52998224725", "created_at": "2026-01-12T14:00:00Z", "tp_cli": "1"},
-  {"_id": "0192a001-4444-7000-8000-000000000004", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11144477735", "created_at": "2026-04-20T15:00:00Z", "tp_cli": "1"}
+  {"_id": "0192a001-1111-7000-8000-000000000001", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11444777000161", "created_at": "2026-02-10T13:00:00Z", "tp_cli": "2", "fat_anual": "6000000.00", "income_currency": "BRL", "tp_ctrl": "2"},
+  {"_id": "0192a001-2222-7000-8000-000000000002", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "34028316000103", "created_at": "2026-03-05T18:30:00Z", "tp_cli": "2", "fat_anual": "250000.00", "income_currency": "BRL", "tp_ctrl": "3"},
+  {"_id": "0192a001-3333-7000-8000-000000000003", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "52998224725", "created_at": "2026-01-12T14:00:00Z", "tp_cli": "1", "fat_anual": "4200.00", "income_currency": "BRL", "tp_ctrl": null},
+  {"_id": "0192a001-4444-7000-8000-000000000004", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11144477735", "created_at": "2026-04-20T15:00:00Z", "tp_cli": "1", "fat_anual": "15000.50", "income_currency": "BRL", "tp_ctrl": "1"}
 ]

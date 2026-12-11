@@ -1,0 +1,7 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-11, sobre o exemplo 5 das Instrucoes (pagamento da ultima prestacao de R$ 1.000 e liquidacao da operacao): a entrega aceita tinha o IPOC k1 com saldo 1000.00, e a leitura atual traz o pagamento do dia e a posicao com saldo zero. A operacao sai com acao 1 e saldo 0.00, que o arquivo escreve como 0.00 e nunca omite, e o pagamento com acao 1. Os valores e o IPOC sao os do exemplo, sem class3050 porque envia3050 e N.",
+  "documents": ["br/bcb/scr-3044"],
+  "bindings": {"br/bcb/scr-3044": {"from": "binding.example.yaml", "edits": "binding-edits.json"}},
+  "system": {"ate": "2023-12-11"},
+  "institution": {"name": "SCD Exemplo S.A.", "identifier": "12345678000195"}
+}

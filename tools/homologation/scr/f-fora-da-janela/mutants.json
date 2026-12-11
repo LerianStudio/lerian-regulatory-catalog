@@ -1,0 +1,15 @@
+[
+  {
+    "name": "operacao fora da janela excluida pela ausencia",
+    "document": "br/bcb/scr-3044",
+    "file": "contract.yaml",
+    "old": "change: {added: \"1\", changed: \"1\"}",
+    "new": "change: {added: \"1\", changed: \"1\", removed: \"1\"}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 19,
+      "field": 1
+    }
+  }
+]

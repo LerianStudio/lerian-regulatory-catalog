@@ -1,4 +1,4 @@
 [
-  {"_id": "h1", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11144477735", "created_at": "2025-01-10T13:00:00Z", "tp_cli": "1", "autorzc": "S", "porte": "2", "tp_ctrl": null, "fat_anual": "12000.00"},
-  {"_id": "h2", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11444777000161", "created_at": "2026-12-15T15:00:00Z", "tp_cli": "2", "autorzc": "S", "porte": "3", "tp_ctrl": "1", "fat_anual": "2500000.00"}
+  {"_id": "h1", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11144477735", "created_at": "2025-01-10T13:00:00Z", "tp_cli": "1", "autorzc": "S", "porte": "2", "tp_ctrl": null, "fat_anual": "12000.00", "income_currency": "BRL"},
+  {"_id": "h2", "organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "document": "11444777000161", "created_at": "2026-12-15T15:00:00Z", "tp_cli": "2", "autorzc": "S", "porte": "3", "tp_ctrl": "1", "fat_anual": "2500000.00", "income_currency": "BRL"}
 ]

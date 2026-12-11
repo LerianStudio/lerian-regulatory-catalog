@@ -780,6 +780,8 @@ o gabarito escrito à mão.
 | Cenário | O que cobre |
 |---|---|
 | `c-conglomerado-3040` | **Sintético.** SCR 3040 com o vínculo de conglomerado do Lender: dois clientes PJ no mesmo grupo (`CongEcon="GRUPO-A"`), titular vinculado sem operação (o vínculo não cria `Cli`) e cliente sem vínculo (junte de esquerda, sem o atributo) |
+| `d-renda-ausente-3040` | **Sintético.** SCR 3040 com titular sem renda (PF) e sem faturamento (PJ) no CRM: os dois saem com `FatAnual` em branco, em aberto só na linha deles, e os outros dois clientes e todas as operações saem escritos; o motor sem a lacuna por linha recusa a geração inteira (`RPT-0138`). Dois mutantes: o template que escreve `0.01` no titular sem valor e o binding que escreve `0.01` em todo titular |
+| `e-renda-ausente-3042` | **Sintético.** SCR 3042 sobre a comparação do `b-comparacao-3042` com um titular PF e um PJ sem renda ou faturamento no CRM: `FatAnual` em branco só nos dois `Cli`, o resto da comparação como no `b`. Um mutante: o template que escreve `0.01` |
 
 ## O que esta ferramenta já encontrou
 

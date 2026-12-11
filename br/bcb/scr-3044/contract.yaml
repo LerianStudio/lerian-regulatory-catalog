@@ -1,0 +1,327 @@
+# Contrato do SCR Documento 3044 - Dados de eventos em operações de crédito.
+#
+# QUEM CURA: a Lerian, a partir do arquivo oficial fixado em schema/ (README.md de lá tem origem, data e SHA-256).
+# Citação: "I p.N" é a página N do SCR_InstrucoesDePreenchimento_Doc3044.pdf (numeração impressa no rodapé), "I §N" a seção
+# dele, "I Tnn" e "I B01" as regras de validação da seção 6, "I ex.N" o exemplo N da seção D.
+#
+# O QUE O 3044 FAZ: manda ao SCR, até o 5º dia útil depois do evento, cada concessão, pagamento, cessão e aquisição de uma
+# operação de crédito e o saldo devedor dela depois do evento (I §1, §3, §4). Não substitui nem complementa o 3040 (I §1).
+# O arquivo é JSON, sem XSD: o Validador do BCB, opção "3044", é a conferência (I §6).
+#
+# COMO ELE CORRIGE: cada registro leva uma ação, 1 incluir, 2 excluir, 3 alterar (I §8), e a base de cada ação é o que o
+# BCB guarda depois da entrega aceita mais nova DESTE documento, em qualquer período. O motor do Reporter compara a leitura
+# atual com essa base (compare) e escreve a ação; sem entrega aceita a base é vazia e o primeiro arquivo leva tudo.
+#
+# O QUE O 3044 NÃO LEVA: class3050. A SCD não entrega o 3050, então envia3050 sai "N" e class3050 é vedado (I §B.1, §C, T07).
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.scr-3044
+  country: BR
+  regulator: BCB
+  document: "3044"
+  family: scr
+  title: SCR Documento 3044 - Dados de eventos em operações de crédito
+  summary: >-
+    Eventos de crédito (concessão, pagamento, cessão e aquisição) e o saldo devedor de cada operação depois deles, em JSON,
+    comparados com o que o BCB guarda depois da última entrega aceita, a partir do dataset que o Lender publica.
+  version: 1.0.0
+  status: draft
+  output: json
+  # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
+  appliesTo:
+    institutionTypes: [SCD]
+  periodicity: daily
+  # O dia civil de um instante que alimenta um campo date: o fuso das datas brasileiras.
+  timezone: America/Sao_Paulo
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/scrdoc3040
+    schema: schema/SCR_InstrucoesDePreenchimento_Doc3044.pdf     # material de curadoria, não é executado
+
+parameters:
+  - name: ate
+    type: date               # AAAA-MM-DD: o último lote que o arquivo leva
+    required: true
+    # Só dia encerrado: o lote de um dia só existe depois do dia (o Lender o publica na rodada do dia seguinte).
+    closed: true
+    description: >-
+      Último dia de corte que o arquivo leva, no formato AAAA-MM-DD. O arquivo leva o que mudou nos lotes de depois da
+      última entrega aceita até este dia.
+
+# A entrega: um arquivo é a entrega do `ate` dele. Sem `remittance`: o 3044 não tem remessa original e substituta, corrige
+# por ação (I §8).
+filing:
+  period: [ate]
+
+# A base é o estado que o BCB guarda depois da entrega aceita mais nova deste documento, de qualquer período (um arquivo
+# atualiza o anterior), e a geração compara a leitura atual com ela. Sem entrega aceita a base é vazia e a geração segue:
+# o primeiro arquivo leva tudo (whenNone: empty). Uma geração com `ate` anterior ao da base é recusada pelo motor.
+compare:
+  documents: [br.bcb.scr-3044]
+  period: any
+  whenNone: empty
+
+datasets:
+  # ─── Cabeçalho (I §5) ─────────────────────────────────────────────────────────────────────────
+  - name: Doc3044
+    description: Cabeçalho do documento. dataHoraRemessa vem do parâmetro ate, e envia3050 é "N"; ver template.tpl.
+    grain: singleton
+    fields:
+      - name: cnpj
+        type: string
+        length: 14
+        required: true
+        normalize: alphanumeric
+        # O CNPJ da declarante é dado, lido da organização do Midaz, e conferido contra o
+        # cadastro da instituição da entrega (RPT-0196).
+        identifiesInstitution: true
+        description: CNPJ da instituição declarante, as quatorze posições.
+      - name: cnpj8
+        type: string
+        length: 8
+        required: true
+        prefixOf: cnpj           # I §5: cnpjIF leva as 8 posições da raiz
+        pattern: '^[A-Za-z0-9]{8}$'
+        description: Raiz do CNPJ (cnpjIF).
+
+  # ─── operacoes: uma por operação com evento ou posição nova (I §B.1) ──────────────────────────
+  - name: operacoes
+    description: >-
+      Uma operação (um IPOC) que mudou depois da base: a posição mais nova até o ate, uma linha de scr_event_current com
+      record_type position.
+    # O BCB conhece a operação pelo IPOC. O sucessor de uma renegociação que mantém o IPOC é outro contrato do Lender com o
+    # mesmo IPOC, e o Lender grava a posição do antecessor com o IPOC dele: no grão do IPOC a posição mais nova vence.
+    grain: [ipoc]
+    newestBy: competencia
+    # Sem nonEmpty: um arquivo em que nada mudou sai com operacoes vazia (I §3: sem evento não há obrigação de remessa).
+    consolidation:
+      key: [ipoc]
+      whenKeyRepeats: combine
+      columns: {saldoDevedor: first, dataSaldoDevedor: first, atraso: first, competencia: first, acao: first}
+    fields:
+      - name: ipoc
+        type: string
+        required: true
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc do 3040, o mesmo formato (I §B.1)
+        description: >-
+          IPOC da operação, composto e publicado pelo Lender na posição (coluna ipoc), o mesmo da linha do 3040.
+      - name: saldoDevedor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Saldo devedor da operação depois dos eventos, na data de dataSaldoDevedor (I §B.1). A mesma medida do Venc do 3040:
+          o valor contratual, não o contábil bruto.
+      - name: dataSaldoDevedor
+        type: date
+        required: true
+        description: Dia da posição, o dia de corte do lote que a gravou (I §B.1). Nunca anterior a um evento da operação (I T02, T03).
+      - name: atraso
+        type: string
+        required: true
+        domain: [S, N]
+        description: S quando a parcela aberta mais antiga venceu há 15 dias ou mais depois dos eventos; saldo zero sai N (I §B.1).
+      - name: competencia
+        type: date
+        required: true
+        description: Lote em que a linha foi lida. Só ordena as linhas do mesmo contrato; não vai ao arquivo.
+      - name: acao
+        type: string
+        domain: ["1"]
+        # Campo de marca: o motor o escreve, nenhum binding o mapeia. A operação nunca sai com 2: o Lender não tem fato de
+        # IPOC errado (I ex.10), e uma operação que some da leitura atual sai do arquivo sem marca.
+        change: {added: "1", changed: "1"}
+        description: Ação sobre o registro do IPOC, 1 incluir ou alterar (I §B.1).
+
+  # ─── Listas de evento, uma por tipo (I §B.2 a §B.5) ───────────────────────────────────────────
+  # Cada lista lê a consulta do próprio tipo e tem uma linha por contrato e dia (I T05, T06, T16, T17). A linha mais nova
+  # de cada contrato e dia é o estado do evento; live false é o evento que deixou de existir nos fatos do Lender, e a
+  # comparação o exclui (ação 2) só se a base o tem. Um evento que a base tem e a leitura atual não tem saiu da janela de 6
+  # meses (I §8): sai do arquivo sem marca, nunca como exclusão.
+  - name: concessoes
+    description: As concessões de cada operação (I §B.3).
+    childOf: {dataset: operacoes}
+    grain: [ipoc, event_date]
+    newestBy: competencia
+    fields:
+      - name: ipoc
+        type: string
+        required: true
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
+      - name: event_date
+        type: date
+        required: true
+        description: Dia da liberação efetiva de recursos (data).
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor liberado, com IOF e tarifas financiados (I §B.3). Não sai na exclusão.
+      - name: tpMotivo
+        type: string
+        required: false
+        domain: ["1", "2"]
+        description: Fato gerador, 1 portabilidade e 2 assunção de dívida (I §B.3). Não sai na exclusão.
+      - name: live
+        type: boolean
+        required: true
+        description: Falso quando o evento deixou de existir nos fatos do Lender.
+      - name: competencia
+        type: date
+        required: true
+        description: Lote em que a linha foi lida. Só ordena as linhas do mesmo evento; não vai ao arquivo.
+      - name: acao
+        type: string
+        domain: ["1", "2", "3"]
+        change: {added: "1", changed: "3", removed: "2", removedWhen: {field: live, equals: "false"}}
+        description: Ação sobre a concessão, 1 incluir, 2 excluir, 3 alterar (I §B.3).
+
+  - name: pagamentos
+    description: >-
+      Os pagamentos de cada operação, um por IPOC e dia (I §B.2, T05): a fonte soma no dia todo contrato da operação, e o
+      sucessor de uma renegociação que mantém o IPOC paga no contrato que abriu a operação.
+    childOf: {dataset: operacoes}
+    grain: [ipoc, event_date]
+    newestBy: competencia
+    fields:
+      - name: ipoc
+        type: string
+        required: true
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
+      - name: event_date
+        type: date
+        required: true
+        description: Dia do pagamento (data).
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor nominal pago pelo tomador, somado no dia (I §B.2, ex.4b). Não sai na exclusão.
+      - name: tpMotivo
+        type: string
+        required: false
+        domain: ["1", "2"]
+        description: Fato gerador, 1 portabilidade e 2 assunção de dívida (I §B.2). Não sai na exclusão.
+      - name: live
+        type: boolean
+        required: true
+        description: Falso quando o evento deixou de existir nos fatos do Lender.
+      - name: competencia
+        type: date
+        required: true
+        description: Lote em que a linha foi lida. Só ordena as linhas do mesmo evento; não vai ao arquivo.
+      - name: acao
+        type: string
+        domain: ["1", "2", "3"]
+        change: {added: "1", changed: "3", removed: "2", removedWhen: {field: live, equals: "false"}}
+        description: Ação sobre o pagamento, 1 incluir, 2 excluir, 3 alterar (I §B.2).
+
+  - name: cessoes
+    description: As cessões de cada operação, sem retenção substancial de risco (I §B.4, T16).
+    childOf: {dataset: operacoes}
+    grain: [ipoc, event_date]
+    newestBy: competencia
+    fields:
+      - name: ipoc
+        type: string
+        required: true
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
+      - name: event_date
+        type: date
+        required: true
+        description: Dia da cessão (data).
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor negociado entre cedente e cessionário, com a taxa de cessão (I §B.4). Não sai na exclusão.
+      - name: cdCessionario
+        type: string
+        required: true
+        pattern: '^[A-Za-z0-9]{8}$'
+        description: Raiz do CNPJ do cessionário, ou XXXXXXXX para pessoa física (I §B.4). Sai na inclusão, na alteração e na exclusão (I B01).
+      - name: live
+        type: boolean
+        required: true
+        description: Falso quando o evento deixou de existir nos fatos do Lender.
+      - name: competencia
+        type: date
+        required: true
+        description: Lote em que a linha foi lida. Só ordena as linhas do mesmo evento; não vai ao arquivo.
+      - name: acao
+        type: string
+        domain: ["1", "2", "3"]
+        change: {added: "1", changed: "3", removed: "2", removedWhen: {field: live, equals: "false"}}
+        description: Ação sobre a cessão, 1 incluir, 2 excluir, 3 alterar (I §B.4).
+
+  - name: aquisicoes
+    description: As aquisições de cada operação, sem retenção substancial de risco (I §B.5, T17).
+    childOf: {dataset: operacoes}
+    grain: [ipoc, event_date]
+    newestBy: competencia
+    fields:
+      - name: ipoc
+        type: string
+        required: true
+        description: IPOC da operação, o do pai; o Lender não o grava no evento, o binding o traz da posição do contrato.
+      - name: event_date
+        type: date
+        required: true
+        description: Dia da aquisição (data).
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: Valor negociado entre cedente e cessionário, com o prêmio (I §B.5). Não sai na exclusão.
+      - name: cdCedente
+        type: string
+        required: true
+        pattern: '^[A-Za-z0-9]{8}$'
+        description: Raiz do CNPJ do cedente, ou XXXXXXXX para pessoa física (I §B.5). Sai na inclusão e na alteração, nunca na exclusão.
+      - name: live
+        type: boolean
+        required: true
+        description: Falso quando o evento deixou de existir nos fatos do Lender.
+      - name: competencia
+        type: date
+        required: true
+        description: Lote em que a linha foi lida. Só ordena as linhas do mesmo evento; não vai ao arquivo.
+      - name: acao
+        type: string
+        domain: ["1", "2", "3"]
+        change: {added: "1", changed: "3", removed: "2", removedWhen: {field: live, equals: "false"}}
+        description: Ação sobre a aquisição, 1 incluir, 2 excluir, 3 alterar (I §B.5).
+
+knownGaps:
+  - id: scfi-3050
+    description: >-
+      Só atende a instituição que não entrega o 3050, como a SCD: envia3050 sai "N" e class3050 nunca sai (I §B.1, §C, T07). A
+      SCFI fica fora enquanto este contrato não suportar class3050: a instituição que entrega o 3050 precisa de envia3050 "S" e
+      de class3050 em toda operação com ação 1. A linha B01 da tabela de validação lista class3050 como obrigatório sem a
+      exceção do "N": valem a seção C e a regra T07.
+  - id: distancia-da-base
+    description: >-
+      A regra T13 pede dataSaldoDevedor dentro dos 21 dias anteriores a dataHoraRemessa, que o arquivo leva como o ate às
+      23:59:59. Um arquivo com ate a mais de 20 dias da base (ou o primeiro arquivo, com a base vazia e o primeiro lote a mais de
+      20 dias do ate) leva posições mais antigas que isso e é recusado pelo Validador do BCB. O motor não confere a distância:
+      gere o arquivo seguinte antes disso, uma remessa por vez, e registre o resultado de cada entrega.
+  - id: eventos-sem-lote
+    description: >-
+      O arquivo leva só o que o dataset do Lender publica: concessão, pagamento, cessão e a posição de cada operação, mais o
+      cancelamento como exclusão ou como mudança de saldo. Renegociação (I ex.7 a 9), prejuízo (I ex.33 a 36), aquisição,
+      portabilidade (tpMotivo 1) e assunção de dívida (tpMotivo 2, I ex.37) ainda não saem; o tpMotivo está no contrato e sai
+      quando o Lender o publicar.
+  - id: pagamento-mesmo-ipoc-no-dia
+    description: >-
+      Antes do Lender 4.12.0, dois contratos de uma mesma operação (uma renegociação que mantém o IPOC) com pagamento no mesmo
+      dia podem ser publicados como duas linhas para um (ipoc, event_date): no mesmo lote a geração é recusada (RPT-0138), e em
+      lote posterior o motor fica só com a mais nova, em vez do total do dia que o BCB pede (I §B.2, ex.4b). Com o Lender 4.12.0
+      o primeiro lote diário depois da atualização reescreve, no contrato que abriu a operação, cada dia ainda dentro da janela
+      que uma versão anterior publicou em dois contratos (empate no mesmo lote incluído); dali em diante a fonte publica uma
+      linha por operação e dia.
+  - id: data-hora-remessa
+    description: >-
+      dataHoraRemessa sai como o ate às 23:59:59 (maior ou igual a toda posição, I T01) e não como a hora da geração. O arquivo
+      vale enquanto o Validador do BCB o aceita, até 21 dias depois do ate (I T04).
