@@ -200,6 +200,22 @@ documents:
       Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
       informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
 
+  - id: br.bcb.scr-3042
+    path: br/bcb/scr-3042
+    country: BR
+    regulator: BCB
+    document: "3042"
+    family: scr
+    title: SCR Documento 3042 - Correção do documento 3040
+    version: 1.0.0
+    status: draft
+    periodicity: eventual
+    appliesTo:
+      institutionTypes: [SCD, SCFI]
+    summary: >-
+      Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
+      por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
+
   - id: br.bcb.simba.agencias
     path: br/bcb/simba/agencias
     country: BR
