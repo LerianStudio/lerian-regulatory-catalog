@@ -7,8 +7,8 @@
 #
 # QUEM É DECLARADO. Toda pessoa com cadastro de titular no CRM da organização
 # (`titulares`), uma linha por cadastro: o Midaz guarda um só cadastro vivo por
-# documento, e um apagado ao lado de um vivo com o mesmo documento recusa a geração do
-# mês (ver O APAGADO NO MIDAZ). Quem não tem conta a
+# documento, e um apagado ao lado de um vivo com o mesmo documento é um declarado só, o
+# vivo valendo (ver O APAGADO NO MIDAZ). Quem não tem conta a
 # declarar no mês, em nenhum dos dois conjuntos de contas, sai pela regra
 # declarado-com-conta do contrato. O endereço é o principal do cadastro, em partes
 # (logradouro, complemento, CEP, cidade, UF), que o template junta.
@@ -174,13 +174,11 @@
 # dele); e o limite soma todas as contas do titular, apagadas ou não (a apagada não
 # tem movimento depois de apagada). Ficam de fora, sem conserto no mapeamento: o
 # cadastro e o instrumento apagados de vez (hardDelete), e a parte relacionada
-# removida do instrumento, que o Midaz tira da lista (knownGap apagados-no-midaz).
+# removida do instrumento, que o Midaz tira da lista (knownGap apagados-de-vez-no-midaz).
 # O titular apagado e cadastrado de novo com o mesmo documento faz duas linhas do
-# declarado com a mesma chave, e a geração do mês termina Failed para a instituição
-# inteira ("dataset 'declarado' has two kept rows with the same split key"): o
-# conjunto dividido é uma leitura só de tabela, que não pode ser filtrada pelo
-# casamento dos documentos decifrados, e a consolidação do contrato só unifica fontes
-# diferentes. Resolve-se no motor, não aqui (knownGap apagados-no-midaz). A
+# declarado com a mesma chave, lidas da mesma fonte: o contrato escolhe uma
+# (`consolidation.withinSource` do declarado, pelo campo `apagadoEm`, que vem de
+# `deleted_at` do cadastro): o vivo e, só havendo apagados, o apagado por último. A
 # conta apagada sem `closed_at` não vai como encerrada. As leituras sem `deleted_at`
 # nulo não usam os índices parciais do Midaz (account por holder_id, aliases_<org>):
 # varrem por organização, o preço de ver o passado como ele foi.
@@ -194,7 +192,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-mov-op-fin
-contractVersion: 1.0.2
+contractVersion: 1.1.0
 
 queries:
   # ---------------------------------------------------------------------------
@@ -224,6 +222,7 @@ queries:
       - addresses.primary.zip_code
       - addresses.primary.city
       - addresses.primary.state
+      - deleted_at
 
   # ---------------------------------------------------------------------------
   # As contas dos titulares da parte.
@@ -2128,6 +2127,9 @@ datasets:
       paisEndereco:
         from: constant
         value: BR
+      # Quando o cadastro foi apagado (nulo no vivo): o contrato escolhe por ele o cadastro
+      # que vale quando o titular foi apagado e cadastrado de novo com o mesmo documento.
+      apagadoEm: {from: query, column: deleted_at}
 
   # O pareamento (parentMatch) nomeia colunas da consulta com os NOMES dos campos do
   # contrato (tpNI, NI, numConta): o Reporter pareia as linhas já materializadas, que

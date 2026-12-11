@@ -81,7 +81,7 @@ metadata:
   title: e-Financeira — Movimento de Operações Financeiras
   summary: >-
     Movimentação mensal de cada CPF ou CNPJ declarado: as contas, os totais de créditos e de débitos do mês, os de mesma titularidade e, em dezembro e no encerramento, o saldo. Uma entrega por declarado, agrupadas na geração do mês; quem é declarado sai do limite da IN 1571 no semestre.
-  version: 1.0.2
+  version: 1.1.0
   status: draft
   output: xml
   appliesTo:
@@ -166,7 +166,13 @@ datasets:
     consolidation:
       key: [tpNI, NI]
       whenKeyRepeats: combine
+      # O titular apagado e cadastrado de novo com o mesmo documento deixa dois cadastros
+      # na mesma fonte: vale o vivo (sem apagadoEm, primeiro) e, entre apagados, o apagado
+      # por último. Duas linhas que a ordem não distingue são recusadas na geração.
+      withinSource:
+        prefer: {field: apagadoEm, order: descending, empty: first}
       columns:
+        apagadoEm: first
         eventId: first
         tpAmb: equal
         aplicEmi: equal
@@ -345,6 +351,17 @@ datasets:
         required: true
         domain: ["BR"]
         description: País do endereço do declarado — BR.
+
+      # QUANDO O CADASTRO FOI APAGADO, se foi. Não vai ao arquivo: só decide qual
+      # cadastro vale. O Midaz guarda um cadastro de titular vivo por documento, e o
+      # titular apagado e cadastrado de novo com o mesmo CPF ou CNPJ deixa dois no CRM
+      # (o apagado, com `deleted_at`, e o vivo). As duas linhas chegam da mesma fonte com
+      # a mesma chave, e a consolidação (withinSource) escolhe o cadastro vivo; havendo
+      # só apagados, o apagado por último (ver knownGaps, apagados-de-vez-no-midaz).
+      - name: apagadoEm
+        type: date
+        required: false
+        description: Dia em que o cadastro foi apagado no CRM; ausente no cadastro vivo. Não vai ao arquivo.
 
   # AS CONTAS DO DECLARADO NO MÊS, EM DOIS CONJUNTOS. A mesma conta aparece na entrega
   # do titular e na de cada pessoa ligada a ela, com os valores inteiros (D5). O
@@ -1130,9 +1147,9 @@ knownGaps:
   - id: mesma-titularidade-sem-tarifa
     description: >-
       O outro lado de uma transação é lido sem as pernas de tarifa (a operação que o motor de tarifas do Midaz marca com feeLeg na metadata) e sem os tipos FEE_SETTLEMENT e FEE_REFUND, e a parte de mesma titularidade é somada só das pernas que não são tarifa: a transferência entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da tarifa fica só no total. Na tarifa descontada do valor transferido (isDeductibleFrom), o débito do pagador é uma perna só, que inclui a tarifa: ela entra inteira na mesma titularidade do pagador, e o recebedor conta o que recebeu. O mapeamento de referência lê a marca na fonte midaz_transaction_metadata; um Midaz sem a marca (anterior ao motor de tarifas v2) trata a tarifa como uma conta sem titular do outro lado, e a transferência não conta.
-  - id: apagados-no-midaz
+  - id: apagados-de-vez-no-midaz
     description: >-
-      Uma nova geração de um mês passado vê as contas, os cadastros e os instrumentos apagados depois daquele mês (o mapeamento de referência não pede deleted_at nulo e tira só o apagado antes do mês), e o limite soma as contas apagadas. Não voltam: o cadastro ou o instrumento apagados de vez (hardDelete), e a parte relacionada removida do instrumento, que o Midaz tira da lista do instrumento; a pessoa ligada assim removida some das gerações seguintes de meses em que ela valia. Um cadastro apagado e um vivo com o mesmo documento (o titular apagado e cadastrado de novo; o Midaz guarda um só cadastro vivo por documento) chegam como duas linhas do declarado com a mesma chave, e o motor ainda não as unifica: a geração do mês termina Failed para a instituição inteira ("dataset 'declarado' has two kept rows with the same split key"), sem nenhum declarado. Só a versão do motor que unificar as linhas de uma mesma fonte que repetem a chave, preferindo o cadastro vivo, resolve; até lá esses meses vão por outra ferramenta. A conta apagada sem ter sido encerrada (closed_at) não vai como encerrada no mês em que foi apagada. Do instrumento vale, por conta, o em vigor no fim do mês; sem ele, o que valeu em algum momento do mês; sem nenhum, o vivo hoje (a conta migrada com movimento retrodatado); sem vivo, o não apagado antes do mês. Esse instrumento dá o número, a abertura e o tipo da conta; as pessoas ligadas vêm de todo instrumento da conta não apagado antes do mês, cada vínculo pelas datas dele.
+      Uma nova geração de um mês passado vê as contas, os cadastros e os instrumentos apagados depois daquele mês (o mapeamento de referência não pede deleted_at nulo e tira só o apagado antes do mês), e o limite soma as contas apagadas. Não voltam: o cadastro ou o instrumento apagados de vez (hardDelete), e a parte relacionada removida do instrumento, que o Midaz tira da lista do instrumento; a pessoa ligada assim removida some das gerações seguintes de meses em que ela valia. O titular apagado e cadastrado de novo com o mesmo documento é um declarado só: o contrato escolhe o cadastro vivo (consolidation.withinSource, por apagadoEm), e, havendo só apagados, o apagado por último; dois apagados no mesmo dia, sem vivo, não se distinguem e recusam a geração do mês. A conta apagada sem ter sido encerrada (closed_at) não vai como encerrada no mês em que foi apagada. Do instrumento vale, por conta, o em vigor no fim do mês; sem ele, o que valeu em algum momento do mês; sem nenhum, o vivo hoje (a conta migrada com movimento retrodatado); sem vivo, o não apagado antes do mês. Esse instrumento dá o número, a abertura e o tipo da conta; as pessoas ligadas vêm de todo instrumento da conta não apagado antes do mês, cada vínculo pelas datas dele.
   - id: fuso-do-corte-do-mes
     description: >-
       O mês é cortado no calendário da implantação do Reporter (REPORT_TIMEZONE, America/Sao_Paulo por padrão): ele decide quando o mês fechou, o início e o fim do mês que as leituras filtram e o mês de cada operação. O metadata.timezone deste contrato só converte um instante num dia nos campos de data (dtEncerramentoConta). O documento exige REPORT_TIMEZONE=America/Sao_Paulo: com outro fuso, as operações perto da meia-noite caem no mês errado e a data de encerramento pode cair fora do mês informado (MS1107). O contrato não confere a variável da implantação.
