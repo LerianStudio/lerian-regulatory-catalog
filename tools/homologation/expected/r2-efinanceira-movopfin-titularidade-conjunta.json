@@ -1,0 +1,399 @@
+{
+ "_about": "Gabarito ESCRITO À MÃO a partir de scenario/r2-efinanceira-movopfin-titularidade-conjunta.json, do Anexo III (totCreditosMesmaTitularidade, totDebitosMesmaTitularidade; NoTitulares; MS1072/MS1073) e do XSD evtMovOpFin-v1_5_0. Mesma titularidade é igualdade do conjunto de titulares (o principal e os PRIMARY_HOLDER vigentes), em qualquer ordem; numa transação 1:n ou n:1 a perna única de um lado conta a parte identificável, e numa n:m de conjuntos diferentes nada conta (interpretação da Lerian). A abertura de 2026-06 aprovada antes; abril gerado e julgado a cada execução, sem aprovar.",
+ "documents": [
+  {
+   "documentId": "br.rfb.efinanceira-abertura",
+   "label": "abertura-2026-06",
+   "parameters": {
+    "semestre": "2026-06",
+    "indRetificacao": "1"
+   },
+   "approve": true,
+   "_note": "A abertura do primeiro semestre de 2026, aprovada antes da movimentação: sem ela, o mês avisaria sem-abertura (MS1047). Os mesmos responsáveis do cenário O, com o CNPJ desta organização.",
+   "elements": {
+    "ideEvento/indRetificacao": "1",
+    "ideEvento/nrRecibo": null,
+    "ideEvento/tpAmb": "2",
+    "ideEvento/aplicEmi": "1",
+    "ideEvento/verAplic": "Lerian Reporter",
+    "ideDeclarante/cnpjDeclarante": "61546050000163",
+    "infoAbertura/dtInicio": "2026-01-01",
+    "infoAbertura/dtFim": "2026-06-30",
+    "AberturaPP": null,
+    "AberturaMovOpFin/ResponsavelRMF/CNPJ": "61546050000163",
+    "AberturaMovOpFin/ResponsavelRMF/CPF": "52998224725",
+    "AberturaMovOpFin/ResponsavelRMF/Nome": "Marina Costa Ribeiro",
+    "AberturaMovOpFin/ResponsavelRMF/Setor": "Jurídico — Atendimento a Requisições",
+    "AberturaMovOpFin/ResponsavelRMF/Telefone/DDD": "19",
+    "AberturaMovOpFin/ResponsavelRMF/Telefone/Numero": "32321500",
+    "AberturaMovOpFin/ResponsavelRMF/Telefone/Ramal": "210",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Logradouro": "Av. Brasil",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Numero": "1.500",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Complemento": "sala 10.0",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Bairro": "Jardim Guanabara",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/CEP": "13015904",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/Municipio": "Campinas",
+    "AberturaMovOpFin/ResponsavelRMF/Endereco/UF": "SP",
+    "AberturaMovOpFin/RespeFin/CPF": [
+     "39053344705",
+     "11144477735",
+     "28001238938"
+    ],
+    "AberturaMovOpFin/RespeFin/Nome": [
+     "Carla Mendes",
+     "Diego Araújo",
+     "Fernanda Lopes"
+    ],
+    "AberturaMovOpFin/RespeFin/Setor": [
+     "Compliance",
+     "Tecnologia da Informação",
+     "Contabilidade"
+    ],
+    "AberturaMovOpFin/RespeFin/Telefone/DDD": [
+     "19",
+     "11",
+     "21"
+    ],
+    "AberturaMovOpFin/RespeFin/Telefone/Numero": [
+     "32321501",
+     "987654321",
+     "25550101"
+    ],
+    "AberturaMovOpFin/RespeFin/Telefone/Ramal": [
+     "11",
+     "4"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Logradouro": [
+     "Av. Brasil",
+     "Rua Vergueiro",
+     "Rua da Assembleia"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Numero": [
+     "1500",
+     "S/N",
+     "10"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Complemento": [
+     "sala 10",
+     "andar 7"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Bairro": [
+     "Jardim Guanabara",
+     "Liberdade",
+     "Centro"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/CEP": [
+     "13015904",
+     "01504001",
+     "20011000"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/Municipio": [
+     "Campinas",
+     "São Paulo",
+     "Rio de Janeiro"
+    ],
+    "AberturaMovOpFin/RespeFin/Endereco/UF": [
+     "SP",
+     "SP",
+     "RJ"
+    ],
+    "AberturaMovOpFin/RespeFin/Email": [
+     "carla.mendes@declarante.example",
+     "diego@declarante.example",
+     "fernanda@declarante.example"
+    ],
+    "AberturaMovOpFin/RepresLegal/CPF": "12312312387",
+    "AberturaMovOpFin/RepresLegal/Setor": "Diretoria",
+    "AberturaMovOpFin/RepresLegal/Telefone/DDD": "19",
+    "AberturaMovOpFin/RepresLegal/Telefone/Numero": "32321599",
+    "AberturaMovOpFin/RepresLegal/Telefone/Ramal": null
+   }
+  },
+  {
+   "documentId": "br.rfb.efinanceira-mov-op-fin",
+   "label": "abril",
+   "parameters": {
+    "anoMesCaixa": "2026-04",
+    "indRetificacao": "1"
+   },
+   "only": [
+    "1|72130601481",
+    "1|72130601562"
+   ],
+   "_note": "D4 como conjunto de titulares, abril de 2026, gerado para Lara e Mário (only; Nina também passa do limite e não é conferida aqui). Cada conta, com a regra por perna (ver o _about do cenário). lm-1 (8600101, NoTitulares 2): créditos 3.000 (L1) + 25 (J6) = 3.025,00; débitos 100 (J1) + 200 (J2) + 200 (J3) + 40 (J4) + 30 (J5) = 570,00; mesma titularidade nos créditos 25 (J6: n:m, todas as contas do mesmo conjunto) e nos débitos 200 (J2) + 150 (J3, a parte que vai para a {Mário, Lara}) = 350,00 — J1 (conta só da Lara) e J4 (Nina) não, J5 (n:m com conjuntos diferentes) não. lm-2 (8600202): créditos 500; débitos 30 (J6) + 40 (J7) = 70,00, todos de mesma titularidade (o outro lado de J6 é todo {Lara, Mário}; o de J7 é só a ml-2). Conta só da Lara (8600303, NoTitulares 1): créditos 200 + 100 (J1) + 50 (J3) = 350,00; débitos 20 (J5) + 10 (J7) = 30,00; nada de mesma titularidade, porque o outro lado de cada perna é uma conta de dois titulares. ml-1 (8600404): créditos 3.000 + 200 (J2) + 150 (J3) + 25 (J5) + 25 (J6) = 3.400,00; de mesma titularidade 200 + 150 + 25 (J6) = 375,00 (o 25 da J5, n:m com conjuntos diferentes, não). ml-2 (8600505): créditos 500 + 50 (J7) = 550,00, dos quais 40 de mesma titularidade (a perna única do destino conta a parte que veio da lm-2, e os 10 da conta só da Lara não); débitos 20 (J6), de mesma titularidade. ln (8600606, Nina e Lara): créditos 3.000 + 40 (J4) + 25 (J5) = 3.065,00; nada de mesma titularidade (o conjunto {Nina, Lara} não é o {Lara, Mário}). Lara declara as contas dela (contaTitular: lm-1, lm-2, só dela) e, com os valores inteiros, as de que é cotitular (contaVinculado, relação 1: ml-1, ml-2, ln); Mário, as dele (ml-1, ml-2) e as conjuntas da Lara (lm-1, lm-2). Abril: sem vlrUltDia. Gerado de novo a cada execução, sem aprovar (um rascunho não ocupa o original): a comparação do conjunto é o que o cenário exercita.",
+   "children": {
+    "1|72130601481": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546050000163",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130601481",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Lara Conjunta Titular",
+      "ideDeclarado/DataNasc": "1988-03-09",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Gonçalves Dias 100/30140090/Belo Horizonte/MG",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202604",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR",
+       "BR",
+       "BR",
+       "BR",
+       "BR",
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105",
+       "105",
+       "105",
+       "105",
+       "105",
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602",
+       "OECD602",
+       "OECD602",
+       "OECD602",
+       "OECD602",
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8600101",
+       "8600202",
+       "8600303",
+       "8600404",
+       "8600505",
+       "8600606"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02",
+       "2025-05-02",
+       "2025-05-02",
+       "2025-05-02",
+       "2025-05-02",
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2",
+       "2",
+       "2",
+       "2",
+       "2",
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "2",
+       "2",
+       "1",
+       "2",
+       "2",
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3025,00",
+       "500,00",
+       "350,00",
+       "3400,00",
+       "550,00",
+       "3065,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "570,00",
+       "70,00",
+       "30,00",
+       "0,00",
+       "20,00",
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "25,00",
+       "0,00",
+       "0,00",
+       "375,00",
+       "40,00",
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "350,00",
+       "70,00",
+       "0,00",
+       "0,00",
+       "20,00",
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999",
+       "999",
+       "999",
+       "999",
+       "999",
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00",
+       "0,00",
+       "0,00",
+       "0,00",
+       "0,00",
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    },
+    "1|72130601562": {
+     "elements": {
+      "ideEvento/indRetificacao": "1",
+      "ideEvento/nrRecibo": null,
+      "ideEvento/tpAmb": "2",
+      "ideEvento/aplicEmi": "1",
+      "ideEvento/verAplic": "Lerian Reporter",
+      "ideDeclarante/cnpjDeclarante": "61546050000163",
+      "ideDeclarado/tpNI": "1",
+      "ideDeclarado/NIDeclarado": "72130601562",
+      "ideDeclarado/inDeclaracaoPropriaCRS": "CRS902",
+      "ideDeclarado/NomeDeclarado": "Mário Cotitular Principal",
+      "ideDeclarado/DataNasc": "1985-11-02",
+      "ideDeclarado/tpDeclarado": null,
+      "ideDeclarado/NIF": null,
+      "ideDeclarado/PaisNacionalidade": null,
+      "ideDeclarado/Endereco/tpEndereco": null,
+      "ideDeclarado/Endereco/EnderecoLivre": "Rua Sergipe 200/30130170/Belo Horizonte/MG",
+      "ideDeclarado/Endereco/Pais": "BR",
+      "mesCaixa/anoMesCaixa": "202604",
+      "mesCaixa/movOpFin/Cambio": null,
+      "mesCaixa/movOpFin/Conta/infoConta/Reportavel/Pais": [
+       "BR",
+       "BR",
+       "BR",
+       "BR"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpConta": [
+       "1",
+       "1",
+       "1",
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/subTpConta": [
+       "105",
+       "105",
+       "105",
+       "105"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/tpNumConta": [
+       "OECD602",
+       "OECD602",
+       "OECD602",
+       "OECD602"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/numConta": [
+       "8600404",
+       "8600505",
+       "8600101",
+       "8600202"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/dtAberturaConta": [
+       "2025-05-02",
+       "2025-05-02",
+       "2025-05-02",
+       "2025-05-02"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/formaAberturaConta": [
+       "2",
+       "2",
+       "2",
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/celularAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/MACAddressAberturaConta": null,
+      "mesCaixa/movOpFin/Conta/infoConta/tpRelacaoDeclarado": [
+       "1",
+       "1",
+       "1",
+       "1"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/NoTitulares": [
+       "2",
+       "2",
+       "2",
+       "2"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditos": [
+       "3400,00",
+       "550,00",
+       "3025,00",
+       "500,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitos": [
+       "0,00",
+       "20,00",
+       "570,00",
+       "70,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totCreditosMesmaTitularidade": [
+       "375,00",
+       "40,00",
+       "25,00",
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/totDebitosMesmaTitularidade": [
+       "0,00",
+       "20,00",
+       "350,00",
+       "70,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/tpPgto": [
+       "999",
+       "999",
+       "999",
+       "999"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/PgtosAcum/totPgtosAcum": [
+       "0,00",
+       "0,00",
+       "0,00",
+       "0,00"
+      ],
+      "mesCaixa/movOpFin/Conta/infoConta/moeda": null,
+      "mesCaixa/movOpFin/Conta/MedJudic": null,
+      "mesCaixa/movOpFin/Conta/infoConta/BalancoConta/vlrUltDia": null,
+      "mesCaixa/movOpFin/Conta/infoConta/dtEncerramentoConta": null
+     }
+    }
+   },
+   "absent": [
+    "1|72130601643"
+   ]
+  }
+ ]
+}

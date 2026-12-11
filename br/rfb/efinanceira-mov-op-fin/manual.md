@@ -3,12 +3,23 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.1.0. A 1.1.0 faz o titular apagado e cadastrado de novo com o
-mesmo documento deixar de recusar o mês: o contrato ganhou `apagadoEm` em `declarado` e a
-regra `consolidation.withinSource`, que escolhe o cadastro vivo (ver "O que foi apagado no
-Midaz depois do mês continua nele"). Quem copiou o mapeamento de referência da 1.0.x
-acrescenta a leitura `deleted_at` em `titulares` e o campo `apagadoEm` em `declarado`, ou
-recomeça do mapeamento de referência. O arquivo gerado não muda.
+**Versão do documento:** 1.1.0. A 1.1.0 fecha duas lacunas da 1.0.x e acrescenta ao contrato
+um campo que não vai ao arquivo:
+
+- **A mesma titularidade passa a ser a igualdade do conjunto de titulares**, como pede o
+  Anexo III (campos 168 e 169; IN RFB 2219/2024, art. 8º, IV), e não mais a do titular
+  principal. Numa transação 1:n ou n:1, a parte identificável da conta do próprio titular
+  conta como mesma titularidade (ver "Mesma titularidade"). Os totais de mesma titularidade
+  de uma conta conjunta, e os de uma transação com lado misto, mudam em relação à 1.0.x.
+- **O titular apagado e cadastrado de novo com o mesmo documento deixa de recusar o mês.** O
+  contrato ganhou `apagadoEm` em `declarado` e a regra `consolidation.withinSource`, que
+  escolhe o cadastro vivo (ver "O que foi apagado no Midaz depois do mês continua nele").
+
+Quem copiou o mapeamento de referência da 1.0.x acrescenta a leitura `deleted_at` em
+`titulares` e o campo `apagadoEm` em `declarado`, e troca as leituras da mesma titularidade
+(de `lado` a `mesmaTitularidade`) pelas da 1.1.0, ou recomeça do mapeamento de referência.
+O arquivo gerado muda só nos totais de mesma titularidade das contas conjuntas e dos lados
+mistos.
 
 A 1.0.2 corrigiu a data de encerramento no mapeamento de
 referência: ela era calculada respondendo, na conta que não encerrou no mês, a marca
@@ -282,42 +293,50 @@ você o gerar de novo, o original sai dos totais dele.
 ## Mesma titularidade
 
 Os totais de mesma titularidade são os créditos e débitos cujo outro lado da transação
-está numa conta **da própria instituição** cujo titular tem o **mesmo CPF ou CNPJ** do
-titular da conta.
+está em contas **da própria instituição** com **exatamente os mesmos titulares** da conta, em
+qualquer ordem (Anexo III v1.5.0, campos 168 e 169; IN RFB 2219/2024, art. 8º, IV).
 
-**Lacuna desta versão, a corrigir antes da versão candidata.** O Anexo III v1.5.0 (campos
-168 e 169, conforme a IN RFB 2219/2024, art. 8º, IV) define a mesma titularidade como contas
-com **exatamente os mesmos titulares**, em qualquer ordem. Esta versão compara só o
-**titular principal** de cada conta (`account.holder_id`), sem os cotitulares
-(`PRIMARY_HOLDER`), e diverge do Anexo nas contas conjuntas:
+**O conjunto de titulares de uma conta** é o titular principal (`account.holder_id`) mais os
+cotitulares (`PRIMARY_HOLDER`) vigentes no mês, cada documento uma vez: o mesmo conjunto do
+`NoTitulares`. Duas contas são de mesma titularidade quando os conjuntos são iguais:
 
-- a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana sai
-  **como** mesma titularidade, e pelo Anexo não é;
-- a transferência entre a conta conjunta de Ana (principal) e Bruno e a conta conjunta de
-  Bruno (principal) e Ana sai **fora** da mesma titularidade, e pelo Anexo é.
+- a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana **não**
+  é de mesma titularidade (os conjuntos são {Ana, Bruno} e {Ana});
+- a transferência entre a conta conjunta de Ana (principal) e Bruno e a de Bruno (principal)
+  e Ana **é** (o mesmo conjunto, em outra ordem);
+- as contas {Ana, Bruno} e {Ana, Carla} têm o mesmo tamanho e um titular em comum, e **não**
+  são de mesma titularidade;
+- entre contas de um titular só, o conjunto é o documento do titular, e vale o mesmo critério
+  de sempre.
 
-Entre contas de um titular só, sem cotitular, as duas leituras coincidem, quando cada lado
-da transação é de um titular só. A comparação do conjunto inteiro de titulares vem na
-próxima versão do catálogo.
+**O que conta de cada perna.** O mapeamento olha, para cada perna da conta no mês, o outro
+lado da transação (sem a tarifa, abaixo):
 
-**Lado misto (lacuna desta versão, a corrigir na mesma versão do catálogo).** Um lado da
-transação com contas de titulares diferentes não conta como mesma titularidade em parte
-nenhuma. Exemplos: Rafael envia, numa transação só, 100,00 para outra conta dele e 100,00
-para Sofia (1:n); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra
-conta de Rafael (n:1). Pela decisão da Lerian, a parte identificável da conta do próprio
-titular nesses casos (os 100,00 e os 60,00) passa a contar como mesma titularidade, e a
-atribuição numa transação n:m fica registrada como interpretação; até lá, o lado misto não
-conta nada. **Interpretação da Lerian para n:m:** numa transação com vários débitos e vários
-créditos de titulares diferentes, nada conta como mesma titularidade, porque não há como
-dizer qual parte de cada débito foi para qual crédito.
+- se **toda** perna do outro lado é de uma conta de mesmo conjunto, a perna conta **inteira**:
+  é o 1:1 e também o 1:n e o n:1 de um conjunto só, e o n:m com todas as contas do mesmo
+  conjunto;
+- senão, numa transação **1:n ou n:1**, a perna que é a única do lado dela conta a **parte
+  identificável**: a soma das pernas do outro lado de mesmo conjunto. Exemplos: Rafael envia,
+  numa transação só, 100,00 para outra conta dele e 100,00 para Sofia (1:n): dos 200,00 do
+  débito, 100,00 contam como mesma titularidade, e o crédito de 100,00 na outra conta dele
+  conta inteiro; a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra conta
+  de Rafael (n:1): o débito de 60,00 conta, e o crédito de 100,00 na conta de destino conta
+  os 60,00 que vieram da conta do Rafael;
+- senão, numa transação **n:m** com contas de conjuntos diferentes, **nada** conta, porque
+  não há como dizer qual parte de cada débito foi para qual crédito.
 
-- Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
+A parte identificável e a regra do n:m são **interpretações da Lerian**: o Anexo III não diz
+como repartir uma transação de lados mistos. Se a sua leitura for outra, fale com a Lerian
+antes de enviar. O n:m com todas as contas do mesmo conjunto conta inteiro porque a
+repartição não muda o resultado.
+
+- Um lado com várias contas, todas do mesmo conjunto de titulares, é de mesma titularidade.
 - **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
   débito da origem na hora dela e a confirmação grava o crédito do destino na hora da
   confirmação: uma retenção entre contas do mesmo titular feita num mês e confirmada no
   seguinte tem as duas pernas em meses diferentes, e cada mês acha o outro lado no outro.
-- Um lado com contas de titulares diferentes, ou com uma conta sem titular (`@external`,
-  contas internas), nunca é.
+- A conta sem titular (`@external`, contas internas) nunca tem o mesmo conjunto: a perna cujo
+  outro lado é só ela não conta, e, num lado misto, ela é uma perna que não conta.
 - **A tarifa não conta como outro lado.** No Midaz a tarifa é perna da mesma transação, e a
   conta de tarifas não tem titular. O mapeamento tira do outro lado as pernas que o motor
   de tarifas do Midaz criou (marcadas `feeLeg` na metadata da operação, lida da fonte

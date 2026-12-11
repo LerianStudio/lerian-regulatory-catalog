@@ -106,21 +106,23 @@
 # validação, o padrão do Midaz, na hora da confirmação. A pendente não conta e a
 # cancelada nunca conta. A conta sem movimento no mês vai com 0,00.
 #
-# MESMA TITULARIDADE (D4). O crédito ou débito cujo outro lado da transação está numa
-# conta da instituição cujo titular tem o mesmo CPF ou CNPJ que o titular da conta
-# (`mesmaTitularidade`). O outro lado é lido perna por perna (`pernasDasTransacoes`),
-# em qualquer mês (a retenção confirmada no mês seguinte tem as pernas em dois meses),
-# SEM AS PERNAS DE TARIFA: no Midaz v4.6.0 a tarifa é perna da mesma transação, e o
-# motor de tarifas marca cada operação que cria com `feeLeg` = "true" na metadata
-# dela (`marcasDeTarifa`, na fonte `midaz_transaction_metadata`); os tipos
-# FEE_SETTLEMENT e FEE_REFUND (dívida de tarifa) também saem. Assim a transferência
-# entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da
-# tarifa no pagador fica fora da parte de mesma titularidade (fica no total). Lado
-# com conta sem titular (@external, contas internas) ou com titulares diferentes não
-# é mesma titularidade. Compara-se só o titular principal de cada conta, sem os
-# cotitulares (knownGap mesma-titularidade-pelo-titular-principal: o Anexo III
-# compara o conjunto inteiro de titulares). A transferência para conta do mesmo titular em outra
-# instituição não entra (knownGap mesma-titularidade-externa).
+# MESMA TITULARIDADE (D4). Duas contas são de mesma titularidade quando têm exatamente
+# os mesmos titulares, em qualquer ordem (Anexo III, campos 168 e 169): o titular
+# principal (account.holder_id) mais os cotitulares PRIMARY_HOLDER vigentes no mês
+# (`mesmaTitularidade`, com o desenho no comentário dela). O outro lado da transação é
+# lido perna por perna (`pernasDasTransacoes`), em qualquer mês (a retenção confirmada
+# no mês seguinte tem as pernas em dois meses), SEM AS PERNAS DE TARIFA: no Midaz v4.6.0
+# a tarifa é perna da mesma transação, e o motor de tarifas marca cada operação que cria
+# com `feeLeg` = "true" na metadata dela (`marcasDeTarifa`, na fonte
+# `midaz_transaction_metadata`); os tipos FEE_SETTLEMENT e FEE_REFUND (dívida de tarifa)
+# também saem. Assim a transferência entre contas do mesmo titular com tarifa conta dos
+# dois lados, e o débito da tarifa no pagador fica fora da parte de mesma titularidade
+# (fica no total). A perna conta inteira quando todo o outro lado é do mesmo conjunto de
+# titulares; numa transação 1:n ou n:1, a perna única de um lado conta a parte
+# identificável (a soma das pernas do outro lado de mesmo conjunto); numa n:m de
+# conjuntos diferentes nada conta (interpretações da Lerian). A conta sem titular
+# (@external, contas internas) nunca é de mesma titularidade. A transferência para conta
+# do mesmo titular em outra instituição não entra (knownGap mesma-titularidade-externa).
 #
 # O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
 # conta até o fim do mês, em todos os saldos dela, menos ON_HOLD e RELEASE, o método
@@ -1706,25 +1708,12 @@ queries:
 
   - name: pernaComTitular
     from: pernaSemTarifa
-    compute:
-      - as: paraLado
-        case: {column: direction, when: {credit: {constant: debit}, debit: {constant: credit}}, otherwise: refuse}
     join:
       - query: titularDaPerna
         match: {account_id: id}
 
-  # Cada lado de cada transação, sem a tarifa, e o CPF ou CNPJ único dele (nenhum
-  # quando as contas são de titulares diferentes ou uma não tem titular), pela
-  # direção das pernas a que ele é oposto (paraLado).
-  - name: lado
-    from: pernaComTitular
-    aggregate:
-      groupBy: [transaction_id, paraLado]
-      measures:
-        - {as: niOposto, fn: only, of: document}
-
   # As pernas da parte no mês (lidas por `pernas`, com o corte do mês): a parte soma só
-  # o que é do mês, como os totais; o outro lado (`lado`) é lido em qualquer mês.
+  # o que é do mês, como os totais; o outro lado (`outraPerna`) é lido em qualquer mês.
   - name: pernaDoMes
     from: pernasDoCliente
     compute:
@@ -1754,21 +1743,357 @@ queries:
         match: {account_id: id}
         type: inner
 
-  - name: mesmaTitularidade
+  # ---------------------------------------------------------------------------
+  # A MESMA TITULARIDADE, PERNA POR PERNA (D4). Duas contas são de mesma titularidade
+  # quando o CONJUNTO de titulares é o mesmo, em qualquer ordem (Anexo III v1.5.0,
+  # campos 168 e 169; IN RFB 2219/2024, art. 8º, IV): o titular principal da conta
+  # (account.holder_id) mais os cotitulares (PRIMARY_HOLDER) vigentes no mês, cada
+  # documento uma vez, o mesmo conjunto que dá o NoTitulares (`titularesPorConta`).
+  #
+  # O motor não tem união, aritmética nem comparação de duas colunas, então o conjunto
+  # é comparado por tamanho e por inclusão, tudo por junções:
+  #   1. mesmo tamanho: a junção por (conta do outro lado, tamanho do conjunto da conta
+  #      da parte) só acha a conta de conjunto do mesmo tamanho (`tamanhoDoConjunto`);
+  #   2. o principal da conta da parte está no conjunto do outro: é o principal dele
+  #      (a junção por (principal, principal) de `documentosDoEscopo`) ou um cotitular
+  #      dele (`cotitularDoOutro`);
+  #   3. cada cotitular da conta da parte está no conjunto do outro, pelos mesmos dois
+  #      caminhos (`cotitularesPorPar`): o que falta marca o par.
+  # Com o mesmo tamanho, o conjunto de uma conta contido no da outra é o mesmo conjunto.
+  # Os pares são (perna da parte, perna do outro lado) da mesma transação, de sentidos
+  # opostos; os cotitulares só multiplicam os pares da conta conjunta.
+  #
+  # O QUE CONTA DE CADA PERNA DA PARTE, pelo outro lado da transação (sem a tarifa):
+  #   - se toda perna do outro lado tem o mesmo conjunto de titulares, a perna conta
+  #     inteira (1:1, 1:n e n:1 de um conjunto só, e n:m com todas as contas do mesmo
+  #     conjunto);
+  #   - senão, se a perna é a única do lado dela (a origem de um 1:n, o destino de um
+  #     n:1), conta a parte identificável: a soma das pernas do outro lado que têm o
+  #     mesmo conjunto (os 100,00 do Rafael para a conta dele, os 60,00 que a conta dele
+  #     manda; interpretação da Lerian para o lado misto);
+  #   - senão (n:m com contas de conjuntos diferentes) não conta nada: não há como dizer
+  #     qual parte de cada débito foi para qual crédito (interpretação da Lerian).
+  # A conta sem titular (@external, contas internas) nunca tem o mesmo conjunto.
+  # ---------------------------------------------------------------------------
+
+  # Cada perna das transações da parte vista de FORA, uma linha por transação, conta e
+  # sentido (as pernas de dois meses de uma retenção são uma só), com o valor e o
+  # documento do titular principal da conta (nulo na conta sem titular). Os nomes são
+  # próprios para a junção não repetir os da perna da parte.
+  - name: outraPerna
+    from: pernaComTitular
+    compute:
+      - as: transacaoOutra
+        case: {column: direction, when: {credit: {column: transaction_id}}, otherwise: {column: transaction_id}}
+      - as: contaOutra
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: ladoOutra
+        case: {column: direction, when: {credit: {constant: credit}, debit: {constant: debit}}, otherwise: refuse}
+    aggregate:
+      groupBy: [transacaoOutra, contaOutra, ladoOutra]
+      measures:
+        - {as: valorOutra, fn: sum, of: valor}
+        - {as: niOutra, fn: only, of: document}
+
+  # Quantas pernas tem cada lado de cada transação (sem a tarifa).
+  - name: tamanhoDoLado
+    from: outraPerna
+    compute:
+      - as: transacaoDoLado
+        case: {column: ladoOutra, when: {credit: {column: transacaoOutra}}, otherwise: {column: transacaoOutra}}
+      - as: ladoDoLado
+        case: {column: ladoOutra, when: {credit: {column: ladoOutra}}, otherwise: {column: ladoOutra}}
+      - as: marca
+        case: {column: ladoOutra, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [transacaoDoLado, ladoDoLado]
+      measures:
+        - {as: pernasDoLado, fn: sum, of: marca}
+
+  # O tamanho do conjunto de titulares de cada conta das pernas: o titular mais os
+  # cotitulares vigentes (1 sem cotitular), como o NoTitulares. Uma cópia para a conta
+  # da parte e outra para a do outro lado, com nomes próprios.
+  - name: contaDaPernaComCotitulares
+    from: contaDaPerna
+    join:
+      - query: titularesPorConta
+        match: {id: contaComCotitular}
+
+  - name: tamanhoDoConjunto
+    from: contaDaPernaComCotitulares
+    compute:
+      - as: contaDoConjunto
+        case: {column: temCotitular, when: {"1": {column: id}}, otherwise: {column: id}}
+      - as: quantosTitulares
+        case: {column: temCotitular, when: {"1": {column: titularesComCotitulares}}, otherwise: {constant: "1"}}
+      - as: marca
+        case: {column: temCotitular, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoConjunto, quantosTitulares]
+      measures:
+        - {as: contasDoConjunto, fn: only, of: marca}
+
+  - name: tamanhoDoConjuntoDoDono
+    from: tamanhoDoConjunto
+    compute:
+      - as: contaDoDono
+        case: {column: contaDoConjunto, when: {"0": {column: contaDoConjunto}}, otherwise: {column: contaDoConjunto}}
+      - as: quantosTitularesDoDono
+        case: {column: contaDoConjunto, when: {"0": {column: quantosTitulares}}, otherwise: {column: quantosTitulares}}
+      - as: marca
+        case: {column: contaDoConjunto, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoDono, quantosTitularesDoDono]
+      measures:
+        - {as: contasDoDono, fn: only, of: marca}
+
+  # As marcas destas tabelas são `only` e não `sum`: o mesmo documento vem de mais de uma
+  # conta, e a soma das marcas passaria de 1 e deixaria de casar com o "1" que as regras
+  # leem.
+  #
+  # Os documentos para a igualdade de dois documentos numa linha: a junção por
+  # (documento, documento) só acha a linha cujos dois valores são o mesmo: os titulares
+  # que a parte alcança (`titularNoEscopo`, o principal de toda conta da parte) e os
+  # cotitulares das contas, cada par uma vez.
+  - name: documentosDoEscopo
+    from: titularNoEscopo
+    compute:
+      - as: documentoEscopoA
+        case: {column: type, when: {NATURAL_PERSON: {column: document}}, otherwise: {column: document}}
+      - as: documentoEscopoB
+        case: {column: type, when: {NATURAL_PERSON: {column: document}}, otherwise: {column: document}}
+      - as: marca
+        case: {column: type, when: {NATURAL_PERSON: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoEscopoA, documentoEscopoB]
+      measures:
+        - {as: marcaEscopo, fn: only, of: marca}
+
+  - name: documentosDosCotitulares
+    from: cotitularAtivo
+    compute:
+      - as: documentoCotitularA
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: documentoCotitularB
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoCotitularA, documentoCotitularB]
+      measures:
+        - {as: marcaCotitularIgual, fn: only, of: marca}
+
+  # Os cotitulares vigentes de cada conta (conta e documento, uma linha cada), em três
+  # cópias com nomes próprios: uma para o principal da conta da parte estar entre os do
+  # outro lado, uma para ligar cada cotitular da conta da parte aos pares dela e outra
+  # para esse cotitular estar entre os do outro lado.
+  - name: cotitularDoOutro
+    from: cotitularAtivo
+    compute:
+      - as: contaDoCotitularOutro
+        case: {column: vezes, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: documentoDoCotitularOutro
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoCotitularOutro, documentoDoCotitularOutro]
+      measures:
+        - {as: marcaCotitularDoOutro, fn: only, of: marca}
+
+  - name: cotitularDoDono
+    from: cotitularAtivo
+    compute:
+      - as: contaDoCotitularDono
+        case: {column: vezes, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: documentoDoCotitularDono
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoCotitularDono, documentoDoCotitularDono]
+      measures:
+        - {as: marcaCotitularDoDono, fn: only, of: marca}
+
+  - name: cotitularDoOutroCo
+    from: cotitularAtivo
+    compute:
+      - as: contaDoCotitularOutroCo
+        case: {column: vezes, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: documentoDoCotitularOutroCo
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoCotitularOutroCo, documentoDoCotitularOutroCo]
+      measures:
+        - {as: marcaCotitularOutroCo, fn: only, of: marca}
+
+  # Os pares: cada perna da parte no mês (sem a tarifa e sem as companheiras de um
+  # bloqueio) com cada perna do outro lado da mesma transação (sentido oposto), o
+  # tamanho do lado dela e o do conjunto de titulares da conta dela. Só a perna que
+  # tem outro lado forma par.
+  - name: paresDePernas
     from: pernasProprias
+    compute:
+      - as: ladoOposto
+        case: {column: direction, when: {credit: {constant: debit}, debit: {constant: credit}}, otherwise: refuse}
+    join:
+      - query: outraPerna
+        match: {transaction_id: transacaoOutra, ladoOposto: ladoOutra}
+        type: inner
+      - query: tamanhoDoLado
+        match: {transaction_id: transacaoDoLado, direction: ladoDoLado}
+      - query: tamanhoDoConjuntoDoDono
+        match: {account_id: contaDoDono}
+
+  # As marcas do par: o conjunto do outro lado tem o mesmo tamanho (`contasDoConjunto`),
+  # o principal da conta da parte é o principal do outro lado (`marcaEscopo`) ou um
+  # cotitular dele (`marcaCotitularDoOutro`).
+  - name: paresComMarcas
+    from: paresDePernas
+    join:
+      - query: tamanhoDoConjunto
+        match: {contaOutra: contaDoConjunto, quantosTitularesDoDono: quantosTitulares}
+      - query: documentosDoEscopo
+        match: {titularNI: documentoEscopoA, niOutra: documentoEscopoB}
+      - query: cotitularDoOutro
+        match: {contaOutra: contaDoCotitularOutro, titularNI: documentoDoCotitularOutro}
+
+  # As marcas em constantes ("1" tem, "0" não): uma coluna calculada só responde colunas
+  # da mesma família, e uma marca que a junção traz de uma tabela vazia (uma organização
+  # sem cotitulares) não tem família.
+  - name: paresComPrincipal
+    from: paresComMarcas
+    compute:
+      - as: principalEhOOutro
+        case: {column: marcaEscopo, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: principalEhCotitularDoOutro
+        case: {column: marcaCotitularDoOutro, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+
+  # A chave de cada par, com o documento do principal do outro lado, para ligar os
+  # cotitulares da conta da parte a ele.
+  - name: chavesDosPares
+    from: paresComPrincipal
+    compute:
+      - as: marcaPar
+        case: {column: direction, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes, contaOutra]
+      measures:
+        - {as: paresDaChave, fn: sum, of: marcaPar}
+        - {as: niDoOutro, fn: only, of: niOutra}
+
+  # Cada cotitular da conta da parte em cada par dessa conta, e se ele está no conjunto
+  # do outro lado: é o principal dele (`marcaCotitularIgual`) ou um cotitular dele
+  # (`marcaCotitularOutroCo`). O que não está marca o par (`falhouCotitular`).
+  - name: cotitularesDoPar
+    from: cotitularDoDono
+    join:
+      - query: chavesDosPares
+        match: {contaDoCotitularDono: account_id}
+        type: inner
+
+  - name: cotitularesPorPar
+    from: cotitularesDoPar
+    join:
+      - query: documentosDosCotitulares
+        match: {documentoDoCotitularDono: documentoCotitularA, niDoOutro: documentoCotitularB}
+      - query: cotitularDoOutroCo
+        match: {contaOutra: contaDoCotitularOutroCo, documentoDoCotitularDono: documentoDoCotitularOutroCo}
+
+  - name: cotitularForaDoOutro
+    from: cotitularesPorPar
+    compute:
+      - as: cotitularNoOutro
+        case: {column: marcaCotitularIgual, when: {"1": {constant: "1"}}, otherwise: {column: marcaCotitularOutroCo}}
+      - as: um
+        case: {column: marcaCotitularIgual, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: cotitularNoOutro, operator: isNull}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes, contaOutra]
+      measures:
+        - {as: falhouCotitular, fn: only, of: um}
+
+  - name: paresComFalhas
+    from: paresComPrincipal
+    join:
+      - query: cotitularForaDoOutro
+        match: {transaction_id: transaction_id, account_id: account_id, direction: direction, mes: mes, contaOutra: contaOutra}
+
+  # O par é do mesmo conjunto quando tem o mesmo tamanho, o principal da conta da parte
+  # está no conjunto do outro e nenhum cotitular da conta da parte falta nele.
+  - name: paresComVeredito
+    from: paresComFalhas
+    compute:
+      - as: tamanhoIgual
+        case: {column: contasDoConjunto, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: principalContido
+        case: {column: principalEhOOutro, when: {"1": {constant: "1"}}, otherwise: {column: principalEhCotitularDoOutro}}
+      - as: cotitularFalta
+        case: {column: falhouCotitular, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+
+  - name: paresComTamanhoEPrincipal
+    from: paresComVeredito
+    compute:
+      - as: tamanhoEPrincipal
+        case: {column: tamanhoIgual, when: {"1": {column: principalContido}}, otherwise: {constant: "0"}}
+
+  - name: paresComDiferenca
+    from: paresComTamanhoEPrincipal
+    compute:
+      - as: conjuntoDiferente
+        case: {column: tamanhoEPrincipal, when: {"1": {column: cotitularFalta}}, otherwise: {constant: "1"}}
+
+  # Por perna da parte: quantos pares NÃO são do mesmo conjunto (`paresDiferentes`; 0
+  # quando todo o outro lado é do mesmo conjunto) e a soma das pernas do outro lado
+  # que SÃO (`partilhaDoMesmoConjunto`, a parte identificável).
+  - name: ligacoesDaPerna
+    from: paresComDiferenca
+    compute:
+      - as: partilhaDoPar
+        case: {column: conjuntoDiferente, when: {"0": {column: valorOutra}}, otherwise: {constant: "0"}}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes]
+      measures:
+        - {as: paresDiferentes, fn: sum, of: conjuntoDiferente}
+        - {as: partilhaDoMesmoConjunto, fn: sum, of: partilhaDoPar}
+
+  - name: pernaComLigacao
+    from: pernasProprias
+    join:
+      - query: ligacoesDaPerna
+        match: {transaction_id: transaction_id, account_id: account_id, direction: direction, mes: mes}
+        type: inner
+      - query: tamanhoDoLado
+        match: {transaction_id: transacaoDoLado, direction: ladoDoLado}
+
+  # O que conta da perna: inteira quando todo o outro lado é do mesmo conjunto; senão, a
+  # parte identificável se ela é a única perna do lado dela; senão nada.
+  - name: pernaComParcial
+    from: pernaComLigacao
+    compute:
+      - as: parteIdentificavel
+        case: {column: pernasDoLado, when: {"1": {column: partilhaDoMesmoConjunto}}, otherwise: {constant: "0"}}
+
+  - name: pernaComContribuicao
+    from: pernaComParcial
+    compute:
+      - as: contribuicao
+        case: {column: paresDiferentes, when: {"0": {column: valor}}, otherwise: {column: parteIdentificavel}}
+
+  - name: mesmaTitularidade
+    from: pernaComContribuicao
     compute:
       - as: contaMesma
         case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
       - as: marcaMesma
         case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
       - as: creditoMesma
-        case: {column: direction, when: {credit: {column: valor}, debit: {constant: "0"}}, otherwise: refuse}
+        case: {column: direction, when: {credit: {column: contribuicao}, debit: {constant: "0"}}, otherwise: refuse}
       - as: debitoMesma
-        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: valor}}, otherwise: refuse}
-    join:
-      - query: lado
-        match: {transaction_id: transaction_id, direction: paraLado, titularNI: niOposto}
-        type: inner
+        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: contribuicao}}, otherwise: refuse}
     aggregate:
       groupBy: [contaMesma, marcaMesma]
       measures:

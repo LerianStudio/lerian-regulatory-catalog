@@ -518,7 +518,7 @@ datasets:
 
       # Os totais do mês (A III, grupo BalancoConta): vírgula decimal, sem milhar, duas
       # casas, nunca negativos. Os de mesma titularidade são os créditos e débitos
-      # entre contas da instituição cujo titular tem o mesmo NI (D4).
+      # entre contas da instituição com exatamente os mesmos titulares (D4).
       - name: totCreditos
         type: decimal
         required: true
@@ -533,12 +533,12 @@ datasets:
         type: decimal
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
-        description: Total de créditos vindos de contas do mesmo titular na instituição.
+        description: Total de créditos vindos de contas de mesmos titulares na instituição.
       - name: totDebitosMesmaTitularidade
         type: decimal
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
-        description: Total de débitos para contas do mesmo titular na instituição.
+        description: Total de débitos para contas de mesmos titulares na instituição.
 
       # O saldo da conta (A III, campo vlrUltDia; REGRA_OBRIGATORIO_VLR_ULT_DIA,
       # MS1108): obrigatório em dezembro e no mês do encerramento, com o sinal de menos
@@ -687,7 +687,7 @@ datasets:
 
       # Os totais do mês (A III, grupo BalancoConta): vírgula decimal, sem milhar, duas
       # casas, nunca negativos. Os de mesma titularidade são os créditos e débitos
-      # entre contas da instituição cujo titular tem o mesmo NI (D4).
+      # entre contas da instituição com exatamente os mesmos titulares (D4).
       - name: totCreditos
         type: decimal
         required: true
@@ -702,12 +702,12 @@ datasets:
         type: decimal
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
-        description: Total de créditos vindos de contas do mesmo titular na instituição.
+        description: Total de créditos vindos de contas de mesmos titulares na instituição.
       - name: totDebitosMesmaTitularidade
         type: decimal
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ",", groupSeparator: "", pattern: '[0-9]{1,19},[0-9]{2}'}
-        description: Total de débitos para contas do mesmo titular na instituição.
+        description: Total de débitos para contas de mesmos titulares na instituição.
 
       # O saldo da conta (A III, campo vlrUltDia; REGRA_OBRIGATORIO_VLR_ULT_DIA,
       # MS1108): obrigatório em dezembro e no mês do encerramento, com o sinal de menos
@@ -1107,7 +1107,7 @@ knownGaps:
       A v1 declara só residentes no Brasil (D7): tpNI 1 ou 2, Reportavel e país do endereço BR. Os grupos do CRS e do FATCA (tpDeclarado, NIF, paisResid, PaisNacionalidade, Proprietarios), o câmbio (Cambio), o fundo e o intermediário não saem, e as regras deles (MS1035, MS1068, MS1100, MS1114–MS1116, MS1165, MS1174, MS1214, MS1218, MS1220, MS1236, entre outras) não têm como disparar. Uma pessoa com residência fiscal no exterior precisa de outra ferramenta nesta versão.
   - id: mesma-titularidade-externa
     description: >-
-      Os totais de mesma titularidade contam só as transferências entre contas da própria instituição cujo titular tem o mesmo NI (D4). A transferência para conta do mesmo titular em outra instituição, que o Anexo III admite identificar pela declaração do cliente, não entra: o Midaz não registra essa declaração.
+      Os totais de mesma titularidade contam só as transferências entre contas da própria instituição com exatamente os mesmos titulares (D4). A transferência para conta dos mesmos titulares em outra instituição, que o Anexo III admite identificar pela declaração do cliente, não entra: o Midaz não registra essa declaração.
   - id: mesma-titularidade-ate-o-total
     description: >-
       O total de créditos de mesma titularidade não pode passar do total de créditos (REGRA_VALIDA_TOT_CREDITOS_TITULAR, MS1072), e o de débitos o dos débitos (REGRA_VALIDA_TOT_DEBITOS_TITULAR, MS1073). O motor ainda não compara dois campos de uma linha: o mapeamento os tira das mesmas operações, uma parte da outra, e a Receita confere.
@@ -1120,12 +1120,9 @@ knownGaps:
   - id: credito-do-desbloqueio-no-limite
     description: >-
       Os créditos e os débitos do limite (D2) são os dos totais, somados por conta e mês. O desbloqueio numa conta com dívida no cheque especial grava, ao lado do UNBLOCK, uma OVERDRAFT de crédito que quita a dívida com o valor desbloqueado. Os totais do mês deixam fora as linhas do próprio bloqueio, mas os créditos do limite ainda somam essa OVERDRAFT: o mapeamento lê o limite somado por conta e mês, sem a transação, e o motor não tira de uma leitura somada as operações de uma transação que outra leitura nomeia. Consequência: essa quantia pode levar o titular acima do limite de créditos (e a conta à entrega) num mês em que, sem ela, ele ficaria abaixo. O saldo do limite não é afetado (é a soma de toda operação menos ON_HOLD e RELEASE). A corrigir com uma capacidade genérica do motor.
-  - id: mesma-titularidade-pelo-titular-principal
+  - id: mesma-titularidade-lado-misto-interpretacao
     description: >-
-      O Anexo III v1.5.0, campos 168 e 169 (IN RFB 2219/2024, art. 8º, IV), define a mesma titularidade como contas com exatamente os mesmos titulares, em qualquer ordem. Esta versão compara só o NI do titular principal de cada conta (account.holder_id), sem os cotitulares (PRIMARY_HOLDER), e diverge do Anexo nas contas conjuntas: a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana sai como mesma titularidade, e não é; a transferência entre a conta conjunta de Ana (principal) e Bruno e a de Bruno (principal) e Ana sai fora, e é. Entre contas de um titular só as duas leituras coincidem. A comparação do conjunto de titulares vem na próxima versão do catálogo, antes da versão candidata.
-  - id: mesma-titularidade-lado-misto
-    description: >-
-      Um lado da transação com contas de titulares diferentes não conta como mesma titularidade em parte nenhuma (o mapeamento reduz cada lado a um documento). Exemplos: Rafael envia, numa transação só, 100,00 para outra conta dele e 100,00 para Sofia (1:n, cenário R6); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra conta de Rafael (n:1, cenário R9). Decisão da Lerian: a parte identificável da conta do próprio titular numa transferência 1:n ou n:1 (os 100,00 e os 60,00) conta como mesma titularidade, e numa transação n:m nada conta (interpretação da Lerian: não há como dizer qual parte de cada débito foi para qual crédito). Vem com a comparação do conjunto de titulares (mesma-titularidade-pelo-titular-principal), na próxima versão do catálogo, antes da versão candidata; até lá, o lado misto não conta nada.
+      O Anexo III v1.5.0 (campos 168 e 169; IN RFB 2219/2024, art. 8º, IV) define a mesma titularidade como contas com exatamente os mesmos titulares, em qualquer ordem, e o mapeamento a compara pelo conjunto de titulares de cada conta (o titular principal e os cotitulares PRIMARY_HOLDER vigentes). Não diz como repartir uma transação cujo outro lado mistura contas de conjuntos diferentes, e a Lerian interpreta assim: a perna cujo outro lado inteiro é do mesmo conjunto conta inteira; numa transação 1:n ou n:1, a perna única de um lado conta a parte identificável, a soma das pernas do outro lado de mesmo conjunto (Rafael envia 100,00 para outra conta dele e 100,00 para Sofia: dos 200,00 do débito, 100,00 contam, e o crédito de 100,00 na conta dele conta inteiro); numa n:m com contas de conjuntos diferentes nada conta, porque não há como dizer qual parte de cada débito foi para qual crédito. Quem entender outra repartição declara pelo Anexo, não por este mapeamento.
   - id: saldo-obrigatorio-no-fim-do-ano
     description: >-
       O saldo é obrigatório em dezembro e no mês do encerramento (REGRA_OBRIGATORIO_VLR_ULT_DIA, MS1108). O contrato o apaga nos outros meses, mas ainda não declara "obrigatório quando" (requiredWhen): um mapeamento que não o calcule em dezembro passa daqui e é recusado pela Receita. O mapeamento de referência o calcula sempre.
@@ -1146,7 +1143,7 @@ knownGaps:
       O número da conta, a data de abertura e o tipo vêm do instrumento da conta no CRM (banking_details e regulatory_fields). Uma conta sem instrumento, ou com o instrumento sem o número ou sem a data de abertura, não tem como ser declarada: o campo obrigatório recusa a entrega do declarado, nomeando-o. O Reporter confia na origem e não inventa o dado (nem a data de criação da conta no lugar da abertura); o cliente completa o instrumento e gera o mês de novo. Registrado no manual.
   - id: mesma-titularidade-sem-tarifa
     description: >-
-      O outro lado de uma transação é lido sem as pernas de tarifa (a operação que o motor de tarifas do Midaz marca com feeLeg na metadata) e sem os tipos FEE_SETTLEMENT e FEE_REFUND, e a parte de mesma titularidade é somada só das pernas que não são tarifa: a transferência entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da tarifa fica só no total. Na tarifa descontada do valor transferido (isDeductibleFrom), o débito do pagador é uma perna só, que inclui a tarifa: ela entra inteira na mesma titularidade do pagador, e o recebedor conta o que recebeu. O mapeamento de referência lê a marca na fonte midaz_transaction_metadata; um Midaz sem a marca (anterior ao motor de tarifas v2) trata a tarifa como uma conta sem titular do outro lado, e a transferência não conta.
+      O outro lado de uma transação é lido sem as pernas de tarifa (a operação que o motor de tarifas do Midaz marca com feeLeg na metadata) e sem os tipos FEE_SETTLEMENT e FEE_REFUND, e a parte de mesma titularidade é somada só das pernas que não são tarifa: a transferência entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da tarifa fica só no total. Na tarifa descontada do valor transferido (isDeductibleFrom), o débito do pagador é uma perna só, que inclui a tarifa: ela entra inteira na mesma titularidade do pagador, e o recebedor conta o que recebeu. O mapeamento de referência lê a marca na fonte midaz_transaction_metadata; um Midaz sem a marca (anterior ao motor de tarifas v2) trata a tarifa como uma conta sem titular do outro lado: o crédito do recebedor conta inteiro, e o débito do pagador conta só a parte que vai para a conta de mesmo conjunto, sem a tarifa (o lado misto de um 1:n).
   - id: apagados-de-vez-no-midaz
     description: >-
       Uma nova geração de um mês passado vê as contas, os cadastros e os instrumentos apagados depois daquele mês (o mapeamento de referência não pede deleted_at nulo e tira só o apagado antes do mês), e o limite soma as contas apagadas. Não voltam: o cadastro ou o instrumento apagados de vez (hardDelete), e a parte relacionada removida do instrumento, que o Midaz tira da lista do instrumento; a pessoa ligada assim removida some das gerações seguintes de meses em que ela valia. O titular apagado e cadastrado de novo com o mesmo documento é um declarado só: o contrato escolhe o cadastro vivo (consolidation.withinSource, por apagadoEm), e, havendo só apagados, o apagado por último; dois apagados no mesmo dia, sem vivo, não se distinguem e recusam a geração do mês. A conta apagada sem ter sido encerrada (closed_at) não vai como encerrada no mês em que foi apagada. Do instrumento vale, por conta, o em vigor no fim do mês; sem ele, o que valeu em algum momento do mês; sem nenhum, o vivo hoje (a conta migrada com movimento retrodatado); sem vivo, o não apagado antes do mês. Esse instrumento dá o número, a abertura e o tipo da conta; as pessoas ligadas vêm de todo instrumento da conta não apagado antes do mês, cada vínculo pelas datas dele.
