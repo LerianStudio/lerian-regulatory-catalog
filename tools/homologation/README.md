@@ -633,6 +633,19 @@ barreira de linhas de cada leitura (`DATASOURCE_DEFAULT_ROW_CEILING`, 150 000): 
 transação com 400 débitos e 400 créditos de contas da mesma parte faz 160 000 pares e passaria
 dela (não medido; a carga não tem n:m).
 
+**O tamanho da partição (`REGULATORY_SPLIT_PARTITION_SIZE`).** O teto de linhas de cada
+leitura (`DATASOURCE_DEFAULT_ROW_CEILING`, 150 000) vale por partição, e o que o consome são as
+pernas lidas por chave no mês: chaves por partição ≈ 150 000 ÷ (pernas lidas por chave no mês).
+Uma transação em lote, com centenas de pernas, multiplica essa conta. A carga de 100 mil passou
+com 2 500 chaves por partição (40 partições, 1 667 s, pico de 1,48 GiB no worker de 2 GiB; a
+repetição com o mapeamento deste checkout, 1 958 s com o Midaz escrevendo ao lado, pico de
+1,42 GiB, 547 falhos, todos `RPT-0138`). No estresse n:m (5 x 5 pernas, cinco titulares por
+conta conjunta) o mapeamento anterior falhava em `cotitularesDoPar` por volta de 1 080
+transações por partição (falhou com 1 160); o atual, que só liga os cotitulares aos pares do
+mesmo tamanho e do mesmo principal (`chavesDosPares`), gerou 1 632 sem falha, e os mesmos
+totais nos meses que o anterior também gerava. O próximo teto é o de `paresDePernas`
+(cerca de 50 linhas por transação 5 x 5, ou seja, na casa das 3 000 transações; estimativa, não medido).
+
 **100 mil titulares não geram neste Reporter, com nenhum dos dois mapeamentos.** O worker
 de 1 GiB do Reporter de hoje (que tem o orçamento de volume de linhas do relatório,
 `REPORT_VOLUME_BUDGET_BYTES`, derivado do limite do container: 128 MiB) termina a parte 1 de

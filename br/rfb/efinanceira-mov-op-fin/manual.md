@@ -658,6 +658,27 @@ mapeamento só a lê pelos ids das operações da própria organização.
 O arquivo não leva `moeda`: as contas desta versão são em real, e a Receita só exige a moeda
 de conta em moeda estrangeira (MS1154).
 
+## O tamanho da partição
+
+O Reporter divide a geração em partições de declarados (`REGULATORY_SPLIT_PARTITION_SIZE`, o
+número de chaves por partição) e lê as transações de cada partição inteira, uma vez. Cada
+leitura de uma partição tem um teto de linhas (`DATASOURCE_DEFAULT_ROW_CEILING`, 150.000 por
+padrão), e a partição que passa dele falha. O que decide o tamanho da partição é quantas
+pernas (operações) cada declarado tem no mês, e não o número de declarados:
+
+    chaves por partição ≈ 150.000 ÷ (pernas lidas por chave no mês)
+
+Num mês comum, de poucas pernas por declarado, a partição padrão cabe com folga. Uma
+transação em lote, com centenas de pernas, multiplica a conta: um declarado que movimenta
+300 pernas no mês ocupa o espaço de 300 declarados comuns, e a mesma transação n:m multiplica
+ainda os pares de pernas que a mesma titularidade compara (só entram nessa conta os pares de
+mesmo tamanho de conjunto e de mesmo titular principal; os demais já saem sem os cotitulares).
+Se a geração falhar com "matched more than the configured ceiling of 150000 rows", reduza
+`REGULATORY_SPLIT_PARTITION_SIZE` (ou, se o Reporter tiver memória para isso, suba o teto) e gere de novo.
+
+Referência medida: a carga de 100 mil declarados passou com 2.500 chaves por partição (40
+partições, 1.667 s no total, pico de 1,48 GiB no worker de 2 GiB). Meça o seu mês antes de fixar o valor.
+
 ## O que o Reporter confere
 
 - O mês já encerrado; o `indRetificacao` (`1`, `2` ou `3`); o recibo recusado no original,
