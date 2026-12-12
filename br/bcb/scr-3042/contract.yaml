@@ -346,6 +346,14 @@ datasets:
           abrangentes, 3 valor justo no resultado, pelo grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano contábil
           da versão do produto mapeia no Lender. Plano sem essa conta deixa a linha em aberto no rascunho, e o operador do cliente
           informa. Sai em ContInstFinRes4966/ClasAtFin (XSD tipo1a3).
+      - name: TJE
+        type: decimal
+        required: false          # a C73 exige de ClasAtFin 1 ou 2 com MetodDifTJE="N"; a operação que saiu no mês é isenta e o template não a escreve nela
+        format: {scale: 7, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Taxa de juros efetiva (I p.128, g; L Doc3040 l.140): a taxa, em percentual anual, que desconta os fluxos de caixa esperados
+          ao valor contábil bruto, na taxa de reconhecimento em vigor na data-base. Sai em ContInstFinRes4966/TJE (XSD tipoTaxa,
+          N11,7, menor que 10000). A operação que saiu no mês é isenta (C73) e o template não a escreve nela.
       - name: RendMes
         type: decimal
         required: false          # a C85 isenta só a operação em prejuízo; o Lender publica a coluna em toda linha

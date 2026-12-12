@@ -52,5 +52,14 @@
     "new": "",
     "count": 1,
     "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
+  },
+  {
+    "name": "TJE lida da taxa contratual e nao da taxa efetiva de reconhecimento",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "      TJE: {from: query, column: effective_interest_rate}\n",
+    "new": "      TJE: {from: query, column: annual_effective_rate_percent}\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
   }
 ]

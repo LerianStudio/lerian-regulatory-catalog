@@ -285,6 +285,7 @@ datasets:
         pendingReason: >-
           O plano contábil da versão do produto no Lender não mapeia a conta de categoria do ativo (COSIF 3.2.1.10, 3.2.1.20 ou
           3.2.1.30). Informe 1 (custo amortizado), 2 (valor justo em outros resultados abrangentes) ou 3 (valor justo no resultado).
+      TJE: {from: query, column: effective_interest_rate}
       RendMes: {from: query, column: month_income}
       OrigemRec:
         from: manual

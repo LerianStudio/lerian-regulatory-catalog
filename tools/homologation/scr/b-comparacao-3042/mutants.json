@@ -63,5 +63,14 @@
       "line": 4,
       "field": 1
     }
+  },
+  {
+    "name": "template esconde o ContInstFinRes4966 da operacao que saiu no mes",
+    "document": "br/bcb/scr-3042",
+    "file": "template.tpl",
+    "old": "{%- if op.CartProvMin or op.VlrContBr or op.RendMes or (not op.exitType and (op.ClasAtFin or op.TJE)) %}",
+    "new": "{%- if (op.CartProvMin or op.VlrContBr or op.RendMes or op.ClasAtFin or op.TJE) and not op.exitType %}",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3042", "line": 14, "field": 1}
   }
 ]

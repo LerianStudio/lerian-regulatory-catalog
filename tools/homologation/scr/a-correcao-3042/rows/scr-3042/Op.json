@@ -20,7 +20,8 @@
     "ProvConsttd": "0.00",
     "CartProvMin": "C1",
     "VlrContBr": "5871.32",
-    "ClasAtFin": "1"
+    "ClasAtFin": "1",
+    "RendMes": "0.00"
   },
   {
     "holder_id": "h2",
@@ -41,6 +42,7 @@
     "CaracEspecial": "{}",
     "QtdParcelas": 3,
     "exitType": "0301",
-    "ClasAtFin": "1"
+    "ClasAtFin": "1",
+    "RendMes": "7.50"
   }
 ]
