@@ -337,7 +337,7 @@ datasets:
           a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
       - name: ClasAtFin
         type: string
-        required: true           # crítica C70; a operação que saiu no mês também o traz, e o template não o escreve nela
+        required: true           # crítica C70; o contrato não tem obrigatório por linha, então o plano sem a conta de categoria pede o valor também na saída e fora do escopo da C70
         domain: ["1", "2", "3"]
         description: >-
           Classificação do ativo financeiro (Anexo 40; L Doc3040 l.134): 1 custo amortizado, 2 valor justo em outros resultados
@@ -627,8 +627,8 @@ knownGaps:
   - id: cont-inst-fin-res4966
     description: >-
       De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, TJE e RendMes, cobrindo as críticas C70, C74, C79, C73 e C85.
-      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C85 (RendMes)
-      isenta só a operação em prejuízo. VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
+      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
+      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
       pela C78.
       A TJE sai só quando o Lender a publica: nos quatro casos da lacuna `indx-pos-fixado` ela fica vazia e a C73 recusa a remessa.
       Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na

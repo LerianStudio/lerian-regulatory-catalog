@@ -339,7 +339,7 @@ datasets:
           a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
       - name: ClasAtFin
         type: string
-        required: true           # crítica C70; a operação que saiu no mês também o traz, e o template não o escreve nela
+        required: true           # crítica C70; o contrato não tem obrigatório por linha, então o plano sem a conta de categoria pede o valor também na saída e fora do escopo da C70
         domain: ["1", "2", "3"]
         description: >-
           Classificação do ativo financeiro (Anexo 40; L Doc3040 l.134): 1 custo amortizado, 2 valor justo em outros resultados
