@@ -1,0 +1,116 @@
+{
+ "_about": "Cenário W2 — DOIS cadastros apagados do mesmo CPF, no mesmo dia, e nenhum vivo, no evtMovOpFin (knownGap apagados-de-vez-no-midaz: \"dois apagados no mesmo dia, sem vivo, não se distinguem\", se o campo for só o dia). Sintético. Uma organização só deste cenário. Wiva tem um primeiro cadastro, apagado para criar o segundo com o mesmo CPF; o segundo recebe a conta e 3.000,00 em novembro de 2026 (acima do limite), que é sacado em seguida (o Midaz só apaga conta sem saldo). Depois a conta e o segundo cadastro também são apagados, no mesmo dia da execução: no CRM há dois cadastros do mesmo CPF, os dois com deleted_at no mesmo dia, nenhum vivo. O contrato escolhe o apagado por último (withinSource por apagadoEm, descending), e a comparação é pelo INSTANTE de deleted_at, não pelo dia: apagadoEm é um campo de data, mas o motor ordena as linhas pelo momento que a fonte devolve, antes de o campo virar data. Os dois cadastros, apagados no mesmo dia, se distinguem, e vale o segundo. Verificado ao vivo: a geração do mês termina Done, com uma entrega só. OS CPFs DESTE CENÁRIO TÊM DÍGITO VERIFICADOR INVÁLIDO DE PROPÓSITO (o Reporter confia na origem do dado).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Dois Cadastros Apagados (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Dois Apagados",
+  "legalDocument": "61549320000190",
+  "address": {
+   "line1": "Rua dos Andradas 1000",
+   "zipCode": "90020007",
+   "city": "Porto Alegre",
+   "state": "RS",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Dois Cadastros Apagados",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "wiva-nova",
+   "type": "NATURAL_PERSON",
+   "document": "72130901004",
+   "name": "Wiva Cadastro Segundo",
+   "birthDate": "1992-03-05",
+   "address": {
+    "line1": "Av. Ipiranga 500",
+    "zipCode": "90160090",
+    "city": "Porto Alegre",
+    "state": "RS",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "wiva-velha",
+   "type": "NATURAL_PERSON",
+   "document": "72130901004",
+   "name": "Wiva Cadastro Primeiro",
+   "birthDate": "1992-03-05",
+   "address": {
+    "line1": "Rua Sarmento Leite 20",
+    "zipCode": "90050170",
+    "city": "Porto Alegre",
+    "state": "RS",
+    "country": "BR"
+   },
+   "replacedBy": "wiva-nova"
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@w2-wiva",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Wiva — conta apagada",
+   "holder": "wiva-nova",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8900101",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "V1",
+   "date": "2026-11-10T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Wiva: depósito de novembro",
+   "debit": "@caixa",
+   "credit": "@w2-wiva"
+  },
+  {
+   "key": "V2",
+   "date": "2026-11-25T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Wiva: saque que zera a conta (o Midaz só apaga conta sem saldo)",
+   "debit": "@w2-wiva",
+   "credit": "@caixa"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61549320000190",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ },
+ "delete": {
+  "accounts": [
+   "@w2-wiva"
+  ],
+  "holders": [
+   "wiva-nova"
+  ]
+ }
+}

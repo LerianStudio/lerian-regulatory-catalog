@@ -1,9 +1,9 @@
 {
- "_about": "Variante ENVELOPE do cenário O (Task 4.4.8): o mesmo razão inteiro, numa organização nova (CNPJ 61543810000189) montada com o ledger em KMS_VENDOR=hashicorp-vault, onde o CRM guarda cada campo cifrado como tink:v1:; julgados só a abertura, janeiro e fevereiro. O gabarito é o do O (esses três) com o CNPJ trocado: a geração tem de sair igual à do modo legado. Cenário O — o limite do evtMovOpFin (D2) no primeiro semestre de 2026 e o recomeço em julho. Sintético. Só lançamentos v1 retrodatados; nenhum hold, tarifa, estorno nem encerramento (que o Midaz grava no dia da execução). Uma organização só deste cenário, um ledger, contas de cliente com titular (instrumento PAYMENT, DEPOSIT, SAVINGS e uma INVESTMENT), todos os titulares com endereço (os PJ também, e sem data de nascimento), a contrapartida no @caixa. Ana: acima em janeiro (2.000,01 em créditos e débitos), carregada até junho. Bruno: 1.999,99 de créditos e de débitos, nunca acima. Carla: passa em fevereiro só pelos débitos (2.000,50; créditos 1.800,00, saldo 1.599,50). Diego: passa em março só pelo saldo do fim do mês (2.000,01), com o crédito que o faz passar às 22h30 de 31/03 em Brasília (01/04 em UTC). Acme (PJ): exatamente 6.000,00 (não passa: estrito). Beta (PJ): 6.000,01. Elisa: duas contas, cada uma abaixo e juntas acima (créditos 1.200 + 1.500), com uma transferência entre as duas (mesma titularidade). Fabio: passa em fevereiro, abaixo de março a junho (carregado até junho) e abaixo em julho (o semestre recomeça: ausente). Gabriela: 1.500 na conta de pagamento e 3.000 na de investimento, que fica fora da entrega e do limite (ausente). Helena: só em julho, acima (o mês de julho tem entrega).",
+ "_about": "Variante ENVELOPE do cenário O (Task 4.4.8): o mesmo razão inteiro, numa organização nova (CNPJ 61662030000158) montada com o ledger em KMS_VENDOR=hashicorp-vault, onde o CRM guarda cada campo cifrado como tink:v1:; julgados só a abertura, janeiro e fevereiro. O gabarito é o do O (esses três) com o CNPJ trocado: a geração tem de sair igual à do modo legado. Cenário O — o limite do evtMovOpFin (D2) no primeiro semestre de 2026 e o recomeço em julho. Sintético. Só lançamentos v1 retrodatados; nenhum hold, tarifa, estorno nem encerramento (que o Midaz grava no dia da execução). Uma organização só deste cenário, um ledger, contas de cliente com titular (instrumento PAYMENT, DEPOSIT, SAVINGS e uma INVESTMENT), todos os titulares com endereço (os PJ também, e sem data de nascimento), a contrapartida no @caixa. Ana: acima em janeiro (2.000,01 em créditos e débitos), carregada até junho. Bruno: 1.999,99 de créditos e de débitos, nunca acima. Carla: passa em fevereiro só pelos débitos (2.000,50; créditos 1.800,00, saldo 1.599,50). Diego: passa em março só pelo saldo do fim do mês (2.000,01), com o crédito que o faz passar às 22h30 de 31/03 em Brasília (01/04 em UTC). Acme (PJ): exatamente 6.000,00 (não passa: estrito). Beta (PJ): 6.000,01. Elisa: duas contas, cada uma abaixo e juntas acima (créditos 1.200 + 1.500), com uma transferência entre as duas (mesma titularidade). Fabio: passa em fevereiro, abaixo de março a junho (carregado até junho) e abaixo em julho (o semestre recomeça: ausente). Gabriela: 1.500 na conta de pagamento e 3.000 na de investimento, que fica fora da entrega e do limite (ausente). Helena: só em julho, acima (o mês de julho tem entrega).",
  "organization": {
-  "legalName": "e-Financeira MovOpFin Limites Envelope (sintética, homologação)",
-  "doingBusinessAs": "MovOpFin Limites Envelope",
-  "legalDocument": "61543810000189",
+  "legalName": "e-Financeira MovOpFin Limites Envelope B (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Limites Envelope B",
+  "legalDocument": "61662030000158",
   "address": {
    "line1": "Av. Brigadeiro Faria Lima 1500",
    "zipCode": "01452000",
@@ -583,14 +583,14 @@
  "fills": {
   "br.rfb.efinanceira-mov-op-fin": {
    "declarado.tpAmb": "2",
-   "declarado.cnpjDeclarante": "61543810000189",
+   "declarado.cnpjDeclarante": "61662030000158",
    "declarado.inDeclaracaoPropriaCRS": "CRS902",
    "contaTitular.formaAberturaConta": "2",
    "contaVinculado.formaAberturaConta": "2"
   },
   "br.rfb.efinanceira-abertura": {
    "declarante.tpAmb": "2",
-   "responsavelRMF.cnpj": "61543810000189",
+   "responsavelRMF.cnpj": "61662030000158",
    "responsavelRMF.cpf": "529.982.247-25",
    "responsavelRMF.nome": "Marina Costa Ribeiro",
    "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",

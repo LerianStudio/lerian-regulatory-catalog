@@ -3,14 +3,45 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.0.2. A 1.0.2 corrige a data de encerramento no mapeamento de
+**Versão do documento:** 1.1.0. A 1.1.0 fecha quatro lacunas da 1.0.x e acrescenta ao contrato
+um campo que não vai ao arquivo e o calendário de dias úteis:
+
+- **A mesma titularidade passa a ser a igualdade do conjunto de titulares**, como pede o
+  Anexo III (campos 168 e 169; IN RFB 1571/2015, art. 5º, § 22), e não mais a do titular
+  principal. Numa transação 1:n ou n:1, a parte identificável da conta do próprio titular
+  conta como mesma titularidade (ver "Mesma titularidade"). Os totais de mesma titularidade
+  de uma conta conjunta, e os de uma transação com lado misto, mudam em relação à 1.0.x.
+- **O titular apagado e cadastrado de novo com o mesmo documento deixa de recusar o mês.** O
+  contrato ganhou `apagadoEm` em `declarado` e a regra `consolidation.withinSource`, que
+  escolhe o cadastro vivo (ver "O que foi apagado no Midaz depois do mês continua nele").
+- **O saldo da conta encerrada no mês passa a ser o do dia útil anterior ao encerramento**
+  (IN RFB 1571/2015, art. 5º, § 2º), e não o do instante dele (ver "O saldo da conta"). O
+  contrato publica o calendário de dias úteis (`dias-nao-uteis.yaml`) e o mapeamento de
+  referência lê duas leituras novas para isso.
+- **O desbloqueio com dívida no cheque especial deixa de levar o titular acima do limite de
+  créditos** (ver "O saldo da conta"): o limite tira as `OVERDRAFT` companheiras do bloqueio,
+  como os totais. As leituras dos bloqueios mudam: `bloqueiosDoSemestre` e
+  `transacoesDeBloqueio` somam no banco uma linha por transação.
+- **Três leituras de tabela novas** para o saldo da conta encerrada: `encerradasLidas`,
+  `operacoesDasEncerradas` (as operações da janela do mês de negócio) e `historicoDasEncerradas`
+  (a história anterior, numa soma só no banco), e a composição `operacoesDoCorte`. Quem copiou
+  o mapeamento da 1.0.x as acrescenta, ou recomeça do mapeamento de referência.
+- **Toda geração de 2025-01 passa a ser recusada**: a abertura da janela é o dia útil anterior
+  ao início dela (2024-12-31), que fica fora da cobertura do calendário (2025-01-01 em
+  diante), com ou sem conta encerrada.
+
+Quem copiou o mapeamento de referência da 1.0.x acrescenta a leitura `deleted_at` em
+`titulares` e o campo `apagadoEm` em `declarado`, e troca as leituras da mesma titularidade
+(de `lado` a `mesmaTitularidade`) pelas da 1.1.0, ou recomeça do mapeamento de referência.
+O arquivo gerado muda só nos totais de mesma titularidade das contas conjuntas e dos lados
+mistos.
+
+A 1.0.2 corrigiu a data de encerramento no mapeamento de
 referência: ela era calculada respondendo, na conta que não encerrou no mês, a marca
 numérica `encerradaNoMes`, e o Reporter que confere o tipo de cada coluna calculada recusa
 uma coluna que mistura data e número. Agora a data vem das leituras das contas encerradas
 no mês (`encerradaNoMes` e `vinculadaEncerradaNoMes`, coluna `dtEncerramento`), e a conta
-que não encerrou no mês fica sem ela, como antes. O arquivo gerado não muda. Quem copiou o
-mapeamento de referência troca nele essas leituras e tira o cálculo de `dtEncerramento` de
-`contaTitular` e `contaVinculado`, ou recomeça do mapeamento de referência.
+que não encerrou no mês fica sem ela, como antes. O arquivo gerado não muda.
 
 A 1.0.1 corrige o mapeamento de referência: o mês com o
 estorno de um lançamento de mês anterior não gerava, porque a leitura que soma os originais
@@ -23,7 +54,8 @@ recomeça do mapeamento de referência.
 **Versão mínima do Reporter:** a que traz a geração do mês dividida por declarado
 (`filing.splitBy`), o id do evento (`filing.eventId`), as regras que mantêm e zeram linhas
 (`keepWhen`, `setUnless`), os avisos da geração (`warnWhen`) e, no mapeamento, o semestre
-(`of: semester`), o total corrido (`running`) e a leitura em partes (`partition`). Um
+(`of: semester`), o total corrido (`running`), a leitura em partes (`partition`) e a
+escolha da linha que vale quando uma fonte repete a chave (`consolidation.withinSource`). Um
 Reporter anterior recusa este contrato ao assinar o documento.
 
 ## O que é
@@ -211,20 +243,19 @@ continua no razão. Três coisas não voltam: o cadastro e o instrumento apagado
 A conta apagada sem ter sido encerrada não vai como encerrada no mês em que foi apagada:
 encerre a conta antes de apagá-la.
 
-**O titular apagado e cadastrado de novo com o mesmo documento recusa o mês.** O Midaz
+**O titular apagado e cadastrado de novo com o mesmo documento é um declarado só.** O Midaz
 guarda um só cadastro vivo por documento, mas aceita um vivo ao lado de um apagado com o
-mesmo CPF ou CNPJ. Os dois cadastros chegam como duas linhas do mesmo declarado, e o
-Reporter desta versão ainda não as unifica numa só: a geração do mês termina `Failed`
-para a instituição inteira, nenhum declarado sai, e o motivo da falha diz:
-
-> Partition 1 of 1: The split rows do not spell one split key each: The binding cannot be read: dataset 'declarado' has two kept rows with the same split key; each row of the split set is a filing of its own, so its grain must be unique after the rows are read.
-
-Enquanto o Reporter não unificar os dois cadastros (o cadastro vivo valendo), não há
-como gerar pelo Reporter o mês em que os dois existem nem os seguintes, e a API do
-Midaz v4.6.0 não desfaz o apagamento de um cadastro. Para não chegar a isso, não apague
-o cadastro de quem pode voltar a ser cliente: o Midaz só apaga um titular sem conta viva,
-e o cadastro sem conta não é declarado (sai pela regra de quem não tem conta no mês). Se
-já aconteceu, a entrega desses meses vai por outra ferramenta até a versão que unifica.
+mesmo CPF ou CNPJ. Os dois cadastros chegam como duas linhas do mesmo declarado (a chave é o
+tipo e o número do NI), e o contrato escolhe uma: o cadastro **vivo** (sem `apagadoEm`) e,
+havendo só apagados, o apagado por último. A entrega sai uma, com o nome, o nascimento e o
+endereço do cadastro que valeu. As contas vêm do titular de cada conta (`account.holder_id`),
+e o cadastro apagado não tem conta viva (o Midaz só apaga o titular sem conta), então nada
+dobra. A escolha é do **instante** em que o cadastro foi apagado (`deleted_at` inteiro, não
+só o dia): dois cadastros apagados no mesmo dia se distinguem, e vale o apagado por último.
+Isso vale porque o mapeamento lê `deleted_at` SEM `civilDate`: com `civilDate: true` o campo
+vira só o dia, dois cadastros apagados no mesmo dia empatam e o mês é recusado.
+Só dois cadastros apagados no mesmo instante, que a ordem não distingue, terminam a geração do
+mês em `Failed`, dizendo que a ordem não distingue as linhas, sem o documento.
 
 ## Os totais do mês
 
@@ -247,7 +278,11 @@ Ficam fora:
   com o valor desbloqueado; ou de débito, quando o desbloqueio entre duas contas tira do
   cheque especial da origem) não é movimento do cliente. A tarifa que o crédito de um
   bloqueio ou desbloqueio cobra de uma dívida de tarifa (`FEE_SETTLEMENT`) fica: é tarifa
-  cobrada. Os totais de mesma titularidade deixam fora as mesmas linhas;
+  cobrada. Os totais de mesma titularidade deixam fora as mesmas linhas. A `OVERDRAFT`
+  companheira sai onde quer que caia: o desbloqueio de uma conta de outro titular para a
+  conta com dívida grava o `UNBLOCK` na primeira e só a `OVERDRAFT` na segunda, e esta sai
+  dos totais da segunda, como sai do limite (o mapeamento lê as transações de bloqueio da
+  organização inteira, e não só as das contas da parte);
 - toda transação que não está `APPROVED`, a única situação que o Midaz dá como de dinheiro
   movido: a cancelada (`CANCELED`), a pendente (`PENDING`) e a anotação (`NOTED`, sem
   efeito no saldo);
@@ -279,42 +314,64 @@ você o gerar de novo, o original sai dos totais dele.
 ## Mesma titularidade
 
 Os totais de mesma titularidade são os créditos e débitos cujo outro lado da transação
-está numa conta **da própria instituição** cujo titular tem o **mesmo CPF ou CNPJ** do
-titular da conta.
+está em contas **da própria instituição** com **exatamente os mesmos titulares** da conta, em
+qualquer ordem (Anexo III v1.5.0, campos 168 e 169; IN RFB 1571/2015, art. 5º, § 22).
 
-**Lacuna desta versão, a corrigir antes da versão candidata.** O Anexo III v1.5.0 (campos
-168 e 169, conforme a IN RFB 2219/2024, art. 8º, IV) define a mesma titularidade como contas
-com **exatamente os mesmos titulares**, em qualquer ordem. Esta versão compara só o
-**titular principal** de cada conta (`account.holder_id`), sem os cotitulares
-(`PRIMARY_HOLDER`), e diverge do Anexo nas contas conjuntas:
+**O conjunto de titulares de uma conta** é o titular principal (`account.holder_id`) mais os
+cotitulares (`PRIMARY_HOLDER`) vigentes no mês, cada documento uma vez: o mesmo conjunto do
+`NoTitulares`. O conjunto é **o do mês**: vale todo cotitular cujo vínculo esteve em vigor em
+algum dia do mês, e não o conjunto que a conta tinha na data da transação. Se um cotitular
+entra ou sai no meio do mês, a conta tem, no mês inteiro, o conjunto com ele. Duas contas são
+de mesma titularidade quando os conjuntos são iguais:
 
-- a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana sai
-  **como** mesma titularidade, e pelo Anexo não é;
-- a transferência entre a conta conjunta de Ana (principal) e Bruno e a conta conjunta de
-  Bruno (principal) e Ana sai **fora** da mesma titularidade, e pelo Anexo é.
+- a transferência da conta conjunta de Ana (principal) e Bruno para a conta só de Ana **não**
+  é de mesma titularidade (os conjuntos são {Ana, Bruno} e {Ana});
+- a transferência entre a conta conjunta de Ana (principal) e Bruno e a de Bruno (principal)
+  e Ana **é** (o mesmo conjunto, em outra ordem);
+- as contas {Ana, Bruno} e {Ana, Carla} têm o mesmo tamanho e um titular em comum, e **não**
+  são de mesma titularidade;
+- entre contas de um titular só, o conjunto é o documento do titular, e vale o mesmo critério
+  de sempre.
 
-Entre contas de um titular só, sem cotitular, as duas leituras coincidem, quando cada lado
-da transação é de um titular só. A comparação do conjunto inteiro de titulares vem na
-próxima versão do catálogo.
+**O que conta de cada perna.** O mapeamento olha, para cada perna da conta no mês, o outro
+lado da transação (sem a tarifa, abaixo). Cada perna é julgada pelo **seu** outro lado:
 
-**Lado misto (lacuna desta versão, a corrigir na mesma versão do catálogo).** Um lado da
-transação com contas de titulares diferentes não conta como mesma titularidade em parte
-nenhuma. Exemplos: Rafael envia, numa transação só, 100,00 para outra conta dele e 100,00
-para Sofia (1:n); a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra
-conta de Rafael (n:1). Pela decisão da Lerian, a parte identificável da conta do próprio
-titular nesses casos (os 100,00 e os 60,00) passa a contar como mesma titularidade, e a
-atribuição numa transação n:m fica registrada como interpretação; até lá, o lado misto não
-conta nada. **Interpretação da Lerian para n:m:** numa transação com vários débitos e vários
-créditos de titulares diferentes, nada conta como mesma titularidade, porque não há como
-dizer qual parte de cada débito foi para qual crédito.
+- se **toda** conta do outro lado da perna é de mesmo conjunto que a conta dela, a perna conta
+  **inteira**: é o 1:1 e também o 1:n e o n:1 de um conjunto só, e, numa n:m, **cada perna
+  cujo outro lado inteiro é do mesmo conjunto**, mesmo que outra perna do mesmo lado não seja;
+- senão, numa transação **1:n ou n:1**, a perna que é a única do lado dela conta a **parte
+  identificável**: a soma das pernas do outro lado de mesmo conjunto. Exemplos: Rafael envia,
+  numa transação só, 100,00 para outra conta dele e 100,00 para Sofia (1:n): dos 200,00 do
+  débito, 100,00 contam como mesma titularidade, e o crédito de 100,00 na outra conta dele
+  conta inteiro; a conta de Rafael e a de Sofia enviam juntas 60,00 e 40,00 para outra conta
+  de Rafael (n:1): o débito de 60,00 conta, e o crédito de 100,00 na conta de destino conta
+  os 60,00 que vieram da conta do Rafael;
+- senão, **nada**: a perna de uma transação **n:m** cujo outro lado tem alguma conta de
+  conjunto diferente, porque não há como dizer qual parte de cada débito foi para qual
+  crédito.
 
-- Um lado com várias contas, todas do mesmo titular, é de mesma titularidade.
+Numa n:m a regra é por perna e pode ser assimétrica. Exemplo: Lara e Mário têm duas contas
+conjuntas {Lara, Mário}, e Lara tem uma conta só dela. Numa transação só, a conta conjunta
+de Lara e a conta só dela debitam 30,00 e 20,00, e duas contas conjuntas {Mário, Lara}
+recebem 25,00 cada uma. O débito de 30,00 da conta conjunta conta inteiro (as duas contas do
+outro lado são do mesmo conjunto). O débito de 20,00 da conta só da Lara **não** conta (o
+outro lado é de dois titulares). Os dois créditos de 25,00 **não** contam: o outro lado de
+cada um inclui a conta só da Lara, de conjunto diferente, e como cada crédito é uma entre
+duas pernas do lado dele, também não há parte identificável a contar. Os débitos contam
+30,00 e os créditos 0,00, ainda que o dinheiro que a conta conjunta mandou tenha ido, todo,
+para contas do mesmo conjunto.
+
+A parte identificável e a regra por perna da n:m são **interpretações da Lerian**: o Anexo
+III não diz como repartir uma transação de lados mistos. Se a sua leitura for outra, fale
+com a Lerian antes de enviar.
+
+- Um lado com várias contas, todas do mesmo conjunto de titulares, é de mesma titularidade.
 - **O outro lado é lido em qualquer mês.** Com validação de rotas, a retenção grava o
   débito da origem na hora dela e a confirmação grava o crédito do destino na hora da
   confirmação: uma retenção entre contas do mesmo titular feita num mês e confirmada no
   seguinte tem as duas pernas em meses diferentes, e cada mês acha o outro lado no outro.
-- Um lado com contas de titulares diferentes, ou com uma conta sem titular (`@external`,
-  contas internas), nunca é.
+- A conta sem titular (`@external`, contas internas) nunca tem o mesmo conjunto: a perna cujo
+  outro lado é só ela não conta, e, num lado misto, ela é uma perna que não conta.
 - **A tarifa não conta como outro lado.** No Midaz a tarifa é perna da mesma transação, e a
   conta de tarifas não tem titular. O mapeamento tira do outro lado as pernas que o motor
   de tarifas do Midaz criou (marcadas `feeLeg` na metadata da operação, lida da fonte
@@ -326,37 +383,53 @@ dizer qual parte de cada débito foi para qual crédito.
   recebeu.
 - **O documento é casado como o CRM o guarda.** O Midaz não tira a máscara do CPF ou do
   CNPJ: `123.456.789-01` num cadastro e `12345678901` em outro não casam, aqui e no
-  casamento das pessoas ligadas. Grave o documento do mesmo jeito em todo o CRM, só os
-  dígitos (ver "O que o cadastro no Midaz precisa ter").
+  casamento das pessoas ligadas. **Pré-condição:** `holders.document` e
+  `related_parties.document` (partes relacionadas dos instrumentos) gravados só com os
+  dígitos e de forma idêntica para a mesma pessoa. Sem isso, a comparação de mesma
+  titularidade (o conjunto de titulares de cada conta) e o `NoTitulares` podem sair errados:
+  a mesma pessoa conta como duas, e o conjunto de duas contas dos mesmos titulares sai
+  diferente. O Reporter não confere nem normaliza (ver "O que o cadastro no Midaz precisa ter").
 
 A transferência para conta do mesmo titular em **outra instituição** não entra. O Anexo III
 admite identificá-la pela declaração do cliente, e o Midaz não registra essa declaração.
 
-O total de mesma titularidade sai das mesmas operações do total, uma parte dele, então
-nunca passa do total (MS1072, MS1073).
+O total de mesma titularidade sai das mesmas operações do total, uma parte dele, e em geral
+não passa do total (MS1072, MS1073). A exceção é uma transação **n:1 com tarifa descontada**
+do valor transferido: o débito do pagador é uma perna só, que inclui a tarifa, e a parte
+identificável que o destino conta pode passar do que ele recebeu. O motor não tem um mínimo
+entre dois campos (ver "O que o Reporter não confere"), e a Receita confere.
 
 ## O saldo da conta
 
 O Anexo III pede em `vlrUltDia` o saldo do **último dia útil** do ano ou, na conta
-encerrada, do **dia útil imediatamente anterior ao encerramento** (IN RFB 2219/2024,
-art. 10, § 2º). O saldo é obrigatório em dezembro e no mês do encerramento (MS1108), com o
+encerrada, do **dia útil imediatamente anterior ao encerramento** (IN RFB 1571/2015,
+art. 5º, § 2º). O saldo é obrigatório em dezembro e no mês do encerramento (MS1108), com o
 sinal de menos quando negativo. Nos outros meses ele não sai no arquivo.
 
 O mapeamento de referência escreve o **saldo no fim do último dia do mês**: a soma com sinal,
 até ali, das operações que mexeram no saldo da conta, dos **mesmos tipos dos totais**
 (`DEBIT`, `CREDIT`, `OVERDRAFT`, `FEE_SETTLEMENT`, `FEE_REFUND`), em todos os saldos dela, o
 mesmo método de estoque do 4111, sem as transações canceladas, pendentes e as anotações. Não
-há corte pelo estorno. Na conta encerrada no mês, é o saldo do encerramento, porque o Midaz
-recusa operação em conta encerrada. Como o Midaz só encerra uma conta sem saldo, esse valor
-costuma ser 0,00.
+há corte pelo estorno.
 
-**O saldo da conta encerrada (lacuna desta versão, a corrigir antes da versão candidata).**
-A IN RFB 1571/2015, art. 5º, § 2º, e o Anexo III (`dtEncerramentoConta`) pedem, na conta
-encerrada, o saldo do **dia útil imediatamente anterior ao encerramento**, e é isso que a
-Lerian vai declarar. Esta versão escreve o saldo no instante do encerramento, quase sempre
-0,00 (o Midaz só encerra conta sem saldo; o dinheiro sacado no dia do encerramento já saiu).
-O Reporter ainda não calcula, para cada conta, o dia útil anterior à data dela; a correção
-vem com essa capacidade.
+**A conta encerrada no mês leva o saldo do dia útil imediatamente anterior ao encerramento.**
+O Midaz só encerra uma conta sem saldo, e o dinheiro sacado no dia do encerramento já saiu:
+o saldo no instante do encerramento seria quase sempre 0,00. O mapeamento corta cada conta
+encerrada no **fim do dia útil anterior ao dia do encerramento**, pelo calendário de dias
+úteis do contrato (`dias-nao-uteis.yaml`, curadoria da Lerian), e soma só as operações
+anteriores a esse corte. Um encerramento numa terça corta na segunda; num sábado, domingo ou
+na segunda seguinte, corta na sexta (e um feriado entre eles empurra o corte para o dia útil
+antes dele). Uma conta encerrada que não teve operação até o corte sai com 0,00. As operações
+são lidas uma a uma só da **janela do mês de negócio** (do fim do último dia útil do mês
+anterior ao fim do mês): o corte de nenhuma conta cai antes dela, e o saldo de tudo o que é
+anterior entra como uma soma só, calculada no banco, com as mesmas operações do saldo. O
+resultado é o mesmo de somar a história inteira. O calendário
+cobre 2025-01-01 a 2027-12-31. A recusa vem do **dia útil anterior** ao encerramento, quando
+ele cai fora da cobertura do calendário, e não da data de encerramento em si: uma conta encerrada
+em 2025-01-02 tem o dia útil anterior em 2024-12-31 (o 2025-01-01 é feriado), que está antes de
+2025-01-01, e a geração do mês é recusada. O calendário se estende com uma nova versão do
+documento. Pela mesma abertura da janela, o mês 2025-01 (cujo último dia útil do mês anterior,
+2024-12-31, está fora da cobertura) tem a geração recusada, com ou sem conta encerrada.
 
 **O saldo segue a linha `DEBIT`, como os totais.** Só `ON_HOLD` e `RELEASE` ficam fora; o
 bloqueio e o desbloqueio (`BLOCK`, `UNBLOCK` e a `OVERDRAFT` que o desbloqueio grava numa
@@ -375,25 +448,41 @@ ela conta até a confirmação. Somar as linhas `ON_HOLD` não serve aos dois mo
 validação de rotas a retenção confirmada ficaria descontada duas vezes (a `ON_HOLD` da
 retenção e o `DEBIT` da confirmação).
 
-O valor pode divergir do que o Anexo pede quando há lançamento num dia não útil do fim do
-mês (um sábado, domingo ou feriado entre o último dia útil e o fim do mês, ou entre o
-último dia útil antes do encerramento e ele). Essa é uma interpretação da Lerian: o saldo é o do
-fim do mês, o mesmo instante que o limite usa, e o calendário de dias úteis fica fora do
-cálculo.
+O valor pode divergir do que o Anexo pede em dezembro, quando há lançamento num dia não
+útil entre o último dia útil do ano e o dia 31: o saldo é o do fim do mês, o mesmo instante
+que o limite usa, e o último dia útil do ano não é o corte. Essa é uma interpretação da
+Lerian. Na conta encerrada, o corte é o dia útil anterior (acima).
+
+O calendário trata o dia 31/12 como dia útil, como as cópias dele nos documentos do BCB: só
+não é quando cai em sábado ou domingo, e em 2025, 2026 e 2027 cai numa quarta, quinta e sexta.
+Para o `vlrUltDia` de dezembro isso quer dizer que, nesses anos, o último dia útil do ano é o
+próprio dia 31 e o saldo do fim do mês é o do último dia útil, sem diferença para o que o Anexo
+pede. E uma conta encerrada em janeiro tem o corte em 31/12 quando o encerramento cai no
+primeiro dia útil do ano seguinte (2026-01-02 corta em 2025-12-31). Não é uma regra nova do
+mapeamento: é o que o calendário já diz.
 
 **O saldo do limite e o saldo informado** são do mesmo instante e da mesma soma, toda
 operação menos `ON_HOLD` e `RELEASE` (o bloqueio e o desbloqueio ficam), mas não são o
 mesmo número: o do limite deixa fora o estorno e o que ele estornou, e o informado os soma.
 Eles divergem quando o original é de um mês e o estorno de outro.
 
-**O crédito do desbloqueio no limite (lacuna desta versão).** Os créditos e os débitos do
-limite são os dos totais, por conta e mês. O desbloqueio numa conta com dívida no cheque
-especial grava, ao lado do `UNBLOCK`, uma `OVERDRAFT` de crédito que quita a dívida com o
-valor desbloqueado; os totais do mês a deixam fora, mas os créditos do limite ainda a
-somam, porque o limite lê as operações somadas por conta e mês, sem a transação. O efeito:
-essa quantia pode levar o titular acima do limite de créditos num mês em que, sem ela, ele
-ficaria abaixo. Será corrigido com uma capacidade do Reporter que permita tirar de uma
-leitura somada as operações de uma transação de bloqueio.
+**O crédito do desbloqueio no limite.** Os créditos e os débitos do limite são os dos totais,
+por conta e mês. O desbloqueio numa conta com dívida no cheque especial grava, ao lado do
+`UNBLOCK`, uma `OVERDRAFT` de crédito que quita a dívida com o valor desbloqueado: não é
+dinheiro novo do cliente, e o limite a deixa fora, como os totais. O mapeamento lê o id
+dessas operações (as `OVERDRAFT` das transações de bloqueio e desbloqueio do semestre) e o
+tira da leitura do limite pelo id da **operação**, não da transação: o resto da transação de
+bloqueio segue como era, e uma `OVERDRAFT` que não é de bloqueio (o cheque especial usado num
+saque, por exemplo) continua contando. Há dois tetos, e passar de qualquer um faz o Reporter
+recusar a leitura em vez de contar a menos. A leitura das transações de bloqueio e
+desbloqueio do semestre devolve uma linha por transação e tem o teto de linhas
+(`DATASOURCE_DEFAULT_ROW_CEILING`, 150.000 por padrão): ~150.000 transações de bloqueio por
+semestre. E a lista de ids das `OVERDRAFT` tem de caber numa leitura só, sem lotes: o motor
+cobra de cada id 2 × (36 + 1) = 74 bytes do teto de 4 MiB do filtro (4.194.304 ÷ 74 =
+~56.680 ids), menos os ~1.000 ids de conta do lote (`REGULATORY_SPLIT_IN_CHUNK`), ou seja,
+~55.000 `OVERDRAFT` de bloqueio por semestre. Reduzir a partição não muda nenhum dos dois. Os
+totais do mês leem as mesmas transações da organização inteira (uma linha por transação do
+mês, teto de ~150.000 por mês).
 
 ## O que você preenche no mapeamento
 
@@ -462,8 +551,8 @@ Para o declarado (o cadastro de titular no CRM):
 - `natural_person.birth_date`, opcional, depois de 01/01/1900.
 
 Um cadastro **vivo** por documento: dois vivos o Midaz não aceita, e um apagado ao lado
-de um vivo com o mesmo documento recusa a geração do mês (ver "O que foi apagado no Midaz
-depois do mês continua nele", acima).
+de um vivo com o mesmo documento é um declarado só, com os dados do vivo (ver "O que foi
+apagado no Midaz depois do mês continua nele", acima).
 
 Para a conta: o instrumento (alias) com `banking_details.account` (até 50 posições),
 `banking_details.opening_date` e, se você distingue subtipos, `regulatory_fields.account_type`;
@@ -599,6 +688,37 @@ mapeamento só a lê pelos ids das operações da própria organização.
 O arquivo não leva `moeda`: as contas desta versão são em real, e a Receita só exige a moeda
 de conta em moeda estrangeira (MS1154).
 
+## O tamanho da partição
+
+O Reporter divide a geração em partições de declarados (`REGULATORY_SPLIT_PARTITION_SIZE`, o
+número de chaves por partição) e lê as transações de cada partição inteira, uma vez. Cada
+leitura de uma partição tem um teto de linhas (`DATASOURCE_DEFAULT_ROW_CEILING`, 150.000 por
+padrão), e a partição que passa dele falha. O que decide o tamanho da partição é quantas
+pernas (operações) cada declarado tem no mês, e não o número de declarados:
+
+    chaves por partição ≈ 150.000 ÷ (pernas lidas por chave no mês)
+
+Num mês comum, de poucas pernas por declarado, a partição padrão cabe com folga. Uma
+transação em lote, com centenas de pernas, multiplica a conta: um declarado que movimenta
+300 pernas no mês ocupa o espaço de 300 declarados comuns, e a mesma transação n:m multiplica
+ainda os pares de pernas que a mesma titularidade compara (só entram nessa conta os pares de
+mesmo tamanho de conjunto e de mesmo titular principal; os demais já saem sem os cotitulares).
+Se a geração falhar com "matched more than the configured ceiling of 150000 rows" numa leitura
+das pernas ou dos cotitulares, reduza `REGULATORY_SPLIT_PARTITION_SIZE` (ou, se o Reporter tiver
+memória para isso, suba o teto) e gere de novo.
+
+Reduzir a partição também reduz a leitura das operações das contas encerradas no mês
+(`operacoesDasEncerradas`, restringida por partição): o piso que ela não reduz é o das operações,
+dentro da janela do mês de negócio, das contas encerradas de **um** titular declarado. Não
+são cortadas por partição as leituras de bloqueio: (a) as transações de bloqueio e desbloqueio
+do semestre (`bloqueiosDoSemestre`) e (b) as do mês (`transacoesDeBloqueio`; ver "O crédito do
+desbloqueio no limite"). Nesses casos suba o teto de linhas (`DATASOURCE_DEFAULT_ROW_CEILING`),
+se o worker tiver memória.
+
+Referência medida (2026-12-11): a carga de 100 mil declarados passou com 2.500 chaves por
+partição (Done, 40 partições, 1.558 s no total, pico de 1.663 MiB, ~1,62 GiB, no worker de
+2 GiB, com o orçamento de volume desligado). Meça o seu mês antes de fixar o valor.
+
 ## O que o Reporter confere
 
 - O mês já encerrado; o `indRetificacao` (`1`, `2` ou `3`); o recibo recusado no original,
@@ -629,7 +749,9 @@ de conta em moeda estrangeira (MS1154).
 - **Data de nascimento antes de hoje** (MS1178): o motor não compara um campo com o dia da
   geração.
 - **Mesma titularidade até o total** (MS1072, MS1073): o motor não compara dois campos de uma
-  linha. O mapeamento de referência tira um do outro, das mesmas operações.
+  linha. O mapeamento de referência tira um do outro, das mesmas operações, e numa n:1 com
+  tarifa descontada a parte de mesma titularidade pode passar do total do crédito: o motor
+  não tem um mínimo entre dois campos.
 - **Saldo obrigatório em dezembro e no encerramento** (MS1108): o contrato apaga o saldo nos
   outros meses, mas não o exige nesses. O mapeamento de referência o calcula sempre; um
   mapeamento seu que não o calcule passa daqui e é recusado pela Receita.
@@ -678,13 +800,15 @@ está em `schema/README.md`.
 - **Contas remuneradas**: os pagamentos acumulados saem sempre `999` com `0,00`.
 - **Conta corrente e poupança** (`101`, `102`) e **contas de investimento** (`tpConta` 3).
 - **Previdência Privada**: IP, SCD e SCFI não estão entre as instituições habilitadas.
-- **Titular apagado e cadastrado de novo** com o mesmo documento: o mês é recusado para a
-  instituição inteira (ver "O que foi apagado no Midaz depois do mês continua nele").
 
 ## Fonte primária
 
 - IN RFB 1571/2015, na redação da IN RFB 2278/2025: art. 5º, §§ 12 e 14; art. 7º; art. 7º-A.
-- IN RFB 2219/2024, art. 10, § 2º, citado pelo Anexo III no campo `vlrUltDia`.
+- IN RFB 1571/2015, art. 5º, §§ 2º (saldo do dia útil imediatamente anterior ao encerramento) e 22 (mesma
+  titularidade: exatamente os mesmos titulares). O Anexo III v1.5.0 cita esses dois pontos como "art. 10, § 2º" e
+  "art. 8, inciso IV" da IN RFB 2219/2024, norma revogada pela IN RFB 2247/2025 (DOU de 15/01/2025, art. 1º), que
+  restabeleceu a IN RFB 1571/2015; a Lerian cita a norma em vigor. Fonte consultada em cópias da legislação
+  (normaslegais.com.br); o portal oficial da Receita não pôde ser lido nesta conferência.
 - Anexo III do manual da e-Financeira — Leiautes do Módulo Movimentação Financeira v1.5.0
   (ADE Cofis 10/2026, `http://sped.rfb.gov.br/arquivo/download/8233`):
   `schema/anexo-iii-movimentacao-financeira-v1-5-0.pdf`, com a tabela de regras nas
