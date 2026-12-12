@@ -33,7 +33,7 @@ metadata:
     Identificação dos adquirentes e base de cálculo do crédito de IBS e CBS de cada recebimento de juros e
     encargos de operações de crédito cujo tomador é contribuinte do regime regular. Um evento por adquirente
     e código de base, por subperíodo de sete dias; só o original.
-  version: 1.0.0
+  version: 1.0.1
   status: draft
   output: xml
   appliesTo:

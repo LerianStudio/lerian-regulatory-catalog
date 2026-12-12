@@ -1,0 +1,41 @@
+[
+  {
+    "name": "pagamento novo marcado como alterado",
+    "document": "br/bcb/scr-3044",
+    "file": "contract.yaml",
+    "old": "change: {added: \"1\", changed: \"3\", removed: \"2\", removedWhen: {field: live, equals: \"false\"}}\n        description: Ação sobre o pagamento",
+    "new": "change: {added: \"3\", changed: \"3\", removed: \"2\", removedWhen: {field: live, equals: \"false\"}}\n        description: Ação sobre o pagamento",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 14,
+      "field": 1
+    }
+  },
+  {
+    "name": "envia3050 escrito S",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "\"envia3050\": \"N\"",
+    "new": "\"envia3050\": \"S\"",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 4,
+      "field": 1
+    }
+  },
+  {
+    "name": "pagamento sai sem valor",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "{%- if p.acao != \"2\" %},\n          \"valor\": {{ p.valor }}",
+    "new": "{%- if p.acao == \"2\" %},\n          \"valor\": {{ p.valor }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 15,
+      "field": 1
+    }
+  }
+]

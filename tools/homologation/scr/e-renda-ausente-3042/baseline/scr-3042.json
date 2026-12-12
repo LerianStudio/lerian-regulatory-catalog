@@ -1,0 +1,147 @@
+{
+  "Cli": [
+    {
+      "holder_id": "h1",
+      "document": "11144477735",
+      "cnpjRoot": "11144477",
+      "Tp": "1",
+      "Autorzc": "S",
+      "PorteCli": "2",
+      "IniRelactCli": "2025-01-10",
+      "FirstContractDate": "2025-01-10",
+      "FatAnual": "12000.00"
+    },
+    {
+      "holder_id": "h3",
+      "document": "52998224725",
+      "cnpjRoot": "52998224",
+      "Tp": "1",
+      "Autorzc": "S",
+      "PorteCli": "1",
+      "IniRelactCli": "2024-06-01",
+      "FirstContractDate": "2024-06-01",
+      "FatAnual": "8000.00"
+    },
+    {
+      "holder_id": "h4",
+      "document": "34028316000103",
+      "cnpjRoot": "34028316",
+      "Tp": "2",
+      "Autorzc": "S",
+      "PorteCli": "2",
+      "IniRelactCli": "2025-03-05",
+      "FirstContractDate": "2025-03-05",
+      "FatAnual": "900000.00",
+      "TpCtrl": "2"
+    }
+  ],
+  "Op": [
+    {
+      "holder_id": "h1",
+      "contract_id": "k1",
+      "IPOC": "112223331501111144477735CCB-0001",
+      "Contrt": "CCB-0001",
+      "Mod": "1501",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "26.8241795",
+      "DtContr": "2025-02-03",
+      "VlrContr": "6000.00",
+      "origin": "granted",
+      "DtVencOp": "2028-02-03",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 24,
+      "ProvConsttd": "10.00",
+      "CartProvMin": "C1"
+    },
+    {
+      "holder_id": "h1",
+      "contract_id": "k3",
+      "IPOC": "112223330203111144477735CCB-0003",
+      "Contrt": "CCB-0003",
+      "Mod": "0203",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "24.1000000",
+      "DtContr": "2025-05-12",
+      "VlrContr": "4000.00",
+      "origin": "granted",
+      "DtVencOp": "2026-05-12",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 12,
+      "ProvConsttd": "20.00",
+      "CartProvMin": "C1"
+    },
+    {
+      "holder_id": "h3",
+      "contract_id": "k4",
+      "IPOC": "112223330203152998224725CCB-0004",
+      "Contrt": "CCB-0004",
+      "Mod": "0203",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "25.0000000",
+      "DtContr": "2024-07-01",
+      "VlrContr": "8000.00",
+      "origin": "granted",
+      "DtVencOp": "2025-07-01",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 12,
+      "ProvConsttd": "40.00",
+      "CartProvMin": "C1"
+    },
+    {
+      "holder_id": "h4",
+      "contract_id": "k5",
+      "IPOC": "112223330215234028316CCB-0005",
+      "Contrt": "CCB-0005",
+      "Mod": "0215",
+      "OrigemRec": "101",
+      "currency": "BRL",
+      "rate_mode": "fixed",
+      "CEP": "01310100",
+      "TaxEft": "21.5000000",
+      "DtContr": "2025-04-15",
+      "VlrContr": "90000.00",
+      "origin": "granted",
+      "DtVencOp": "2026-04-15",
+      "DiaAtraso": 0,
+      "CaracEspecial": "{}",
+      "QtdParcelas": 12,
+      "ProvConsttd": "450.00",
+      "CartProvMin": "C1"
+    }
+  ],
+  "Venc": [
+    {
+      "contract_id": "k1",
+      "vcod": "110",
+      "amount": "3000.00"
+    },
+    {
+      "contract_id": "k1",
+      "vcod": "120",
+      "amount": "3000.00"
+    }
+  ],
+  "Gar": [
+    {
+      "contract_id": "k1",
+      "guarantee_source": "registered",
+      "guarantee_id": "g1",
+      "SitGar": "01",
+      "Tp": "0201",
+      "TpVlrGar": "01",
+      "VlrOrig": "6000.00"
+    }
+  ]
+}

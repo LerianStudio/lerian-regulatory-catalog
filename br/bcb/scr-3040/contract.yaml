@@ -130,7 +130,7 @@ datasets:
       key: [holder_id]
       whenKeyRepeats: combine
       columns: {document: first, Tp: first, Autorzc: first, PorteCli: first, TpCtrl: first,
-                IniRelactCli: first, FirstContractDate: first, FatAnual: first, CongEcon: first}
+                IniRelactCli: first, FirstContractDate: first, FatAnual: first, income_currency: first, CongEcon: first}
     fields:
       - name: holder_id
         type: string
@@ -182,6 +182,11 @@ datasets:
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: Faturamento anual do PJ ou renda mensal do PF, em reais (L Doc3040 l.24).
+      - name: income_currency
+        type: string
+        required: true
+        domain: [BRL]
+        description: Moeda do faturamento ou da renda no CRM. O documento escreve FatAnual em reais; outra moeda é recusada, não convertida (a conversão pela PTAX800 não é produzida). Não vai ao arquivo.
       - name: CongEcon
         type: string
         required: false
@@ -532,8 +537,9 @@ knownGaps:
       parede. Na data-base do corte o contrato sai sem Gar. Responde: a Lerian.
   - id: venc-205-290-stop-accrual
     description: >-
-      Venc 205 a 290 saem sem a dedução da renda não recebida do ativo problemático em stop accrual. O Lender não guarda esse saldo em D
-      pronto para ler. A dedução ainda não é feita.
+      Venc 205 a 290 saem com a renda não recebida do ativo problemático em stop accrual deduzida pelo Lender: a renda a apropriar do
+      razão na data-base, da faixa mais nova para a mais antiga e sem passar de zero. A divisão por faixa é uma convenção provisória do
+      Lender, não regra do BACEN. Responde: a Lerian, com o BACEN.
   - id: venc-310-330-liquido-ou-bruto
     description: >-
       Venc v310 a v330 carregam o carrying_amount da baixa, bruto das recuperações posteriores (credit_loss_recoveries). Se o valor
@@ -558,13 +564,15 @@ knownGaps:
   # ── Campos sem fonte viva, marcados como pendência no binding ──
   - id: cli-sem-fonte
     description: >-
-      Cli.Autorzc, Cli.TpCtrl, Cli.FatAnual e Cli.PorteCli não têm fonte viva (fontes planejadas no catálogo do Lender).
-      PorteCli é derivado pelo Reporter na data-base, que ainda não o executa.
+      Cli.Autorzc e Cli.TpCtrl não têm fonte viva (fontes planejadas no catálogo do Lender); o template escreve TpCtrl só para PJ.
+      PorteCli é derivado pelo Reporter na data-base, que ainda não o executa. FatAnual vem do CRM: a renda mensal do PF e o
+      faturamento anual do PJ, lidos por um compute do binding que escolhe a coluna pelo tipo do titular. Titular sem esse valor no CRM sai com FatAnual
+      e a moeda em aberto só na linha dele, e o operador do cliente digita o valor antes de aprovar. Moeda que não é BRL recusa a geração.
   - id: gar-sem-valor-original
     description: >-
-      A remessa exige VlrOrig quando TpVlrGar é 01, e o XSD recusa vazio. O Lender aceita ativo sem originalValue e aval com valueType 1, e o
-      template escreve VlrOrig="" nesses casos; o contrato não tem requiredWhen executável (pkg/reporter/contract/rules.go). O Lender deve
-      recusar valueType 1 sem originalValue e valueType 1 em garantidor. Responde: a Lerian.
+      A remessa exige VlrOrig quando TpVlrGar é 01, e o XSD recusa vazio. O Lender recusa o registro de garantia com valueType 1 sem
+      originalValue e com valueType 1 em garantidor, então garantia nova sai com VlrOrig. O template ainda escreve VlrOrig="" para uma
+      garantia registrada antes da recusa, e o contrato não tem requiredWhen executável (pkg/reporter/contract/rules.go) que a pegue.
   - id: perfil-da-instituicao
     description: >-
       Doc3040.NomeResp, EmailResp, TelResp, MetodApPE e MetodDifTJE, Op.OrigemRec e Op.CEP vêm do perfil de reporte da instituição
@@ -578,7 +586,7 @@ knownGaps:
     description: >-
       A operação que saiu do livro durante o mês (quitada, cedida, portada, renegociada ou estornada) sai uma vez, no mês da saída, com um Inf
       de saída (I p.88-95) e sem ProvConsttd nem Venc (I p.89). O que o Lender não entrega fica declarado e a remessa mantém a lacuna, sem
-      recusar o contrato: 0311 Ident (o Lender guarda o código COMPE do destino, não a raiz do CNPJ) e 0311 Cd até a efetivada chegar; 0316
+      recusar o contrato: 0311 Ident, quando o operador não informou o CNPJ do destino e nenhuma correção o trouxe, e 0311 Cd quando nem a efetivada nem o operador deram o número; 0316
       Valor da renegociação do art. 22 (candidatos: principal baixado, saldo contábil ou principal mais juros baixados; I p.95 diz só
       "valor renegociado") e, sem `exitIpoc` (sucessor sem modalidade, ou parte inválida), 0316 Cd; 0303 e 0304 Ident quando o cessionário não tem CNPJ. Responde: a Lerian, com o BACEN.
   - id: verba-rescisoria

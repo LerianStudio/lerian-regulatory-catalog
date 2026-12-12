@@ -1,0 +1,4 @@
+[
+  {"contract_id": "k1", "competencia": "2023-12-11", "event_date": "2023-12-11", "live": true, "amount": "10000.00", "reason": ""},
+  {"contract_id": "k2", "competencia": "2023-12-11", "event_date": "2023-12-11", "live": true, "amount": "10000.00", "reason": "1"}
+]

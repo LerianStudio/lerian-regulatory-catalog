@@ -86,7 +86,7 @@ documents:
     document: evtOperFinanc
     family: dere
     title: DeRE D-2211 — Operações de Crédito
-    version: 1.0.0
+    version: 1.0.1
     status: draft
     periodicity: weekly
     appliesTo:
@@ -238,6 +238,22 @@ documents:
     summary: >-
       Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
       por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
+
+  - id: br.bcb.scr-3044
+    path: br/bcb/scr-3044
+    country: BR
+    regulator: BCB
+    document: "3044"
+    family: scr
+    title: SCR Documento 3044 - Dados de eventos em operações de crédito
+    version: 1.0.0
+    status: draft
+    periodicity: daily
+    appliesTo:
+      institutionTypes: [SCD]
+    summary: >-
+      Eventos de crédito (concessão, pagamento, cessão e aquisição) e o saldo devedor de cada operação depois deles, em JSON,
+      comparados com o que o BCB guarda depois da última entrega aceita, a partir do dataset que o Lender publica.
 
   - id: br.bcb.simba.agencias
     path: br/bcb/simba/agencias

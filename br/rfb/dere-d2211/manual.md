@@ -77,6 +77,11 @@ O Lender publica a visão **`dere_d2211_receipt_current`**, uma linha por recebi
 ou o nome: o adquirente é o titular do CRM do Midaz (`borrower_holder_id`), e o documento chega pelo junte do
 binding. O Reporter só lê a visão com o escopo `midaz_organization_id = <organização da instituição>`.
 
+O escopo da instituição é escrito à mão para duas fontes: a visão do Lender com `midaz_organization_id =
+<organização da instituição>` e a coleção `holders` do CRM com `organization_id = <organização da
+instituição>`. A proposta automática não cobre nenhuma das duas (a visão não tem `organization_id` e o CRM é
+MongoDB, RPT-0174); sem o escopo do CRM a geração recusa com RPT-0181.
+
 | Coluna | Lê | O que é |
 |---|---|---|
 | `receipt_id` | sim | Id do recebimento no Lender. Desempata o grão. |

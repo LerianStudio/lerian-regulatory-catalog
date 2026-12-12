@@ -126,7 +126,7 @@ datasets:
       key: [holder_id]
       whenKeyRepeats: combine
       columns: {document: first, Tp: first, Autorzc: first, PorteCli: first, TpCtrl: first,
-                IniRelactCli: first, FirstContractDate: first, FatAnual: first, CongEcon: first,
+                IniRelactCli: first, FirstContractDate: first, FatAnual: first, income_currency: first, CongEcon: first,
                 TipoAcao: first}
     fields:
       - name: holder_id
@@ -179,6 +179,11 @@ datasets:
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: Faturamento anual do PJ ou renda mensal do PF, em reais (L Doc3040 l.24).
+      - name: income_currency
+        type: string
+        required: true
+        domain: [BRL]
+        description: Moeda do faturamento ou da renda no CRM. O documento escreve FatAnual em reais; outra moeda é recusada, não convertida (a conversão pela PTAX800 não é produzida). Não vai ao arquivo.
       - name: CongEcon
         type: string
         required: false

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "template preenche 0,01 no titular sem renda ou faturamento",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "FatAnual=\"{{ cli.FatAnual }}\"",
+    "new": "FatAnual=\"{% if cli.FatAnual %}{{ cli.FatAnual }}{% else %}0.01{% endif %}\"",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 7, "field": 1}
+  },
+  {
+    "name": "binding escreve 0,01 em todo titular em vez de ler o CRM",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "        from: query\n        column: fat_anual\n",
+    "new": "        from: constant\n        value: \"0.01\"\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 3, "field": 1}
+  }
+]

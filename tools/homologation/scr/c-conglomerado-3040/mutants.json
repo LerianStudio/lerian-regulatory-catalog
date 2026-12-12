@@ -16,5 +16,14 @@
     "new": "",
     "count": 1,
     "expect": {"document": "br/bcb/scr-3040", "line": 3, "field": 1}
+  },
+  {
+    "name": "template escreve TpCtrl tambem para PF",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if cli.Tp == \"2\" and cli.TpCtrl %}",
+    "new": "{% if cli.TpCtrl %}",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 13, "field": 1}
   }
 ]

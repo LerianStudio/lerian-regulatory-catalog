@@ -1,0 +1,15 @@
+[
+  {
+    "name": "concessao sem tpMotivo",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "{%- if c.acao != \"2\" and c.tpMotivo %},",
+    "new": "{%- if false %},",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 29,
+      "field": 1
+    }
+  }
+]

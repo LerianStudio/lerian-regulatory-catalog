@@ -9,7 +9,7 @@
 {%- if cli.TipoAcao == "E" and cli.Tp != "2" %}
   <Cli TipoAcao="E" Cd="{% if cli.Tp == "2" %}{{ cli.cnpjRoot }}{% else %}{{ cli.document }}{% endif %}" Tp="{{ cli.Tp }}"/>
 {%- else %}
-  <Cli TipoAcao="{% if cli.TipoAcao == "E" %}A{% else %}{{ cli.TipoAcao }}{% endif %}" Cd="{% if cli.Tp == "2" %}{{ cli.cnpjRoot }}{% else %}{{ cli.document }}{% endif %}" Tp="{{ cli.Tp }}" Autorzc="{{ cli.Autorzc }}" PorteCli="{{ cli.PorteCli }}"{% if cli.TpCtrl %} TpCtrl="{{ cli.TpCtrl }}"{% endif %} IniRelactCli="{{ cli.IniRelactCli }}" FatAnual="{{ cli.FatAnual }}"{% if cli.CongEcon %} CongEcon="{{ cli.CongEcon }}"{% endif %}>
+  <Cli TipoAcao="{% if cli.TipoAcao == "E" %}A{% else %}{{ cli.TipoAcao }}{% endif %}" Cd="{% if cli.Tp == "2" %}{{ cli.cnpjRoot }}{% else %}{{ cli.document }}{% endif %}" Tp="{{ cli.Tp }}" Autorzc="{{ cli.Autorzc }}" PorteCli="{{ cli.PorteCli }}"{% if cli.Tp == "2" and cli.TpCtrl %} TpCtrl="{{ cli.TpCtrl }}"{% endif %} IniRelactCli="{{ cli.IniRelactCli }}" FatAnual="{{ cli.FatAnual }}"{% if cli.CongEcon %} CongEcon="{{ cli.CongEcon }}"{% endif %}>
 {%- for op in cli.Op %}
 {%- if op.TipoAcao == "E" %}
     <Op TipoAcao="E" IPOC="{{ op.IPOC }}"/>

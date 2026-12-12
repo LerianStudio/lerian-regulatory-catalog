@@ -58,7 +58,7 @@ aceita mais nova da data-base, que o Reporter tem das entregas.
 2. **Escopo da fonte `lender`.** O mesmo do 3040: as quatro visões, cada uma com a condição
    `midaz_organization_id = <organização da instituição>`. Sem ele o Reporter recusa a leitura.
 3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`, `MetodDifTJE`,
-   `Cli.Autorzc`, `PorteCli`, `FatAnual`, `Op.OrigemRec` e `CEP`). Enquanto os do 3040 estiverem pendentes, o mapeamento do 3042
+   `Cli.Autorzc`, `PorteCli`, `Op.OrigemRec` e `CEP`). Enquanto os do 3040 estiverem pendentes, o mapeamento do 3042
    fica `generatable: false`, como o dele.
 4. **O resultado do BACEN de cada entrega, registrado no Reporter**, a do 3040 e a de cada 3042. Só uma entrega com o resultado
    `accepted` vira base; sem entrega aceita da data-base a geração recusa e diz qual entrega espera o resultado. Um 3042 que o BACEN
