@@ -8,7 +8,7 @@
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
 # Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
-# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos CartProvMin e VlrContBr. Ficam fora Agreg, Sicor, ConIpocs,
+# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos ClasAtFin, CartProvMin e VlrContBr. Ficam fora Agreg, Sicor, ConIpocs,
 # o resto de ContInstFinRes4966, Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
 # DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
@@ -33,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.8.0
+  version: 1.9.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -335,6 +335,15 @@ datasets:
         description: >-
           Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; (L Doc3040 l.137); 0.00 no contrato baixado
           a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
+      - name: ClasAtFin
+        type: string
+        required: true           # crítica C70; a operação que saiu no mês também o traz, e o template não o escreve nela
+        domain: ["1", "2", "3"]
+        description: >-
+          Classificação do ativo financeiro (Anexo 40; L Doc3040 l.134): 1 custo amortizado, 2 valor justo em outros resultados
+          abrangentes, 3 valor justo no resultado, pelo grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano contábil
+          da versão do produto mapeia no Lender. Plano sem essa conta deixa a linha em aberto no rascunho, e o operador do cliente
+          informa. Sai em ContInstFinRes4966/ClasAtFin (XSD tipo1a3).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -597,9 +606,11 @@ knownGaps:
     description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
   - id: cont-inst-fin-res4966
     description: >-
-      De ContInstFinRes4966 saem só CartProvMin e VlrContBr. ClasAtFin (C70), RendMes (C85, modalidades 1 a 13 fora da operação em
+      De ContInstFinRes4966 saem só ClasAtFin, CartProvMin e VlrContBr. RendMes (C85, modalidades 1 a 13 fora da operação em
       prejuízo) e, quando a instituição informa MetodDifTJE="N", TJE (C73) também são obrigatórios e não são produzidos: o arquivo é
-      recusado por essas críticas até que o contrato os traga. A C74 (CartProvMin), a C79 (VlrContBr) e a C70 isentam a operação de saída (Inf 03xx).
+      recusado por essas críticas até que o contrato os traga. A C74 (CartProvMin), a C79 (VlrContBr) e a C70 (ClasAtFin) isentam a
+      operação de saída (Inf 03xx). VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
+      pela C78.
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft

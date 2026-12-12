@@ -36,7 +36,7 @@ reenvio inteiro: republica a data-base mudada como versão nova, e o 3040 gerado
 
 ## O que cobre
 
-O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `CartProvMin`, `VlrContBr`) mais `TipoAcao`.
+O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `ClasAtFin`, `CartProvMin`, `VlrContBr`) mais `TipoAcao`.
 O `br/bcb/scr-3040` é o original: a conferência do validador do catálogo reprova qualquer mudança no
 corpo dele que o 3042 não repita, e a mudança vai nos dois com as duas versões subidas.
 
@@ -99,12 +99,12 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
 - **Base de um 3040 anterior à versão 1.6.0**: aquele 3040 compunha o IPOC no template e não o guardava. Uma operação que sai dessa
   base vai como `<Op TipoAcao="E" IPOC=""/>`, que o Validador e o BACEN recusam (o IPOC tem ao menos uma posição). O Reporter ainda não
   recusa esse rascunho: a correção dessa data-base vai pelo 3040 inteiro.
-- **Validador e as lacunas do 3040.** O corpo é o do 3040, e as críticas C70 e C85 do Validador recusam uma operação viva de
-  modalidade 1 a 13 enquanto o 3040 não produz `ClasAtFin` e `RendMes` (lacuna `cont-inst-fin-res4966` do 3040). A
+- **Validador e as lacunas do 3040.** O corpo é o do 3040, e a crítica C85 do Validador recusa uma operação viva de
+  modalidade 1 a 13 enquanto o 3040 não produz `RendMes` (lacuna `cont-inst-fin-res4966` do 3040). A
   saída (Inf 03xx) é isenta de C70 e C79.
 
 ## O que este documento ainda não entrega
 
 As lacunas estão em `knownGaps` do contrato: o que o 3040 deixa de produzir vale aqui; a correção à mão feita no rascunho do 3040 não
 passa ao 3042; os valores do CRM não têm versão; uma base de 3040 anterior à versão 1.6.0 não traz o IPOC; uma leitura atual vazia apaga no BACEN todo cliente da data-base, e quem aprova o
-rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `CartProvMin` e `VlrContBr` e `Agreg` ficam fora, como no 3040.
+rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `ClasAtFin`, `CartProvMin` e `VlrContBr` e `Agreg` ficam fora, como no 3040.

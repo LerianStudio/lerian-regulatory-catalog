@@ -4,7 +4,7 @@
     <Op TipoAcao="A" IPOC="112223331501111144477735CCB-0001" Contrt="CCB-0001" Mod="1501" OrigemRec="101" Indx="11" PercIndx="0" VarCamb="790" CEP="01310100" TaxEft="26.8241795" DtContr="2025-02-03" VlrContr="6000.00" NatuOp="01" DtVencOp="2028-02-03" ProvConsttd="0.00" QtdParcelas="24">
       <Venc v110="3000.00" v120="3000.00"/>
       <Gar SitGar="01" Tp="0201" TpVlrGar="01" VlrOrig="6000.00"/>
-      <ContInstFinRes4966 VlrContBr="5871.32" CartProvMin="C1"/>
+      <ContInstFinRes4966 ClasAtFin="1" VlrContBr="5871.32" CartProvMin="C1"/>
     </Op>
     <Op TipoAcao="E" IPOC="112223330203111144477735CCB-0003"/>
   </Cli>

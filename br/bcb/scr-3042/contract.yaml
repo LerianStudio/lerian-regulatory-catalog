@@ -26,7 +26,7 @@ metadata:
   summary: >-
     Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
     por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
-  version: 1.2.0
+  version: 1.3.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -337,6 +337,15 @@ datasets:
         description: >-
           Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; (L Doc3040 l.137); 0.00 no contrato baixado
           a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
+      - name: ClasAtFin
+        type: string
+        required: true           # crítica C70; a operação que saiu no mês também o traz, e o template não o escreve nela
+        domain: ["1", "2", "3"]
+        description: >-
+          Classificação do ativo financeiro (Anexo 40; L Doc3040 l.134): 1 custo amortizado, 2 valor justo em outros resultados
+          abrangentes, 3 valor justo no resultado, pelo grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano contábil
+          da versão do produto mapeia no Lender. Plano sem essa conta deixa a linha em aberto no rascunho, e o operador do cliente
+          informa. Sai em ContInstFinRes4966/ClasAtFin (XSD tipo1a3).
       - name: TipoAcao
         type: string
         domain: [I, A, E]
