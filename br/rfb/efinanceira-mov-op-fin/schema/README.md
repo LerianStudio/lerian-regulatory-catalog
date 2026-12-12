@@ -230,5 +230,5 @@ Duas leituras que divergem do que as decisões registraram, para o manual:
   `REGRA_VERIFICA_ABERTURA_OP_FIN` exige a e-Financeira aberta "sem o fechamento referente a
   Operações Financeiras". A MS1043 é o mês fora do período da Abertura;
 - **o saldo `vlrUltDia`** é, pelo Anexo, o do último dia útil do ano (dezembro) ou o do dia
-  útil imediatamente anterior ao encerramento (IN RFB 2219/2024, art. 10, §2º). As decisões
+  útil imediatamente anterior ao encerramento (IN RFB 1571/2015, art. 5º, § 2º). As decisões
   usam o saldo do fim do mês, cortado em `closed_at`.

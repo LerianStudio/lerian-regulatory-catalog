@@ -571,7 +571,10 @@ SPLIT_CONTRACT = {
          ]},
         # Lido só por um aviso (hasRows): as contas que ficaram fora por não ter titular.
         {"name": "contaSemTitular", "description": "Contas sem titular.", "grain": ["numero"],
-         "consolidation": {"key": ["numero"], "columns": {"apelido": "first"}},
+         # Uma fonte pode guardar duas linhas da mesma conta: vale a de menor apelido, a sem
+         # apelido por último (o ORDER BY e o NULLS que o curador escolhe).
+         "consolidation": {"key": ["numero"], "columns": {"apelido": "first"},
+                           "withinSource": {"prefer": {"field": "apelido", "order": "ascending", "empty": "last"}}},
          "fields": [
              {"name": "numero", "type": "string", "required": True, "description": "Número da conta."},
              {"name": "apelido", "type": "string", "required": False, "description": "Apelido da conta."},

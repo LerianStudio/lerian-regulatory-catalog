@@ -31,16 +31,20 @@ Três peças, e a separação entre elas é o que dá valor ao resultado:
 | `n-efinanceira-fechamento` | **Sintético, declarado como tal** | o fechamento da e-Financeira (`br.rfb.efinanceira-fechamento`) sobre a organização do cenário J, com os indicadores informados ou, na 1.1.0, derivados (`fromFilings`): o original de 2026-06 com movimento (`FechamentoMovOpFin` 1) e `sitEspecial` 0 pelo padrão, julgado e só então aprovado; uma retificação com recibo que acrescenta `ContasAReportarCRS` e `ContasAReportarFATCA` 0 (na ordem do XSD); o original de 2026-12 sem movimento (0), com CRS e FATCA 0 derivados do cadastro do J; uma retificação de 2026-12 com encerramento no meio (`dtFim` 2026-11-30) e `sitEspecial` 1 (extinção); o indicador de movimento ausente, derivado 0, e a prévia que confere a origem dos três; as recusas na geração (`400 RPT-0140`) — `sitEspecial` 4, `contasAReportarCRS` 1, `fechamentoMovOpFin` 2, `dtFim` fora do semestre, `indRetificacao` 3 — e a segunda original de 2026-06 (`409 RPT-0197`); na 2.0.0, o semestre em curso recusado (`has not closed`): as entradas de 2026-12 até 31/12/2026 e um semestre sempre à frente (2099-12) |
 | `o-efinanceira-movopfin-limites` | **Sintético, declarado como tal** | o limite do evtMovOpFin (`br.rfb.efinanceira-mov-op-fin`, D2) em janeiro a julho de 2026, numa organização só dele, com lançamentos v1 retrodatados: acima em janeiro (2.000,01), abaixo o semestre todo (1.999,99), passa em fevereiro só pelos débitos, passa em março só pelo saldo do fim do mês com o crédito às 22h30 de 31/03 em Brasília (01/04 em UTC), PJ com exatamente 6.000,00 (estrito: ausente) e com 6.000,01, duas contas cada uma abaixo e juntas acima (com uma transferência de mesma titularidade entre elas), carregado do mês em que passou até junho, e o recomeço em julho (ausentes os do primeiro semestre, presente quem passa em julho, e o aviso `sem-abertura` sem a abertura de 2026-12); uma conta de investimento fora da entrega e do limite; a abertura de 2026-06 gerada e aprovada antes; cada mês aprovado, janeiro pedido de novo com `RPT-0197` |
 | `p-efinanceira-movopfin-dezembro` | **Sintético, declarado como tal** | dezembro e o mês do encerramento no evtMovOpFin (D3, art. 7º-A), numa organização só dele: dezembro de 2025 com quem nunca passou do limite (totais 0,00 e o saldo real, inclusive o saldo 0,00), um PJ sem movimento no semestre com o saldo de antes dele, e quem passou em outubro (totais reais); novembro de 2025 sem `vlrUltDia`; uma conta criada no Midaz depois de dezembro e sem movimento até ele, ausente; o mês da execução (`{runMonth}`), com a conta encerrada no dia (`{runDay}`) e retenções confirmada e pendente, é recusado (`has not closed`) até o mês fechar e, depois, gerado e julgado sem mudar o gabarito |
+| `p2-efinanceira-movopfin-encerrada-dia-util` | **Sintético, declarado como tal** | o saldo da conta encerrada no mês (IN RFB 1571/2015, art. 5º, § 2º) no evtMovOpFin, numa organização só dele: o do fim do dia útil ANTERIOR ao encerramento, e não o do instante dele. A titular tem dois depósitos retrodatados em novembro de 2026 (1.250,00 no total) e, no dia da execução, uma retenção de 1.250,00 confirmada na mesma chamada (o saque que zera a conta, depois do corte), e a conta é encerrada: o saldo declarado é 1.250,00 (0,00 antes da 1.1.0), a data de encerramento é `{runDay}`, e o cotitular a declara com os mesmos valores. Uma segunda conta, sem movimento, encerrada no mesmo dia, sai com 0,00. O mês da execução é recusado até fechar (`has not closed`) e depois é julgado sem mudar o gabarito. O Midaz grava o encerramento no dia da chamada e não deixa escolher o dia da semana: o corte de um encerramento numa segunda, num sábado ou num domingo (a sexta) é coberto pelo teste do motor, e daqui só pelo dia da semana em que o setup roda |
 | `q-efinanceira-movopfin-vinculados` | **Sintético, declarado como tal** | as pessoas ligadas do evtMovOpFin (D5, MS1102) em maio de 2026, numa organização só dele, com as contas criadas no Midaz depois de maio e movimento retrodatado nele (o corte das contas da pessoa ligada, `contasVinculadas`): a conta conjunta com o titular listado como `PRIMARY_HOLDER` no próprio instrumento (não conta duas vezes), um cotitular que é também procurador (relação 1, `NoTitulares` 2), um cotitular com o vínculo encerrado em março (fora da entrega e do `NoTitulares`) e uma procuradora sem cadastro de titular (não declarada; aviso `vinculado-sem-cadastro`); a conta de uma PJ com uma representante legal (3) que tem conta própria abaixo do limite (vai só pela conta da PJ) e um procurador que é também representante (2); a conta de um menor com o responsável (2), um vínculo que termina em 01/05 (vigente no dia 1º) e outro que começa em 01/06 (fora de maio); a conta de uma titular abaixo do limite em que um titular acima é procurador (não vai a ninguém); e a equivalência das partes (o mesmo mês com todas as chaves numa parte e com `REGULATORY_SPLIT_PARTITION_SIZE=2`: os mesmos desfechos e as mesmas chaves) |
-| `r-efinanceira-movopfin-mesma-titularidade` | **Sintético, declarado como tal** | a mesma titularidade (D4) em abril de 2026, numa organização só dele: transferência entre duas contas do mesmo CPF (nos dois lados), de uma conta para outras duas do mesmo CPF (o lado de várias contas lido perna por perna: conta), entre CPFs diferentes (não conta), o lado misto (uma conta do mesmo CPF e uma de outro: nunca conta para quem está do outro lado), e a TED para outra instituição pela conta de liquidação (só no total) |
+| `r-efinanceira-movopfin-mesma-titularidade` | **Sintético, declarado como tal** | a mesma titularidade (D4) em abril de 2026, numa organização só dele: transferência entre duas contas do mesmo CPF (nos dois lados), de uma conta para outras duas do mesmo CPF (o lado de várias contas, todas do mesmo CPF: conta inteira), entre CPFs diferentes (não conta), o lado misto, que conta a parte identificável nas duas pontas (R6, 1:n: a conta do Rafael manda 200,00, 100,00 para outra conta dele e 100,00 para a Sofia, e contam os 100,00 e o crédito dele; R9, n:1: a conta do Rafael e a da Sofia mandam 60,00 e 40,00 para uma conta do Rafael, e o destino conta os 60,00), a tarifa de uma transferência entre contas do mesmo CPF (R10) e a TED para outra instituição pela conta de liquidação (só no total) |
+| `r2-efinanceira-movopfin-titularidade-conjunta` | **Sintético, declarado como tal** | a comparação do conjunto de titulares (D4) em abril de 2026, numa organização só dele: contas conjuntas com cotitular `PRIMARY_HOLDER` no instrumento. `{Lara, Mário}` para a conta só da Lara (o mesmo titular principal, conjuntos diferentes: não conta), `{Lara, Mário}` para `{Mário, Lara}` (o mesmo conjunto em outra ordem: conta), uma 1:n com uma ponta de cada (conta a parte identificável, 150,00, nas duas pontas), `{Lara, Mário}` para `{Nina, Lara}` (o mesmo tamanho e um titular em comum: não conta), uma n:m de conjuntos diferentes (nada conta), uma n:m com todas as contas do mesmo conjunto (cada perna conta inteira) uma n:1 em que o destino conta só os 40,00 que vieram do mesmo conjunto e a J8, uma n:m assimétrica (débitos {conjunta 30,00, conta só da Lara 20,00}, créditos de duas contas {Mário, Lara} de 25,00): conta só o débito de 30,00, porque a regra é por perna e o outro lado de cada crédito inclui a conta só da Lara; os CPFs têm dígito verificador inválido de propósito; Lara e Mário gerados, cada um com as contas dele e as conjuntas em que é cotitular |
 | `s-efinanceira-movopfin-sem-titular` | **Sintético, declarado como tal** | as contas de cliente sem titular (D12) em abril de 2026, numa organização só dele: duas com movimento em abril, fora de toda entrega e nomeadas pelo aviso `conta-sem-titular`; uma criada depois de abril com movimento só em maio (não existia em abril: sem aviso); o caixa, conta interna, sem aviso; e o crédito de uma conta sem titular para um titular, no total e fora da mesma titularidade; em maio, gerado de novo a cada execução, a primeira conta sem titular tem um instrumento (`instruments` no cenário, criado sob o Ugo, sem conta) em que o Tito é representante legal: ela fica fora das contas da pessoa ligada, em vez de recusar o mês pelo agrupamento sem titular |
 | `o-efinanceira-movopfin-limites-envelope`, `q-efinanceira-movopfin-vinculados-envelope` | **Sintético, declarado como tal** | o modo envelope do CRM (Midaz com `KMS_VENDOR=hashicorp-vault`): os mesmos dados de O e Q numa organização nova cada (outro CNPJ), com os campos cifrados `tink:v1:` e lidos pelo Reporter com o Vault Transit; o gabarito é o do legado com o CNPJ trocado (de O, só a abertura, janeiro e fevereiro), e os arquivos saem iguais aos do legado (ver "Modo envelope do CRM" abaixo) |
 | `t-efinanceira-resultados` | **Sintético, declarado como tal** | o resultado da Receita (D10) numa organização só dele: março de 2026 com oito declarados aprovado em lote; retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e JSON, aceitando e recusando filhos (recusas com uma e duas ocorrências, um id desconhecido) e aceitando o cadastro, as duas aberturas, o fechamento e as exclusões; os recusados de volta como originais (a recusa libera o período); a exclusão gerada de um filho aceito (evtExclusao 1.1.0), aceita e marcando o filho, e o novo original dele; uma exclusão pendente (`RPT-0282` na segunda); o cadastro excluído pelo evtExclusao e a abertura de 2025-12 pelo evtExclusaoeFinanceira, que marca só a abertura (o fechamento depois dela fica sem marca); uma exclusão digitada com o recibo, que marca o único aceito com ele; a retificação de março em lote sem `nrRecibo`, cada filho com o recibo da última entrega aceita da chave (`RPT-0275` e `RPT-0282` nas que não têm); as recusas da rota de exclusão (`RPT-0277` recusado, sem resultado e já substituído; `RPT-0278` do fechamento; `RPT-0280` recibo digitado); novembro de 2025 depois do fechamento aceito avisa `apos-fechamento` e `sem-abertura` |
 | `u-efinanceira-fechamento-derivado` | **Sintético, declarado como tal** | o Fechamento 1.1 com os indicadores derivados (D11) numa organização só dele: a prévia e a geração de 2026-06 com `fechamentoMovOpFin` 1 da movimentação aceita (base `accepted`), de 2025-12 com 1 da aprovada sem resultado (base `approved`, com a nota), de 2025-06 sem movimentação (0); `contasAReportarCRS` 0 do cadastro aceito com CRS 1 e `contasAReportarFATCA` não derivado (FATCA 2), com o `fromReportId` do cadastro; valores informados registrados como trocados (`overridden`) quando diferem do derivado ou onde nada foi derivado, e não quando iguais; a retificação de 2026-06 sem `nrRecibo`, com o recibo do fechamento aceito |
 | `v-efinanceira-movopfin-estorno-anterior` | **Sintético, declarado como tal** | o estorno de um lançamento de mês anterior no evtMovOpFin (D12) numa organização só dele: dois depósitos retrodatados em novembro de 2026, um deles estornado pelo Midaz no dia da chamada (`{runMonth}`); novembro, gerado depois do estorno, sem o depósito estornado nos totais; o mês do estorno, recusado (`has not closed`) até fechar e, depois, gerado com o estorno fora dos totais e o aviso `estorno-de-mes-anterior` com o mês do original — a leitura dos originais estornados (`originaisAnterioresLidas` + a composição `originaisAnteriores`) que a 1.0.0 do mapeamento de referência somava no PostgreSQL sobre um CASE de constantes (texto) e derrubava a geração |
-| `w-efinanceira-movopfin-cadastro-refeito` | **Sintético, declarado como tal** | o titular apagado e cadastrado de novo com o mesmo CPF no evtMovOpFin, numa organização só dele: o cadastro antigo (`replacedBy`) é criado e apagado pela API antes do novo, que tem a conta e 3.000,00 em novembro de 2026. Documenta a lacuna apagados-no-midaz: a geração do mês termina `Failed` (`failedWith`, "has two kept rows with the same split key"); quando o motor unificar os dois cadastros preferindo o vivo, o gabarito passa a esperar uma entrega só, com o nome e o endereço do cadastro vivo |
+| `w-efinanceira-movopfin-cadastro-refeito` | **Sintético, declarado como tal** | o titular apagado e cadastrado de novo com o mesmo CPF no evtMovOpFin, numa organização só dele: o cadastro antigo (`replacedBy`) é criado e apagado pela API antes do novo, que tem a conta e 3.000,00 em novembro de 2026. Os dois cadastros chegam como duas linhas do declarado com a mesma chave, e o contrato escolhe o vivo (`consolidation.withinSource` por `apagadoEm`): a geração do mês sai `Done` com uma entrega só, com o nome e o endereço do cadastro vivo. Na 1.0.2 a geração terminava `Failed` ("has two kept rows with the same split key"). Precisa do Reporter com `withinSource` |
+| `w2-efinanceira-movopfin-dois-apagados` | **Sintético, declarado como tal** | dois cadastros apagados do mesmo CPF no mesmo dia e nenhum vivo, no evtMovOpFin, numa organização só dele: o primeiro cadastro é apagado para criar o segundo, que recebe a conta e 3.000,00 em novembro de 2026 (sacados em seguida); depois a conta e o segundo cadastro são apagados no mesmo dia. A escolha do contrato (`withinSource` por `apagadoEm`) compara o instante de `deleted_at`, não o dia: a geração sai `Done` com uma entrega só, com o nome e o endereço do apagado por último. Verificado ao vivo: dois apagados no mesmo dia se distinguem |
 | `x-efinanceira-movopfin-retencao-sem-rotas` | **Sintético, declarado como tal** | a retenção num ledger SEM validação de rotas (`"validateRoutes": false` no cenário, o padrão do Midaz), numa organização só dele: depósitos retrodatados em novembro e dezembro de 2026 e, no dia da execução, uma retenção confirmada na mesma chamada, uma confirmada noutra, uma cancelada e uma pendente. As linhas que o Midaz grava nesse modo (ON_HOLD/debit na retenção, DEBIT/debit na confirmação) estão no cenário; o saldo e os totais seguem a linha DEBIT. Dezembro é recusado até fechar e, de 01/01/2027 em diante, julgado (vlrUltDia 3250,00, totDebitos 250,00) |
 | `y-efinanceira-movopfin-bloqueio-com-rotas`, `z-efinanceira-movopfin-bloqueio-sem-rotas` | **Sintéticos, declarados como tal** | o bloqueio e o desbloqueio no evtMovOpFin, um ledger com validação de rotas (Y) e um sem (Z), em dezembro de 2025: um bloqueio de toda a conta, um débito de 10 no cheque especial, o desbloqueio que grava UNBLOCK/credit 2990 + OVERDRAFT/credit 10 (quita a dívida) e um bloqueio de 50 entre duas contas. vlrUltDia 3040,00 (toda operação menos ON_HOLD e RELEASE) e totCreditos 3000,00 (a transação de bloqueio fora inteira); com só os tipos dos totais, saíam 3000,00 e 3010,00. O Y também tem a retenção entre contas do mesmo titular confirmada noutra execução (as pernas em instantes diferentes) e uma conta sem titular com instrumento cujo representante legal é declarado (fica fora, sem recusar o mês) |
+| `y2-efinanceira-movopfin-desbloqueio-no-limite` | **Sintético, declarado como tal** | o desbloqueio com dívida no cheque especial no limite do evtMovOpFin (D2), num ledger com validação de rotas, em novembro de 2025: um titular deposita 1.500,00, bloqueia tudo, saca 600,00 com o disponível zerado (OVERDRAFT de débito) e desbloqueia (UNBLOCK de crédito 900,00 + a OVERDRAFT de crédito de 600,00 que quita a dívida): os créditos do limite são 1.500,00 (com a companheira seriam 2.100,00, acima de 2.000,00), e ele não é declarado; uma segunda titular sem bloqueio saca 2.100,00 (DEBIT 1.500,00 + OVERDRAFT 600,00 do cheque especial, numa transação que não é de bloqueio) e é declarada só pelos débitos: o limite tira a OVERDRAFT pelo id da operação, não da transação, e só a do bloqueio |
 
 Os cenários A a H tocam juntos as 30 linhas do conjunto do 4111 e os nove grupos do 4010. A
 contabilidade é fictícia: as rubricas fora do conjunto do 4111 têm nome plausível
@@ -48,6 +52,14 @@ do COSIF e dígito verificador **calculado** (DV = soma de dígito × peso 9,3,7
 mod 10 — reproduz as 30 rubricas oficiais), e um contador deve conferir os nomes.
 
 ## Rodar
+
+Numa rodada MovOpFin, `--catalog` (o checkout que o Reporter monta: de lá vêm o contrato, o
+modelo e os arquivos que o contrato nomeia) e `--bindings` (de onde vem o mapeamento aplicado
+às assinaturas) apontam o mesmo checkout; raízes diferentes são recusadas, mostrando as duas,
+a menos que `--distinct-roots` diga que é de propósito. A impressão digital que guarda a
+evidência aprovada é exata em bytes (comentário e espaço contam) e cobre `contract.yaml`,
+`template.tpl`, os arquivos de `metadata.sourceOfTruth` e as tabelas `from:` do contrato, e o
+`binding.example.yaml` de `--bindings`.
 
 Precisa de um Midaz (o sandbox, por padrão) e de um Reporter com a fonte
 `midaz_transaction` apontando para o banco desse Midaz. Só biblioteca padrão,
@@ -89,13 +101,13 @@ S=tools/homologation/scenario/n-efinanceira-fechamento.json
 python3 tools/homologation/homologate.py setup   $S
 python3 tools/homologation/homologate.py reports $S --bindings .
 
-# A MovOpFin (O a S), o resultado da Receita, a retificação em lote e as exclusões
+# A MovOpFin (O a S, com o R2), o resultado da Receita, a retificação em lote e as exclusões
 # (T), o fechamento derivado (U), o estorno de mês anterior (V) e o cadastro refeito
-# (W, que documenta a recusa da lacuna apagados-no-midaz), a retenção sem validação de
-# rotas (X) e o bloqueio com e sem rotas (Y, Z): organizações
+# (W, o cadastro apagado e refeito, que precisa do Reporter com `withinSource`), a
+# retenção sem validação de rotas (X) e o bloqueio com e sem rotas (Y, Z): organizações
 # próprias, com titulares e contas
 # (ver "MovOpFin de ponta a ponta" abaixo); o setup só monta o que falta
-for S in tools/homologation/scenario/[o-z]-efinanceira-*.json; do
+for S in tools/homologation/scenario/[o-z]*-efinanceira-*.json; do
   case $S in *.state.json|*-envelope.json) continue;; esac
   python3 tools/homologation/homologate.py setup   $S
   python3 tools/homologation/homologate.py reports $S --bindings .
@@ -194,6 +206,14 @@ não retrodata traz data. As chaves, além das de um cenário comum:
   tem de responder o titular (`holderId`, só na leitura v2) e o instrumento os
   vinculados e o `accountType` do cenário. Uma conta sem `holder` é criada pela rota
   comum: a conta de cliente sem titular (cenário S), ou uma conta interna.
+- `instrumentHistory`: `{<alias de uma conta de titular>: [{relatedParties: [...]}, ...]}`
+  — a lista de instrumentos que trocam o vivo da conta, um por passo (o Midaz guarda um
+  instrumento vivo por conta). O `setup` apaga o vivo e cria o do passo no lugar, pela
+  API, e todos são criados no dia do `setup`: os apagados ficam no CRM com os vinculados,
+  e os meses antes de hoje os leem como o Reporter lê uma troca feita à mão. O vivo é o do
+  último passo, e é com os vinculados dele que o `ledger` confere a conta (o `relatedParties`
+  da conta vale só sem histórico). Cada passo declara `relatedParties` com o `role` dos três
+  do Midaz; uma conta que não é de titular, ou uma lista vazia, é recusada antes do Midaz.
 - `packages`: `{key, label, debit, credit, feeAccount, amount, deferrable?, min?,
   max?}` — um pacote de tarifa (`POST .../ledgers/{l}/packages`) com uma tarifa fixa
   `amount` paga por `debit` a `feeAccount`, preso a uma rota de transação própria
@@ -278,6 +298,18 @@ execução, com ou sem `--bindings`, cada assinatura volta ao binding que tinha 
   declarante. Um rascunho com pendência obrigatória falha dizendo qual. Uma
   retificação com `approve` (o cenário K) é gerada e aprovada de novo a cada
   execução: retificações se repetem.
+  **O original aprovado reaproveitado é de uma versão antiga?** A geração aprovada
+  que uma execução seguinte julga no lugar (`reuse_problems`) é conferida antes do
+  arquivo: a execução imprime a assinatura dela, a versão do contrato em que foi gerada
+  e a versão do catálogo, e FALHA se a geração ou a assinatura não são da versão atual
+  do documento. O número da versão não muda quando um curador edita um documento ainda
+  não lançado, e uma cópia adotada antes da edição é outro conteúdo: por isso, ao aprovar
+  uma geração, o estado do cenário guarda uma impressão digital do contrato, do modelo e do
+  mapeamento de referência do checkout, e a execução seguinte FALHA se ela mudou. Uma geração
+  aprovada antes da impressão digital existir FALHA, a menos que `--accept-unfingerprinted`
+  diga que a versão basta, e então a execução diz que a julgou só por ela. Um arquivo que a
+  impressão digital cobre e falta no checkout também falha, em vez de ser pulado.
+  Nada passa com evidência de versão antiga: use uma organização nova, ou gere de novo.
 - **corrigido** — `correct` numa entrada gerada (rascunho): depois de julgado, o
   rascunho recebe `correct.overrides` em `POST /v1/regulatory/reports/{id}/overrides`
   com `If-Match` na `draftVersion` lida, é baixado de novo e julgado contra
@@ -539,8 +571,8 @@ da branch da MovOpFin, com o catálogo montado deste checkout. O que cada peça 
   com o código, os avisos (`conta-sem-titular`, `vinculado-sem-cadastro`,
   `estorno-de-mes-anterior`, `sem-abertura`, `apos-fechamento`) e cada filho contra o XSD e
   o gabarito. O (janeiro a julho de 2026) prova o limite, o carregamento até junho e o
-  recomeço em julho; P, dezembro e o mês do encerramento; Q, as pessoas ligadas; R, a
-  mesma titularidade; S, as contas sem titular; V, o estorno de um lançamento de mês
+  recomeço em julho; P, dezembro e o mês do encerramento; Q, as pessoas ligadas; R e R2, a
+  mesma titularidade (do CPF, e do conjunto de titulares de uma conta conjunta); S, as contas sem titular; V, o estorno de um lançamento de mês
   anterior (o estorno fica no mês da execução: julga-se do mês seguinte em diante).
 - **Resultados da Receita (T).** Retornos importados em XML (lote v1_1_0 e v1_0_0), CSV e
   JSON; os recusados de volta como originais; a retificação em lote sem `nrRecibo`, cada
@@ -581,6 +613,49 @@ Nenhuma concessão perdida, nenhuma reentrega. Os 260 filhos falhos são contas 
 instrumento (sem `numConta`: `RPT-0138`), o desfecho que o manual descreve. Duas medidas
 ficaram como achado (abaixo): cada filho congela o binding inteiro, e a leitura inteira dos
 cadastros põe um piso de memória.
+
+**A rodada da 1.1.0 (a mesma titularidade pelo conjunto de titulares).** A comparação por
+conjunto troca o `lado` (uma linha por transação e sentido) por pares de pernas (perna da
+parte x perna do outro lado da mesma transação), e só as contas conjuntas multiplicam os pares
+pelos cotitulares. O custo é por parte (as leituras novas são estreitadas pelas contas da
+parte, e as tabelas de documentos vêm do escopo da parte e dos cotitulares, nunca dos 100 mil
+cadastros), então a rodada mede uma parte de 5.000 titulares. Organização de 10 mil titulares
+(duas partes), mês 2026-10, o mesmo Reporter, a mesma 1 GiB de memória do worker e o mesmo
+mapeamento, só com o bloco da mesma titularidade trocado:
+
+| Mapeamento | Situação | Mantidos | Partes | Tempo total | Pico do worker (docker stats, 1 s) |
+|---|---|---|---|---|---|
+| 1.0.2 (`lado`) | `Done` | 10 000 | 2 | 90 s | 292 MiB |
+| 1.1.0 (pares) | `Done` | 10 000 | 2 | 95 s | 289 MiB |
+
+Na carga todo lançamento é 1:n ou n:1 de uma conta sem titular (o aporte) com 250 contas, então
+os pares são uma por perna da parte: nenhuma junção multiplica. O custo que sobra é quadrático
+só na transação n:m, em que os pares são as pernas de um lado vezes as do outro, contados na
+barreira de linhas de cada leitura (`DATASOURCE_DEFAULT_ROW_CEILING`, 150 000): uma única
+transação com 400 débitos e 400 créditos de contas da mesma parte faz 160 000 pares e passaria
+dela (não medido; a carga não tem n:m).
+
+**O tamanho da partição (`REGULATORY_SPLIT_PARTITION_SIZE`).** O teto de linhas de cada
+leitura (`DATASOURCE_DEFAULT_ROW_CEILING`, 150 000) vale por partição, e o que o consome são as
+pernas lidas por chave no mês: chaves por partição ≈ 150 000 ÷ (pernas lidas por chave no mês).
+Uma transação em lote, com centenas de pernas, multiplica essa conta. A carga de 100 mil passou
+com 2 500 chaves por partição (a última execução, de 2026-12-11: Done, 1 558 s, 40 partições,
+pico de 1 663 MiB, ~1,62 GiB, no worker de 2 GiB com o orçamento de volume desligado). No estresse n:m (5 x 5 pernas, cinco titulares por
+conta conjunta) o mapeamento anterior falhava em `cotitularesDoPar` por volta de 1 080
+transações por partição (falhou com 1 160); o atual, que só liga os cotitulares aos pares do
+mesmo tamanho e do mesmo principal (`chavesDosPares`), gerou 1 632 sem falha, e os mesmos
+totais nos meses que o anterior também gerava. O próximo teto é o de `paresDePernas`
+(cerca de 50 linhas por transação 5 x 5, ou seja, na casa das 3 000 transações; estimativa, não medido).
+
+**100 mil titulares não geram neste Reporter, com nenhum dos dois mapeamentos.** O worker
+de 1 GiB do Reporter de hoje (que tem o orçamento de volume de linhas do relatório,
+`REPORT_VOLUME_BUDGET_BYTES`, derivado do limite do container: 128 MiB) termina a parte 1 de
+20 em `Failed` ("The report holds more row data than this worker's volume budget of
+134217728 bytes") com o mapeamento 1.0.2 e com o 1.1.0, e também com os titulares cortados
+pela metade (as leituras inteiras de `cadastros` e dos instrumentos continuam nos 100 mil
+cadastros e 149 mil instrumentos). As rodadas de 50 e de 100 mil acima são de antes desse
+orçamento. Para fechar o portão dos 100 mil é preciso um worker com mais memória ou
+`REPORT_VOLUME_BUDGET_BYTES` maior; este stack não foi reiniciado.
 
 **O leiaute particionado do Midaz v4.6.0.** Um segundo ledger v4.6.0 sobre bancos vazios
 (as migrações `000051`/`000052` particionam `transaction` e `operation` por `created_at`
@@ -839,6 +914,19 @@ o gabarito escrito à mão.
   somava, na consulta empurrada ao Postgres, uma coluna `compute` constante de texto: o
   banco recusava (`sum(text)`). Corrigido no binding: a soma é feita em memória. O
   `Build` do Reporter aceitou a soma; fica como achado de validação.
+
+- **Catálogo: a marca de uma junção por documento soma (cenário R2).** A tabela de
+  (documento, documento) que a mesma titularidade usa para comparar dois documentos de uma
+  linha marcava cada par com a soma de uma constante `"1"`; o mesmo documento vem de mais de
+  uma conta, a soma passava de 1 e a marca deixava de casar com o `"1"` que a regra lê (a
+  comparação nunca achava o mesmo titular). A marca é `only`, não `sum`.
+- **Catálogo: uma coluna calculada com duas colunas por resposta tem de ter a mesma família
+  (cenário R).** Uma marca que vem de uma junção com uma tabela vazia (uma organização sem
+  cotitulares) não tem família, e `case` que responde essa coluna ao lado de outra de família
+  conhecida é recusado na geração (`computed column ... answers ... a column of family string,
+  not unknown`), só com dado: o cenário R2, que tem cotitulares, passava e o R, que não tem,
+  falhava. As marcas são constantes `"1"`/`"0"` e a resposta de cada `case` é uma constante ou
+  uma coluna de família sabida.
 
 **Achados em aberto (Fase 4, para depois):**
 

@@ -115,6 +115,18 @@ def check_scenario(sc):
                 if not p.get(k):
                     h.fail("conta %s: vinculado sem '%s': %s" % (a["alias"], k, p))
 
+    for alias, steps in (sc.get("instrumentHistory") or {}).items():
+        account = next((a for a in sc.get("accounts") or [] if a["alias"] == alias), None)
+        if account is None or "holder" not in account:
+            h.fail("instrumentHistory: %s não é uma conta de titular do cenário" % alias)
+        if not isinstance(steps, list) or not steps:
+            h.fail("instrumentHistory: %s declara %r; é a lista de instrumentos que trocam o vivo, um por passo"
+                   % (alias, steps))
+        for step in steps:
+            for p in step.get("relatedParties") or []:
+                if p.get("role") not in ROLES:
+                    h.fail("instrumentHistory %s: o papel %s; o Midaz aceita só %s" % (alias, p.get("role"), ", ".join(ROLES)))
+
     for inst in sc.get("instruments") or []:
         account = next((a for a in sc.get("accounts") or [] if a["alias"] == inst.get("account")), None)
         if account is None or "holder" in account:
@@ -189,7 +201,8 @@ def adopt_state(lg, state, create):
     """
     stale = []
     if state.get("organization", lg.org) != lg.org:
-        stale += ["holders", "holderAccounts", "packages", "closed", "runDate", "deleted", "instruments"]
+        stale += ["holders", "holderAccounts", "packages", "closed", "runDate", "deleted", "instruments",
+                  "instrumentSwaps", "generationFingerprints"]
     for key in ("holderAccounts", "packages", "closed", "instruments"):
         if any(v.get("ledger") != lg.ledger for v in (state.get(key) or {}).values()):
             stale.append(key)
@@ -340,13 +353,52 @@ class Crm:
                 h.fail("a conta %s tem %d instrumentos; esperava 1" % (a["alias"], len(found)))
             inst = found[0]
             got = sorted((digits(p.get("document")), p.get("role")) for p in inst.get("relatedParties") or [])
-            want = sorted((digits(p["document"]), p["role"]) for p in a.get("relatedParties") or [])
+            history = (self.sc.get("instrumentHistory") or {}).get(a["alias"])
+            # An instrument replaced by the history is deleted: the live one is the last step's.
+            want = sorted((digits(p["document"]), p["role"])
+                          for p in (history[-1] if history else a).get("relatedParties") or [])
             if got != want:
                 h.fail("o instrumento da conta %s tem os vinculados %s, e o cenário declara %s" % (a["alias"], got, want))
             if ((inst.get("regulatoryFields") or {}).get("accountType")) != a["accountType"]:
                 h.fail("o instrumento da conta %s tem accountType %s, e o cenário declara %s"
                        % (a["alias"], (inst.get("regulatoryFields") or {}).get("accountType"), a["accountType"]))
             entry["instrument"] = inst.get("id")
+
+    # -- instruments the history replaces ----------------------------------------
+
+    def swap_instruments(self):
+        """Replace, through the API, the live instrument of each account `instrumentHistory`
+        names, one step at a time: the live one is deleted and the step's is created in its
+        place (Midaz keeps one live instrument per account; the index is partial on deleted_at).
+        Every instrument is created today, and the deleted ones stay in the CRM with their
+        parties: the months before today read them as the Reporter reads a swap made by hand."""
+        done = self.state.setdefault("instrumentSwaps", {})
+        for alias, steps in (self.sc.get("instrumentHistory") or {}).items():
+            account = self.lg.account(alias)
+            if account is None:
+                h.fail("instrumentHistory: a conta %s não existe; rode setup antes" % alias)
+            holder = self.state["holders"][self.holder_accounts_by_alias()[alias]["holder"]]["id"]
+            kind = self.holder_accounts_by_alias()[alias]["accountType"]
+            for index, step in enumerate(steps):
+                if str(index) in done.setdefault(alias, {}):
+                    continue
+                for live in self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
+                    self.midaz.call("DELETE", "%s/holders/%s/instruments/%s" % (self.op, holder, live["id"]),
+                                    ok=(200, 204, 404))
+                body = {"ledgerId": self.lg.ledger, "accountId": account["id"], "regulatoryFields": {"accountType": kind}}
+                if step.get("bankingDetails"):
+                    body["bankingDetails"] = step["bankingDetails"]
+                if step.get("relatedParties"):
+                    body["relatedParties"] = step["relatedParties"]
+                _, created = self.midaz.call("POST", "%s/holders/%s/instruments" % (self.op, holder), body,
+                                             idempotency="%s-swap-%s-%d" % (self.slug, alias, index))
+                done[alias][str(index)] = {"id": created["id"]}
+                h.save_state(self.state)
+        if self.sc.get("instrumentHistory"):
+            print("instrumentos trocados  %s" % sum(len(v) for v in self.sc["instrumentHistory"].values()))
+
+    def holder_accounts_by_alias(self):
+        return {a["alias"]: a for a in self.holder_accounts()}
 
     # -- instruments on accounts without holder ----------------------------------
 
@@ -599,6 +651,7 @@ def setup(lg):
     crm.ensure_holder_accounts()
     lg.ensure_accounts()
     crm.ensure_instruments()
+    crm.swap_instruments()
     lg.ensure_balances()
     lg.ensure_overdraft()
     lg.ensure_operation_routes()
@@ -876,26 +929,168 @@ def wait_generation(rep, generation, timeout):
         time.sleep(2)
 
 
-def approved_generation(rep, subscription, doc):
-    """The newest generation of the subscription with the entry's parameters (and
+def institution_subscriptions(rep, subscription, document_id, institution):
+    """The run's subscription first, then the institution's other subscriptions of the
+    document, deactivated or not.
+
+    A new version of the document replaces the subscription (the old pin is kept, with
+    its reports), and the original the old one approved is still the original of its
+    keys: asked again under the new pin, every key would skip with RPT-0197. The
+    approved generation is therefore looked for in all of them, as an event's approved
+    original is found by document and CNPJ in any subscription.
+    """
+    found = [subscription]
+    for status in ("active", "inactive"):
+        for item in rep.items("/v1/regulatory/subscriptions?status=%s" % status):
+            if (item.get("documentId") == document_id and item.get("institutionId") == institution
+                    and item["id"] not in found):
+                found.append(item["id"])
+    return found
+
+
+def approved_generation(rep, subscriptions, doc):
+    """The newest generation of the subscriptions with the entry's parameters (and
     `only`) whose children are approved: Done, with a Final child and no Draft left.
     The list leaves out `only`, `skipped` and `warnings`, so each candidate is read
-    whole before it is compared and judged."""
+    whole before it is compared and judged. `subscriptions` is the run's one or the
+    ids `institution_subscriptions` found, the run's first."""
     want_only = sorted(tuple(k.split("|")) for k in doc.get("only") or [])
-    for listed in rep.items("/v1/regulatory/subscriptions/%s/generations" % subscription):
-        if listed.get("status") != "Done":
-            continue
-        if any((listed.get("parameters") or {}).get(k) != v for k, v in doc["parameters"].items()):
-            continue
-        _, g = rep.get("/v1/regulatory/generations/" + listed["id"])
-        if sorted(tuple(k) for k in g.get("only") or []) != want_only:
-            continue
-        base = "/v1/regulatory/generations/%s/reports?limit=1&status=" % g["id"]
-        _, finals = rep.get(base + "Final")
-        _, drafts = rep.get(base + "Draft")
-        if (finals or {}).get("items") and not (drafts or {}).get("items"):
-            return g
+    for subscription in [subscriptions] if isinstance(subscriptions, str) else subscriptions:
+        for listed in rep.items("/v1/regulatory/subscriptions/%s/generations" % subscription):
+            if listed.get("status") != "Done":
+                continue
+            if any((listed.get("parameters") or {}).get(k) != v for k, v in doc["parameters"].items()):
+                continue
+            _, g = rep.get("/v1/regulatory/generations/" + listed["id"])
+            if sorted(tuple(k) for k in g.get("only") or []) != want_only:
+                continue
+            base = "/v1/regulatory/generations/%s/reports?limit=1&status=" % g["id"]
+            _, finals = rep.get(base + "Final")
+            _, drafts = rep.get(base + "Draft")
+            if (finals or {}).get("items") and not (drafts or {}).get("items"):
+                return g
     return None
+
+
+# What the Reporter materializes from a checkout's document when a subscription adopts it: the
+# contract, the template, the reference binding and the files the contract names (the files of
+# metadata.sourceOfTruth and the tables it reads with `from: <file>.yaml`).
+FIXED_FILES = ("contract.yaml", "template.tpl")
+BINDING_FILE = "binding.example.yaml"
+
+
+def contract_files(folder):
+    """The files, relative to the document folder, that the contract names: each value of
+    metadata.sourceOfTruth that is a file in the folder (a URL is not) and each `from: x.yaml`
+    table. Read from the contract text, as contract_version does: the harness has no YAML parser."""
+    path = os.path.join(folder, "contract.yaml")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    names = []
+    block = re.search(r"^  sourceOfTruth:[ \t]*\n((?:    .*\n|[ \t]*\n)+)", text, re.M)
+    for line in (block.group(1).splitlines() if block else []):
+        found = re.match(r"""^    [\w-]+:\s*["']?([^"'\s#]+)["']?""", line)
+        if found and "://" not in found.group(1):
+            names.append(found.group(1))
+    names += re.findall(r"""^\s*from:\s*["']?([^"'\s#]+\.ya?ml)["']?""", text, re.M)
+    return sorted(set(names))
+
+
+def fingerprint_sources(args, document_id):
+    """(name, path) of every file the digest covers, in a fixed order: the contract, the template
+    and the files the contract names come from the catalog root the Reporter mounts (`--catalog`);
+    the reference binding comes from the root that is applied to the subscriptions (`--bindings`,
+    or the catalog without it)."""
+    folder = os.path.join(args.catalog, h.document_dir(document_id))
+    binding_folder = os.path.join(getattr(args, "bindings", None) or args.catalog, h.document_dir(document_id))
+    named = sorted(set(FIXED_FILES) | set(contract_files(folder)))
+    sources = [(name, os.path.join(folder, name)) for name in named]
+    sources.append((BINDING_FILE, os.path.join(binding_folder, BINDING_FILE)))
+    return sources
+
+
+def check_roots(args):
+    """Refuses a run whose `--catalog` and `--bindings` are different checkouts, unless
+    `--distinct-roots` says they are meant to be: the contract and the template the Reporter
+    materializes come from the catalog it mounts, the binding from `--bindings`, and a digest
+    of two checkouts says nothing about either."""
+    bindings = getattr(args, "bindings", None)
+    if not bindings or os.path.realpath(bindings) == os.path.realpath(args.catalog):
+        return
+    if getattr(args, "distinct_roots", False):
+        return
+    h.fail("--catalog (%s) e --bindings (%s) são raízes diferentes: o contrato e o modelo vêm do catálogo que o "
+           "Reporter monta, o mapeamento de --bindings, e a impressão digital das evidências cobriria dois "
+           "checkouts. Aponte os dois para o mesmo, ou passe --distinct-roots se for de propósito"
+           % (args.catalog, bindings))
+
+
+def catalog_version(rep, document_id):
+    """The version of the document the Reporter's catalog carries now (the list answers it
+    with or without a subscription)."""
+    _, listed = rep.get("/v1/regulatory/documents")
+    return next((d.get("version") for d in listed.get("items") or [] if d.get("id") == document_id), None)
+
+
+def fingerprint(args, document_id):
+    """A byte-exact digest of what the Reporter materializes from the document (see
+    fingerprint_sources): comments and whitespace count, so a reworded comment changes it."""
+    digest = hashlib.sha256()
+    for name, path in fingerprint_sources(args, document_id):
+        if not os.path.isfile(path):
+            # A file the digest should cover and is not there makes a digest of less than the evidence:
+            # two checkouts that differ in it would hash alike.
+            h.fail("a impressão digital das evidências não tem o arquivo %s (%s): o checkout está incompleto"
+                   % (name, path))
+        with open(path, "rb") as fh:
+            digest.update(name.encode() + b"\0" + fh.read() + b"\0")
+    return digest.hexdigest()
+
+
+def reuse_problems(rep, lg, args, gen, document_id):
+    """Judge the evidence of an approved generation before it is reused in place: it must come
+    from the catalog's CURRENT version of the document, adopted by a subscription of that
+    version, and made from the same contract, template and reference binding the checkout has
+    now. Prints the subscription and the contract version it ran under, so a scenario never
+    passes on old-version evidence unseen.
+
+    The version string alone does not say it: a curator edits an unreleased document without
+    changing its number, and a copy adopted before the edit is the same `1.1.0` and another
+    contract. So the digest of the checkout's files is recorded in the state when a generation
+    is approved, and a later run compares it; a generation approved before the digest existed
+    has only its version to be judged by, and the run refuses it unless `--accept-unfingerprinted` says the
+    evidence of that older approval is to be trusted by version alone."""
+    current = catalog_version(rep, document_id)
+    _, subscription = rep.get("/v1/regulatory/subscriptions/%s" % gen.get("subscriptionId"))
+    adopted = subscription.get("adoptedVersion")
+    history = subscription.get("adoptionHistory") or []
+    adopted_at = history[-1].get("adoptedAt") if history else subscription.get("createdAt")
+    recorded = (lg.state.get("generationFingerprints") or {}).get(gen.get("id"))
+    print("         geração aprovada %s: assinatura %s, adotou a %s em %s; contrato %s da geração; catálogo na %s; "
+          "conteúdo %s" % (gen.get("id"), gen.get("subscriptionId"), adopted, adopted_at, gen.get("documentVersion"),
+                           current, "conferido pela impressão digital (exata em bytes: comentário e espaço contam)" if recorded else "só pela versão (aprovada antes da impressão digital)"))
+    problems = []
+    if current is None:
+        problems.append("o Reporter não carrega %s; a geração aprovada não tem versão de catálogo para conferir"
+                        % document_id)
+    if current is not None and gen.get("documentVersion") != current:
+        problems.append("a geração aprovada reaproveitada é do contrato %s, e a versão do catálogo é %s; evidência "
+                        "de versão antiga não julga a versão atual (use uma organização nova ou gere de novo)"
+                        % (gen.get("documentVersion"), current))
+    if current is not None and adopted != current:
+        problems.append("a assinatura da geração aprovada adotou a %s, e a versão do catálogo é %s"
+                        % (adopted, current))
+    if not recorded and not getattr(args, "accept_unfingerprinted", False):
+        problems.append("a geração aprovada reaproveitada não tem impressão digital registrada (foi aprovada antes dela): "
+                        "só a versão não diz que o contrato, o modelo e o mapeamento de referência são os do checkout; "
+                        "use uma organização nova, gere de novo, ou passe --accept-unfingerprinted para confiar só na versão")
+    if recorded and recorded != fingerprint(args, document_id):
+        problems.append("o contrato, o modelo ou o mapeamento de referência do checkout mudaram desde que esta geração "
+                        "foi aprovada: é o mesmo número de versão e outro conteúdo (a impressão digital é exata em "
+                        "bytes: um comentário ou um espaço mudado conta); use uma organização nova ou gere de novo")
+    return problems
 
 
 def generation_children(rep, generation):
@@ -1072,14 +1267,16 @@ def generation_entry(rep, lg, args, doc, institution, run):
     # RPT-0275, so its children and the receipts they took are judged in place.
     reused = None
     if doc.get("approve") and (h.is_event_original(document_id, doc["parameters"]) or doc.get("once")):
-        reused = approved_generation(rep, subscription, doc)
+        reused = approved_generation(rep, institution_subscriptions(rep, subscription, document_id, institution), doc)
+    reuse_failed = []
     if reused:
         gen = reused
+        reuse_failed = reuse_problems(rep, lg, args, gen, document_id)
     else:
         _, created = rep.call("POST", path, body, ok=(200, 201, 202))
         gen = wait_generation(rep, created["generation"]["id"], timeout)
 
-    problems = generation_problems(gen, doc, timeout)
+    problems = reuse_failed + generation_problems(gen, doc, timeout)
     children = generation_children(rep, gen["id"]) if gen.get("status") == "Done" else {}
     if gen.get("status") == "Done":
         try:
@@ -1100,6 +1297,10 @@ def generation_entry(rep, lg, args, doc, institution, run):
         if left:
             problems.append("aprovada, a geração ainda tem filho fora de Final: %s" % ", ".join(left[:8]))
         status = "Final"
+        if not left:
+            # What the generation was approved on, for a later run that judges it in place.
+            lg.state.setdefault("generationFingerprints", {})[gen["id"]] = fingerprint(args, document_id)
+            h.save_state(lg.state)
     if not problems and doc.get("rerun") == "skipped" and status == "Final":
         rerun, again = rerun_skipped(rep, path, body, list(children), timeout)
         problems += rerun

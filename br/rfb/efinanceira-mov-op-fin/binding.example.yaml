@@ -7,8 +7,8 @@
 #
 # QUEM É DECLARADO. Toda pessoa com cadastro de titular no CRM da organização
 # (`titulares`), uma linha por cadastro: o Midaz guarda um só cadastro vivo por
-# documento, e um apagado ao lado de um vivo com o mesmo documento recusa a geração do
-# mês (ver O APAGADO NO MIDAZ). Quem não tem conta a
+# documento, e um apagado ao lado de um vivo com o mesmo documento é um declarado só, o
+# vivo valendo (ver O APAGADO NO MIDAZ). Quem não tem conta a
 # declarar no mês, em nenhum dos dois conjuntos de contas, sai pela regra
 # declarado-com-conta do contrato. O endereço é o principal do cadastro, em partes
 # (logradouro, complemento, CEP, cidade, UF), que o template junta.
@@ -106,36 +106,40 @@
 # validação, o padrão do Midaz, na hora da confirmação. A pendente não conta e a
 # cancelada nunca conta. A conta sem movimento no mês vai com 0,00.
 #
-# MESMA TITULARIDADE (D4). O crédito ou débito cujo outro lado da transação está numa
-# conta da instituição cujo titular tem o mesmo CPF ou CNPJ que o titular da conta
-# (`mesmaTitularidade`). O outro lado é lido perna por perna (`pernasDasTransacoes`),
-# em qualquer mês (a retenção confirmada no mês seguinte tem as pernas em dois meses),
-# SEM AS PERNAS DE TARIFA: no Midaz v4.6.0 a tarifa é perna da mesma transação, e o
-# motor de tarifas marca cada operação que cria com `feeLeg` = "true" na metadata
-# dela (`marcasDeTarifa`, na fonte `midaz_transaction_metadata`); os tipos
-# FEE_SETTLEMENT e FEE_REFUND (dívida de tarifa) também saem. Assim a transferência
-# entre contas do mesmo titular com tarifa conta dos dois lados, e o débito da
-# tarifa no pagador fica fora da parte de mesma titularidade (fica no total). Lado
-# com conta sem titular (@external, contas internas) ou com titulares diferentes não
-# é mesma titularidade. Compara-se só o titular principal de cada conta, sem os
-# cotitulares (knownGap mesma-titularidade-pelo-titular-principal: o Anexo III
-# compara o conjunto inteiro de titulares). A transferência para conta do mesmo titular em outra
-# instituição não entra (knownGap mesma-titularidade-externa).
+# MESMA TITULARIDADE (D4). Duas contas são de mesma titularidade quando têm exatamente
+# os mesmos titulares, em qualquer ordem (Anexo III, campos 168 e 169): o titular
+# principal (account.holder_id) mais os cotitulares PRIMARY_HOLDER vigentes no mês
+# (`mesmaTitularidade`, com o desenho no comentário dela). O outro lado da transação é
+# lido perna por perna (`pernasDasTransacoes`), em qualquer mês (a retenção confirmada
+# no mês seguinte tem as pernas em dois meses), SEM AS PERNAS DE TARIFA: no Midaz v4.6.0
+# a tarifa é perna da mesma transação, e o motor de tarifas marca cada operação que cria
+# com `feeLeg` = "true" na metadata dela (`marcasDeTarifa`, na fonte
+# `midaz_transaction_metadata`); os tipos FEE_SETTLEMENT e FEE_REFUND (dívida de tarifa)
+# também saem. Assim a transferência entre contas do mesmo titular com tarifa conta dos
+# dois lados, e o débito da tarifa no pagador fica fora da parte de mesma titularidade
+# (fica no total). A perna conta inteira quando todo o outro lado é do mesmo conjunto de
+# titulares; numa transação 1:n ou n:1, a perna única de um lado conta a parte
+# identificável (a soma das pernas do outro lado de mesmo conjunto); numa n:m de
+# conjuntos diferentes nada conta (interpretações da Lerian). A conta sem titular
+# (@external, contas internas) nunca é de mesma titularidade. A transferência para conta
+# do mesmo titular em outra instituição não entra (knownGap mesma-titularidade-externa).
 #
 # O SALDO (vlrUltDia, D12). A soma com sinal das operações que mexeram no saldo da
 # conta até o fim do mês, em todos os saldos dela, menos ON_HOLD e RELEASE, o método
-# de estoque do 4111 (`saldoConta`). Sem corte pelo estorno. O saldo segue a
+# de estoque do 4111 (`saldoContaLido`). Sem corte pelo estorno. O saldo segue a
 # linha DEBIT da retenção, como os totais: a confirmada sai na retenção (com validação
 # de rotas) ou na confirmação (sem), a pendente não é descontada, a cancelada nunca
-# conta. A conta encerrada no mês tem o saldo do encerramento: o Midaz recusa operação
-# em conta encerrada, então nada passa de `closed_at`. O contrato só o escreve em
-# dezembro e no mês do encerramento.
+# conta. A conta encerrada no mês tem o saldo do ÚLTIMO DIA ÚTIL ANTERIOR ao encerramento
+# (IN RFB 1571/2015, art. 5º, § 2º), não o do instante dele (`saldoConta`, com o corte
+# `previousBusinessDayEnd` de `operacoesAteOCorte`). O contrato só o escreve em dezembro e
+# no mês do encerramento.
 #
 # O LIMITE (D2, `limiteMensal`). Por titular (CPF ou CNPJ) e mês do semestre até o
 # informado: os créditos, os débitos e o saldo do fim do mês, somados em TODAS as
 # contas do titular que a v1 declara (as de investimento ficam fora). Os créditos e
-# os débitos têm os cortes dos totais (`fluxoMes`; a OVERDRAFT do desbloqueio ainda
-# entra: knownGap credito-do-desbloqueio-no-limite). O saldo do fim de cada mês é a
+# os débitos têm os cortes dos totais (`fluxoMes`, sem as OVERDRAFT companheiras de um
+# bloqueio ou desbloqueio, tiradas pelo id da operação: `companheirasDoBloqueio`). O saldo
+# do fim de cada mês é a
 # soma do informado, toda operação menos ON_HOLD e RELEASE: o estoque de antes do
 # semestre (`estoqueConta`) mais o corrido dos meses (`saldoMes`, `running` com
 # `opening`), sem os estornos e o que eles estornaram. O semestre recomeça em janeiro e em julho
@@ -174,13 +178,11 @@
 # dele); e o limite soma todas as contas do titular, apagadas ou não (a apagada não
 # tem movimento depois de apagada). Ficam de fora, sem conserto no mapeamento: o
 # cadastro e o instrumento apagados de vez (hardDelete), e a parte relacionada
-# removida do instrumento, que o Midaz tira da lista (knownGap apagados-no-midaz).
+# removida do instrumento, que o Midaz tira da lista (knownGap apagados-de-vez-no-midaz).
 # O titular apagado e cadastrado de novo com o mesmo documento faz duas linhas do
-# declarado com a mesma chave, e a geração do mês termina Failed para a instituição
-# inteira ("dataset 'declarado' has two kept rows with the same split key"): o
-# conjunto dividido é uma leitura só de tabela, que não pode ser filtrada pelo
-# casamento dos documentos decifrados, e a consolidação do contrato só unifica fontes
-# diferentes. Resolve-se no motor, não aqui (knownGap apagados-no-midaz). A
+# declarado com a mesma chave, lidas da mesma fonte: o contrato escolhe uma
+# (`consolidation.withinSource` do declarado, pelo campo `apagadoEm`, que vem de
+# `deleted_at` do cadastro): o vivo e, só havendo apagados, o apagado por último. A
 # conta apagada sem `closed_at` não vai como encerrada. As leituras sem `deleted_at`
 # nulo não usam os índices parciais do Midaz (account por holder_id, aliases_<org>):
 # varrem por organização, o preço de ver o passado como ele foi.
@@ -194,7 +196,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-mov-op-fin
-contractVersion: 1.0.2
+contractVersion: 1.1.0
 
 queries:
   # ---------------------------------------------------------------------------
@@ -224,6 +226,7 @@ queries:
       - addresses.primary.zip_code
       - addresses.primary.city
       - addresses.primary.state
+      - deleted_at
 
   # ---------------------------------------------------------------------------
   # As contas dos titulares da parte.
@@ -1563,11 +1566,19 @@ queries:
   # valor desbloqueado; o desbloqueio entre duas contas pode tirar do cheque especial da
   # origem). A FEE_SETTLEMENT/FEE_REFUND que o crédito de um bloqueio ou desbloqueio
   # /v2 grava ao cobrar uma dívida de tarifa fica: é tarifa cobrada do cliente.
+  #
+  # Lidas INTEIRAS, de toda a organização, e não pelas contas da parte: a OVERDRAFT
+  # companheira não é dinheiro do cliente onde quer que caia, e o desbloqueio entre duas
+  # contas grava o UNBLOCK numa conta (de outro titular, talvez, ou de outra parte) e a
+  # OVERDRAFT que quita a dívida em outra. Lida pelas contas da parte, a OVERDRAFT de uma
+  # conta cujo UNBLOCK está fora da parte ficaria nos totais, enquanto o limite (que tira as
+  # companheiras de todo bloqueio da organização: `companheirasDoBloqueio`) a tiraria: a
+  # mesma operação valeria nos dois lados do mesmo cálculo. Uma linha por transação, do mês:
+  # o teto é o das transações de bloqueio de um mês, ~150.000.
   - name: transacoesDeBloqueio
-    description: As transações de bloqueio e desbloqueio do mês nas contas da parte.
+    description: As transações de bloqueio e desbloqueio do mês em toda a organização.
     dataSource: midaz_transaction
     table: operation
-    narrowBy: {column: account_id, query: contasDosTitulares, as: id}
     filters:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
@@ -1707,25 +1718,12 @@ queries:
 
   - name: pernaComTitular
     from: pernaSemTarifa
-    compute:
-      - as: paraLado
-        case: {column: direction, when: {credit: {constant: debit}, debit: {constant: credit}}, otherwise: refuse}
     join:
       - query: titularDaPerna
         match: {account_id: id}
 
-  # Cada lado de cada transação, sem a tarifa, e o CPF ou CNPJ único dele (nenhum
-  # quando as contas são de titulares diferentes ou uma não tem titular), pela
-  # direção das pernas a que ele é oposto (paraLado).
-  - name: lado
-    from: pernaComTitular
-    aggregate:
-      groupBy: [transaction_id, paraLado]
-      measures:
-        - {as: niOposto, fn: only, of: document}
-
   # As pernas da parte no mês (lidas por `pernas`, com o corte do mês): a parte soma só
-  # o que é do mês, como os totais; o outro lado (`lado`) é lido em qualquer mês.
+  # o que é do mês, como os totais; o outro lado (`outraPerna`) é lido em qualquer mês.
   - name: pernaDoMes
     from: pernasDoCliente
     compute:
@@ -1755,21 +1753,369 @@ queries:
         match: {account_id: id}
         type: inner
 
-  - name: mesmaTitularidade
+  # ---------------------------------------------------------------------------
+  # A MESMA TITULARIDADE, PERNA POR PERNA (D4). Duas contas são de mesma titularidade
+  # quando o CONJUNTO de titulares é o mesmo, em qualquer ordem (Anexo III v1.5.0,
+  # campos 168 e 169; IN RFB 1571/2015, art. 5º, § 22): o titular principal da conta
+  # (account.holder_id) mais os cotitulares (PRIMARY_HOLDER) vigentes no mês, cada
+  # documento uma vez, o mesmo conjunto que dá o NoTitulares (`titularesPorConta`).
+  #
+  # O motor não tem união, aritmética nem comparação de duas colunas, então o conjunto
+  # é comparado por tamanho e por inclusão, tudo por junções:
+  #   1. mesmo tamanho: a junção por (conta do outro lado, tamanho do conjunto da conta
+  #      da parte) só acha a conta de conjunto do mesmo tamanho (`tamanhoDoConjunto`);
+  #   2. o principal da conta da parte está no conjunto do outro: é o principal dele
+  #      (a junção por (principal, principal) de `documentosDoEscopo`) ou um cotitular
+  #      dele (`cotitularDoOutro`);
+  #   3. cada cotitular da conta da parte está no conjunto do outro, pelos mesmos dois
+  #      caminhos (`cotitularesPorPar`): o que falta marca o par.
+  # Com o mesmo tamanho, o conjunto de uma conta contido no da outra é o mesmo conjunto.
+  # Os pares são (perna da parte, perna do outro lado) da mesma transação, de sentidos
+  # opostos; os cotitulares só multiplicam os pares da conta conjunta.
+  #
+  # O QUE CONTA DE CADA PERNA DA PARTE, pelo outro lado da transação (sem a tarifa):
+  #   - se toda perna do outro lado tem o mesmo conjunto de titulares, a perna conta
+  #     inteira (1:1, 1:n e n:1 de um conjunto só, e n:m com todas as contas do mesmo
+  #     conjunto);
+  #   - senão, se a perna é a única do lado dela (a origem de um 1:n, o destino de um
+  #     n:1), conta a parte identificável: a soma das pernas do outro lado que têm o
+  #     mesmo conjunto (os 100,00 do Rafael para a conta dele, os 60,00 que a conta dele
+  #     manda; interpretação da Lerian para o lado misto);
+  #   - senão (n:m com contas de conjuntos diferentes) não conta nada: não há como dizer
+  #     qual parte de cada débito foi para qual crédito (interpretação da Lerian).
+  # A conta sem titular (@external, contas internas) nunca tem o mesmo conjunto.
+  # ---------------------------------------------------------------------------
+
+  # Cada perna das transações da parte vista de FORA, uma linha por transação, conta e
+  # sentido (as pernas de dois meses de uma retenção são uma só), com o valor e o
+  # documento do titular principal da conta (nulo na conta sem titular). Os nomes são
+  # próprios para a junção não repetir os da perna da parte.
+  - name: outraPerna
+    from: pernaComTitular
+    compute:
+      - as: transacaoOutra
+        case: {column: direction, when: {credit: {column: transaction_id}}, otherwise: {column: transaction_id}}
+      - as: contaOutra
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: ladoOutra
+        case: {column: direction, when: {credit: {constant: credit}, debit: {constant: debit}}, otherwise: refuse}
+    aggregate:
+      groupBy: [transacaoOutra, contaOutra, ladoOutra]
+      measures:
+        - {as: valorOutra, fn: sum, of: valor}
+        - {as: niOutra, fn: only, of: document}
+
+  # Quantas pernas tem cada lado de cada transação (sem a tarifa).
+  - name: tamanhoDoLado
+    from: outraPerna
+    compute:
+      - as: transacaoDoLado
+        case: {column: ladoOutra, when: {credit: {column: transacaoOutra}}, otherwise: {column: transacaoOutra}}
+      - as: ladoDoLado
+        case: {column: ladoOutra, when: {credit: {column: ladoOutra}}, otherwise: {column: ladoOutra}}
+      - as: marca
+        case: {column: ladoOutra, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [transacaoDoLado, ladoDoLado]
+      measures:
+        - {as: pernasDoLado, fn: sum, of: marca}
+
+  # O tamanho do conjunto de titulares de cada conta das pernas: o titular mais os
+  # cotitulares vigentes (1 sem cotitular), como o NoTitulares. Uma cópia para a conta
+  # da parte e outra para a do outro lado, com nomes próprios.
+  - name: contaDaPernaComCotitulares
+    from: contaDaPerna
+    join:
+      - query: titularesPorConta
+        match: {id: contaComCotitular}
+
+  - name: tamanhoDoConjunto
+    from: contaDaPernaComCotitulares
+    compute:
+      - as: contaDoConjunto
+        case: {column: temCotitular, when: {"1": {column: id}}, otherwise: {column: id}}
+      - as: quantosTitulares
+        case: {column: temCotitular, when: {"1": {column: titularesComCotitulares}}, otherwise: {constant: "1"}}
+      - as: marca
+        case: {column: temCotitular, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoConjunto, quantosTitulares]
+      measures:
+        - {as: contasDoConjunto, fn: only, of: marca}
+
+  - name: tamanhoDoConjuntoDoDono
+    from: tamanhoDoConjunto
+    compute:
+      - as: contaDoDono
+        case: {column: contaDoConjunto, when: {"0": {column: contaDoConjunto}}, otherwise: {column: contaDoConjunto}}
+      - as: quantosTitularesDoDono
+        case: {column: contaDoConjunto, when: {"0": {column: quantosTitulares}}, otherwise: {column: quantosTitulares}}
+      - as: marca
+        case: {column: contaDoConjunto, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoDono, quantosTitularesDoDono]
+      measures:
+        - {as: contasDoDono, fn: only, of: marca}
+
+  # As marcas destas tabelas são `only` e não `sum`: o mesmo documento vem de mais de uma
+  # conta, e a soma das marcas passaria de 1 e deixaria de casar com o "1" que as regras
+  # leem.
+  #
+  # Os documentos para a igualdade de dois documentos numa linha: a junção por
+  # (documento, documento) só acha a linha cujos dois valores são o mesmo: os titulares
+  # que a parte alcança (`titularNoEscopo`, o principal de toda conta da parte) e os
+  # cotitulares das contas, cada par uma vez.
+  - name: documentosDoEscopo
+    from: titularNoEscopo
+    compute:
+      - as: documentoEscopoA
+        case: {column: type, when: {NATURAL_PERSON: {column: document}}, otherwise: {column: document}}
+      - as: documentoEscopoB
+        case: {column: type, when: {NATURAL_PERSON: {column: document}}, otherwise: {column: document}}
+      - as: marca
+        case: {column: type, when: {NATURAL_PERSON: {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoEscopoA, documentoEscopoB]
+      measures:
+        - {as: marcaEscopo, fn: only, of: marca}
+
+  - name: documentosDosCotitulares
+    from: cotitularAtivo
+    compute:
+      - as: documentoCotitularA
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: documentoCotitularB
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [documentoCotitularA, documentoCotitularB]
+      measures:
+        - {as: marcaCotitularIgual, fn: only, of: marca}
+
+  # Os cotitulares vigentes de cada conta (conta e documento, uma linha cada), em três
+  # cópias com nomes próprios: uma para o principal da conta da parte estar entre os do
+  # outro lado, uma para ligar cada cotitular da conta da parte aos pares dela e outra
+  # para esse cotitular estar entre os do outro lado.
+  - name: cotitularDoOutro
+    from: cotitularAtivo
+    compute:
+      - as: contaDoCotitularOutro
+        case: {column: vezes, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: documentoDoCotitularOutro
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoCotitularOutro, documentoDoCotitularOutro]
+      measures:
+        - {as: marcaCotitularDoOutro, fn: only, of: marca}
+
+  - name: cotitularDoDono
+    from: cotitularAtivo
+    compute:
+      - as: contaDoCotitularDono
+        case: {column: vezes, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: documentoDoCotitularDono
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoCotitularDono, documentoDoCotitularDono]
+      measures:
+        - {as: marcaCotitularDoDono, fn: only, of: marca}
+
+  - name: cotitularDoOutroCo
+    from: cotitularAtivo
+    compute:
+      - as: contaDoCotitularOutroCo
+        case: {column: vezes, when: {"1": {column: contaDaParte}}, otherwise: {column: contaDaParte}}
+      - as: documentoDoCotitularOutroCo
+        case: {column: vezes, when: {"1": {column: related_parties.document}}, otherwise: {column: related_parties.document}}
+      - as: marca
+        case: {column: vezes, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaDoCotitularOutroCo, documentoDoCotitularOutroCo]
+      measures:
+        - {as: marcaCotitularOutroCo, fn: only, of: marca}
+
+  # Os pares: cada perna da parte no mês (sem a tarifa e sem as companheiras de um
+  # bloqueio) com cada perna do outro lado da mesma transação (sentido oposto), o
+  # tamanho do lado dela e o do conjunto de titulares da conta dela. Só a perna que
+  # tem outro lado forma par.
+  - name: paresDePernas
     from: pernasProprias
+    compute:
+      - as: ladoOposto
+        case: {column: direction, when: {credit: {constant: debit}, debit: {constant: credit}}, otherwise: refuse}
+    join:
+      - query: outraPerna
+        match: {transaction_id: transacaoOutra, ladoOposto: ladoOutra}
+        type: inner
+      - query: tamanhoDoLado
+        match: {transaction_id: transacaoDoLado, direction: ladoDoLado}
+      - query: tamanhoDoConjuntoDoDono
+        match: {account_id: contaDoDono}
+
+  # As marcas do par: o conjunto do outro lado tem o mesmo tamanho (`contasDoConjunto`),
+  # o principal da conta da parte é o principal do outro lado (`marcaEscopo`) ou um
+  # cotitular dele (`marcaCotitularDoOutro`).
+  - name: paresComMarcas
+    from: paresDePernas
+    join:
+      - query: tamanhoDoConjunto
+        match: {contaOutra: contaDoConjunto, quantosTitularesDoDono: quantosTitulares}
+      - query: documentosDoEscopo
+        match: {titularNI: documentoEscopoA, niOutra: documentoEscopoB}
+      - query: cotitularDoOutro
+        match: {contaOutra: contaDoCotitularOutro, titularNI: documentoDoCotitularOutro}
+
+  # As marcas em constantes ("1" tem, "0" não): uma coluna calculada só responde colunas
+  # da mesma família, e uma marca que a junção traz de uma tabela vazia (uma organização
+  # sem cotitulares) não tem família.
+  - name: paresComPrincipal
+    from: paresComMarcas
+    compute:
+      - as: principalEhOOutro
+        case: {column: marcaEscopo, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: principalEhCotitularDoOutro
+        case: {column: marcaCotitularDoOutro, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+
+  # O tamanho e o principal do par, decididos antes dos cotitulares: um par de outro
+  # tamanho, ou cujo principal da conta da parte não está no conjunto do outro lado, é de
+  # conjunto diferente seja qual for o resto, e só o par que passa nos dois precisa que se
+  # confira cada cotitular (a conta sem titular, sem cotitulares nem principal, não passa).
+  - name: paresComTamanho
+    from: paresComPrincipal
+    compute:
+      - as: tamanhoIgual
+        case: {column: contasDoConjunto, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: principalContido
+        case: {column: principalEhOOutro, when: {"1": {constant: "1"}}, otherwise: {column: principalEhCotitularDoOutro}}
+
+  - name: paresComTamanhoEPrincipal
+    from: paresComTamanho
+    compute:
+      - as: tamanhoEPrincipal
+        case: {column: tamanhoIgual, when: {"1": {column: principalContido}}, otherwise: {constant: "0"}}
+
+  # A chave de cada par que passou no tamanho e no principal, com o documento do
+  # principal do outro lado, para ligar os cotitulares da conta da parte a ele. Só estes
+  # pares multiplicam pelos cotitulares (`cotitularesDoPar`); os demais seguem sem chave
+  # e sem falha de cotitular, e o veredito deles não depende dela.
+  - name: chavesDosPares
+    from: paresComTamanhoEPrincipal
+    compute:
+      - as: marcaPar
+        case: {column: direction, when: {credit: {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: tamanhoEPrincipal, operator: eq, values: ["1"]}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes, contaOutra]
+      measures:
+        - {as: paresDaChave, fn: sum, of: marcaPar}
+        - {as: niDoOutro, fn: only, of: niOutra}
+
+  # Cada cotitular da conta da parte em cada par dessa conta, e se ele está no conjunto
+  # do outro lado: é o principal dele (`marcaCotitularIgual`) ou um cotitular dele
+  # (`marcaCotitularOutroCo`). O que não está marca o par (`falhouCotitular`).
+  - name: cotitularesDoPar
+    from: cotitularDoDono
+    join:
+      - query: chavesDosPares
+        match: {contaDoCotitularDono: account_id}
+        type: inner
+
+  - name: cotitularesPorPar
+    from: cotitularesDoPar
+    join:
+      - query: documentosDosCotitulares
+        match: {documentoDoCotitularDono: documentoCotitularA, niDoOutro: documentoCotitularB}
+      - query: cotitularDoOutroCo
+        match: {contaOutra: contaDoCotitularOutroCo, documentoDoCotitularDono: documentoDoCotitularOutroCo}
+
+  - name: cotitularForaDoOutro
+    from: cotitularesPorPar
+    compute:
+      - as: cotitularNoOutro
+        case: {column: marcaCotitularIgual, when: {"1": {constant: "1"}}, otherwise: {column: marcaCotitularOutroCo}}
+      - as: um
+        case: {column: marcaCotitularIgual, when: {"1": {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: cotitularNoOutro, operator: isNull}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes, contaOutra]
+      measures:
+        - {as: falhouCotitular, fn: only, of: um}
+
+  - name: paresComFalhas
+    from: paresComTamanhoEPrincipal
+    join:
+      - query: cotitularForaDoOutro
+        match: {transaction_id: transaction_id, account_id: account_id, direction: direction, mes: mes, contaOutra: contaOutra}
+
+  # O par é do mesmo conjunto quando tem o mesmo tamanho, o principal da conta da parte
+  # está no conjunto do outro e nenhum cotitular da conta da parte falta nele.
+  - name: paresComVeredito
+    from: paresComFalhas
+    compute:
+      - as: cotitularFalta
+        case: {column: falhouCotitular, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+
+  - name: paresComDiferenca
+    from: paresComVeredito
+    compute:
+      - as: conjuntoDiferente
+        case: {column: tamanhoEPrincipal, when: {"1": {column: cotitularFalta}}, otherwise: {constant: "1"}}
+
+  # Por perna da parte: quantos pares NÃO são do mesmo conjunto (`paresDiferentes`; 0
+  # quando todo o outro lado é do mesmo conjunto) e a soma das pernas do outro lado
+  # que SÃO (`partilhaDoMesmoConjunto`, a parte identificável).
+  - name: ligacoesDaPerna
+    from: paresComDiferenca
+    compute:
+      - as: partilhaDoPar
+        case: {column: conjuntoDiferente, when: {"0": {column: valorOutra}}, otherwise: {constant: "0"}}
+    aggregate:
+      groupBy: [transaction_id, account_id, direction, mes]
+      measures:
+        - {as: paresDiferentes, fn: sum, of: conjuntoDiferente}
+        - {as: partilhaDoMesmoConjunto, fn: sum, of: partilhaDoPar}
+
+  - name: pernaComLigacao
+    from: pernasProprias
+    join:
+      - query: ligacoesDaPerna
+        match: {transaction_id: transaction_id, account_id: account_id, direction: direction, mes: mes}
+        type: inner
+      - query: tamanhoDoLado
+        match: {transaction_id: transacaoDoLado, direction: ladoDoLado}
+
+  # O que conta da perna: inteira quando todo o outro lado é do mesmo conjunto; senão, a
+  # parte identificável se ela é a única perna do lado dela; senão nada.
+  - name: pernaComParcial
+    from: pernaComLigacao
+    compute:
+      - as: parteIdentificavel
+        case: {column: pernasDoLado, when: {"1": {column: partilhaDoMesmoConjunto}}, otherwise: {constant: "0"}}
+
+  - name: pernaComContribuicao
+    from: pernaComParcial
+    compute:
+      - as: contribuicao
+        case: {column: paresDiferentes, when: {"0": {column: valor}}, otherwise: {column: parteIdentificavel}}
+
+  - name: mesmaTitularidade
+    from: pernaComContribuicao
     compute:
       - as: contaMesma
         case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
       - as: marcaMesma
         case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
       - as: creditoMesma
-        case: {column: direction, when: {credit: {column: valor}, debit: {constant: "0"}}, otherwise: refuse}
+        case: {column: direction, when: {credit: {column: contribuicao}, debit: {constant: "0"}}, otherwise: refuse}
       - as: debitoMesma
-        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: valor}}, otherwise: refuse}
-    join:
-      - query: lado
-        match: {transaction_id: transaction_id, direction: paraLado, titularNI: niOposto}
-        type: inner
+        case: {column: direction, when: {credit: {constant: "0"}, debit: {column: contribuicao}}, otherwise: refuse}
     aggregate:
       groupBy: [contaMesma, marcaMesma]
       measures:
@@ -1790,7 +2136,7 @@ queries:
   # bloqueio pode ser entre duas contas, e o desbloqueio quita o cheque especial
   # (UNBLOCK/credit do resto + OVERDRAFT/credit da dívida); só a soma inteira dá o saldo.
   # ---------------------------------------------------------------------------
-  - name: saldoConta
+  - name: saldoContaLido
     description: O saldo de cada conta no fim do mês — a soma com sinal das operações até ali.
     dataSource: midaz_transaction
     table: operation
@@ -1818,7 +2164,211 @@ queries:
     aggregate:
       groupBy: [contaSaldo, marcaSaldo]
       measures:
-        - {as: saldoFimDoMes, fn: sum, of: comSinal}
+        - {as: saldoLido, fn: sum, of: comSinal}
+
+
+  # ---------------------------------------------------------------------------
+  # O saldo da conta encerrada no mês (vlrUltDia): o do último dia útil ANTERIOR ao
+  # encerramento, e não o do instante dele (IN RFB 1571/2015, art. 5º, § 2º; Anexo III,
+  # dtEncerramentoConta). O Midaz só encerra conta sem saldo, então o saldo no instante do
+  # encerramento é quase sempre 0,00: o dinheiro sacado no dia do encerramento já saiu. O
+  # corte de cada conta é o fim do dia útil anterior ao dia do encerramento
+  # (`previousBusinessDayEnd`, pelo calendário do contrato), e entram só as operações
+  # anteriores a ele (`created_at lt corte`, a coluna da própria linha). Sábado, domingo e
+  # a segunda seguinte leem a sexta. Só as contas encerradas dentro do mês são lidas
+  # (o calendário cobre 2025-01-01 a 2027-12-31, e a derivação de uma data fora dele recusa
+  # a geração): as demais seguem pelo saldo do fim do mês (`saldoContaLido`).
+  # ---------------------------------------------------------------------------
+  - name: encerradasLidas
+    description: As contas em BRL dos titulares que a parte alcança, encerradas dentro do mês, com o instante do encerramento.
+    dataSource: midaz_onboarding
+    table: account
+    narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
+    filters:
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: closed_at, operator: gte, values: [{parameter: anoMesCaixa, at: start}]}
+      - {field: closed_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [id, closed_at]
+
+  # Sem as de investimento, como `contasDosTitulares`.
+  - name: encerradasDosTitulares
+    from: encerradasLidas
+    join:
+      - query: contaDeInvestimento
+        match: {id: contaInvestimento}
+    filters:
+      - {field: investimento, operator: isNull}
+
+  # A janela: da abertura do mês de negócio (o fim do último dia útil do mês anterior, `calendar:
+  # business`) ao fim do mês. O corte de cada conta (o fim do dia útil anterior ao dia do
+  # encerramento, que é do mês) nunca fica antes dela: o último dia útil anterior a um dia do
+  # mês é, no mínimo, o último dia útil do mês anterior, e o corte é o instante seguinte a ele,
+  # que é a abertura da janela. O que é anterior à janela entra por uma soma só, no banco
+  # (`historicoDasEncerradas`); só a janela é lida operação por operação. A leitura é
+  # restringida pela partição (`encerradasDosTitulares`, `titularNoEscopo`) e o teto de linhas
+  # vale sobre as linhas da partição: reduzir a partição ajuda. O piso que ela não reduz é o das
+  # operações da janela das contas encerradas de UM titular declarado.
+  # A cobertura do calendário (2025-01-01 em diante) vale também para a abertura: o mês
+  # 2025-01 não tem o último dia útil do mês anterior no calendário e a geração dele é recusada.
+  - name: operacoesDasEncerradas
+    description: As operações da janela do mês das contas encerradas no mês, com o sinal, uma linha por operação.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: encerradasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, calendar: business}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    select: [account_id, created_at]
+
+  # A história anterior à janela, somada no banco por conta, com os mesmos cortes da soma do
+  # saldo (`saldoContaLido`): sem ON_HOLD e RELEASE, só o que mexeu no saldo e foi aprovado,
+  # em BRL, sem corte pelo estorno. Sai com `contaHist` e `marcaHist`, os nomes que o
+  # `opening` do corrido pareia.
+  - name: historicoDasEncerradas
+    description: A soma com sinal das operações anteriores à janela do mês, por conta encerrada no mês.
+    dataSource: midaz_transaction
+    table: operation
+    narrowBy: {column: account_id, query: encerradasDosTitulares, as: id}
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    compute:
+      - as: comSinal
+        case: {column: direction, when: {credit: {column: amount}, debit: {negate: amount}}, otherwise: refuse}
+      - as: contaHist
+        case: {column: direction, when: {credit: {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaHist
+        case: {column: direction, when: {credit: {constant: "1"}, debit: {constant: "1"}}, otherwise: refuse}
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE]}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: situacao, operator: in, values: [APPROVED]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: start, calendar: business}]}
+    aggregate:
+      groupBy: [contaHist, marcaHist]
+      measures:
+        - {as: historico, fn: sum, of: comSinal}
+
+  # O instante do encerramento de cada operação da conta (a derivação lê uma coluna que a
+  # base da composição já carrega, então a junção vem antes).
+  - name: operacoesComEncerramento
+    from: operacoesDasEncerradas
+    join:
+      - query: encerradasDosTitulares
+        match: {account_id: id}
+        type: inner
+
+  # O corte de cada linha e a soma das operações anteriores a ele, por conta: a história
+  # anterior à janela (`opening`) mais o corrido dos meses da janela até o corte. O corrido
+  # junta as duas partes numa conta só (o motor não soma duas colunas) e dá a conta que só
+  # tem história, sem operação na janela, uma linha por mês do semestre. Os meses do corrido
+  # são os do semestre do mês informado: uma janela que abrisse no semestre anterior (31/12 ou
+  # 30/06 em fim de semana; nenhum dos dois cai na cobertura do calendário, até 2027) seria
+  # recusada pelo motor, nunca somada a menos.
+  - name: operacoesDoCorte
+    from: operacoesComEncerramento
+    derive:
+      - {as: corte, from: closed_at, apply: previousBusinessDayEnd}
+      - {as: mesDaOperacao, from: created_at, apply: month}
+    compute:
+      - as: contaSomaEnc
+        case: {column: id, when: {"0": {column: account_id}}, otherwise: {column: account_id}}
+      - as: marcaSomaEnc
+        case: {column: id, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+    filters:
+      - {field: created_at, operator: lt, values: [{column: corte}]}
+    aggregate:
+      groupBy: [contaSomaEnc, marcaSomaEnc, mesDaOperacao]
+      measures:
+        - {as: liquidoDoMes, fn: sum, of: comSinal}
+      running:
+        - as: somaAteOCorte
+          of: liquidoDoMes
+          along: mesDaOperacao
+          span: {parameter: anoMesCaixa, of: semester}
+          opening: {query: historicoDasEncerradas, match: {contaSomaEnc: contaHist, marcaSomaEnc: marcaHist}, column: historico}
+
+  # O corrido do mês informado, o último do semestre até ali: história + janela até o corte.
+  - name: operacoesAteOCorte
+    from: operacoesDoCorte
+    filters:
+      - {field: mesDaOperacao, operator: eq, values: [{parameter: anoMesCaixa}]}
+
+  # Uma linha por conta encerrada no mês, também a que não tem operação antes do corte
+  # (0,00): sem ela o saldo do fim do mês, que já tem o dinheiro do dia do encerramento,
+  # valeria no lugar.
+  - name: encerradaComSoma
+    from: encerradasDosTitulares
+    join:
+      - query: operacoesAteOCorte
+        match: {id: contaSomaEnc}
+
+  - name: saldoDaEncerrada
+    from: encerradaComSoma
+    compute:
+      - as: contaEnc
+        case: {column: id, when: {"0": {column: id}}, otherwise: {column: id}}
+      - as: marcaEnc
+        case: {column: id, when: {"0": {constant: "1"}}, otherwise: {constant: "1"}}
+      - as: saldoEnc
+        case: {column: marcaSomaEnc, when: {"1": {column: somaAteOCorte}}, otherwise: {constant: "0"}}
+
+  - name: saldoContaComEncerrada
+    from: saldoContaLido
+    join:
+      - query: saldoDaEncerrada
+        match: {contaSaldo: contaEnc}
+
+  # As duas parcelas de cada conta, cada uma só onde vale (0 na outra), somadas por conta
+  # e marca: uma coluna calculada só responde colunas da mesma família, e a que a junção traz
+  # de uma consulta sem linha (nenhuma conta encerrada no mês) não tem família; a soma devolve
+  # número nos dois casos.
+  - name: saldoSeparado
+    from: saldoContaComEncerrada
+    compute:
+      - as: ehEncerrada
+        case: {column: marcaEnc, when: {"1": {constant: "1"}}, otherwise: {constant: "0"}}
+      - as: parteEncerrada
+        case: {column: marcaEnc, when: {"1": {column: saldoEnc}}, otherwise: {constant: "0"}}
+      - as: parteAberta
+        case: {column: marcaEnc, when: {"1": {constant: "0"}}, otherwise: {column: saldoLido}}
+    aggregate:
+      groupBy: [contaSaldo, marcaSaldo, ehEncerrada]
+      measures:
+        - {as: somaEncerrada, fn: sum, of: parteEncerrada}
+        - {as: somaAberta, fn: sum, of: parteAberta}
+
+  # O saldo de cada conta no fim do mês, ou, na encerrada no mês, o do último dia útil anterior
+  # ao encerramento. Mesma forma de antes: `contaSaldo`, `marcaSaldo`, `saldoFimDoMes`.
+  - name: saldoConta
+    description: O saldo de cada conta no fim do mês, ou, na encerrada no mês, o do último dia útil anterior ao encerramento.
+    from: saldoSeparado
+    compute:
+      - as: saldoCerto
+        case: {column: ehEncerrada, when: {"1": {column: somaEncerrada}}, otherwise: {column: somaAberta}}
+    aggregate:
+      groupBy: [contaSaldo, marcaSaldo]
+      measures:
+        - {as: saldoFimDoMes, fn: sum, of: saldoCerto}
 
   # ---------------------------------------------------------------------------
   # O limite (D2): por titular e mês do semestre até o informado.
@@ -1826,7 +2376,7 @@ queries:
   # As contas com alguma operação que mexeu no saldo até o fim do mês: a conta criada
   # no Midaz depois do mês existia nele quando tem movimento datado até ali.
   - name: contaMovidaAteOMes
-    from: saldoConta
+    from: saldoContaLido
     compute:
       - as: contaMovida
         case: {column: marcaSaldo, when: {"1": {column: contaSaldo}}, otherwise: {column: contaSaldo}}
@@ -1834,6 +2384,44 @@ queries:
       groupBy: [contaMovida]
       measures:
         - {as: movidaAteOMes, fn: sum, of: marcaSaldo}
+
+  # As OVERDRAFT companheiras de um bloqueio ou desbloqueio do semestre até o mês: o
+  # desbloqueio numa conta com dívida no cheque especial grava, ao lado do UNBLOCK, uma
+  # OVERDRAFT de crédito que quita a dívida com o valor desbloqueado, e não é dinheiro novo
+  # do cliente. Os créditos e os débitos do limite as tiram pelo id da OPERAÇÃO (`nin`
+  # abaixo, em `fluxoMes`), nunca pela transação, que levaria o resto da transação de
+  # bloqueio junto. As duas leituras são inteiras (sem narrowBy), como `livros`: um `nin`
+  # exclui os valores que a outra leitura entrega, e uma leitura cortada por partição
+  # entregaria só os da sua parte. Uma leitura que exclui por `nin` não é lida em lotes:
+  # a lista de ids tem de caber numa leitura só (65.535 parâmetros e 4 MiB de filtro).
+  - name: bloqueiosDoSemestre
+    description: Os ids das transações de bloqueio e desbloqueio do semestre até o mês, em todos os ledgers da organização, um por transação.
+    dataSource: midaz_transaction
+    table: operation
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: in, values: [BLOCK, UNBLOCK]}
+      - {field: created_at, operator: gte, values: [{parameter: anoMesCaixa, at: start, of: semester}]}
+      - {field: created_at, operator: lt, values: [{parameter: anoMesCaixa, at: end}]}
+    # Uma linha por TRANSAÇÃO, somada no banco: o bloqueio entre duas contas grava duas
+    # operações (BLOCK/UNBLOCK) e a leitura por operação passaria o teto de linhas com o
+    # dobro. O teto é o das transações de bloqueio do semestre, ~150.000.
+    aggregate:
+      groupBy: [transaction_id]
+      measures:
+        - {as: valorDoBloqueio, fn: sum, of: amount}
+
+  - name: companheirasDoBloqueio
+    description: Os ids das operações OVERDRAFT dessas transações — a quitação da dívida do cheque especial no desbloqueio.
+    dataSource: midaz_transaction
+    table: operation
+    filters:
+      - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [OVERDRAFT]}
+      - {field: transaction_id, operator: in, values: [{query: bloqueiosDoSemestre, column: transaction_id}]}
+    select: [id]
 
   - name: fluxoMes
     description: Os créditos e os débitos de cada conta dos titulares em cada mês do semestre.
@@ -1859,6 +2447,7 @@ queries:
       - {field: ledger_id, operator: in, values: [{query: livros, column: id}]}
       - {field: deleted_at, operator: isNull}
       - {field: type, operator: in, values: [DEBIT, CREDIT, OVERDRAFT, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: id, operator: nin, values: [{query: companheirasDoBloqueio, column: id}]}
       - {field: balance_affected, operator: eq, values: [true]}
       - {field: situacao, operator: in, values: [APPROVED]}
       - {field: estornaDe, operator: isNull}
@@ -2128,6 +2717,9 @@ datasets:
       paisEndereco:
         from: constant
         value: BR
+      # Quando o cadastro foi apagado (nulo no vivo): o contrato escolhe por ele o cadastro
+      # que vale quando o titular foi apagado e cadastrado de novo com o mesmo documento.
+      apagadoEm: {from: query, column: deleted_at}
 
   # O pareamento (parentMatch) nomeia colunas da consulta com os NOMES dos campos do
   # contrato (tpNI, NI, numConta): o Reporter pareia as linhas já materializadas, que

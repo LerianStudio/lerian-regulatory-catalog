@@ -281,6 +281,29 @@ def chained_filter(bundle: dict, **value) -> dict:
     return bundle
 
 
+def with_calendar(bundle: dict) -> dict:
+    """SPLIT publicando o calendário de dias úteis (o do JANELAS), que a derivada por linha lê."""
+    bundle[SPLIT]["contract"]["metadata"].setdefault("sourceOfTruth", {})["calendar"] = "dias-nao-uteis.yaml"
+    bundle[SPLIT].setdefault("tabelas", {})["dias-nao-uteis.yaml"] = bundle[JANELAS]["tabelas"]["dias-nao-uteis.yaml"]
+    return bundle
+
+
+def row_calendar(bundle: dict) -> dict:
+    """SPLIT com calendário e uma composição sobre `contas` que deriva o fim do dia útil anterior ao
+    encerramento e guarda as contas encerradas antes dele (`encerrada_em lt corte`): o caso válido."""
+    with_calendar(bundle)
+    bundle[SPLIT]["binding"]["queries"].append(
+        {"name": "encerradas_antes_do_corte", "from": "contas",
+         "derive": [{"as": "corte", "from": "encerrada_em", "apply": "previousBusinessDayEnd"}],
+         "filters": [{"field": "saldo", "operator": "lt", "values": [{"column": "corte"}]}]})
+    return bundle
+
+
+def row_query(bundle: dict) -> dict:
+    """A composição de `row_calendar`, para a mutação editar no lugar."""
+    return query(bundle[SPLIT]["binding"], "encerradas_antes_do_corte")
+
+
 def exclusion_excludes(bundle: dict) -> dict:
     """O bloco `filing.excludes` de EXCLUSAO, para a mutação editar no lugar."""
     return bundle[EXCLUSAO]["contract"]["filing"]["excludes"]
@@ -1668,6 +1691,70 @@ MUTATIONS: list[Mutation] = [
         lambda b: dataset(b[PLANO]["contract"], "saldos")["consolidation"]["columns"].update(
             {"naturezaRegistrada": "sum"}),
         "só número se soma",
+    ),
+    # ------------------------------------------------- consolidation.withinSource
+    Mutation(
+        "within-source-chave-desconhecida",
+        "uma chave que o motor não lê é regra que o curador acha que existe e não existe",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"].update(
+            {"ordem": "apelido"}),
+        "que o motor não conhece",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-sem-prefer",
+        "sem prefer nada diz qual das linhas da mesma chave vale",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"].pop("prefer"),
+        "não está declarado",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-campo-inexistente",
+        "ordenar por um campo que o conjunto não declara não ordena nada",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].update(
+            {"field": "removidoEm"}),
+        "que o conjunto não declara",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-campo-na-chave",
+        "toda linha que o campo ordena tem a mesma chave: ordenar por ela não distingue nenhuma",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].update(
+            {"field": "numero"}),
+        "que é chave",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-campo-gerado",
+        "o campo que o motor escreve depois de unificar as linhas não existe quando elas se ordenam",
+        lambda b: dataset(b[SPLIT]["contract"], "pessoa")["consolidation"].update(
+            {"withinSource": {"prefer": {"field": "eventId", "order": "ascending", "empty": "last"}}}),
+        "que o motor escreve",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-ordem-desconhecida",
+        "uma ordem que o motor não conhece seria aplicada como outra",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].update(
+            {"order": "recent"}),
+        "diz 'ascending' ou 'descending'",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-vazio-desconhecido",
+        "onde vai a linha sem valor no campo tem de ser dito: first ou last",
+        lambda b: dataset(b[SPLIT]["contract"], "contaSemTitular")["consolidation"]["withinSource"]["prefer"].pop(
+            "empty"),
+        "diz 'first' ou 'last'",
+        engine=True,
+    ),
+    Mutation(
+        "within-source-em-conjunto-fechado",
+        "toda fonte de um conjunto fechado escreve cada linha uma vez: nenhuma repete a chave",
+        lambda b: dataset(b[FECHADO]["contract"], "linhas")["consolidation"].update(
+            {"withinSource": {"prefer": {"field": "valor", "order": "ascending", "empty": "last"}}}),
+        "escreve cada linha uma vez",
+        engine=True,
     ),
     # ---------------------------------------------------------------- filing
     Mutation(
@@ -3171,6 +3258,135 @@ MUTATIONS: list[Mutation] = [
         "o motor recusa a chave que não conhece numa derivada",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"][0].update({"format": "AAAA-MM"}),
         "a derivada #1 declara ['format']",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-por-linha-em-leitura-de-tabela",
+        "o motor só executa o fim do dia útil anterior numa composição: numa leitura de tabela ele o nomeia não suportado",
+        lambda b: query(row_calendar(b)[SPLIT]["binding"], "movimentos")["derive"].append(
+            {"as": "corte", "from": "data_mov", "apply": "previousBusinessDayEnd"}),
+        "aplica 'previousBusinessDayEnd' numa leitura de tabela",
+    ),
+    Mutation(
+        "derivada-por-linha-sem-calendario",
+        "sem calendário no contrato não há dia útil a cortar: o motor recusa o binding na carga",
+        lambda b: row_calendar(b)[SPLIT]["contract"]["metadata"]["sourceOfTruth"].pop("calendar"),
+        "o contrato não publica calendário",
+    ),
+    Mutation(
+        "derivada-civil-date-nao-booleano",
+        "civilDate é verdadeiro ou falso",
+        lambda b: row_query(row_calendar(b))["derive"][0].update({"civilDate": "sim"}),
+        "tem civilDate 'sim'; é true ou false",
+    ),
+    Mutation(
+        "derivada-civil-date-em-leitura-de-tabela",
+        "civilDate numa derivada só vale numa composição",
+        lambda b: query(row_calendar(b)[SPLIT]["binding"], "movimentos")["derive"][0].update({"civilDate": True}),
+        "marca civilDate numa leitura de tabela",
+    ),
+    Mutation(
+        "coluna-da-linha-em-leitura-de-tabela",
+        "uma leitura de tabela filtra antes de juntar e derivar: a outra coluna ainda não existe",
+        lambda b: query(row_calendar(b)[SPLIT]["binding"], "contas")["filters"].append(
+            {"field": "saldo", "operator": "lt", "values": [{"column": "numero"}]}),
+        "numa leitura de tabela, que filtra antes de juntar e derivar",
+    ),
+    Mutation(
+        "coluna-da-linha-com-operador-de-conjunto",
+        "duas colunas se comparam com eq, gt, gte, lt, lte ou nin",
+        lambda b: row_query(row_calendar(b))["filters"][0].update({"operator": "in"}),
+        "compara com 'in' com uma coluna da linha",
+    ),
+    Mutation(
+        "coluna-da-linha-ao-lado-de-um-literal",
+        "uma condição lê uma coluna da linha, e só ela",
+        lambda b: row_query(row_calendar(b))["filters"][0]["values"].append("X"),
+        "uma condição lê uma coluna da linha, e só ela",
+    ),
+    Mutation(
+        "coluna-da-linha-com-chave-a-mais",
+        "o valor lido de outra coluna é só column",
+        lambda b: row_query(row_calendar(b))["filters"][0]["values"][0].update({"at": "end"}),
+        "um valor lido de outra coluna é só column",
+    ),
+    Mutation(
+        "coluna-da-linha-em-combinador",
+        "a comparação de duas colunas é uma condição própria, nunca dentro de anyOf ou allOf",
+        lambda b: row_query(row_calendar(b)).update(
+            {"filters": [{"anyOf": [{"field": "saldo", "operator": "lt", "values": [{"column": "corte"}]}]}]}),
+        "dentro de anyOf ou allOf",
+    ),
+    Mutation(
+        "coluna-da-linha-de-familias-diferentes",
+        "um mês e um instante não se comparam",
+        lambda b: row_query(row_calendar(b)).update(
+            {"derive": [{"as": "corte", "from": "encerrada_em", "apply": "previousBusinessDayEnd"},
+                        {"as": "mes", "from": "encerrada_em", "apply": "month"}],
+             "filters": [{"field": "mes", "operator": "lt", "values": [{"column": "corte"}]}]}),
+        "uma é texto e a outra instante",
+    ),
+    Mutation(
+        "exclusao-por-consulta-cortada",
+        "um nin pelos valores de uma consulta que a partição lê aos pedaços deixaria fora, em cada partição, só os dela",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"].append(
+            {"field": "documento", "operator": "nin", "values": [{"query": "contas", "column": "documento"}]}),
+        "deixa fora de 'documento' os valores da consulta 'contas'",
+    ),
+    Mutation(
+        "exclusao-por-consulta-calculada-de-uma-cortada",
+        "uma consulta calculada sobre uma cortada entrega, em cada partição, só os valores da sua",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+            {"name": "derivada_das_contas", "from": "contas", "filters": [
+                {"field": "saldo", "operator": "notNull"}]}),
+            query(b[SPLIT]["binding"], "movimentos")["filters"].append(
+                {"field": "documento", "operator": "nin",
+                 "values": [{"query": "derivada_das_contas", "column": "documento"}]})),
+        "deixa fora de 'documento' os valores da consulta 'derivada_das_contas'",
+    ),
+    Mutation(
+        "exclusao-por-consulta-lida-dentro-de-anyof",
+        "o motor lê os valores de uma consulta também dentro de anyOf: uma composição que os lê assim é cortada como a que os lê solta",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+            {"name": "lida_por_anyof", "from": "saldo_anterior", "filters": [
+                {"anyOf": [{"field": "documento", "operator": "in",
+                            "values": [{"query": "contas", "column": "documento"}]}]}]}),
+            query(b[SPLIT]["binding"], "movimentos")["filters"].append(
+                {"field": "documento", "operator": "nin",
+                 "values": [{"query": "lida_por_anyof", "column": "documento"}]})),
+        "deixa fora de 'documento' os valores da consulta 'lida_por_anyof'",
+    ),
+    Mutation(
+        "derivada-de-um-mes-derivado",
+        "um mês guarda 'AAAA-MM', de que nenhum mês se lê: o motor recusa a derivada, e a geração com linhas seria recusada",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"].append(
+            {"as": "mes2", "from": "mes", "apply": "month"}),
+        "deriva de 'mes', que já é um mês derivado",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-de-um-mes-derivado-na-cadeia",
+        "o mês derivado de uma consulta de que esta compõe também não é um instante",
+        lambda b: (b[SPLIT]["binding"]["queries"].append(
+            {"name": "mes_de_mes", "from": "movimentos",
+             "derive": [{"as": "mes3", "from": "mes", "apply": "month"}]})),
+        "deriva de 'mes', que já é um mês derivado",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-duas-vezes",
+        "um nome, um valor: a segunda derivada substituiria a primeira",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["derive"].append(
+            {"as": "mes", "from": "data_mov", "apply": "month"}),
+        "é derivada duas vezes",
+        engine=True,
+    ),
+    Mutation(
+        "derivada-com-nome-de-coluna-de-junte",
+        "a derivada que se chama como uma coluna que o junte de tabela traz teria dois valores",
+        lambda b: query(b[SPLIT]["binding"], "movimentos").update(
+            {"join": [{"table": "aliases", "match": {"holder_id": "documento"}, "columns": {"mes": "alias"}}]}),
+        "é também uma coluna que o junte de 'aliases' traz",
         engine=True,
     ),
     Mutation(
@@ -4796,7 +5012,7 @@ MUTATIONS: list[Mutation] = [
         "valor-de-consulta-com-operador-de-valor-unico",
         "os valores de outra consulta são um conjunto; só `in` os lê",
         lambda b: query(chained_filter(b)[HIER]["binding"], "detalhado")["filters"][0].update({"operator": "eq"}),
-        "lê os valores de uma consulta com 'eq'; só in lê um conjunto",
+        "lê os valores de uma consulta com 'eq'; só in e nin leem um conjunto",
     ),
     Mutation(
         "valor-de-consulta-misturado-com-literal",
@@ -6088,6 +6304,21 @@ class ValidatorSuite(unittest.TestCase):
         """
         code, out = _run(self._write(chained_filter(fixtures.bundle())))
         self.assertEqual(code, 0, f"o filtro encadeado deveria validar:\n{out}")
+
+    def test_a_filter_that_leaves_out_the_values_of_a_query_read_whole_is_valid(self) -> None:
+        """`nin` com `{query, column}`: deixa fora o que outra consulta, lida inteira, devolve."""
+        data = fixtures.bundle()
+        queries = data[SPLIT]["binding"]["queries"]
+        queries.append({"name": "excluidos", "dataSource": "fonte_x", "table": "pessoa", "select": ["documento"]})
+        query(data[SPLIT]["binding"], "movimentos")["filters"].append(
+            {"field": "documento", "operator": "nin", "values": [{"query": "excluidos", "column": "documento"}]})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"o nin por uma consulta lida inteira deveria validar:\n{out}")
+
+    def test_a_row_derived_business_day_compared_with_a_column_of_the_row_is_valid(self) -> None:
+        """`apply: previousBusinessDayEnd` e `values: [{column: corte}]` numa composição, com calendário."""
+        code, out = _run(self._write(row_calendar(fixtures.bundle())))
+        self.assertEqual(code, 0, f"a derivada por linha comparada com uma coluna deveria validar:\n{out}")
 
     def test_a_filter_read_from_two_queries_is_valid(self) -> None:
         """Dois `{query, column}` na mesma condição: o `in` lê a união dos valores.
