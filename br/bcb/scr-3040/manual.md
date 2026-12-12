@@ -32,8 +32,8 @@ que saiu no mês (a crítica C79 a isenta) e na sem medição de provisão. Quan
 
 **`ClasAtFin`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `asset_classification` do Lender (Anexo 40: 1 custo amortizado, 2 valor
 justo em outros resultados abrangentes, 3 valor justo no resultado): o grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano
-contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, o campo sai vazio só na linha dela, e o
-operador do cliente informa o valor antes de aprovar (o campo não é obrigatório no contrato, porque a operação que saiu no mês não o leva e o contrato não distingue as duas linhas; sem o valor, a C70 recusa a operação que não saiu no mês). Na operação que saiu no mês o Lender traz o valor e o template não o escreve (a
+contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, a operação sai em aberto no rascunho, só na linha dela, e o
+operador do cliente informa o valor antes de aprovar. Na operação que saiu no mês o Lender traz o valor e o template não o escreve (a
 crítica C70 a isenta). `VlrJusto` não é produzido: com `ClasAtFin` 2 ou 3 o validador recusa pela C77, e 2 fora das modalidades 14 e 18
 pela C78.
 
