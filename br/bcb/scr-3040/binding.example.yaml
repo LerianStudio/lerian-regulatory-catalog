@@ -278,6 +278,13 @@ datasets:
       exitIpoc: {from: query, column: exit_ipoc}
       CartProvMin: {from: query, column: provision_carteira}
       VlrContBr: {from: query, column: gross_carrying_amount}
+      # Plano contábil sem a conta de categoria do ativo (grupo 3.2.1): só a linha dessa operação fica em aberto no rascunho.
+      ClasAtFin:
+        from: query
+        column: asset_classification
+        pendingReason: >-
+          O plano contábil da versão do produto no Lender não mapeia a conta de categoria do ativo (COSIF 3.2.1.10, 3.2.1.20 ou
+          3.2.1.30). Informe 1 (custo amortizado), 2 (valor justo em outros resultados abrangentes) ou 3 (valor justo no resultado).
       RendMes: {from: query, column: month_income}
       OrigemRec:
         from: manual

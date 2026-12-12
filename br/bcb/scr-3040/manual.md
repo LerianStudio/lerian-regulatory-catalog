@@ -20,7 +20,7 @@ O validador oficial (Java) não está neste repositório: **rode-o sobre o arqui
 Cabeçalho (`Doc3040`), `Cli`, `Op`, `Venc`, `Gar` e dois `Inf`: 1002 (adquirida de pessoa não
 integrante do SFN, hoje só a recompra de consignado) e 1701 (reestruturação), mais o `Inf`
 de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, `Sicor`, `ConIpocs`,
-`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `CartProvMin`, `VlrContBr` e `RendMes`.
+`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `ClasAtFin`, `CartProvMin`, `VlrContBr` e `RendMes`.
 
 **`CartProvMin`.** Sai em `ContInstFinRes4966`, depois dos `Inf`, quando o Lender traz a coluna `provision_carteira`: a carteira
 (C1 a C5, Res. BCB 352 art. 81) da provisão do contrato, que uma garantia vinculada baixa para a de menor provisão. Fica ausente na
@@ -29,6 +29,13 @@ operação que saiu no mês e na sem medição de provisão.
 **`VlrContBr`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `gross_carrying_amount`: o valor contábil bruto do
 contrato (Res. BCB 352 art. 73 ou 75), o da medição de onde vem a provisão, `0.00` no contrato baixado a prejuízo. Fica ausente na operação
 que saiu no mês (a crítica C79 a isenta) e na sem medição de provisão. Quando só um dos dois atributos tem valor, o elemento sai só com ele.
+
+**`ClasAtFin`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `asset_classification` do Lender (Anexo 40: 1 custo amortizado, 2 valor
+justo em outros resultados abrangentes, 3 valor justo no resultado): o grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano
+contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, a operação sai em aberto no rascunho, só na linha dela, e o
+operador do cliente informa o valor antes de aprovar. Na operação que saiu no mês o Lender traz o valor e o template não o escreve (a
+crítica C70 a isenta). `VlrJusto` não é produzido: com `ClasAtFin` 2 ou 3 o validador recusa pela C77, e 2 fora das modalidades 14 e 18
+pela C78.
 
 **`RendMes`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `month_income`: as rendas do mês da operação
 (I p.129, h), o que ela reconheceu no mês como juros e como amortização dos custos de transação e dos valores recebidos diferidos,
@@ -40,10 +47,9 @@ só esta, e o Lender publica a coluna em toda linha.
 efetiva, nunca pela metodologia diferenciada do art. 75 da Res. BCB 352 (I p.9). A instituição cujo contador adote a diferenciada troca
 o valor para `S` no binding dela.
 
-`ClasAtFin` e, com `MetodDifTJE="N"` e `ClasAtFin` 1 ou 2, `TJE` seguem fora (lacuna `cont-inst-fin-res4966`): o validador do BACEN
-recusa o arquivo pelas críticas C70 e C73 até que entrem. `ClasAtFin` (Anexo 40: 1 custo amortizado, 2 valor justo em outros resultados
-abrangentes, 3 valor justo no resultado) não tem fonte no Lender hoje. Antes de adotar esta versão, a instituição precisa do Lender com
-as migrations 000540, 000575 e 000590 aplicadas, senão o binding lê uma coluna que não existe.
+`TJE`, com `MetodDifTJE="N"` e `ClasAtFin` 1 ou 2, segue fora (lacuna `cont-inst-fin-res4966`): o validador do BACEN recusa o
+arquivo pela crítica C73 até que entre. Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540,
+000575, 000589 e 000590 aplicadas, senão o binding lê uma coluna que não existe.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`

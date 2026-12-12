@@ -34,5 +34,23 @@
     "new": "      RendMes: {from: query, column: gross_carrying_amount}\n",
     "count": 1,
     "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
+  },
+  {
+    "name": "binding escreve ClasAtFin 1 em toda operacao em vez de ler o Lender",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "        from: query\n        column: asset_classification\n",
+    "new": "        from: constant\n        value: \"1\"\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 15, "field": 1}
+  },
+  {
+    "name": "template sem o atributo ClasAtFin",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if op.ClasAtFin and not op.exitType %} ClasAtFin=\"{{ op.ClasAtFin }}\"{% endif %}",
+    "new": "",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
   }
 ]
