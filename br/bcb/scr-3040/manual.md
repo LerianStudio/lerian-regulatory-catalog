@@ -50,7 +50,7 @@ o valor para `S` no binding dela.
 **`TJE`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `effective_interest_rate` do Lender (I p.128, g): a taxa de juros
 efetiva, a que desconta os fluxos de caixa esperados ao valor contábil bruto, em percentual anual, na taxa de reconhecimento em vigor
 na data-base. Atende a crítica C73, que a exige de `ClasAtFin` 1 ou 2 com `MetodDifTJE="N"`. A operação que saiu no mês é isenta (C73)
-e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia: a operação de taxa flutuante (lacuna `indx-pos-fixado`) e a que ainda está sem `ClasAtFin`, cuja TJE o rascunho não abre para o operador. Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589
+e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, e a divergência segue aberta (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589
 e 000590 aplicadas, senão o binding lê uma coluna que não existe.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,

@@ -350,7 +350,7 @@ datasets:
         format: {scale: 7, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: >-
           Taxa de juros efetiva (I p.128, g; L Doc3040 l.140): a taxa, em percentual anual, que desconta os fluxos de caixa esperados
-          ao valor contábil bruto, na taxa de reconhecimento em vigor na data-base. Sai em ContInstFinRes4966/TJE (XSD tipoTaxa,
+          ao valor contábil bruto, na taxa de reconhecimento em vigor na data-base (a Obs 1 pede a da origem do instrumento: divergência aberta, lacuna `cont-inst-fin-res4966`). Sai em ContInstFinRes4966/TJE (XSD tipoTaxa,
           N11,7, menor que 10000). A operação que saiu no mês é isenta (C73) e o template não a escreve nela.
       - name: RendMes
         type: decimal
@@ -586,7 +586,8 @@ knownGaps:
       índice da tabela de taxas dele, sem mapa para o Anexo 5, e o percentual do indexador ainda não é publicado: Indx e PercIndx ficam
       de fora, e o arquivo sai sem eles. O XSD oficial exige Indx em todo Op (schema/scr3040.202607.xsd, tipoOperacao): a remessa com flutuante não valida.
       A TJE da linha flutuante também não é publicada (o Lender não declara regra para ela), e a C73 a exige sem exceção para flutuante:
-      a mesma remessa é recusada.
+      a mesma remessa é recusada. A TJE fica vazia, com a C73 a exigi-la, em quatro casos: taxa flutuante; operação sem ClasAtFin
+      (o operador o preenche à mão e a TJE não abre no rascunho); taxa por trecho de cronograma; taxa que a execução não resolve.
 
   # ── Campos sem fonte viva, marcados como pendência no binding ──
   - id: cli-sem-fonte
@@ -629,6 +630,10 @@ knownGaps:
       A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C85 (RendMes)
       isenta só a operação em prejuízo. VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
       pela C78.
+      A TJE sai só quando o Lender a publica: nos quatro casos da lacuna `indx-pos-fixado` ela fica vazia e a C73 recusa a remessa.
+      Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na
+      data-base, que muda em contrato reestruturado e em tranche posterior: nenhuma crítica do Validador confere o valor, e a leitura
+      a adotar segue em aberto.
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft
