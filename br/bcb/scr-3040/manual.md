@@ -32,8 +32,8 @@ que saiu no mês (a crítica C79 a isenta) e na sem medição de provisão. Quan
 
 **`ClasAtFin`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `asset_classification` do Lender (Anexo 40: 1 custo amortizado, 2 valor
 justo em outros resultados abrangentes, 3 valor justo no resultado): o grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano
-contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, a operação sai em aberto no rascunho, só na linha dela, e o
-operador do cliente informa o valor antes de aprovar. Na operação que saiu no mês o Lender traz o valor e o template não o escreve (a
+contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, o campo sai vazio só na linha dela, e o
+operador do cliente informa o valor antes de aprovar (o campo não é obrigatório no contrato, porque a operação que saiu no mês não o leva e o contrato não distingue as duas linhas; sem o valor, a C70 recusa a operação que não saiu no mês). Na operação que saiu no mês o Lender traz o valor e o template não o escreve (a
 crítica C70 a isenta). `VlrJusto` não é produzido: com `ClasAtFin` 2 ou 3 o validador recusa pela C77, e 2 fora das modalidades 14 e 18
 pela C78.
 
@@ -46,6 +46,9 @@ só esta, e o Lender publica a coluna em toda linha.
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
 efetiva, nunca pela metodologia diferenciada do art. 75 da Res. BCB 352 (I p.9). A instituição cujo contador adote a diferenciada troca
 o valor para `S` no binding dela.
+Até a 1.8.0 este campo era manual, e o Reporter, ao partir da referência, só guarda o valor digitado de um campo que a referência nova ainda deixa
+manual: adotar a 1.9.0 troca por `N` o valor digitado antes, `S` inclusive, sem aviso. A instituição que usa a diferenciada deve voltar o valor
+para `S` no binding dela logo depois de adotar a versão.
 
 **`TJE`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `effective_interest_rate` do Lender (I p.128, g): a taxa de juros
 efetiva, a que desconta os fluxos de caixa esperados ao valor contábil bruto, em percentual anual, na taxa de reconhecimento em vigor

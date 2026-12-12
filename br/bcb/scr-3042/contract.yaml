@@ -339,13 +339,13 @@ datasets:
           a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
       - name: ClasAtFin
         type: string
-        required: true           # crítica C70; a operação que saiu no mês também o traz, e o template não o escreve nela
+        required: false          # a C70 exige de toda operação, menos a que saiu no mês (o template não a escreve nela); o contrato não tem requiredWhen executável
         domain: ["1", "2", "3"]
         description: >-
           Classificação do ativo financeiro (Anexo 40; L Doc3040 l.134): 1 custo amortizado, 2 valor justo em outros resultados
           abrangentes, 3 valor justo no resultado, pelo grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano contábil
-          da versão do produto mapeia no Lender. Plano sem essa conta deixa a linha em aberto no rascunho, e o operador do cliente
-          informa. Sai em ContInstFinRes4966/ClasAtFin (XSD tipo1a3).
+          da versão do produto mapeia no Lender. Plano sem essa conta deixa o campo vazio, e o operador do cliente o informa antes de
+          aprovar (a C70 recusa a operação que não saiu no mês sem ele; a que saiu no mês é isenta e o template não o escreve). Sai em ContInstFinRes4966/ClasAtFin (XSD tipo1a3).
       - name: TJE
         type: decimal
         required: false          # a C73 exige de ClasAtFin 1 ou 2 com MetodDifTJE="N"; a operação que saiu no mês é isenta e o template não a escreve nela
