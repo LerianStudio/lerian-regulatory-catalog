@@ -32,7 +32,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.scr-3042
-contractVersion: 1.1.0
+contractVersion: 1.2.0
 
 # Os campos abaixo não têm fonte viva e o leiaute os obriga: a remessa sai como rascunho, e
 # a instituição os informa (manualOverrides) ou liga a fonte antes de enviar.
@@ -282,6 +282,7 @@ datasets:
       exitValue: {from: query, column: exit_value}
       exitIpoc: {from: query, column: exit_ipoc}
       CartProvMin: {from: query, column: provision_carteira}
+      VlrContBr: {from: query, column: gross_carrying_amount}
       OrigemRec:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).

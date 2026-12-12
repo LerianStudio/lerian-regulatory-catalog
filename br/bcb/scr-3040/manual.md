@@ -20,13 +20,20 @@ O validador oficial (Java) não está neste repositório: **rode-o sobre o arqui
 Cabeçalho (`Doc3040`), `Cli`, `Op`, `Venc`, `Gar` e dois `Inf`: 1002 (adquirida de pessoa não
 integrante do SFN, hoje só a recompra de consignado) e 1701 (reestruturação), mais o `Inf`
 de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, `Sicor`, `ConIpocs`,
-`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `CartProvMin`.
+`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `CartProvMin` e `VlrContBr`.
 
 **`CartProvMin`.** Sai em `ContInstFinRes4966`, depois dos `Inf`, quando o Lender traz a coluna `provision_carteira`: a carteira
 (C1 a C5, Res. BCB 352 art. 81) da provisão do contrato, que uma garantia vinculada baixa para a de menor provisão. Fica ausente na
-operação que saiu no mês e na sem medição de provisão. `ClasAtFin`, `VlrContBr` e, com `MetodDifTJE="N"`, `TJE` seguem fora (lacuna
-`cont-inst-fin-res4966`): o validador do BACEN recusa o arquivo pelas críticas C70, C79 e C73 até que entrem. Antes de adotar esta versão,
-a instituição precisa do Lender com a migration 000540 aplicada, senão o binding lê uma coluna que não existe.
+operação que saiu no mês e na sem medição de provisão.
+
+**`VlrContBr`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `gross_carrying_amount`: o valor contábil bruto do
+contrato (Res. BCB 352 art. 73 ou 75), o da medição de onde vem a provisão, `0.00` no contrato baixado a prejuízo. Fica ausente na operação
+que saiu no mês (a crítica C79 a isenta) e na sem medição de provisão. Quando só um dos dois atributos tem valor, o elemento sai só com ele.
+
+`ClasAtFin`, `RendMes` e, com `MetodDifTJE="N"`, `TJE` seguem fora (lacuna `cont-inst-fin-res4966`): o validador do BACEN recusa o
+arquivo pelas críticas C70, C85 e C73 até que entrem. `ClasAtFin` (Anexo 40: 1 custo amortizado, 2 valor justo em outros resultados abrangentes, 3 valor justo
+no resultado) não tem fonte no Lender hoje. Antes de adotar esta versão, a instituição
+precisa do Lender com as migrations 000540 e 000575 aplicadas, senão o binding lê uma coluna que não existe.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`

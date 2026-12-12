@@ -214,7 +214,7 @@ documents:
     document: "3040"
     family: scr
     title: SCR Documento 3040 - Dados Individualizados de Risco de Crédito
-    version: 1.7.0
+    version: 1.8.0
     status: draft
     periodicity: monthly
     appliesTo:
@@ -230,7 +230,7 @@ documents:
     document: "3042"
     family: scr
     title: SCR Documento 3042 - Correção do documento 3040
-    version: 1.1.0
+    version: 1.2.0
     status: draft
     periodicity: eventual
     appliesTo:

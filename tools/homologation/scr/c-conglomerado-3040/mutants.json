@@ -24,6 +24,6 @@
     "old": "{% if cli.Tp == \"2\" and cli.TpCtrl %}",
     "new": "{% if cli.TpCtrl %}",
     "count": 1,
-    "expect": {"document": "br/bcb/scr-3040", "line": 11, "field": 1}
+    "expect": {"document": "br/bcb/scr-3040", "line": 13, "field": 1}
   }
 ]

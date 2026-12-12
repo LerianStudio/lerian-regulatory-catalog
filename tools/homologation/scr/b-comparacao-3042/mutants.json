@@ -26,6 +26,19 @@
     }
   },
   {
+    "name": "VlrContBr lido do valor contratado",
+    "document": "br/bcb/scr-3042",
+    "file": "binding-edits.json",
+    "old": "      VlrContBr: {from: query, column: gross_carrying_amount}\n",
+    "new": "      VlrContBr: {from: query, column: contracted_amount}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3042",
+      "line": 7,
+      "field": 1
+    }
+  },
+  {
     "name": "TaxEft lido do valor contratado",
     "document": "br/bcb/scr-3042",
     "file": "binding-edits.json",
