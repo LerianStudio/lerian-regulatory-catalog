@@ -352,7 +352,7 @@ datasets:
         format: {scale: 7, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: >-
           Taxa de juros efetiva (I p.128, g; L Doc3040 l.140): a taxa, em percentual anual, que desconta os fluxos de caixa esperados
-          ao valor contábil bruto, na taxa de reconhecimento em vigor na data-base (a Obs 1 pede a da origem do instrumento: divergência aberta, lacuna `cont-inst-fin-res4966`). Sai em ContInstFinRes4966/TJE (XSD tipoTaxa,
+          ao valor contábil bruto, na taxa de reconhecimento em vigor na data-base: depois de uma renegociação do art. 23 ou de uma tranche nova, a taxa efetiva que o ajuste fixou para o instrumento, a mesma que gera RendMes (leitura na lacuna `cont-inst-fin-res4966`). Sai em ContInstFinRes4966/TJE (XSD tipoTaxa,
           N11,7, menor que 10000). A operação que saiu no mês é isenta (C73) e o template não a escreve nela.
       - name: RendMes
         type: decimal
