@@ -40,7 +40,8 @@ pela C78.
 
 **`RendMes`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `month_income`: as rendas do mês da operação
 (I p.129, h), o que ela reconheceu no mês como juros e como amortização dos custos de transação e dos valores recebidos diferidos,
-líquido do que estornou. Multa e mora ficam fora, e os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
+líquido do que estornou. Multa e mora ficam fora, salvo no estágio 3 até o Lender separá-las da renda suspensa (lacuna
+`cont-inst-fin-res4966`), e os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
 os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
 só esta, e o Lender publica a coluna em toda linha.
 
