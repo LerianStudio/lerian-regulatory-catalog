@@ -20,11 +20,6 @@
     "count": 1
   },
   {
-    "old": "      MetodDifTJE:\n        from: manual\n        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).\n",
-    "new": "      MetodDifTJE: {from: constant, value: \"N\"}\n",
-    "count": 1
-  },
-  {
     "old": "      Autorzc:\n        from: manual\n        pendingReason: Sem fonte viva; ausente significa N para o SCR, mas o campo é obrigatório no leiaute.\n",
     "new": "      Autorzc: {from: query, column: autorzc}\n",
     "count": 1

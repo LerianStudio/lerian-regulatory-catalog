@@ -26,7 +26,7 @@ metadata:
   summary: >-
     Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
     por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
-  version: 1.2.0
+  version: 1.3.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -337,6 +337,14 @@ datasets:
         description: >-
           Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; (L Doc3040 l.137); 0.00 no contrato baixado
           a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
+      - name: RendMes
+        type: decimal
+        required: false          # a C85 isenta só a operação em prejuízo; o Lender publica a coluna em toda linha
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Rendas do mês (I p.129, h; L Doc3040 l.141): o que a operação reconheceu no mês como juros e como amortização dos custos de
+          transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora. Pode ser negativa (XSD
+          tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
       - name: TipoAcao
         type: string
         domain: [I, A, E]

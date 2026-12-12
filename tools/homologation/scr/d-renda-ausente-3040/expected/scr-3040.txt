@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Doc3040 DtBase="2026-11" CNPJ="11222333" Remessa="1" Parte="1" TpArq="F" NomeResp="" EmailResp="" TelResp="" TotalCli="4" MetodApPE="" MetodDifTJE="">
+<Doc3040 DtBase="2026-11" CNPJ="11222333" Remessa="1" Parte="1" TpArq="F" NomeResp="" EmailResp="" TelResp="" TotalCli="4" MetodApPE="" MetodDifTJE="N">
   <Cli Cd="11444777" Tp="2" Autorzc="" PorteCli="" TpCtrl="2" IniRelactCli="2026-02-10" FatAnual="6000000.00" CongEcon="GRUPO-A">
     <Op DetCli="11444777000161" IPOC="112223330216211444777CCB-0001" Contrt="CCB-0001" Mod="0216" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="26.8241795" DtContr="2026-03-02" VlrContr="6000000.00" NatuOp="01" DtVencOp="2028-03-02" ProvConsttd="30000.00" QtdParcelas="24">
     </Op>

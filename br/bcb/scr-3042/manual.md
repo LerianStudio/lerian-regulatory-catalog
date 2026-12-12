@@ -36,7 +36,7 @@ reenvio inteiro: republica a data-base mudada como versão nova, e o 3040 gerado
 
 ## O que cobre
 
-O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `CartProvMin`, `VlrContBr`) mais `TipoAcao`.
+O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `CartProvMin`, `VlrContBr`, `RendMes`) mais `TipoAcao`.
 O `br/bcb/scr-3040` é o original: a conferência do validador do catálogo reprova qualquer mudança no
 corpo dele que o 3042 não repita, e a mudança vai nos dois com as duas versões subidas.
 
@@ -57,8 +57,8 @@ aceita mais nova da data-base, que o Reporter tem das entregas.
    `scr_guarantee_current` e `scr_connected_counterparty_current`), para o mesmo papel do Reporter. O 3042 não pede grant a mais.
 2. **Escopo da fonte `lender`.** O mesmo do 3040: as quatro visões, cada uma com a condição
    `midaz_organization_id = <organização da instituição>`. Sem ele o Reporter recusa a leitura.
-3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`, `MetodDifTJE`,
-   `Cli.Autorzc`, `PorteCli`, `Op.OrigemRec` e `CEP`). Enquanto os do 3040 estiverem pendentes, o mapeamento do 3042
+3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`,
+   `Cli.Autorzc`, `PorteCli`, `Op.OrigemRec` e `CEP`). `MetodDifTJE` sai `N`, como no 3040. Enquanto os do 3040 estiverem pendentes, o mapeamento do 3042
    fica `generatable: false`, como o dele.
 4. **O resultado do BACEN de cada entrega, registrado no Reporter**, a do 3040 e a de cada 3042. Só uma entrega com o resultado
    `accepted` vira base; sem entrega aceita da data-base a geração recusa e diz qual entrega espera o resultado. Um 3042 que o BACEN
@@ -99,12 +99,12 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
 - **Base de um 3040 anterior à versão 1.6.0**: aquele 3040 compunha o IPOC no template e não o guardava. Uma operação que sai dessa
   base vai como `<Op TipoAcao="E" IPOC=""/>`, que o Validador e o BACEN recusam (o IPOC tem ao menos uma posição). O Reporter ainda não
   recusa esse rascunho: a correção dessa data-base vai pelo 3040 inteiro.
-- **Validador e as lacunas do 3040.** O corpo é o do 3040, e as críticas C70 e C85 do Validador recusam uma operação viva de
-  modalidade 1 a 13 enquanto o 3040 não produz `ClasAtFin` e `RendMes` (lacuna `cont-inst-fin-res4966` do 3040). A
-  saída (Inf 03xx) é isenta de C70 e C79.
+- **Validador e as lacunas do 3040.** O corpo é o do 3040, e a crítica C70 do Validador recusa uma operação viva de
+  modalidade 1 a 13 enquanto o 3040 não produz `ClasAtFin`, e a C73 a de `ClasAtFin` 1 ou 2 sem `TJE` (lacuna
+  `cont-inst-fin-res4966` do 3040). A saída (Inf 03xx) é isenta de C70, C73 e C79, não da C85 (`RendMes`).
 
 ## O que este documento ainda não entrega
 
 As lacunas estão em `knownGaps` do contrato: o que o 3040 deixa de produzir vale aqui; a correção à mão feita no rascunho do 3040 não
 passa ao 3042; os valores do CRM não têm versão; uma base de 3040 anterior à versão 1.6.0 não traz o IPOC; uma leitura atual vazia apaga no BACEN todo cliente da data-base, e quem aprova o
-rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `CartProvMin` e `VlrContBr` e `Agreg` ficam fora, como no 3040.
+rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `CartProvMin`, `VlrContBr` e `RendMes` e `Agreg` ficam fora, como no 3040.

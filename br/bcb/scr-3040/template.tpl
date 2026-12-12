@@ -28,8 +28,8 @@
 {%- for r in op.Inf1701 %}
       <Inf Tp="{{ r.Tp }}" Cd="{{ r.Cd }}"/>
 {%- endfor %}
-{%- if (op.CartProvMin or op.VlrContBr) and not op.exitType %}
-      <ContInstFinRes4966{% if op.VlrContBr %} VlrContBr="{{ op.VlrContBr }}"{% endif %}{% if op.CartProvMin %} CartProvMin="{{ op.CartProvMin }}"{% endif %}/>
+{%- if op.CartProvMin or op.VlrContBr or op.RendMes %}
+      <ContInstFinRes4966{% if op.VlrContBr %} VlrContBr="{{ op.VlrContBr }}"{% endif %}{% if op.RendMes %} RendMes="{{ op.RendMes }}"{% endif %}{% if op.CartProvMin %} CartProvMin="{{ op.CartProvMin }}"{% endif %}/>
 {%- endif %}
     </Op>
 {%- endfor %}

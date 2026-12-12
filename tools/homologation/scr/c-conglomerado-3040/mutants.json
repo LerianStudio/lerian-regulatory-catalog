@@ -25,5 +25,14 @@
     "new": "{% if cli.TpCtrl %}",
     "count": 1,
     "expect": {"document": "br/bcb/scr-3040", "line": 13, "field": 1}
+  },
+  {
+    "name": "RendMes lido do valor contabil bruto e nao da renda do mes que o Lender publica",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "      RendMes: {from: query, column: month_income}\n",
+    "new": "      RendMes: {from: query, column: gross_carrying_amount}\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
   }
 ]

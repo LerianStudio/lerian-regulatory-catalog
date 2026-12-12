@@ -32,7 +32,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.scr-3042
-contractVersion: 1.2.0
+contractVersion: 1.3.0
 
 # Os campos abaixo não têm fonte viva e o leiaute os obriga: a remessa sai como rascunho, e
 # a instituição os informa (manualOverrides) ou liga a fonte antes de enviar.
@@ -45,7 +45,6 @@ incompleteFields:
   - Doc3042.EmailResp
   - Doc3042.TelResp
   - Doc3042.MetodApPE
-  - Doc3042.MetodDifTJE
   - Cli.Autorzc
   - Cli.PorteCli
   - Op.OrigemRec
@@ -214,9 +213,9 @@ datasets:
       MetodApPE:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).
-      MetodDifTJE:
-        from: manual
-        pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).
+      # O Lender apropria juros e custos de transação só pelo método da taxa de juros efetiva, nunca pela metodologia
+      # diferenciada do art. 75 da Res. BCB 352 (I p.9). A instituição cujo contador adote a diferenciada troca para S.
+      MetodDifTJE: {from: constant, value: "N"}
 
   Cli:
     from:
@@ -283,6 +282,7 @@ datasets:
       exitIpoc: {from: query, column: exit_ipoc}
       CartProvMin: {from: query, column: provision_carteira}
       VlrContBr: {from: query, column: gross_carrying_amount}
+      RendMes: {from: query, column: month_income}
       OrigemRec:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).
