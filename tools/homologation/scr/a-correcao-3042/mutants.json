@@ -21,7 +21,7 @@
     "count": 1,
     "expect": {
       "document": "br/bcb/scr-3042",
-      "line": 16,
+      "line": 17,
       "field": 1
     }
   },
@@ -47,7 +47,7 @@
     "count": 1,
     "expect": {
       "document": "br/bcb/scr-3042",
-      "line": 17,
+      "line": 18,
       "field": 1
     }
   }

@@ -585,6 +585,8 @@ knownGaps:
       Op.Indx e Op.PercIndx só saem para origin fixa (Indx 11 e PercIndx 0, I p.50). Para taxa flutuante o Lender publica o código do
       índice da tabela de taxas dele, sem mapa para o Anexo 5, e o percentual do indexador ainda não é publicado: Indx e PercIndx ficam
       de fora, e o arquivo sai sem eles. O XSD oficial exige Indx em todo Op (schema/scr3040.202607.xsd, tipoOperacao): a remessa com flutuante não valida.
+      A TJE da linha flutuante também não é publicada (o Lender não declara regra para ela), e a C73 a exige sem exceção para flutuante:
+      a mesma remessa é recusada.
 
   # ── Campos sem fonte viva, marcados como pendência no binding ──
   - id: cli-sem-fonte
