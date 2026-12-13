@@ -20,7 +20,7 @@ O validador oficial (Java) não está neste repositório: **rode-o sobre o arqui
 Cabeçalho (`Doc3040`), `Cli`, `Op`, `Venc`, `Gar` e dois `Inf`: 1002 (adquirida de pessoa não
 integrante do SFN, hoje só a recompra de consignado) e 1701 (reestruturação), mais o `Inf`
 de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, `Sicor`, `ConIpocs`,
-`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `CartProvMin` e `VlrContBr`.
+`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `ClasAtFin`, `CartProvMin`, `VlrContBr`, `TJE` e `RendMes`.
 
 **`CartProvMin`.** Sai em `ContInstFinRes4966`, depois dos `Inf`, quando o Lender traz a coluna `provision_carteira`: a carteira
 (C1 a C5, Res. BCB 352 art. 81) da provisão do contrato, que uma garantia vinculada baixa para a de menor provisão. Fica ausente na
@@ -30,10 +30,33 @@ operação que saiu no mês e na sem medição de provisão.
 contrato (Res. BCB 352 art. 73 ou 75), o da medição de onde vem a provisão, `0.00` no contrato baixado a prejuízo. Fica ausente na operação
 que saiu no mês (a crítica C79 a isenta) e na sem medição de provisão. Quando só um dos dois atributos tem valor, o elemento sai só com ele.
 
-`ClasAtFin`, `RendMes` e, com `MetodDifTJE="N"`, `TJE` seguem fora (lacuna `cont-inst-fin-res4966`): o validador do BACEN recusa o
-arquivo pelas críticas C70, C85 e C73 até que entrem. `ClasAtFin` (Anexo 40: 1 custo amortizado, 2 valor justo em outros resultados abrangentes, 3 valor justo
-no resultado) não tem fonte no Lender hoje. Antes de adotar esta versão, a instituição
-precisa do Lender com as migrations 000540 e 000575 aplicadas, senão o binding lê uma coluna que não existe.
+**`ClasAtFin`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `asset_classification` do Lender (Anexo 40: 1 custo amortizado, 2 valor
+justo em outros resultados abrangentes, 3 valor justo no resultado): o grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano
+contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, a operação sai em aberto no rascunho, só na linha dela, e o
+operador do cliente informa o valor antes de aprovar. O contrato não distingue linhas, então essa pendência abre em toda operação do plano
+sem a conta, inclusive a que saiu no mês e a de modalidade ou natureza fora da C70: na saída o template descarta o valor (a C70 a isenta);
+fora do escopo da C70 o valor sai no arquivo. O remédio é mapear a conta de categoria do ativo no plano da versão. `VlrJusto` não é produzido: com `ClasAtFin` 2 ou 3 o validador recusa pela C77, e 2 fora das modalidades 14 e 18
+pela C78.
+
+**`RendMes`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `month_income`: as rendas do mês da operação
+(I p.129, h), o que ela reconheceu no mês como juros e como amortização dos custos de transação e dos valores recebidos diferidos,
+líquido do que estornou. Multa e mora ficam fora, salvo no estágio 3 até o Lender separá-las da renda suspensa (lacuna
+`cont-inst-fin-res4966`), e os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
+os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
+só esta, e o Lender publica a coluna em toda linha.
+
+**`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
+efetiva, nunca pela metodologia diferenciada do art. 75 da Res. BCB 352 (I p.9). A instituição cujo contador adote a diferenciada troca
+o valor para `S` no binding dela.
+Até a 1.8.0 este campo era manual, e o Reporter, ao partir da referência, só guarda o valor digitado de um campo que a referência nova ainda deixa
+manual: adotar a 1.9.0 troca por `N` o valor digitado antes, `S` inclusive, sem aviso. A instituição que usa a diferenciada deve voltar o valor
+para `S` no binding dela logo depois de adotar a versão.
+
+**`TJE`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `effective_interest_rate` do Lender (I p.128, g): a taxa de juros
+efetiva, a que desconta os fluxos de caixa esperados ao valor contábil bruto, em percentual anual, na taxa de reconhecimento em vigor
+na data-base. Atende a crítica C73, que a exige de `ClasAtFin` 1 ou 2 com `MetodDifTJE="N"`. A operação que saiu no mês é isenta (C73)
+e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, que depois de uma renegociação do art. 23 ou de uma tranche nova é a taxa efetiva que o ajuste fixou e a mesma que gera `RendMes` (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589
+e 000590 aplicadas, senão o binding lê uma coluna que não existe.
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`
@@ -136,7 +159,7 @@ vigente naquela data-base (DEC-LMS-95).
 O binding de referência declara `generatable: false`: o arquivo sai como **rascunho**, com
 estes campos em branco, porque o leiaute os obriga e nenhuma fonte viva os tem:
 
-- `Doc3040`: `NomeResp`, `EmailResp`, `TelResp` (`DDTTTTTTTT`), `MetodApPE` (C ou S), `MetodDifTJE` (S ou N);
+- `Doc3040`: `NomeResp`, `EmailResp`, `TelResp` (`DDTTTTTTTT`) e `MetodApPE` (C ou S);
 - `Op`: `OrigemRec` (Anexo 4) e `CEP`;
 - `Cli`: `Autorzc` e `PorteCli`. `FatAnual` vem do CRM (renda mensal do PF, faturamento anual do PJ), e o titular sem esse valor sai em aberto só na linha dele para o operador digitar antes de aprovar; `TpCtrl` só sai para PJ.
 
