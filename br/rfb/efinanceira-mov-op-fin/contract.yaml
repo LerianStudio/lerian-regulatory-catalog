@@ -81,7 +81,7 @@ metadata:
   title: e-Financeira — Movimento de Operações Financeiras
   summary: >-
     Movimentação mensal de cada CPF ou CNPJ declarado: as contas, os totais de créditos e de débitos do mês, os de mesma titularidade e, em dezembro e no encerramento, o saldo. Uma entrega por declarado, agrupadas na geração do mês; quem é declarado sai do limite da IN 1571 no semestre.
-  version: 1.1.0
+  version: 1.1.1
   status: draft
   output: xml
   appliesTo:
@@ -1164,7 +1164,7 @@ knownGaps:
       O campo moeda (opcional) não sai: as contas da v1 são em real, e a moeda só é exigida para conta em moeda estrangeira (REGRA_VALIDA_MOEDA, MS1154).
   - id: celular-ou-mac-a-partir-de-2027
     description: >-
-      A partir de 01/01/2027, a conta de depósito aberta de forma virtual (formaAberturaConta 2) tem de trazer o celular ou o MAC address da abertura (REGRA_OBRIGATORIO_CELULAR_MACADDRESS, MS1222). O Midaz não guarda nenhum dos dois; o cliente aponta no mapeamento o campo em que os guarda. O contrato não confere a combinação de forma, data e campo.
+      A partir de 01/01/2027, a conta de depósito aberta de forma virtual (formaAberturaConta 2) tem de trazer o celular ou o MAC address da abertura (REGRA_OBRIGATORIO_CELULAR_MACADDRESS, MS1222). O Midaz não guarda nenhum dos dois; o mapeamento de referência traz os dois campos como `manual` com pendência (nos dois conjuntos de contas), opcionais, e o cliente aponta cada um para a sua consulta (um campo de metadata do CRM ou uma tabela sua) ou dá um valor fixo; em branco, o elemento não sai e a pendência não bloqueia. O contact.mobile_phone do CRM é o celular atual do titular, não necessariamente o da abertura. O contrato não confere a combinação de forma, data e campo. Em produção restrita a Receita respondeu MS1222 como aviso ("Telefone de abertura não informado."), e o texto da regra não diz se a data é a de abertura da conta ou a de recepção do evento.
   - id: abertura-do-semestre
     description: >-
       O movimento só é recebido com a e-Financeira do semestre aberta e o mês dentro do período da Abertura (REGRA_VERIFICA_ABERTURA_OP_FIN, MS1047; REGRA_VALIDA_PERIODO, MS1043). O Reporter avisa, sem recusar, quando nenhuma Abertura do semestre foi aceita (ou aprovada, sem resultado importado); uma Abertura enviada por outra ferramenta, só a Receita vê.
