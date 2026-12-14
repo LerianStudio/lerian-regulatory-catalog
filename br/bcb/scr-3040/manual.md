@@ -44,7 +44,7 @@ líquido do que estornou. Multa e mora ficam fora, inclusive as que um reescalon
 os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
 só esta, e o Lender publica a coluna em toda linha.
 A linha da operação que saiu no mês soma também a renda que o razão lança depois
-desse mês, até o mês do próximo fato do ciclo de vida da operação: o total de `RendMes` ao longo dos meses fecha com o razão nos lançamentos que ela soma, e o
+desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação: o total de `RendMes` ao longo dos meses fecha com o razão nos lançamentos que ela soma, e o
 valor do mês da saída pode diferir do balancete desse mês, por desenho.
 
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
