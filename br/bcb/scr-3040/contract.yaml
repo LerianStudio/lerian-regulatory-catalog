@@ -33,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.9.0
+  version: 1.9.1
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -360,6 +360,7 @@ datasets:
           Rendas do mês (I p.129, h; L Doc3040 l.141): o que a operação reconheceu no mês como juros e como amortização dos custos de
           transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora, salvo no estágio 3 (lacuna `cont-inst-fin-res4966`). Pode ser negativa (XSD
           tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
+          A linha do mês em que a operação sai da carteira (quitação, cessão, recompra ou saída do art. 22) soma também a renda que o razão lança depois desse mês, até o mês do próximo fato do ciclo de vida da operação.
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
