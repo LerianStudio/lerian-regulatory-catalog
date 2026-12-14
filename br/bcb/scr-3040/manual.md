@@ -43,6 +43,9 @@ pela C78.
 líquido do que estornou. Multa e mora ficam fora, inclusive as que um reescalonamento levou à renda suspensa do estágio 3. Os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
 os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
 só esta, e o Lender publica a coluna em toda linha.
+A linha do mês em que a operação sai da carteira (quitação, cessão, recompra ou saída do art. 22) soma também a renda que o razão lança depois
+desse mês, até o mês do próximo fato do ciclo de vida da operação: o total de `RendMes` ao longo dos meses fecha com a renda do razão, e o
+valor do mês da saída pode diferir do balancete desse mês, por desenho.
 
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
 efetiva, nunca pela metodologia diferenciada do art. 75 da Res. BCB 352 (I p.9). A instituição cujo contador adote a diferenciada troca
