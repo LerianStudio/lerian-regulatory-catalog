@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Lerian Studio Ltd.
+# Use of this source code is governed by the Elastic License 2.0
+# that can be found in the LICENSE file.
+"""Prova pelo motor: o Reporter lê o que o validador aceita, e recusa o que ele recusa.
+
+## Por que existe
+
+`validate.py` é uma segunda leitura da gramática que o motor do Reporter carrega. A
+suíte de mutações (`test_validate.py`) prova que o validador recusa cada quebra, mas
+não que o motor também a recusa — nem que o motor aceita o catálogo de fixtures que o
+validador aceita. Onde as duas leituras divergem nasce o pior defeito de catálogo: um
+contrato que passa no CI daqui e é recusado na instalação, ou uma regra do validador
+que o motor não tem e ninguém sabe que é só do catálogo.
+
+## O que confere
+
+Roda o `TestCatalogConformance` do Reporter (`pkg/reporter/binding`), que carrega cada
+contrato com os arquivos que publica, lê e planeja o binding de referência sem nada
+não executado, e julga o leiaute:
+
+  1. sobre o catálogo de fixtures válido: o motor carrega todos os documentos;
+  2. sobre cada mutação marcada `engine=True`: o motor recusa, nomeando o documento
+     mutado;
+  3. as mutações marcadas `engine=False` são regras só do catálogo: cada uma diz por quê
+     (`catalog_only`), e a prova as lista com o que o motor fez delas, sem reprovar.
+
+As mutações sem marca (`engine=None`) são de antes desta prova e não são conferidas.
+
+## Como rodar
+
+Opcional: precisa de um checkout do Reporter e de Go no PATH, e é pulada sem eles.
+
+    REPORTER_CHECKOUT=~/caminho/do/reporter python3 tools/test_engine_parity.py -v
+
+O binário de teste é compilado uma vez (`go test -c`) e cada catálogo mutado roda nele,
+em paralelo. Roda em Python 3.9 ou mais novo.
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import fixtures  # noqa: E402
+import test_validate  # noqa: E402
+
+CHECKOUT = os.environ.get("REPORTER_CHECKOUT", "")
+PACKAGE = "./pkg/reporter/binding/"
+FAILED_DOCUMENT = re.compile(r"--- FAIL: TestCatalogConformance/(\S+)")
+ENGINE_REFUSAL = re.compile(r"(RPT-\d+ - .*|Should be empty, but was .*)")
+
+
+def _fixture_ids() -> list[str]:
+    return [contract["metadata"]["id"] for contract, *_ in fixtures.DOCS.values()]
+
+
+@unittest.skipUnless(CHECKOUT, "REPORTER_CHECKOUT não aponta um checkout do Reporter")
+class EngineParity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        checkout = Path(CHECKOUT).expanduser()
+        if not (checkout / "pkg" / "reporter" / "binding").is_dir():
+            raise unittest.SkipTest(f"REPORTER_CHECKOUT={CHECKOUT} não é um checkout do Reporter")
+        if shutil.which("go") is None:
+            raise unittest.SkipTest("go não está no PATH; a prova compila o teste de conformidade do Reporter")
+
+        cls._tmp = tempfile.mkdtemp(prefix="engine-parity-")
+        cls._binary = str(Path(cls._tmp) / "binding.test")
+        cls._cwd = str(checkout / "pkg" / "reporter" / "binding")
+        built = subprocess.run(["go", "test", "-c", "-o", cls._binary, PACKAGE], cwd=str(checkout),
+                               capture_output=True, text=True, check=False)
+        if built.returncode != 0:
+            shutil.rmtree(cls._tmp, ignore_errors=True)
+            raise RuntimeError(f"go test -c falhou em {checkout}:\n{built.stdout}{built.stderr}")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def _conform(self, data: dict, expect: list[str]) -> tuple[int, str]:
+        """Escreve o catálogo e roda nele o TestCatalogConformance; devolve código e saída."""
+        root = Path(tempfile.mkdtemp(dir=self._tmp)) / "catalog"
+        root.mkdir()
+        try:
+            fixtures.write(root, data)
+            env = dict(os.environ, REGULATORY_CATALOG_CONFORMANCE_DIR=str(root),
+                       REGULATORY_CATALOG_CONFORMANCE_EXPECT=",".join(expect))
+            try:
+                proc = subprocess.run(
+                    [self._binary, "-test.run", "^TestCatalogConformance$", "-test.v", "-test.count=1"],
+                    cwd=self._cwd, env=env, capture_output=True, text=True, check=False, timeout=120)
+            except subprocess.TimeoutExpired:
+                return 124, "o teste de conformidade não terminou em 120s"
+            return proc.returncode, proc.stdout + proc.stderr
+        finally:
+            shutil.rmtree(root.parent, ignore_errors=True)
+
+    def _judge(self, mutation: test_validate.Mutation) -> tuple[bool, str]:
+        """(o motor recusou o documento mutado, o que o motor disse)."""
+        data = fixtures.bundle()
+        original = copy.deepcopy(data)
+        mutation.apply(data)
+
+        changed = [path for path in data if data[path] != original[path]]
+        if not changed:
+            return False, "a mutação não mudou documento nenhum"
+
+        # O subteste é nomeado pelo id do contrato, ou pelo caminho quando ele nem carrega.
+        names = set(changed)
+        for path in changed:
+            for parts in (original[path], data[path]):
+                metadata = parts["contract"].get("metadata") if isinstance(parts["contract"], dict) else None
+                if isinstance(metadata, dict) and isinstance(metadata.get("id"), str):
+                    names.add(metadata["id"])
+
+        code, out = self._conform(data, [])
+        refused = code != 0 and bool(names & set(FAILED_DOCUMENT.findall(out)))
+        said = ENGINE_REFUSAL.search(out)
+        return refused, (said.group(1)[:300] if said else out[-600:])
+
+    def _judge_all(self, mutations: list) -> list[tuple[test_validate.Mutation, bool, str]]:
+        with ThreadPoolExecutor(max_workers=max(2, os.cpu_count() or 2)) as pool:
+            judged = list(pool.map(self._judge, mutations))
+        return [(mutation, refused, said) for mutation, (refused, said) in zip(mutations, judged)]
+
+    def test_the_fixture_catalog_loads_in_the_engine(self) -> None:
+        """O catálogo de fixtures que o validador aceita, o motor também carrega."""
+        code, out = self._conform(fixtures.bundle(), _fixture_ids())
+        self.assertEqual(code, 0, f"o motor recusou o catálogo de fixtures:\n{out[-4000:]}")
+
+    def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
+        """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
+        mutations = [m for m in test_validate.MUTATIONS if m.engine is True]
+        self.assertTrue(mutations, "nenhuma mutação marcada engine=True")
+
+        accepted = [(m, said) for m, refused, said in self._judge_all(mutations) if not refused]
+        self.assertFalse(accepted, "o motor aceitou o que o validador recusa — a regra é só do catálogo "
+                         "(marque engine=False com o motivo) ou o validador recusa o que não devia:\n"
+                         + "\n".join(f"  {m.ident}: {said}" for m, said in accepted))
+        print(f"\n{len(mutations)} mutações engine=True, todas recusadas pelo motor", file=sys.stderr)
+
+    def test_catalog_only_mutations_are_listed_with_their_reason(self) -> None:
+        """As regras só do catálogo, com o motivo e com o que o motor fez de cada uma."""
+        mutations = [m for m in test_validate.MUTATIONS if m.engine is False]
+        lines = []
+        for mutation, refused, said in self._judge_all(mutations):
+            self.assertTrue(mutation.catalog_only, f"{mutation.ident}: engine=False sem catalog_only")
+            seen = f"o motor também recusa, por outro caminho: {said}" if refused else "o motor aceita"
+            lines.append(f"  {mutation.ident}: {mutation.catalog_only}\n      {seen}")
+        print(f"\n{len(mutations)} regras só do catálogo (engine=False):\n" + "\n".join(lines), file=sys.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

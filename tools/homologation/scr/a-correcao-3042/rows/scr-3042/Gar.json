@@ -1,0 +1,11 @@
+[
+  {
+    "contract_id": "k1",
+    "guarantee_source": "registered",
+    "guarantee_id": "g1",
+    "SitGar": "01",
+    "Tp": "0201",
+    "TpVlrGar": "01",
+    "VlrOrig": "6000.00"
+  }
+]

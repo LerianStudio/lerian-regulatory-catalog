@@ -1,0 +1,7 @@
+[
+  {"competencia": "2025-12-12", "event_date": "2025-12-12", "ipoc": "876543210203210020716C1237", "balance": "0.00", "overdue": false},
+  {"competencia": "2025-12-12", "event_date": "2025-12-12", "ipoc": "123443210203210020716A7321", "balance": "12000.00", "overdue": false},
+  {"competencia": "2025-12-05", "event_date": "2025-12-05", "ipoc": "876543210203210020716C1238", "balance": "0.00", "overdue": false},
+  {"competencia": "2025-12-12", "event_date": "2025-12-12", "ipoc": "876543210203210020716C1238", "balance": "7000.00", "overdue": false},
+  {"competencia": "2025-12-12", "event_date": "2025-12-12", "ipoc": "9999999902112620726A5001", "balance": "0.00", "overdue": false}
+]

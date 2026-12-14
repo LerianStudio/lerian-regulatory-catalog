@@ -65,6 +65,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --require-hashes -r tools/requirements.txt
+      # The D-2211 test validates its files against the official XSD with xmllint, which the runner image lacks.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
       - run: python3 tools/test_validate.py
       - run: python3 tools/test_natureza.py
       - run: python3 tools/test_tabelas_receita.py
@@ -72,6 +74,7 @@ jobs:
       - run: python3 tools/test_simba_conferencia.py
       - run: python3 tools/test_ispb_compe.py
       - run: python3 tools/test_ispb_cnpj.py
+      - run: python3 tools/test_dere_d2211.py
       - run: python3 tools/validate.py
         env:
           # Without tags the guard would pass green over nothing: here it must run.

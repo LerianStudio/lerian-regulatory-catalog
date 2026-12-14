@@ -1,0 +1,7 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-11: o que a entrega aceita levou e saiu da janela de 6 meses ate o ate novo (filable_until menor que o ate) falta na leitura atual e nao vira exclusao. k1 tem na base um pagamento de 2023-05-04 que a leitura nao traz mais (modo explicito: sai do arquivo sem marca) e um pagamento novo de 2023-12-11: a operacao sai com acao 1 e so o pagamento novo. k2 tem na base a posicao e um pagamento de 2023-05-02 e a leitura atual nao tem nenhuma linha dele (modo nunca da operacao): ele nao sai, nem como operacao nem como exclusao.",
+  "documents": ["br/bcb/scr-3044"],
+  "bindings": {"br/bcb/scr-3044": {"from": "binding.example.yaml", "edits": "binding-edits.json"}},
+  "system": {"ate": "2023-12-11"},
+  "institution": {"name": "SCD Exemplo S.A.", "identifier": "12345678000195"}
+}

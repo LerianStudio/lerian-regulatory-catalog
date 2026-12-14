@@ -1,0 +1,8 @@
+[
+  {
+    "account_id": "c1",
+    "banking_details.account": "5555551",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1"
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "account_id": "c1",
+    "holder_id": "h1",
+    "document": "12345678909",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "5555551",
+    "banking_details.opening_date": "2024-01-02",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c2",
+    "holder_id": "h2",
+    "document": "98765432100",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "5555552",
+    "banking_details.opening_date": "2024-03-04",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c3",
+    "holder_id": "h3",
+    "document": "11444777000161",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "5555553",
+    "banking_details.opening_date": "2023-02-01",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c4",
+    "holder_id": "h4",
+    "document": "33445566000186",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "5555554",
+    "banking_details.opening_date": "2022-03-15",
+    "banking_details.closing_date": null
+  },
+  {
+    "account_id": "c5",
+    "holder_id": "h5",
+    "document": "12ABC34501DE35",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "5555555",
+    "banking_details.opening_date": "2025-07-20",
+    "banking_details.closing_date": null
+  }
+]

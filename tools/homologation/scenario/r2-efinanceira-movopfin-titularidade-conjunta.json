@@ -1,0 +1,546 @@
+{
+ "_about": "Cenário R2 — a mesma titularidade do evtMovOpFin como comparação do CONJUNTO de titulares (D4; Anexo III v1.5.0, campos 168 e 169; IN RFB 1571/2015, art. 5º, § 22) em abril de 2026. Sintético. Uma organização só deste cenário, lançamentos v1 retrodatados. Lara, Mário e Nina têm contas conjuntas, e o titular de uma conta é o `holder_id` dela; o outro titular vem do instrumento, como PRIMARY_HOLDER. Conjuntos: lm-1 e lm-2 {Lara, Mário} (Lara titular); ml-1 e ml-2 {Mário, Lara} (Mário titular), o MESMO conjunto, em outra ordem; lara {Lara}; ln {Nina, Lara}. J1: conjunta {Lara, Mário} para a conta só da Lara (não é mesma titularidade, apesar do mesmo titular principal). J2: conjunta {Lara, Mário} para a {Mário, Lara} (é). J3 (1:n): a conjunta manda 150,00 para a {Mário, Lara} e 50,00 para a conta só da Lara: a parte identificável conta (150,00 nas duas pontas) e a da Lara não. J4: {Lara, Mário} para {Nina, Lara}, o mesmo tamanho e um cotitular em comum, mas Mário falta no conjunto de lá (não é). J5 (n:m, conjuntos diferentes): nada conta. J6 (n:m, todas as contas do mesmo conjunto): cada perna conta inteira. J7 (n:1): a conjunta {Lara, Mário} e a conta só da Lara mandam 40,00 e 10,00 para uma {Mário, Lara}: a perna única do destino conta os 40,00 que vieram do mesmo conjunto, e a conta de origem do mesmo conjunto conta os 40,00 inteiros. Em maio todas as contas são zeradas: nenhuma passa do limite por saldo depois de abril. J8 (n:m assimétrica, regra por perna): débitos {lm-1 {Lara, Mário} 30,00, conta só da Lara 20,00} e créditos {ml-1 {Mário, Lara} 25,00, ml-2 {Mário, Lara} 25,00}: o débito de 30,00 da lm-1 conta inteiro (as duas contas do outro lado são do mesmo conjunto), e o de 20,00 da conta só da Lara não conta (o outro lado é de dois titulares); os dois créditos não contam, porque o outro lado de cada um inclui a conta só da Lara, de conjunto diferente, e cada crédito é uma entre duas pernas do lado dele (não há parte identificável). Débitos de mesma titularidade 30,00 e créditos 0,00. OS CPFs DESTE CENÁRIO TÊM DÍGITO VERIFICADOR INVÁLIDO DE PROPÓSITO: o Reporter confia na origem do dado e só confere a forma (11 dígitos), e a conferência dos dígitos é da Receita (knownGap digitos-verificadores).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Titularidade Conjunta 1.1 B (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Titularidade Conjunta 1.1 B",
+  "legalDocument": "61546060000107",
+  "address": {
+   "line1": "Av. Afonso Pena 1000",
+   "zipCode": "30130002",
+   "city": "Belo Horizonte",
+   "state": "MG",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Titularidade Conjunta 1.1 B",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "lara",
+   "type": "NATURAL_PERSON",
+   "document": "72130601481",
+   "name": "Lara Conjunta Titular",
+   "birthDate": "1988-03-09",
+   "address": {
+    "line1": "Rua Gonçalves Dias 100",
+    "zipCode": "30140090",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "mario",
+   "type": "NATURAL_PERSON",
+   "document": "72130601562",
+   "name": "Mário Cotitular Principal",
+   "birthDate": "1985-11-02",
+   "address": {
+    "line1": "Rua Sergipe 200",
+    "zipCode": "30130170",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "nina",
+   "type": "NATURAL_PERSON",
+   "document": "72130601643",
+   "name": "Nina Outra Conjunta",
+   "birthDate": "1991-06-17",
+   "address": {
+    "line1": "Rua Paraíba 300",
+    "zipCode": "30130140",
+    "city": "Belo Horizonte",
+    "state": "MG",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@r2-lm-1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Lara — conjunta 1 {Lara, Mário}",
+   "holder": "lara",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130601481",
+     "name": "Lara Conjunta Titular",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130601562",
+     "name": "Mário Cotitular Principal",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@r2-lm-2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Lara — conjunta 2 {Lara, Mário}",
+   "holder": "lara",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600202",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130601481",
+     "name": "Lara Conjunta Titular",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130601562",
+     "name": "Mário Cotitular Principal",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@r2-lara",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Lara — conta só dela {Lara}",
+   "holder": "lara",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600303",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  },
+  {
+   "alias": "@r2-ml-1",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Mário — conjunta 1 {Mário, Lara}",
+   "holder": "mario",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600404",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130601562",
+     "name": "Mário Cotitular Principal",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130601481",
+     "name": "Lara Conjunta Titular",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@r2-ml-2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Mário — conjunta 2 {Mário, Lara}",
+   "holder": "mario",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600505",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130601562",
+     "name": "Mário Cotitular Principal",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130601481",
+     "name": "Lara Conjunta Titular",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@r2-ln",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Nina — conjunta {Nina, Lara}",
+   "holder": "nina",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8600606",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130601643",
+     "name": "Nina Outra Conjunta",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130601481",
+     "name": "Lara Conjunta Titular",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    }
+   ]
+  }
+ ],
+ "transactions": [
+  {
+   "key": "L1",
+   "date": "2026-04-17T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Lara: depósito na conjunta 1",
+   "debit": "@caixa",
+   "credit": "@r2-lm-1"
+  },
+  {
+   "key": "L2",
+   "date": "2026-04-17T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Mário: depósito na conjunta 1",
+   "debit": "@caixa",
+   "credit": "@r2-ml-1"
+  },
+  {
+   "key": "L3",
+   "date": "2026-04-17T10:00:00-03:00",
+   "amount": "3000.00",
+   "description": "Nina: depósito",
+   "debit": "@caixa",
+   "credit": "@r2-ln"
+  },
+  {
+   "key": "L4",
+   "date": "2026-04-17T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Lara: depósito na conjunta 2",
+   "debit": "@caixa",
+   "credit": "@r2-lm-2"
+  },
+  {
+   "key": "L5",
+   "date": "2026-04-17T10:00:00-03:00",
+   "amount": "500.00",
+   "description": "Mário: depósito na conjunta 2",
+   "debit": "@caixa",
+   "credit": "@r2-ml-2"
+  },
+  {
+   "key": "L6",
+   "date": "2026-04-17T10:00:00-03:00",
+   "amount": "200.00",
+   "description": "Lara: depósito na conta só dela",
+   "debit": "@caixa",
+   "credit": "@r2-lara"
+  },
+  {
+   "key": "J1",
+   "date": "2026-04-20T10:00:00-03:00",
+   "amount": "100.00",
+   "description": "{Lara, Mário} -> {Lara} (conjuntos diferentes)",
+   "debit": "@r2-lm-1",
+   "credit": "@r2-lara"
+  },
+  {
+   "key": "J2",
+   "date": "2026-04-21T10:00:00-03:00",
+   "amount": "200.00",
+   "description": "{Lara, Mário} -> {Mário, Lara} (mesmo conjunto)",
+   "debit": "@r2-lm-1",
+   "credit": "@r2-ml-1"
+  },
+  {
+   "key": "J3",
+   "date": "2026-04-22T10:00:00-03:00",
+   "amount": "200.00",
+   "description": "1:n: {Lara, Mário} -> {Mário, Lara} + {Lara}",
+   "debit": "@r2-lm-1",
+   "credits": [
+    {
+     "account": "@r2-ml-1",
+     "amount": "150.00"
+    },
+    {
+     "account": "@r2-lara",
+     "amount": "50.00"
+    }
+   ]
+  },
+  {
+   "key": "J4",
+   "date": "2026-04-23T10:00:00-03:00",
+   "amount": "40.00",
+   "description": "{Lara, Mário} -> {Nina, Lara} (mesmo tamanho, um em comum)",
+   "debit": "@r2-lm-1",
+   "credit": "@r2-ln"
+  },
+  {
+   "key": "J5",
+   "date": "2026-04-24T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "n:m com conjuntos diferentes",
+   "debits": [
+    {
+     "account": "@r2-lm-1",
+     "amount": "30.00"
+    },
+    {
+     "account": "@r2-lara",
+     "amount": "20.00"
+    }
+   ],
+   "credits": [
+    {
+     "account": "@r2-ml-1",
+     "amount": "25.00"
+    },
+    {
+     "account": "@r2-ln",
+     "amount": "25.00"
+    }
+   ]
+  },
+  {
+   "key": "J6",
+   "date": "2026-04-27T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "n:m, todas as contas do mesmo conjunto",
+   "debits": [
+    {
+     "account": "@r2-lm-2",
+     "amount": "30.00"
+    },
+    {
+     "account": "@r2-ml-2",
+     "amount": "20.00"
+    }
+   ],
+   "credits": [
+    {
+     "account": "@r2-lm-1",
+     "amount": "25.00"
+    },
+    {
+     "account": "@r2-ml-1",
+     "amount": "25.00"
+    }
+   ]
+  },
+  {
+   "key": "J7",
+   "date": "2026-04-28T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "n:1: {Lara, Mário} + {Lara} -> {Mário, Lara}",
+   "debits": [
+    {
+     "account": "@r2-lm-2",
+     "amount": "40.00"
+    },
+    {
+     "account": "@r2-lara",
+     "amount": "10.00"
+    }
+   ],
+   "credit": "@r2-ml-2"
+  },
+  {
+   "key": "J8",
+   "date": "2026-04-29T10:00:00-03:00",
+   "amount": "50.00",
+   "description": "n:m assimétrica: {Lara, Mário} 30 + {Lara} 20 -> {Mário, Lara} 25 + {Mário, Lara} 25",
+   "debits": [
+    {
+     "account": "@r2-lm-1",
+     "amount": "30.00"
+    },
+    {
+     "account": "@r2-lara",
+     "amount": "20.00"
+    }
+   ],
+   "credits": [
+    {
+     "account": "@r2-ml-1",
+     "amount": "25.00"
+    },
+    {
+     "account": "@r2-ml-2",
+     "amount": "25.00"
+    }
+   ]
+  },
+  {
+   "key": "Z1",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "2425.00",
+   "description": "Saque que zera @r2-lm-1",
+   "debit": "@r2-lm-1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "Z2",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "430.00",
+   "description": "Saque que zera @r2-lm-2",
+   "debit": "@r2-lm-2",
+   "credit": "@caixa"
+  },
+  {
+   "key": "Z3",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "3425.00",
+   "description": "Saque que zera @r2-ml-1",
+   "debit": "@r2-ml-1",
+   "credit": "@caixa"
+  },
+  {
+   "key": "Z4",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "555.00",
+   "description": "Saque que zera @r2-ml-2",
+   "debit": "@r2-ml-2",
+   "credit": "@caixa"
+  },
+  {
+   "key": "Z5",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "3065.00",
+   "description": "Saque que zera @r2-ln",
+   "debit": "@r2-ln",
+   "credit": "@caixa"
+  },
+  {
+   "key": "Z6",
+   "date": "2026-05-05T10:00:00-03:00",
+   "amount": "300.00",
+   "description": "Saque que zera @r2-lara",
+   "debit": "@r2-lara",
+   "credit": "@caixa"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61546060000107",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  },
+  "br.rfb.efinanceira-abertura": {
+   "declarante.tpAmb": "2",
+   "responsavelRMF.cnpj": "61546060000107",
+   "responsavelRMF.cpf": "529.982.247-25",
+   "responsavelRMF.nome": "Marina Costa Ribeiro",
+   "responsavelRMF.setor": "Jurídico — Atendimento a Requisições",
+   "responsavelRMF.ddd": "(19)",
+   "responsavelRMF.telefone": "3232-1500",
+   "responsavelRMF.ramal": "210",
+   "responsavelRMF.logradouro": "Av. Brasil",
+   "responsavelRMF.numero": "1.500",
+   "responsavelRMF.complemento": "sala 10.0",
+   "responsavelRMF.bairro": "Jardim Guanabara",
+   "responsavelRMF.cep": "13015-904",
+   "responsavelRMF.municipio": "Campinas",
+   "responsavelRMF.uf": "SP",
+   "respeFin": [
+    {
+     "cpf": "390.533.447-05",
+     "nome": "Carla Mendes",
+     "setor": "Compliance",
+     "ddd": "19",
+     "telefone": "3232-1501",
+     "ramal": "11",
+     "logradouro": "Av. Brasil",
+     "numero": "1500",
+     "complemento": "sala 10",
+     "bairro": "Jardim Guanabara",
+     "cep": "13015904",
+     "municipio": "Campinas",
+     "uf": "SP",
+     "email": "carla.mendes@declarante.example"
+    },
+    {
+     "cpf": "11144477735",
+     "nome": "Diego Araújo",
+     "setor": "Tecnologia da Informação",
+     "ddd": "11",
+     "telefone": "98765-4321",
+     "logradouro": "Rua Vergueiro",
+     "numero": "S/N",
+     "bairro": "Liberdade",
+     "cep": "01504-001",
+     "municipio": "São Paulo",
+     "uf": "SP",
+     "email": "diego@declarante.example"
+    },
+    {
+     "cpf": "28001238938",
+     "nome": "Fernanda Lopes",
+     "setor": "Contabilidade",
+     "ddd": "21",
+     "telefone": "2555-0101",
+     "ramal": "4",
+     "logradouro": "Rua da Assembleia",
+     "numero": "10",
+     "complemento": "andar 7",
+     "bairro": "Centro",
+     "cep": "20011-000",
+     "municipio": "Rio de Janeiro",
+     "uf": "RJ",
+     "email": "fernanda@declarante.example"
+    }
+   ],
+   "represLegal.cpf": "123.123.123-87",
+   "represLegal.setor": "Diretoria",
+   "represLegal.ddd": "19",
+   "represLegal.telefone": "3232-1599"
+  }
+ }
+}

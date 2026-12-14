@@ -16,6 +16,26 @@ da Lerian, e o uso deles segue as condições do próprio Banco Central do Brasi
   br/bcb/cadoc-4111/schema/XSD_4111.xsd         esquema do documento 4111
   br/bcb/cosif/elenco-contas.pdf                elenco de contas do COSIF
 
+Os arquivos a seguir são documentos públicos publicados pela Receita Federal do
+Brasil no Portal SPED (e-Financeira). Estão aqui pelo mesmo motivo, não são obra
+da Lerian, e o uso deles segue as condições da própria Receita Federal do Brasil:
+
+  br/rfb/efinanceira-cad-declarante/schema/evtCadDeclarante-v1_5_0.xsd
+  br/rfb/efinanceira-cad-declarante/schema/anexo-ii-leiautes-gerais-v1-5-0.pdf
+  br/rfb/efinanceira-abertura/schema/evtAberturaeFinanceira-v1_5_0.xsd
+  br/rfb/efinanceira-fechamento/schema/evtFechamentoeFinanceira-v1_5_0.xsd
+  br/rfb/efinanceira-exclusao/schema/evtExclusao-v1_5_0.xsd
+  br/rfb/efinanceira-exclusao-efinanceira/schema/evtExclusaoeFinanceira-v1_5_0.xsd
+  br/rfb/efinanceira-mov-op-fin/schema/evtMovOpFin-v1_5_0.xsd
+  br/rfb/efinanceira-mov-op-fin/schema/anexo-iii-movimentacao-financeira-v1-5-0.pdf
+  br/rfb/e-financeira/schema/retornoEvento-v1_5_0.xsd
+  br/rfb/e-financeira/schema/retornoLoteEventosAssincrono-v1_1_0.xsd
+  br/rfb/e-financeira/schema/anexo-vi-regras-de-validacao.pdf
+  br/rfb/e-financeira/tabelas/*.txt              tabelas de códigos da e-Financeira
+
+O arquivo xmldsig-core-schema.xsd, copiado em cada pasta schema/ da e-Financeira,
+é do W3C (XML Signature Syntax and Processing) e segue a licença do W3C.
+
 Estes arquivos não vão no pacote de uma release, que leva só o que é da Lerian
 (contratos, templates, mapeamentos de referência, manuais e tabelas).
 

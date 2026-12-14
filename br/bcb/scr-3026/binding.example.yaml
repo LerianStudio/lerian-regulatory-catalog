@@ -1,0 +1,171 @@
+# Binding do SCR 3026 - QUEM PREENCHE É O CLIENTE.
+# Exemplo contra o Lender (as visões *_current do dataset de reporte), a organização do Midaz e
+# o CRM do Midaz. Mesmas fontes e mesmas convenções do binding do 3040.
+#
+# O ESCOPO DA FONTE `lender` É ESCRITO À MÃO, como no 3040. Além das visões do 3040, a fonte lista
+# scr_connected_counterparty_current, pelo mesmo nome sem schema das consultas e com a condição
+# `midaz_organization_id = <organização da instituição>`. Sem isso o Reporter recusa a leitura
+# de tabela que o escopo não cobre. O papel do Reporter precisa de SELECT na visão (grant por ambiente).
+#
+# A REGRA DOS R$ 5 MILHÕES É DAQUI, não do Lender. O Reporter não executa `having`, e uma leitura
+# de tabela filtrada pelos valores de uma composição também não: por isso o corte é uma composição
+# sobre a soma, e a leitura das operações e dos vínculos é inteira, filtrada só pela data-base. As
+# composições filtram em memória, na ordem: operações acima do piso, operações qualificadas,
+# conglomerados qualificados, participantes.
+#
+# `sourceVersion` só vai nas leituras da fonte `lender` que não filtram pelos valores de outra
+# consulta (o Reporter recusa nas outras com RPT-0143).
+#
+# SEM DADO PESSOAL NO LENDER: o documento do participante chega pelo junte da consulta `holders`.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.scr-3026
+contractVersion: 1.0.0
+
+queries:
+  - name: declarante
+    description: A organização do Midaz, que é a instituição declarante - o CNPJ dela é o do arquivo.
+    dataSource: midaz_onboarding
+    table: organization
+    filters:
+      - field: deleted_at
+        operator: isNull
+
+  - name: holders
+    description: Os titulares do CRM do Midaz. Alimenta o documento e o tipo do participante.
+    dataSource: plugin_crm
+    table: holders
+    # O tipo no CRM é NATURAL_PERSON ou LEGAL_PERSON; o Anexo 11 do 3040 pede 1 ou 2. Outro
+    # tipo (pessoa no exterior, sem CPF) recusa a geração: este documento não os produz.
+    compute:
+      - as: tp_cli
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: "1"}
+            LEGAL_PERSON: {constant: "2"}
+          otherwise: refuse
+    select: [_id, organization_id, document, tp_cli]
+
+  - name: vencimentos_por_operacao
+    description: A soma dos vencimentos (Venc, todos os códigos) de cada operação na data-base. Operação que saiu no mês não tem Venc.
+    dataSource: lender
+    table: scr_maturity_current
+    sourceVersion: {column: version, digest: dataset_digest}
+    filters:
+      - field: competencia
+        operator: eq
+        values: [{parameter: dataBase}]
+    aggregate:
+      groupBy: [contract_id, midaz_organization_id]
+      measures:
+        - as: total
+          fn: sum
+          of: amount
+
+  - name: operacoes
+    description: As operações do dataset na data-base, com o titular de cada uma.
+    dataSource: lender
+    table: scr_operation_current
+    sourceVersion: {column: version, digest: dataset_digest}
+    filters:
+      - field: competencia
+        operator: eq
+        values: [{parameter: dataBase}]
+    # O piso é em reais e o Lender publica cada operação na moeda dela: outra moeda recusa a geração (como no 3040), nunca fica de fora.
+    compute:
+      - as: moeda
+        case:
+          column: currency
+          when:
+            BRL: {constant: "BRL"}
+          otherwise: refuse
+    select: [contract_id, holder_id, scr_modality, moeda]
+
+  - name: vinculos
+    description: O conglomerado de cada titular vinculado na data-base (o vínculo em vigor no último dia dela).
+    dataSource: lender
+    table: scr_connected_counterparty_current
+    sourceVersion: {column: version, digest: dataset_digest}
+    filters:
+      - field: competencia
+        operator: eq
+        values: [{parameter: dataBase}]
+    # Um junte de uma composição pede a lista do que a consulta devolve (o Reporter não adivinha).
+    select: [holder_id, midaz_organization_id, code]
+
+  - name: operacoes_acima_do_piso
+    description: As operações de R$ 5.000.000,00 ou mais (o leiaute diz "igual ou maior"; ver knownGaps, valor-exato-do-piso).
+    from: vencimentos_por_operacao
+    filters:
+      - field: total
+        operator: gte
+        values: ["5000000.00"]
+
+  - name: operacoes_qualificadas
+    description: As operações acima do piso, fora a modalidade 19 (limites de crédito, L l.24).
+    from: operacoes
+    filters:
+      - field: scr_modality
+        operator: notStartsWith
+        values: ["19"]
+      - field: contract_id
+        operator: in
+        values: [{query: operacoes_acima_do_piso, column: contract_id}]
+
+  - name: conglomerados_qualificados
+    description: Um conglomerado por código, o dos titulares das operações qualificadas.
+    from: vinculos
+    filters:
+      - field: holder_id
+        operator: in
+        values: [{query: operacoes_qualificadas, column: holder_id}]
+    aggregate:
+      # vinculos tem uma linha por titular; sem o agrupamento dois titulares do mesmo conglomerado repetiriam o grão do CongEcon.
+      groupBy: [code]
+      measures:
+        - as: conglomerado
+          fn: only
+          of: code
+
+  - name: participantes
+    description: Todo titular vinculado a um conglomerado qualificado, com o documento lido do CRM (ver knownGaps, participante-sem-operacao).
+    from: vinculos
+    filters:
+      - field: code
+        operator: in
+        values: [{query: conglomerados_qualificados, column: code}]
+    join:
+      - query: holders
+        match: {holder_id: _id, midaz_organization_id: organization_id}
+
+datasets:
+  Doc3026:
+    from:
+      query: declarante
+    fields:
+      cnpj:
+        from: query
+        column: legal_document
+
+  CongEcon:
+    from:
+      query: conglomerados_qualificados
+    fields:
+      code: {from: query, column: code}
+
+  Part:
+    from:
+      query: participantes
+    # A coluna de cada linha que carrega a chave do pai (code do CongEcon).
+    parentMatch:
+      code: code
+    fields:
+      code: {from: query, column: code}
+      holder_id: {from: query, column: holder_id}
+      document: {from: query, column: document}
+      Tp: {from: query, column: tp_cli}
+
+manualOverrides: []

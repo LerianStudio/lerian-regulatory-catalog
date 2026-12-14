@@ -1,0 +1,44 @@
+{
+  "name": "01-parcela-em-dia",
+  "_about": "MOD IV 2.4.3.2, 1a parcela paga em 01/03/2027: juros 300,00 menos Selic 180,00 = 120,00, dividido por 1,1085.",
+  "params": {
+    "perApur": "2027-03",
+    "subPer": "1",
+    "finEvt": "11"
+  },
+  "generated_at": "2027-03-08T15:00:00Z",
+  "institution_cnpj": "11222333000181",
+  "rows": {
+    "declarante": [
+      {
+        "cnpj": "11222333000181",
+        "tpAmb": "2",
+        "aplicEmi": "1",
+        "verAplic": "Lerian Reporter"
+      }
+    ],
+    "adquirente": [
+      {
+        "holder_id": "holder-1",
+        "cod_bc": "1010",
+        "document": "12345678000195",
+        "tp_insc_adq": "1"
+      }
+    ],
+    "detOper": [
+      {
+        "holder_id": "holder-1",
+        "cod_bc": "1010",
+        "receipt_id": "receipt-1",
+        "dh_oper": "2027-03-01T10:00:00.000-03:00",
+        "v_bc_apur": "108.25",
+        "p_ibs_mun": "0.050000",
+        "v_ibs_mun": "0.05",
+        "p_ibs_uf": "0.050000",
+        "v_ibs_uf": "0.05",
+        "p_cbs": "10.750000",
+        "v_cbs": "11.64"
+      }
+    ]
+  }
+}

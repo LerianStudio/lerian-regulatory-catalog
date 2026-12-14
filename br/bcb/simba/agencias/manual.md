@@ -16,9 +16,12 @@ parâmetros.
 Os mesmos nos cinco documentos SIMBA:
 
 - `caso`: o número do caso, como está na ordem (`001-MPF-000001-01`).
-- `documentos`: os CPFs e CNPJs da ordem, somente dígitos, sem pontos, traços ou barras. O
-  documento formatado não encontra contas, e o caso sai como resposta vazia para ele, sem
-  erro; a conferência antes da aprovação avisa o documento sem conta.
+- `documentos`: os CPFs e CNPJs da ordem, sem pontos, traços ou barras, e o CNPJ alfanumérico
+  com as letras em maiúsculas, como a Receita o escreve. O documento precisa estar escrito
+  igual no Midaz (no cadastro do titular e nas partes da conta): o filtro compara o texto
+  exato, e um documento formatado, ou com letra minúscula de um dos lados, não encontra contas;
+  o caso sai como resposta vazia para ele, sem erro, e a conferência antes da aprovação avisa o
+  documento sem conta.
 - `contas`: os números de conta da ordem, com DV, só dígitos. Preencher só quando o ofício
   restringir a contas específicas; o normal é não preencher e, ausente, entram todas as contas
   dos documentos. Preencher sem a ordem pedir omite contas do investigado.
@@ -69,6 +72,32 @@ Num tenant com mais de uma organização, o cadastro da instituição no Reporte
 `organization.id` à organização dela; sem isso a leitura traz todas, e a geração é recusada
 (o CNPJ lido não é o da instituição, ou chegam duas linhas para uma) em vez de escolher uma.
 
+## Fontes de dados
+
+O mapeamento de exemplo lê as fontes abaixo. A equipe de implantação tem o checklist das
+fontes do SIMBA em `br/bcb/simba/IMPLANTACAO.md`, no repositório do catálogo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
+
+Cada fonte abaixo entra no escopo da instituição que a assinatura declara, com as tabelas
+citadas no item dela, inclusive as lidas por junção: cada tabela filtrada ou compartilhada, ou
+a fonte inteira; no `plugin_crm`, as coleções filtradas por `organization_id`, com a
+organização da instituição. A geração e a prévia de consulta recusam com RPT-0181 a tabela que
+o escopo não cobre, e salvar o mapeamento e a readiness não mostram a falta. O escopo se edita
+na tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e
+o `If-Match` da versão lida; o `PUT` troca o escopo inteiro, e o checklist da implantação traz
+o passo.
+
+- `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
+  (`organization`), de onde vem o CNPJ da instituição.
+- `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; os lançamentos do período
+  e as outras pernas das transações (`operation`), que levam às contas de contraparte.
+- `plugin_crm` (MongoDB): o CRM do Midaz; as contas do caso e as de contraparte
+  (`aliases`), com o número da agência.
+
 ## Instituição sem agência física
 
 Com `possuiAgenciaFisica = 2`, toda linha sai com as sentinelas do Anexo I, sem acento,
@@ -107,18 +136,25 @@ nem sentinela, o campo sai **em branco**:
 
 ## Nome dos arquivos na entrega
 
-O arquivo baixado do Reporter tem o nome do relatório (o identificador da geração, com
-extensão `.txt`), e não o nome que a entrega exige. Antes de validar e transmitir, renomeie
-cada um dos cinco arquivos com o prefixo do número do caso, no formato
-`999-XXX-999999-99_ARQUIVO.TXT` (Memorando de Instrução MI 001 - ASSPA/PGR, item 1.4, b). O
-número do caso é o mesmo informado no parâmetro `caso` da geração, como está no ofício. Este
-arquivo é o `<caso>_AGENCIAS.TXT`; para o caso 001-MPF-005097-79, por exemplo,
-`001-MPF-005097-79_AGENCIAS.TXT`.
+Nas gerações feitas a partir desta versão do documento, o arquivo baixado do Reporter já vem
+com o nome que a entrega exige: o número do caso como prefixo, no formato
+`999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 - ASSPA/PGR, v2.2, item 1.5,
+b), com a extensão em minúscula, como no formato do memorando e nos arquivos de exemplo
+oficiais do Validador do SIMBA, do caso 001-MPF-000001-18
+(`001-MPF-000001-18_AGENCIAS.txt`). O número do caso é o informado no parâmetro `caso` da
+geração, como está no ofício. Este arquivo é o `<caso>_AGENCIAS.txt`; para o caso
+001-MPF-005097-79, por exemplo, `001-MPF-005097-79_AGENCIAS.txt`. O nome exato é o do
+arquivo aprovado; o rascunho baixa com o prefixo `RASCUNHO_`, para não ser confundido com o
+que vai ao órgão. Uma geração feita com uma versão anterior do documento baixa com o nome
+padrão do Reporter (o identificador da geração, com extensão `.txt`).
 
-Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.TXT`,
-`<caso>_CONTAS.TXT`, `<caso>_TITULARES.TXT`, `<caso>_EXTRATO.TXT` e
-`<caso>_ORIGEM_DESTINO.TXT` (com sublinhado no ORIGEM_DESTINO, como no memorando). Só o nome
-muda: o conteúdo do arquivo não é alterado.
+Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.txt`,
+`<caso>_CONTAS.txt`, `<caso>_TITULARES.txt`, `<caso>_EXTRATO.txt` e
+`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Os
+exemplos do memorando escrevem a extensão em maiúscula, `.TXT`: se o órgão recusar o nome,
+renomeie só a extensão. Se o valor de `caso` não puder fazer parte de um nome de arquivo, o
+arquivo também baixa com o nome padrão do Reporter; o formato que o parâmetro `caso` exige
+já impede esse caso.
 
 ## Investigado sem conta
 

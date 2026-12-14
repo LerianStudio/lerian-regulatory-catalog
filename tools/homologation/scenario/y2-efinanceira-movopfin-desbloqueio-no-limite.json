@@ -1,0 +1,170 @@
+{
+ "_about": "Cenário Y2 — o desbloqueio com dívida no cheque especial no LIMITE do evtMovOpFin (knownGap credito-do-desbloqueio-no-limite da 1.0.2, fechado na 1.1.0), num ledger COM validação de rotas. Sintético. Uma organização só deste cenário. Novembro de 2025 (retrodatado; semestre de julho a dezembro de 2025, limite de PF de 2.000,00). IVO: depósito de 1.500,00; bloqueio de tudo (BLOCK 1.500); saque de 600,00 com o saldo disponível zerado (DEBIT 0 + OVERDRAFT/debit 600, o cheque especial); desbloqueio de 1.500,00 (UNBLOCK/debit 1.500 no bloqueio, UNBLOCK/credit 900 no default e OVERDRAFT/credit 600 que quita a dívida). Os créditos do limite de novembro são 1.500,00 (o depósito) SEM a OVERDRAFT companheira do desbloqueio; com ela, que não é dinheiro novo do cliente, seriam 2.100,00 e o Ivo passaria do limite de 2.000,00: ele não é declarado (a conta sai da entrega e ele, sem conta, não tem entrega). Os débitos do limite são 600,00 (a OVERDRAFT do saque) e o saldo no fim de novembro 900,00: nenhum passa. JADE (a prova de que só as OVERDRAFT dos bloqueios saem): depósito de 1.500,00 e saque de 2.100,00 (DEBIT 1.500 + OVERDRAFT/debit 600 do cheque especial, numa transação que não é de bloqueio): os débitos do limite são 2.100,00 (a OVERDRAFT de saque conta) e ela passa do limite só por eles, com os créditos em 1.500,00: é declarada com os totais reais (1.500,00 e 2.100,00).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Desbloqueio no Limite (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Desbloqueio no Limite",
+  "legalDocument": "61553010000149",
+  "address": {
+   "line1": "Rua Um 1",
+   "zipCode": "80010000",
+   "city": "Curitiba",
+   "state": "PR",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Desbloqueio no Limite",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "ivo",
+   "type": "NATURAL_PERSON",
+   "document": "72130701018",
+   "name": "Ivo Desbloqueio Y2",
+   "birthDate": "1979-04-12",
+   "address": {
+    "line1": "Rua Dois 2",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "jade",
+   "type": "NATURAL_PERSON",
+   "document": "72130702000",
+   "name": "Jade Saque Y2",
+   "birthDate": "1983-09-30",
+   "address": {
+    "line1": "Rua Tres 3",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@y2-ivo",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Ivo — conta",
+   "holder": "ivo",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9200101",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   },
+   "balances": [
+    "bloqueio"
+   ],
+   "overdraft": {
+    "rubric": "1611000003",
+    "description": "Adiantamentos a Depositantes",
+    "limit": "1000.00"
+   }
+  },
+  {
+   "alias": "@y2-jade",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Jade — conta",
+   "holder": "jade",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "9200102",
+    "type": "TRAN",
+    "openingDate": "2025-06-02"
+   },
+   "overdraft": {
+    "rubric": "1611000003",
+    "description": "Adiantamentos a Depositantes",
+    "limit": "1000.00"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "I1",
+   "date": "2025-11-03T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Ivo: depósito",
+   "debit": "@caixa",
+   "credit": "@y2-ivo"
+  },
+  {
+   "key": "I2",
+   "kind": "block",
+   "date": "2025-11-04T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Ivo: bloqueio de tudo",
+   "debit": "@y2-ivo",
+   "credit": "@y2-ivo",
+   "creditBalance": "bloqueio"
+  },
+  {
+   "key": "I3",
+   "date": "2025-11-05T10:00:00-03:00",
+   "amount": "600.00",
+   "description": "Ivo: saque de 600 com o disponível zerado (600 no cheque especial)",
+   "debit": "@y2-ivo",
+   "credit": "@caixa"
+  },
+  {
+   "key": "I4",
+   "kind": "unblock",
+   "date": "2025-11-06T10:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Ivo: desbloqueio de tudo, com dívida de 600 no cheque especial (UNBLOCK/credit 900 + OVERDRAFT/credit 600)",
+   "debit": "@y2-ivo",
+   "debitBalance": "bloqueio",
+   "credit": "@y2-ivo"
+  },
+  {
+   "key": "J1",
+   "date": "2025-11-03T11:00:00-03:00",
+   "amount": "1500.00",
+   "description": "Jade: depósito",
+   "debit": "@caixa",
+   "credit": "@y2-jade"
+  },
+  {
+   "key": "J2",
+   "date": "2025-11-07T10:00:00-03:00",
+   "amount": "2100.00",
+   "description": "Jade: saque de 2100 (DEBIT 1500 + OVERDRAFT 600 do cheque especial)",
+   "debit": "@y2-jade",
+   "credit": "@caixa"
+  }
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61553010000149",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ }
+}

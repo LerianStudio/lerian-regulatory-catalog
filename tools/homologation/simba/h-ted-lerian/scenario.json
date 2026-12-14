@@ -1,0 +1,24 @@
+{
+  "description": "Sintetico. ORIGEM-DESTINO pelo binding de referencia: a contraparte da TED Lerian (fonte plugin-br-ted-lerian), ligada pelo tedTransferId (enviada) ou pelo tedIncomingTransferId (recebida) da metadata da transacao, nunca pelo aggregateId, que a TED Lerian nao grava (todos os lancamentos abaixo tem o aggregateId vazio). A conta c1 de Ana (investigada) tem oito lancamentos, um por transacao, na ordem t1 a t8. t1: TED enviada a uma conta corrente (CACC) de pessoa fisica no Bradesco: banco, agencia, conta com o digito, tipo 1, CPF em claro e nome sem acento. t2: TED recebida de uma poupanca (SVGS) de pessoa juridica no Itau: o remetente, tipo 2 e CNPJ. t3: TED enviada a uma conta-salario (SLRY) num banco que so participa do STR: campo 8 em branco com o motivo e campo 19 em branco com o motivo do CNPJ. t4: transferencia INTERNAL entre contas da instituicao, sem tedTransferId: sai pela outra perna, a conta c9 de Lia no CRM. t5: debito com tedTransferId de uma TED que o plugin nao devolve (a linha falta): contraparte nao identificada pelo trilho, sem recusa. t6: devolucao de uma TED recebida (o debito do revert do Midaz, com o tedIncomingTransferId dela): o remetente. t7: devolucao de uma TED enviada pelo revert do Midaz (o credito leva o tedTransferId dela): nao herda o recebedor e sai nao identificada (sem perna no CRM). t8: devolucao de uma TED enviada pelo lancamento novo do plugin, sem tag: nao identificada. A TED recebida de t6 tem o MESMO id da TED enviada de t7: as duas tabelas sao outras, e a chave de cada conjunto (tedEnvio, tedRecebimento) e outro campo; e o que o mutante da chave unica pega. As linhas da TED recebida trazem tambem o recebedor (a propria conta do caso), como a tabela guarda. compe e nome Unicad da instituicao sao constantes do cenario.",
+  "documents": [
+    "br/bcb/simba/origem-destino"
+  ],
+  "bindings": {
+    "br/bcb/simba/origem-destino": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "caso": "001-XYZ-000010-01",
+    "inicio": "2026-12-01",
+    "fim": "2026-12-31",
+    "documentos": [
+      "12345678909"
+    ]
+  },
+  "institution": {
+    "name": "Instituicao Exemplo",
+    "identifier": "11222333000181"
+  }
+}

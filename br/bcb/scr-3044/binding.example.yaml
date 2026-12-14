@@ -1,0 +1,237 @@
+# Binding do SCR 3044 - QUEM PREENCHE É O CLIENTE.
+# Exemplo contra o Lender (a visão scr_event_current do dataset de reporte) e a organização do Midaz. Não há CRM: o IPOC e o
+# código do cessionário saem prontos do dataset, e o documento do tomador nunca chega ao arquivo.
+#
+# A LEITURA É SÓ A ATUAL. A base não tem consulta: é o estado que o BCB guarda depois da última entrega aceita do 3044, e o
+# Reporter o tem das entregas (compare do contrato). O estado de uma chave até o lote X é a linha mais nova com
+# competencia <= X (regra de leitura do dataset): cada consulta lê todo lote até o ate e a linha mais nova de cada chave é
+# escolhida pelo contrato (newestBy). Por isso as consultas não declaram sourceVersion: não há uma versão da competência, há
+# um lote por dia, cada um com uma versão só, nunca substituída.
+#
+# A JANELA DE 6 MESES é a coluna filable_until da visão (data do evento + 6 meses - 21 dias): a consulta só lê o que o arquivo
+# ainda pode levar no ate (I §8, T11, T12, T18, T19). Um evento que a base tem e saiu da janela falta na leitura e sai do
+# arquivo sem marca, nunca como exclusão. balance_change nunca é lido: ele só move a posição.
+#
+# O ESCOPO DA FONTE `lender` É ESCRITO À MÃO, como no 3040: na instituição, a fonte `lender` lista a visão scr_event_current,
+# pelo mesmo nome sem schema das consultas, com a condição `midaz_organization_id = <organização da instituição>`. Sem isso o
+# Reporter recusa a leitura de tabela que o escopo não cobre. O papel do Reporter precisa de SELECT em scr_event_current.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.scr-3044
+contractVersion: 1.0.0
+
+queries:
+  - name: declarante
+    description: A organização do Midaz, que é a instituição declarante - o CNPJ dela é o do arquivo.
+    dataSource: midaz_onboarding
+    table: organization
+    filters:
+      - field: deleted_at
+        operator: isNull
+
+  - name: posicoes_por_lote
+    description: A posição de cada IPOC por lote até o ate.
+    dataSource: lender
+    table: scr_event_current
+    filters:
+      - field: record_type
+        operator: eq
+        values: ["position"]
+      - field: competencia
+        operator: lte
+        values: [{parameter: ate}]
+      - field: filable_until
+        operator: gte
+        values: [{parameter: ate}]
+    # Antecessor e sucessor que mantêm o IPOC gravam, no mesmo lote, a mesma posição com o mesmo IPOC (o Lender calcula a do
+    # antecessor sobre a origem do sucessor): uma linha por IPOC e lote, e `only` deixa o campo vazio, e a geração recusa, se
+    # as duas divergirem.
+    aggregate:
+      groupBy: [ipoc, competencia, event_date]
+      measures:
+        - {as: balance, fn: only, of: balance}
+        - {as: overdue, fn: only, of: overdue}
+
+  - name: posicoes
+    description: A posição de cada IPOC tocado até o ate, uma linha por lote; a mais nova de cada IPOC é a que vale.
+    from: posicoes_por_lote
+    # O atraso do dataset é booleano; o arquivo escreve S ou N (I §B.1).
+    compute:
+      - as: atraso
+        case:
+          column: overdue
+          when:
+            "true": {constant: "S"}
+            "false": {constant: "N"}
+          otherwise: refuse
+
+  - name: ipocs
+    description: >-
+      O IPOC de cada contrato tocado. O Lender grava o IPOC só na posição; o evento o recebe daqui, porque o BCB amarra o
+      evento à operação pelo IPOC e o sucessor que o mantém tem outro contrato.
+    dataSource: lender
+    table: scr_event_current
+    filters:
+      - field: record_type
+        operator: eq
+        values: ["position"]
+      - field: competencia
+        operator: lte
+        values: [{parameter: ate}]
+    aggregate:
+      groupBy: [contract_id]
+      measures:
+        - {as: ipoc, fn: only, of: ipoc}
+
+  - name: concessoes
+    description: As concessões até o ate, uma linha por lote de cada contrato e dia; a mais nova de cada uma é a que vale.
+    dataSource: lender
+    table: scr_event_current
+    filters:
+      - field: record_type
+        operator: eq
+        values: ["concession"]
+      - field: competencia
+        operator: lte
+        values: [{parameter: ate}]
+      - field: filable_until
+        operator: gte
+        values: [{parameter: ate}]
+    select: [contract_id, competencia, event_date, live, amount, reason]
+    join:
+      - query: ipocs
+        match: {contract_id: contract_id}
+
+  - name: pagamentos
+    description: >-
+      Os pagamentos até o ate, uma linha por lote de cada operação e dia: o Lender grava o pagamento do sucessor que mantém
+      o IPOC no contrato que abriu a operação, somado no dia. A mais nova de cada uma é a que vale.
+    dataSource: lender
+    table: scr_event_current
+    filters:
+      - field: record_type
+        operator: eq
+        values: ["payment"]
+      - field: competencia
+        operator: lte
+        values: [{parameter: ate}]
+      - field: filable_until
+        operator: gte
+        values: [{parameter: ate}]
+    select: [contract_id, competencia, event_date, live, amount, reason]
+    join:
+      - query: ipocs
+        match: {contract_id: contract_id}
+
+  - name: cessoes
+    description: As cessões até o ate, uma linha por lote de cada contrato e dia; a mais nova de cada uma é a que vale.
+    dataSource: lender
+    table: scr_event_current
+    filters:
+      - field: record_type
+        operator: eq
+        values: ["cession"]
+      - field: competencia
+        operator: lte
+        values: [{parameter: ate}]
+      - field: filable_until
+        operator: gte
+        values: [{parameter: ate}]
+    select: [contract_id, competencia, event_date, live, amount, counterparty_root]
+    join:
+      - query: ipocs
+        match: {contract_id: contract_id}
+
+  - name: aquisicoes
+    description: As aquisições até o ate, uma linha por lote de cada contrato e dia; a mais nova de cada uma é a que vale.
+    dataSource: lender
+    table: scr_event_current
+    filters:
+      - field: record_type
+        operator: eq
+        values: ["acquisition"]
+      - field: competencia
+        operator: lte
+        values: [{parameter: ate}]
+      - field: filable_until
+        operator: gte
+        values: [{parameter: ate}]
+    select: [contract_id, competencia, event_date, live, amount, counterparty_root]
+    join:
+      - query: ipocs
+        match: {contract_id: contract_id}
+
+datasets:
+  Doc3044:
+    from:
+      query: declarante
+    fields:
+      cnpj:
+        from: query
+        column: legal_document
+
+  operacoes:
+    from:
+      query: posicoes
+    fields:
+      ipoc: {from: query, column: ipoc}
+      saldoDevedor: {from: query, column: balance}
+      dataSaldoDevedor: {from: query, column: event_date}
+      atraso: {from: query, column: atraso}
+      competencia: {from: query, column: competencia}
+
+  concessoes:
+    from:
+      query: concessoes
+    parentMatch:
+      ipoc: ipoc
+    fields:
+      ipoc: {from: query, column: ipoc}
+      event_date: {from: query, column: event_date}
+      valor: {from: query, column: amount}
+      tpMotivo: {from: query, column: reason}
+      live: {from: query, column: live}
+      competencia: {from: query, column: competencia}
+
+  pagamentos:
+    from:
+      query: pagamentos
+    parentMatch:
+      ipoc: ipoc
+    fields:
+      ipoc: {from: query, column: ipoc}
+      event_date: {from: query, column: event_date}
+      valor: {from: query, column: amount}
+      tpMotivo: {from: query, column: reason}
+      live: {from: query, column: live}
+      competencia: {from: query, column: competencia}
+
+  cessoes:
+    from:
+      query: cessoes
+    parentMatch:
+      ipoc: ipoc
+    fields:
+      ipoc: {from: query, column: ipoc}
+      event_date: {from: query, column: event_date}
+      valor: {from: query, column: amount}
+      cdCessionario: {from: query, column: counterparty_root}
+      live: {from: query, column: live}
+      competencia: {from: query, column: competencia}
+
+  aquisicoes:
+    from:
+      query: aquisicoes
+    parentMatch:
+      ipoc: ipoc
+    fields:
+      ipoc: {from: query, column: ipoc}
+      event_date: {from: query, column: event_date}
+      valor: {from: query, column: amount}
+      cdCedente: {from: query, column: counterparty_root}
+      live: {from: query, column: live}
+      competencia: {from: query, column: competencia}
+
+manualOverrides: []

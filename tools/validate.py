@@ -16,14 +16,18 @@ substitui.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
+
+import gemeos
 
 # A raiz do catálogo. Sobrescrevível por CATALOG_ROOT para a suíte de teste poder
 # apontar a ferramenta para uma árvore de fixtures — sem isso, as provas de mutação
@@ -164,6 +168,31 @@ def fields_read_by_rules(contract: dict) -> set[tuple[str, str]]:
             for spec in block.values():
                 if isinstance(spec, dict) and isinstance(spec.get("field"), str):
                     read.add((rule["appliesTo"], spec["field"]))
+
+    # Uma regra keepWhen lê campos do próprio conjunto e, num exceeds, os do conjunto
+    # somado: a evidência que nenhum template leva existe para essa regra ler.
+    for target, condition in _keep_conditions(contract):
+        kind, body = next(iter(condition.items())) if len(condition) == 1 else (None, None)
+        if not isinstance(body, dict):
+            continue
+        if kind == "field" and isinstance(body.get("name"), str):
+            read.add((target, body["name"]))
+        if kind != "exceeds":
+            continue
+        summed = body.get("set") if isinstance(body.get("set"), str) else None
+        match = body.get("match") if isinstance(body.get("match"), dict) else {}
+        for summed_field, kept in match.items():
+            if isinstance(kept, str):
+                read.add((target, kept))
+            if summed:
+                read.add((summed, str(summed_field)))
+        over = body.get("over")
+        if isinstance(over, dict) and isinstance(over.get("key"), str):
+            read.add((target, over["key"]))
+        group_by = body.get("groupBy")
+        for name in (group_by if isinstance(group_by, list) else []) + [body.get("sum")]:
+            if summed and isinstance(name, str):
+                read.add((summed, name))
 
     return read
 
@@ -536,6 +565,10 @@ def check_template(doc_dir: Path, contract: dict) -> None:
     for dataset, field in fields_read_by_rules(contract):
         placed.add((dataset, field))
 
+    # Nem o de um conjunto que só um aviso lê: o grão conta as linhas, e o `show` as lista.
+    for dataset, field in fields_read_by_warnings(contract):
+        placed.add((dataset, field))
+
     for dataset, fields in datasets.items():
         for field in sorted(fields):
             if (dataset, field) not in placed:
@@ -618,32 +651,68 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     Ele orienta o cliente, então um exemplo incompleto ensina errado. Também
     confere que campo resolvido por consulta nomeia uma consulta que existe: um
     nome trocado renderiza célula vazia num arquivo que parece completo.
+
+    Um `binding.<nome>.example.yaml` ao lado é outro mapeamento inteiro do mesmo
+    documento, que o cliente de outra pilha de fontes aplica no lugar do de
+    referência (o da receita JD do SIMBA): passa pelas mesmas conferências, e as
+    mensagens dele nomeiam o arquivo. Só a falta do `binding.example.yaml` avisa.
     """
     example = doc_dir / "binding.example.yaml"
     if not example.exists():
         warn(f"{doc_dir.relative_to(ROOT)}: sem binding.example.yaml para orientar o cliente")
+    else:
+        _check_binding_file(doc_dir, contract, example)
+
+    for other in sorted(doc_dir.glob("binding.*.example.yaml")):
+        _check_binding_file(other, contract, other)
+
+
+def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
+    """As conferências de um binding de exemplo. `doc_dir` é para onde as mensagens
+    apontam: a pasta do documento no `binding.example.yaml` (as mensagens de sempre),
+    o próprio arquivo num `binding.<nome>.example.yaml`."""
+    label = example.name.removesuffix(".yaml")
+    binding = load(example)
+    if not isinstance(binding, dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: {label} não é um mapa YAML na raiz")
+        return
+    if not isinstance(binding, dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: binding.example não é um mapeamento")
         return
 
-    binding = load(example)
-    if binding is None:
-        return
+    # A forma de `datasets` antes de qualquer leitor: um mapa do nome do conjunto ao
+    # mapeamento dele. Normalizada aqui, para os leitores abaixo não estourarem.
+    if binding.get("datasets") is not None and not isinstance(binding.get("datasets"), dict):
+        fail(f"{doc_dir.relative_to(ROOT)}: `datasets` do binding é {binding.get('datasets')!r}; "
+             f"é um mapa do nome de cada conjunto ao mapeamento dele")
+    if not isinstance(binding.get("datasets"), dict):
+        binding["datasets"] = {}
 
     if binding.get("contract") != contract.get("metadata", {}).get("id"):
         fail(
-            f"{doc_dir.relative_to(ROOT)}: binding.example aponta para "
+            f"{doc_dir.relative_to(ROOT)}: {label} aponta para "
             f"'{binding.get('contract')}', não para este contrato"
         )
 
     multiple = multiple_parameters(contract)
 
     check_binding_queries(doc_dir, binding)
+    _check_query_joins(doc_dir, binding)
+    _check_unexecuted_constructs(doc_dir, binding)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
+    _check_row_calendar(doc_dir, contract, binding)
+    _check_civil_dates(doc_dir, contract, binding)
+    _check_running(doc_dir, contract, binding)
+    partitioned = _check_partition(doc_dir, contract, binding)
+    _check_narrow_by(doc_dir, contract, binding, partitioned)
+    if partitioned:
+        _check_partitioned_reads(doc_dir, contract, binding)
     raw_rows = _raw_rows(example)
 
-    queries = {q.get("name") for q in query_list(binding)}
+    queries = {q.get("name") for q in query_list(binding) if isinstance(q.get("name"), str)}
     declared, _ = declared_names(contract)
     bound = binding.get("datasets", {})
 
@@ -668,7 +737,11 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     # de manual pendente fechou, uma camada abaixo: o campo saía de `blocking` e o
     # arquivo seguia sem o dado obrigatório.
     overrides: set[str] = set()
-    for i, override in enumerate(binding.get("manualOverrides") or []):
+    raw_overrides = binding.get("manualOverrides") or []
+    if not isinstance(raw_overrides, list):
+        fail(f"{doc_dir.relative_to(ROOT)}: `manualOverrides` não é uma lista")
+        raw_overrides = []
+    for i, override in enumerate(raw_overrides):
         if not isinstance(override, dict):
             fail(f"{doc_dir.relative_to(ROOT)}: manualOverrides[{i}] não é um mapa")
             continue
@@ -719,7 +792,11 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
     for dataset, fields in declared.items():
         entry = bound.get(dataset)
         if entry is None:
-            fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o conjunto '{dataset}'")
+            fail(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o conjunto '{dataset}'")
+            continue
+        if not isinstance(entry, dict):
+            fail(f"{doc_dir.relative_to(ROOT)}: o conjunto '{dataset}' do binding é {entry!r}; "
+                 f"é um mapa de onde vêm as linhas e os campos")
             continue
 
         # `emptyReason`: o conjunto não tem linha, de propósito, e o texto diz por
@@ -752,15 +829,27 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
             raw_from = None
 
         source = (raw_from or {}).get("query")
+        if source is not None and not isinstance(source, str):
+            fail(
+                f"{doc_dir.relative_to(ROOT)}: conjunto '{dataset}' vem da consulta "
+                f"{source!r}, que não é um nome"
+            )
+            source = None
         if source is not None and source not in queries:
             fail(
                 f"{doc_dir.relative_to(ROOT)}: conjunto '{dataset}' vem da consulta "
                 f"'{source}', que não está declarada em queries"
             )
 
-        resolved = entry.get("fields", {})
+        resolved = entry.get("fields")
+        if resolved is not None and not isinstance(resolved, dict):
+            fail(f"{doc_dir.relative_to(ROOT)}: os `fields` do conjunto '{dataset}' são {resolved!r}; "
+                 f"são um mapa de cada campo à origem dele")
+        if not isinstance(resolved, dict):
+            resolved = {}
         derived = derived_fields(contract)
         generated = generated_fields(contract)
+        marks = mark_fields(contract)
         for field in sorted(fields):
             spec = resolved.get(field)
             if (dataset, field) in generated:
@@ -768,8 +857,16 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # que o mapeasse. Pela PRESENÇA da chave, como no derivado.
                 if isinstance(resolved, dict) and field in resolved:
                     fail(
-                        f"{doc_dir.relative_to(ROOT)}: binding.example mapeia {dataset}.{field}, que o "
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"motor gera (generate); tire o campo do binding"
+                    )
+                continue
+            if (dataset, field) in marks:
+                # A marca é escrita pelo motor da comparação com a entrega aceita.
+                if isinstance(resolved, dict) and field in resolved:
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
+                        f"motor escreve da comparação com a entrega aceita (change); tire o campo do binding"
                     )
                 continue
             if (dataset, field) in derived:
@@ -778,7 +875,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # PRESENÇA da chave: `cnpj8:` sem valor também é um mapeamento.
                 if isinstance(resolved, dict) and field in resolved:
                     fail(
-                        f"{doc_dir.relative_to(ROOT)}: binding.example mapeia {dataset}.{field}, que o "
+                        f"{doc_dir.relative_to(ROOT)}: {label} mapeia {dataset}.{field}, que o "
                         f"contrato deriva de '{derived[(dataset, field)]}' (prefixOf); mapeie a origem"
                     )
                 continue
@@ -789,12 +886,17 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 # terminalProprio fixo em 0) — mas fica em aviso, para o exemplo ser
                 # omisso por decisão e não por esquecimento.
                 if field in required_by_dataset.get(dataset, set()):
-                    fail(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve {dataset}.{field}, que é obrigatório incondicional")
+                    fail(f"{doc_dir.relative_to(ROOT)}: {label} não resolve {dataset}.{field}, que é obrigatório incondicional")
                 else:
-                    warn(f"{doc_dir.relative_to(ROOT)}: binding.example não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
+                    warn(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
                 continue
 
             valid = {"query", "constant", "parameter", "manual", "rowSet"}
+
+            if not isinstance(spec, dict):
+                fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é {spec!r}; a origem de um campo é um "
+                     f"mapa com `from` (ou `byRowClass`)")
+                continue
 
             # byRowClass: um campo cuja origem depende da CLASSE da linha (no 4111, o
             # saldoDia vem da consulta para estoque e é manual para fluxo). Cada caso
@@ -806,9 +908,13 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
                 if not cases:
                     fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass está vazio")
                 for i, case in enumerate(cases):
+                    if not isinstance(case, dict):
+                        fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] é {case!r}; "
+                             f"um caso é um mapa com `when` e `from`")
+                        continue
                     if not case.get("when"):
                         fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] sem `when`")
-                    if case.get("from") not in valid:
+                    if not (isinstance(case.get("from"), str) and case.get("from") in valid):
                         fail(
                             f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
                             f"resolve por {case.get('from')!r}; use {', '.join(sorted(valid))}"
@@ -848,7 +954,7 @@ def check_binding_example(doc_dir: Path, contract: dict) -> None:
             # rowSet: o valor da linha vem do conjunto fechado que o catálogo
             # declara (contas.yaml), não da consulta — é a origem própria de um
             # documento cujo conjunto de linhas é do catálogo e não do cliente.
-            if how not in valid:
+            if not (isinstance(how, str) and how in valid):
                 fail(
                     f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} resolve por "
                     f"{how!r}; use query, constant, parameter, manual, rowSet ou byRowClass"
@@ -1146,7 +1252,7 @@ def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict,
 
     fields = {f["name"]: f for f in fields_of(declared)}
     derived = {f: s for (d, f), s in derived_fields(contract).items() if d == dataset}
-    generated = {f for (d, f) in generated_fields(contract) if d == dataset}
+    generated = {f for (d, f) in generated_fields(contract) | mark_fields(contract) if d == dataset}
 
     # `raw` é o nó das mesmas `rows`, lido do mesmo arquivo que `rows`, então o
     # comprimento bate sempre; o caso contrário é inalcançável hoje (só se _raw_rows
@@ -1201,8 +1307,8 @@ def _check_manual_row(where: str, dataset: str, row, node, fields: dict, derived
             fail(f"{where} nomeia '{key}', que não é campo de '{dataset}'. Ele declara "
                  f"{', '.join(sorted(fields))}")
         elif key in derived or key in generated:
-            fail(f"{where} escreve '{key}', que o motor preenche (derivado pelo contrato ou gerado "
-                 f"na geração), então uma linha não o escreve")
+            fail(f"{where} escreve '{key}', que o motor preenche (derivado pelo contrato, gerado "
+                 f"na geração ou marcado pela comparação), então uma linha não o escreve")
 
     for name, declared in fields.items():
         if name in derived or name in generated:
@@ -1463,148 +1569,20 @@ def _verdict_on_pending(doc_dir: Path, generatable, declared_incomplete, overrid
         )
 
 
-CONDITION_OPS = {"equals", "in", "notIn", "is"}
-
-
-# O que cada construção que aponta para outro lugar TEM de nomear. `via` é opcional
-# em toda condição e por isso não está aqui.
-REFERENCE_MEMBERS = {
-    "refersTo": ("dataset", "field"),
-    "equalsSumOf": ("dataset", "field"),
-    "requiredWhen": ("field",),
-    "forbiddenWhen": ("field",),
-}
-
-
-def reference_at(doc_dir: Path, where: str, field: dict, key: str) -> dict | None:
-    """Lê uma construção que aponta para outro lugar: refersTo, equalsSumOf, uma
-    condição.
-
-    Todas são mapeamentos e todas eram lidas com `.get()` direto. Ausente responde
-    None, que é "não declarou"; presente e malformado é RECUSA, porque o curador
-    escreveu a construção e engoli-la é a seção sumir do arquivo sem nada acusar.
-    """
-    declared = optional_at(f"{doc_dir.relative_to(ROOT)}: {where}", field, key)
-    if declared is None:
-        return None
-
-    at = f"{doc_dir.relative_to(ROOT)}: {where}.{key}"
-
-    reference = mapping_at(at, declared, f"{key} é um mapeamento")
-    if reference is None:
-        return None
-
-    # O MIOLO também, e aqui e não em cada uso: `dataset`, `field` e `via` são
-    # nomes, e cada um vira busca em conjunto ou chave de dicionário logo adiante.
-    # Conferir no uso seria a mesma conferência escrita seis vezes.
-    #
-    # Os OBRIGATÓRIOS são exigidos, e não apenas conferidos quando presentes. Um
-    # `refersTo: {}` respondia mapeamento vazio, que é falso em Python, e o chamador
-    # lia isso como "não declarou" e pulava a conferência inteira — o curador escreveu
-    # a integridade referencial e ela não valia para nada.
-    for inner in REFERENCE_MEMBERS[key]:
-        if required_text(f"{at}.{inner}", reference.get(inner),
-                         "aponta para um nome, escrito como texto") is None:
-            return None
-
-    for inner in ("via",):
-        if inner in reference and required_text(f"{at}.{inner}", reference.get(inner),
-                                                "aponta para um nome, escrito como texto") is None:
-            return None
-
-    return reference
-
-
 def check_structure(doc_dir: Path, contract: dict) -> None:
-    """As construções estruturais do contrato apontam para coisas que existem.
+    """Todo `childOf` pende de um conjunto que existe.
 
-    Cada uma nasceu de uma exigência real e cada referência quebrada tem um modo de
-    falha silencioso próprio: um childOf para pai errado é uma seção que o render
-    nunca popula; um refersTo para campo inexistente é integridade referencial que
-    ninguém confere; um equalsSumOf órfão é uma reconciliação que diz sempre sim; e
-    um requiredWhen sobre campo fantasma é uma condicional que nunca dispara — o
-    campo vira opcional de fato num arquivo em que era obrigatório.
+    Um childOf para pai errado é uma seção que o render nunca popula. As outras
+    construções que apontavam para outro lugar (`refersTo`, `equalsSumOf`,
+    `requiredWhen`, `forbiddenWhen` num campo) saíram daqui: o motor recusa o campo
+    que as declara (readField), e _check_field_shape também.
     """
     datasets, _ = declared_names(contract)
-    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
 
     for ds in datasets_of(contract):
-        name = ds["name"]
-
         parent = child_parent(ds)
         if parent is not None and parent not in datasets:
-            fail(f"{doc_dir.relative_to(ROOT)}: {name} é childOf de '{parent}', que não existe")
-
-        for field in fields_of(ds):
-            fname = field["name"]
-
-            ref = reference_at(doc_dir, f"{name}.{fname}", field, "refersTo")
-            if ref:
-                target = ref.get("dataset")
-                if target not in datasets:
-                    fail(f"{doc_dir.relative_to(ROOT)}: {name}.{fname} refersTo conjunto '{target}', que não existe")
-                elif ref.get("field") not in datasets[target]:
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {name}.{fname} refersTo "
-                        f"{target}.{ref.get('field')}, campo que não existe"
-                    )
-
-            sum_of = reference_at(doc_dir, f"{name}.{fname}", field, "equalsSumOf")
-            if sum_of:
-                target = sum_of.get("dataset")
-                target_ds = by_name.get(target)
-                if target_ds is None:
-                    fail(f"{doc_dir.relative_to(ROOT)}: {name}.{fname} equalsSumOf conjunto '{target}', que não existe")
-                else:
-                    if child_parent(target_ds) != name:
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} equalsSumOf "
-                            f"'{target}', que não é childOf de {name} — uma soma de "
-                            f"não-filhos reconcilia coisa nenhuma"
-                        )
-                    if sum_of.get("field") not in datasets.get(target, set()):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} equalsSumOf "
-                            f"{target}.{sum_of.get('field')}, campo que não existe"
-                        )
-
-            for kind in ("requiredWhen", "forbiddenWhen"):
-                cond = reference_at(doc_dir, f"{name}.{fname}", field, kind)
-                if not cond:
-                    continue
-
-                ops = set(cond) & CONDITION_OPS
-                if len(ops) != 1:
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} precisa de "
-                        f"exatamente uma condição dentre {sorted(CONDITION_OPS)}"
-                    )
-
-                via = cond.get("via")
-                if via is not None:
-                    via_field = next((f for f in fields_of(ds) if f["name"] == via), None)
-                    # Pela mesma porta que as outras duas leituras de refersTo. Esta
-                    # ficou de fora quando a porta foi criada, e a varredura não a
-                    # denunciou porque fixture nenhuma usava `via` — o ramo inteiro
-                    # nunca era executado por ela. A cobertura da varredura é a
-                    # cobertura das fixturas.
-                    ref = reference_at(doc_dir, f"{name}.{via}", via_field or {}, "refersTo")
-                    if ref is None:
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} usa "
-                            f"via '{via}', que não é um campo com refersTo deste conjunto"
-                        )
-                    elif cond.get("field") not in datasets.get(ref.get("dataset"), set()):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} via "
-                            f"{via} aponta para {ref.get('dataset')}.{cond.get('field')}, "
-                            f"campo que não existe"
-                        )
-                elif cond.get("field") not in datasets[name]:
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {name}.{fname} {kind} condiciona "
-                        f"em '{cond.get('field')}', campo que este conjunto não declara"
-                    )
+            fail(f"{doc_dir.relative_to(ROOT)}: {ds['name']} é childOf de '{parent}', que não existe")
 
 
 REMOVED_QUERY_KEYS = {
@@ -1619,7 +1597,7 @@ PARAMETER_VALUE_KEYS = {"parameter", "at", "of", "calendar"}
 # de uma coluna dela. Grafia da gramática do motor, ainda provisória: os nomes
 # vivem só aqui para trocar num lugar quando ela fixar.
 QUERY_VALUE_KEYS = ("query", "column")
-QUERY_VALUE_OPERATOR = "in"
+QUERY_VALUE_OPERATORS = ("in", "nin")
 
 
 def is_query_value(value: object) -> bool:
@@ -1636,7 +1614,8 @@ def _check_removed_grammar(doc_dir: Path, qname: str, query: dict) -> None:
         if key in aggregate or key in query:
             fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' usa `{key}`, que o motor não tem mais; {instead}")
 
-    for measure in aggregate.get("measures") or []:
+    measures = aggregate.get("measures")
+    for measure in measures if isinstance(measures, list) else []:
         if not isinstance(measure, dict):
             continue
         for key, instead in REMOVED_MEASURE_KEYS.items():
@@ -1734,6 +1713,8 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             continue
         if any(is_query_value(v) for v in references):
             continue  # _check_filter_values confere o valor de consulta, em todo caminho
+        if any("column" in v and "parameter" not in v for v in references):
+            continue  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
 
         where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}'"
         if len(values) != 1:
@@ -1752,10 +1733,15 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             continue
         if not isinstance(at, str) or at not in edges:
             fail(f"{where}: at é {at!r}; um período tem start e end")
-        elif condition.get("operator") != edges[at]:
-            fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}")
-        if reference.get("of") not in (None, "day", "month", "year"):
-            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month ou year")
+        # espelha refuseMisalignedEdge: o start também se compara com lt — tudo o que vem
+        # ANTES do período, o estoque de que um total corrido abre —, o complemento
+        # semiaberto de `gte start`.
+        elif condition.get("operator") != edges[at] and not (at == "start" and condition.get("operator") == "lt"):
+            fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}"
+                 + (", ou 'lt' para o que vem antes dele" if at == "start" else ""))
+        # espelha periodbound.Granularities
+        if reference.get("of") not in (None, "day", "month", "semester", "year"):
+            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, semester ou year")
         if reference.get("calendar") not in (None, "business"):
             fail(f"{where}: calendar é {reference.get('calendar')!r}; o calendário publicado é business")
 
@@ -1770,6 +1756,7 @@ def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:
     de anyOf e allOf.
     """
     spans = span_parameters(contract)
+    calendar = source_of_truth(contract, "calendar")
 
     def walk(qname: str, conditions: object) -> None:
         if not isinstance(conditions, list):
@@ -1781,7 +1768,17 @@ def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:
             walk(qname, condition.get("allOf"))
             values = condition.get("values")
             for value in values if isinstance(values, list) else []:
-                if not isinstance(value, dict) or not value.get("at"):
+                if not isinstance(value, dict):
+                    continue
+                # espelha refuseUnresolvableIn: o corte por dia útil lê o calendário que o
+                # contrato publica, e sem ele não há dia útil a cortar.
+                if value.get("calendar") == "business" and calendar is None:
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}' "
+                        f"corta o parâmetro '{value.get('parameter')}' por dias úteis, e o contrato não "
+                        f"publica calendário (metadata.sourceOfTruth.calendar)"
+                    )
+                if not value.get("at"):
                     continue
                 name = value.get("parameter")
                 span = spans.get(name) if isinstance(name, str) else None
@@ -1830,9 +1827,9 @@ def _check_filter_values(doc_dir: Path, contract: dict, binding: dict) -> None:
             if not isinstance(written, str) or not written:
                 fail(f"{where}: o valor de consulta tem {key} {written!r}; query e column são nomes, em texto")
                 return
-        if condition.get("operator") != QUERY_VALUE_OPERATOR:
+        if condition.get("operator") not in QUERY_VALUE_OPERATORS:
             fail(f"{where}: lê os valores de uma consulta com {condition.get('operator')!r}; "
-                 f"só {QUERY_VALUE_OPERATOR} lê um conjunto")
+                 f"só {' e '.join(QUERY_VALUE_OPERATORS)} leem um conjunto")
         if any(not (isinstance(v, dict) and is_query_value(v)) for v in values):
             fail(f"{where}: lê os valores de uma consulta e outros valores; a condição lê uma coisa só")
         same = [v for v in values if v == value]
@@ -1901,6 +1898,98 @@ def _check_filter_values(doc_dir: Path, contract: dict, binding: dict) -> None:
     _check_query_value_cycles(doc_dir, queries, reads)
 
 
+# espelha civilDateOperators: as comparações que um dia tem, ordem e igualdade.
+CIVIL_DATE_OPERATORS = ("eq", "gt", "gte", "lt", "lte", "between", "in", "nin")
+
+
+def _is_civil_day(value: object) -> bool:
+    """Um dia escrito AAAA-MM-DD, como binding.CivilDay o lê (yaml.safe_load já o traz
+    como data quando não vem entre aspas)."""
+    if isinstance(value, datetime.datetime):
+        return False
+    if isinstance(value, datetime.date):
+        return True
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.date.fromisoformat(value.strip())
+    except ValueError:
+        return False
+    return len(value.strip()) == 10
+
+
+def _check_civil_dates(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """`civilDate: true` numa folha de filtro: a coluna guarda um dia à meia-noite UTC.
+
+    Espelha refuseMisplacedCivilDate e refuseCivilDatesOutsideFilters (na carga) e
+    refuseUnresolvableIn (no plano): a marca é um booleano, vai numa folha do nível de
+    cima de filters, com um operador que compara dias, e compara um dia escrito
+    (AAAA-MM-DD), um parâmetro `date` lido inteiro, ou a ponta (`at`) de um período.
+    Nunca num combinador, em having, dentro de anyOf/allOf, nem ao lado dos valores de
+    outra consulta, que chegam como ela os lê.
+    """
+    types = {p["name"]: p.get("type") for p in parameters_of(contract)
+             if isinstance(p, dict) and isinstance(p.get("name"), str)}
+
+    def walk(qname: str, conditions: object, place: str | None) -> None:
+        if not isinstance(conditions, list):
+            return
+        for condition in conditions:
+            if not isinstance(condition, dict):
+                continue
+            nested = "anyOf" in condition or "allOf" in condition
+            walk(qname, condition.get("anyOf"), place or "nested")
+            walk(qname, condition.get("allOf"), place or "nested")
+            if "civilDate" not in condition:
+                continue
+            field = condition.get("field")
+            where = f"{doc_dir.relative_to(ROOT)}: filtro '{field}' de '{qname}'"
+            marked = condition["civilDate"]
+            if not isinstance(marked, bool):
+                fail(f"{where}: civilDate é {marked!r}; é true ou false")
+                continue
+            if not marked:
+                continue
+            if nested:
+                fail(f"{doc_dir.relative_to(ROOT)}: um combinador de '{qname}' marca civilDate; civilDate diz "
+                     f"o que guarda a coluna que um teste lê, então vai em cada teste que lê uma")
+                continue
+            if place == "having":
+                fail(f"{where}: compara um dia civil em having; civilDate estreita as linhas lidas, antes de "
+                     f"agrupar, e vai em filters")
+                continue
+            if place == "nested":
+                fail(f"{where}: compara um dia civil dentro de anyOf ou allOf, que o motor não executa; "
+                     f"escreva-o como uma condição própria em filters")
+                continue
+            operator = condition.get("operator")
+            if operator not in CIVIL_DATE_OPERATORS:
+                fail(f"{where}: compara '{field}' como dia civil com {operator!r}; um dia se compara com "
+                     f"{', '.join(CIVIL_DATE_OPERATORS)}")
+                continue
+            values = condition.get("values")
+            for value in values if isinstance(values, list) else []:
+                if is_query_value(value):
+                    fail(f"{where}: compara '{field}' como dia civil com os valores da consulta "
+                         f"'{value.get(QUERY_VALUE_KEYS[0])}'; eles chegam como ela os lê, e civilDate "
+                         f"compara um dia escrito ou o dia de um parâmetro")
+                elif isinstance(value, dict):
+                    name = value.get("parameter")
+                    if not value.get("at") and isinstance(name, str) and name in types \
+                            and types[name] != "date":
+                        fail(f"{where}: compara um dia civil com o parâmetro '{name}', um {types[name]}; "
+                             f"um dia civil se compara com um parâmetro date, ou com o início ou o fim "
+                             f"de um mês ou de uma data (at)")
+                elif not _is_civil_day(value):
+                    fail(f"{where}: compara '{field}' como dia civil com {value!r}; um dia civil se compara "
+                         f"com um dia, escrito AAAA-MM-DD")
+
+    for query in query_list(binding):
+        qname = query.get("name", "<sem nome>")
+        walk(qname, query.get("filters"), None)
+        walk(qname, query.get("having"), "having")
+
+
 def _check_query_value_cycles(doc_dir: Path, queries: dict[str, dict], reads: dict[str, set[str]]) -> None:
     """Ciclo que passa por um valor de consulta, pelas arestas de `from` e de valor.
 
@@ -1954,8 +2043,11 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
             continue
         if not query.get("name"):
             fail(f"{doc_dir.relative_to(ROOT)}: consulta #{index + 1} não declara name")
+        elif not isinstance(query.get("name"), str):
+            fail(f"{doc_dir.relative_to(ROOT)}: consulta #{index + 1} tem name {query.get('name')!r}; "
+                 f"o nome de uma consulta é texto")
 
-    names = [q["name"] for q in query_list(binding) if q.get("name")]
+    names = [q["name"] for q in query_list(binding) if isinstance(q.get("name"), str) and q.get("name")]
 
     for duplicate in {n for n in names if names.count(n) > 1}:
         fail(f"{doc_dir.relative_to(ROOT)}: consulta '{duplicate}' declarada duas vezes")
@@ -1966,7 +2058,7 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
     # esconderia um binding quebrado atrás de uma conferência que se cala. Uma
     # varredura só, FORA do laço: dentro dele o mapa era reconstruído por consulta e
     # um ciclo de k consultas saía reportado k vezes, uma por rotação da cadeia.
-    by_name = {q["name"]: q for q in query_list(binding) if q.get("name")}
+    by_name = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str) and q.get("name")}
     reported: set[frozenset[str]] = set()
 
     for start in by_name:
@@ -1986,6 +2078,8 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
 
             chain.append(cursor)
             cursor = by_name[cursor].get("from")
+            if not isinstance(cursor, str):
+                break
 
     # Este laço lê a lista CRUA de propósito: query_list() já exclui a consulta com
     # join malformado, e quem tem de DENUNCIAR essa forma não pode recebê-la
@@ -1997,7 +2091,9 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
         qname = query.get("name", "<sem nome>")
 
         base = query.get("from")
-        if base is not None and base not in known:
+        if base is not None and not isinstance(base, str):
+            fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' compõe sobre {base!r}, que não é um nome")
+        elif base is not None and base not in known:
             fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' compõe sobre '{base}', que não existe")
 
         # Toda consulta precisa de ANCORAGEM: ou uma fonte de dados própria, ou outra
@@ -2016,8 +2112,16 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
                 f"{aggregate!r}"
             )
 
+        # espelha readSelect: o resultado de uma consulta que agrega são os grupos e as medidas,
+        # e um select ao lado seria uma segunda resposta à mesma pergunta.
+        if query.get("select") is not None and aggregate is not None:
+            fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' declara select e agrega; o que ela "
+                 f"entrega são os grupos e as medidas, e nada além")
+
         _check_removed_grammar(doc_dir, qname, query)
         _check_computes(doc_dir, qname, query)
+        _check_measure_fns(doc_dir, qname, query)
+        _check_derive_apply(doc_dir, qname, query)
         _check_parameter_values(doc_dir, qname, query.get("filters"))
         _check_source_version(doc_dir, qname, query)
 
@@ -2035,6 +2139,9 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
                 continue
 
             target_query = join.get("query")
+            if target_query is not None and not isinstance(target_query, str):
+                fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' junta com {target_query!r}, que não é um nome")
+                continue
             if target_query is not None and target_query not in known:
                 fail(f"{doc_dir.relative_to(ROOT)}: consulta '{qname}' junta com '{target_query}', que não existe")
 
@@ -2203,7 +2310,7 @@ def check_template_parses(doc_dir: Path) -> None:
 
 
 def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
-    """Todo conjunto childOf declara COM QUE COLUNA se aninha sob o pai.
+    """Todo filho que lê consulta sob pai que não é singleton de topo declara COM QUE COLUNA se aninha.
 
     Sem isso o motor tem linhas filhas soltas e nenhum critério para colocá-las sob
     a linha certa do pai: o arquivo sai com a hierarquia embaralhada, cada bloco
@@ -2212,6 +2319,7 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
     e nenhuma conferência daqui reclamou.
     """
     declared, _ = declared_names(contract)
+    by_name = {d["name"]: d for d in datasets_of(contract)}
     bound = binding.get("datasets", {})
 
     for ds in datasets_of(contract):
@@ -2220,9 +2328,9 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
             continue
 
         name = ds["name"]
-        entry = bound.get(name)
-        if entry is None:
-            continue
+        entry = bound.get(name) if isinstance(bound, dict) else None
+        if not isinstance(entry, dict):
+            continue  # a forma do conjunto é recusada em check_binding_example
 
         parent_match = entry.get("parentMatch")
         # Como no motor: só um filho que LÊ consulta precisa dizer com que coluna se
@@ -2230,6 +2338,9 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
         # próprio mapeamento, todas sob a única linha do pai.
         reads = entry.get("from") if isinstance(entry, dict) else None
         if not parent_match and not (isinstance(reads, dict) and reads.get("query")):
+            continue
+        # Como no motor (checkParentShape): um pai singleton de topo é dono de toda linha filha.
+        if not parent_match and _hangs_from_top_singleton(ds, by_name):
             continue
         if not parent_match:
             fail(
@@ -2239,12 +2350,208 @@ def check_parent_match(doc_dir: Path, contract: dict, binding: dict) -> None:
             )
             continue
 
+        if not isinstance(parent_match, dict):
+            fail(f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch é {parent_match!r}; é um mapa de cada "
+                 f"chave do pai à coluna que a carrega")
+            continue
+
         for parent_field in parent_match:
             if parent_field not in declared.get(parent, set()):
                 fail(
                     f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch aninha por "
                     f"'{parent_field}', que o conjunto pai {parent} não declara"
                 )
+
+        # espelha o laço sobre parent.Grain.Keys em plan.go (checkParentMatch): a linha do pai é
+        # identificada pelo grão INTEIRO, e um pareamento que omite uma chave pendura as linhas
+        # filhas num pai que ninguém escolheu.
+        parent_ds = next((d for d in datasets_of(contract) if d.get("name") == parent), None)
+        grain = parent_ds.get("grain") if isinstance(parent_ds, dict) else None
+        if isinstance(parent_match, dict) and isinstance(grain, list):
+            for key in grain:
+                if isinstance(key, str) and not parent_match.get(key):
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch não diz que coluna carrega "
+                        f"'{key}', e uma linha de {parent} é identificada por {', '.join(map(str, grain))}, "
+                        f"todas; um pareamento sem uma das chaves pendura as linhas num pai que ninguém escolheu"
+                    )
+                elif isinstance(key, str) and not _pairing_field(ds, entry, key, parent_match.get(key)):
+                    # espelha pairingField: o pareamento nomeia uma coluna, e as linhas pareadas
+                    # carregam campos; sem um campo do filho que leia a coluna, nenhuma linha
+                    # carrega a chave e todas ficam sem pai.
+                    fail(
+                        f"{doc_dir.relative_to(ROOT)}: {name}.parentMatch pareia '{key}' de {parent} pela "
+                        f"coluna {parent_match.get(key)!r}, e nenhum campo de {name} é essa coluna nem a lê "
+                        f"da consulta do conjunto; mapeie um campo de {name} dessa coluna"
+                    )
+
+
+def _check_query_joins(doc_dir: Path, binding: dict) -> None:
+    """Um junte de consulta lê o que os dois lados entregam, e nenhum nome sai dos dois.
+
+    espelha refuseUnjoinableQueries e claimBroughtNames: a consulta que junta tem de
+    saber o que as suas linhas carregam (seleciona, agrupa, ou compõe sobre uma que o
+    faz), a parceira também, e um nome que a parceira traz e a consulta já entrega,
+    sem ser o par do junte, seria lido do lado errado.
+    """
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+
+    for qname, query in queries.items():
+        joins = [j for j in query.get("join") or [] if isinstance(j, dict) and isinstance(j.get("query"), str)] \
+            if isinstance(query.get("join"), list) else []
+        if not joins:
+            continue
+        at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'.join"
+
+        base = query.get("from")
+        if base is None:
+            own = own_columns(query, queries)
+        else:
+            own = _readable_columns(base, queries) if isinstance(base, str) else None
+            if own is not None:
+                own = own | (_as_names(query.get("compute")) or set()) | (_as_names(query.get("derive")) or set())
+        if own is None:
+            if base is not None:
+                fail(f"{at} junta uma consulta, e o que a consulta sobre a qual ela compõe entrega não é "
+                     f"conhecido; acrescente um select a '{base}'")
+            else:
+                fail(f"{at} junta uma consulta mas nem seleciona nem agrupa, então o que ela entrega não é "
+                     f"conhecido; acrescente um select a '{qname}'")
+            continue
+
+        # O que o motor devolve com ou sem select: as colunas dos juntes de tabela e os computes.
+        engine_names = set(own) | (_as_names(query.get("compute")) or set())
+        for join in query.get("join"):
+            if isinstance(join, dict) and isinstance(join.get("columns"), dict):
+                engine_names |= {c for c in join["columns"] if isinstance(c, str)}
+
+        brought: dict[str, str] = {}
+        for join in joins:
+            partner = join["query"]
+            if partner == qname or partner not in queries:
+                continue  # o auto-junte e a parceira inexistente já são recusados em check_binding_queries
+            theirs = _readable_columns(partner, queries)
+            if theirs is None:
+                fail(f"{at} traz '{partner}', que nem seleciona nem agrupa, então o que ela traz não é "
+                     "conhecido; acrescente um select a ela")
+                continue
+            match = join.get("match") if isinstance(join.get("match"), dict) else {}
+            for name in sorted(theirs):
+                if name in brought:
+                    fail(f"{at} traz '{name}' de '{brought[name]}' e de '{partner}'; um nome, um valor")
+                    continue
+                brought[name] = partner
+                if name in engine_names and match.get(name) != name:
+                    fail(f"{at} traz '{name}' de '{partner}', que '{qname}' também entrega; um nome, um valor")
+
+
+def _queries_read_by_sets(binding: dict) -> set[str]:
+    """Toda consulta cujas linhas algum conjunto usa (espelha queriesReadBySets).
+
+    A de cada fonte e as que os campos leem; depois, pelas que essas leem, toda consulta
+    sobre a qual uma compõe, que junta, que abre um total corrido, que a estreita, ou
+    de cujos valores um filtro lê, a qualquer profundidade.
+    """
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    bound = binding.get("datasets")
+    pending: list[str] = []
+    read: set[str] = set()
+
+    def mark(name: object) -> None:
+        if isinstance(name, str) and name and name not in read:
+            read.add(name)
+            pending.append(name)
+
+    for entry in bound.values() if isinstance(bound, dict) else []:
+        for source in _sources(entry):
+            mark(_source_query(source))
+            fields = source.get("fields")
+            for spec in fields.values() if isinstance(fields, dict) else []:
+                if not isinstance(spec, dict):
+                    continue
+                classes = spec.get("byRowClass")
+                for item in [spec] + (classes if isinstance(classes, list) else []):
+                    if isinstance(item, dict) and item.get("from") == "query":
+                        mark(item.get("query"))
+
+    def upstreams(conditions: object) -> None:
+        for condition in conditions if isinstance(conditions, list) else []:
+            if not isinstance(condition, dict):
+                continue
+            upstreams(condition.get("anyOf"))
+            upstreams(condition.get("allOf"))
+            values = condition.get("values")
+            for value in values if isinstance(values, list) else []:
+                if isinstance(value, dict) and "query" in value:
+                    mark(value.get("query"))
+
+    while pending:
+        query = queries.get(pending.pop())
+        if query is None:
+            continue
+        mark(query.get("from"))
+        for join in query.get("join") if isinstance(query.get("join"), list) else []:
+            if isinstance(join, dict):
+                mark(join.get("query"))
+        aggregate = _aggregation(query)
+        running = aggregate.get("running") if aggregate else None
+        for total in running if isinstance(running, list) else []:
+            opening = total.get("opening") if isinstance(total, dict) else None
+            if isinstance(opening, dict):
+                mark(opening.get("query"))
+        narrow = query.get("narrowBy")
+        if isinstance(narrow, dict):
+            mark(narrow.get("query"))
+        upstreams(query.get("filters"))
+
+    return read
+
+
+def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
+    """Um binding de referência usa só o que o motor executa (espelha unsupportedIn).
+
+    O motor carrega e guarda o que ainda não executa, e o diz no plano; numa consulta
+    que um conjunto lê, a geração para nele. O binding de referência é o que o cliente
+    copia, então ele não pode ensinar o que não roda: o motor de conformidade o recusa.
+    Uma consulta que nenhum conjunto lê não é extraída, e o que só ela usa não para nada.
+    """
+    read = _queries_read_by_sets(binding)
+
+    for query in query_list(binding):
+        qname = query.get("name")
+        if not isinstance(qname, str) or qname not in read:
+            continue
+        at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+        if query.get("having"):
+            fail(f"{at} declara having, e o motor ainda não executa a redução depois da agregação; "
+                 "um conjunto lê esta consulta, e a geração pararia nela")
+        filters = query.get("filters")
+        if isinstance(filters, list) and any(
+                isinstance(c, dict) and ("anyOf" in c or "allOf" in c) for c in filters):
+            fail(f"{at} combina condições num filtro (anyOf/allOf), e o motor ainda não executa um filtro "
+                 "combinado; escreva cada condição à parte")
+        if query.get("from") is not None:
+            joins = query.get("join") if isinstance(query.get("join"), list) else []
+            if any(isinstance(j, dict) and j.get("table") for j in joins) or query.get("select"):
+                fail(f"{at} compõe sobre '{query.get('from')}' e junta uma tabela ou seleciona; uma composição "
+                     "lê as linhas de outra consulta, não tem tabela a juntar, e o select sobre elas o motor "
+                     "ainda não executa")
+
+
+def _pairing_field(ds: dict, entry: dict, key: str, column: object) -> bool:
+    """Se um campo do filho carrega nas linhas a coluna que o parentMatch nomeia (espelha pairingField)."""
+    if not isinstance(column, str):
+        return True  # a forma da coluna é recusada pela sobrevivência de colunas, não aqui
+    declared = {f.get("name") for f in fields_of(ds) if isinstance(f, dict)}
+    own = _source_query(entry)
+    if column in declared or own is None:
+        return True
+    fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+    for name, spec in fields.items():
+        if (name in declared and isinstance(spec, dict) and spec.get("from") == "query"
+                and spec.get("column") == column and spec.get("query") in (None, "", own)):
+            return True
+    return False
 
 
 def _aggregation(query: object) -> dict | None:
@@ -2285,6 +2592,865 @@ def _as_names(items: object) -> set[str] | None:
     return {i["as"] for i in items if isinstance(i, dict) and isinstance(i.get("as"), str) and i["as"]}
 
 
+MEASURE_KEYS = {"as", "fn", "of"}
+# As funções que o motor calcula numa medida (dataset.Measure.validate).
+MEASURE_FNS = ("sum", "only")
+DERIVE_REQUIRED = ("as", "from", "apply")
+DERIVE_KEYS = set(DERIVE_REQUIRED) | {"civilDate"}
+# As transformações que o motor EXECUTA numa derivada (binding.DeriveApplyMonth e
+# DeriveApplyPreviousBusinessDayEnd). O motor guarda outra e a nomeia não suportada; o
+# catálogo a recusa, porque um binding de referência executa.
+DERIVE_APPLY = ("month", "previousBusinessDayEnd")
+# A que só uma composição executa, e que lê o calendário de dias úteis do contrato.
+DERIVE_COMPOSITION_ONLY = ("previousBusinessDayEnd",)
+RUNNING_KEYS = {"as", "of", "along", "span", "opening"}
+RUNNING_SPAN_KEYS = {"parameter", "of"}
+RUNNING_SPANS = ("semester", "year")
+OPENING_KEYS = {"query", "match", "column"}
+PARTITION_KEYS = {"column"}
+NARROW_BY_KEYS = {"column", "query", "as"}
+
+
+def _texts(items: object) -> list[str]:
+    """Os itens de texto de uma lista; nada quando não é lista."""
+    return [item for item in items if isinstance(item, str)] if isinstance(items, list) else []
+
+
+def _check_measure_fns(doc_dir: Path, qname: str, query: dict) -> None:
+    """Uma medida é as, fn e of, e fn é uma função que o motor calcula: `sum` ou `only`.
+
+    espelha readMeasure e dataset.Spec.Validate: uma função desconhecida seria
+    ignorada, e o arquivo levaria uma soma com o nome de outra coisa.
+    """
+    aggregate = _aggregation(query)
+    measures = aggregate.get("measures") if aggregate else None
+    where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+    if measures is not None and not isinstance(measures, list):
+        fail(f"{where}: as medidas são {measures!r}; aggregate.measures é a lista das medidas")
+    if not isinstance(measures, list):
+        return
+
+    seen: set[str] = set()
+    for index, measure in enumerate(measures):
+        if not isinstance(measure, dict):
+            fail(f"{where}: a medida #{index + 1} é {measure!r}; uma medida é um mapeamento de as, fn e of")
+            continue
+        unknown = sorted(str(key) for key in set(measure) - MEASURE_KEYS - set(REMOVED_MEASURE_KEYS))
+        if unknown:
+            fail(f"{where}: a medida #{index + 1} declara {unknown}, que o motor não conhece; uma medida é as, fn e of")
+        name = measure.get("as")
+        if not isinstance(name, str) or not name:
+            fail(f"{where}: a medida #{index + 1} tem as {name!r}; o nome da medida é o que um campo lê")
+            name = f"#{index + 1}"
+        elif name in seen:
+            fail(f"{where}: calcula a medida '{name}' duas vezes; a segunda substituiria a primeira")
+        seen.add(name)
+        fn = measure.get("fn")
+        if not isinstance(fn, str) or fn not in MEASURE_FNS:
+            fail(f"{where}: a medida '{name}' tem fn {fn!r}; o motor calcula {list(MEASURE_FNS)}, e uma função "
+                 "que ele não conhece seria ignorada, saindo uma soma com o nome de outra coisa")
+        if not isinstance(measure.get("of"), str) or not measure.get("of"):
+            fail(f"{where}: a medida '{name}' tem of {measure.get('of')!r}; of é a coluna sobre que ela é calculada")
+
+
+def _check_derive_apply(doc_dir: Path, qname: str, query: dict) -> None:
+    """Uma derivada é as, from e apply (e civilDate, opcional), e apply é o que o motor
+    executa: `month` ou `previousBusinessDayEnd`.
+
+    espelha readDerives; o motor guarda outro `apply` e o nomeia não suportado, e o
+    catálogo o recusa de vez: um binding de referência é um que gera. Onde cada um pode
+    estar, e o calendário que o segundo lê, é de _check_row_calendar.
+    """
+    if "derive" not in query:
+        return
+
+    where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
+    derives = query.get("derive")
+    if not isinstance(derives, list):
+        fail(f"{where}: derive é {derives!r}; derive é a lista das colunas calculadas de outras")
+        return
+
+    for index, derive in enumerate(derives):
+        if not isinstance(derive, dict):
+            fail(f"{where}: a derivada #{index + 1} é {derive!r}; uma derivada é um mapeamento de as, from e apply")
+            continue
+        unknown = sorted(str(key) for key in set(derive) - DERIVE_KEYS)
+        if unknown:
+            fail(f"{where}: a derivada #{index + 1} declara {unknown}, que o motor não conhece; uma derivada é "
+                 "as, from e apply (e civilDate)")
+        for key in DERIVE_REQUIRED:
+            value = derive.get(key)
+            if not isinstance(value, str) or not value:
+                fail(f"{where}: a derivada #{index + 1} tem {key} {value!r}; as, from e apply são texto")
+        if "civilDate" in derive and not isinstance(derive["civilDate"], bool):
+            fail(f"{where}: a derivada #{index + 1} tem civilDate {derive['civilDate']!r}; é true ou false")
+        apply = derive.get("apply")
+        if isinstance(apply, str) and apply and apply not in DERIVE_APPLY:
+            fail(f"{where}: a derivada '{derive.get('as')}' aplica {apply!r}; o motor executa só "
+                 f"{list(DERIVE_APPLY)} (o mês de um instante e o fim do dia útil anterior), e um binding de "
+                 "referência gera")
+
+
+COLUMN_VALUE_OPERATORS = ("eq", "gt", "gte", "lt", "lte", "nin")
+# A família de valor que cada derivada escreve (derivedFamily): o mês é texto, e o fim do
+# dia útil é um instante que guarda o fuso.
+DERIVE_FAMILY = {"month": "texto", "previousBusinessDayEnd": "instante"}
+
+
+def _derived_months_along_the_chain(queries: dict[str, dict], query: dict) -> set[str]:
+    """Os nomes que são um mês derivado na consulta ou ao longo da sua cadeia `from`.
+
+    espelha derivedAlongTheChain: só `month` guarda um mês; `previousBusinessDayEnd` guarda um instante.
+    """
+    months: set[str] = set()
+    seen: set[object] = set()
+    walking: object = query
+    while isinstance(walking, dict) and walking.get("name") not in seen:
+        seen.add(walking.get("name"))
+        for derive in walking.get("derive") if isinstance(walking.get("derive"), list) else []:
+            if isinstance(derive, dict) and derive.get("apply") == "month" and isinstance(derive.get("as"), str):
+                months.add(derive["as"])
+        following = walking.get("from")
+        walking = queries.get(following) if isinstance(following, str) else None
+    return months
+
+
+def _check_row_calendar(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """O que o motor confere na derivada por linha e na comparação de duas colunas.
+
+    espelha refuseDerivesWithoutACalendar, refuseColumnValuesOutOfPlace e
+    refuseIncomparableDerivedColumns:
+
+    - `previousBusinessDayEnd` só numa composição (numa leitura de tabela, o motor a nomeia
+      não suportada) e só num contrato que publica calendário (metadata.sourceOfTruth.calendar);
+    - `civilDate` numa derivada só numa composição;
+    - `values: [{column: x}]` compara uma coluna com outra da mesma linha: só numa
+      composição, só em filters, sem anyOf/allOf, sem civilDate, um valor só, e com eq, gt,
+      gte, lt, lte ou nin; duas derivadas de famílias diferentes (um mês e um instante) não
+      se comparam.
+    """
+    where = doc_dir.relative_to(ROOT)
+    calendar = source_of_truth(contract, "calendar")
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+
+    for qname, query in queries.items():
+        at = f"{where}: consulta '{qname}'"
+        derives = query.get("derive")
+        months = _derived_months_along_the_chain(queries, query)
+        named: set[str] = set()
+        for derive in derives if isinstance(derives, list) else []:
+            if not isinstance(derive, dict):
+                continue
+            # espelha refuseAmbiguousDerives: um nome, um valor; e um mês não é lido como instante.
+            as_name = derive.get("as")
+            if isinstance(as_name, str) and as_name:
+                if as_name in named:
+                    fail(f"{at}: a derivada '{as_name}' é derivada duas vezes; um nome, um valor")
+                named.add(as_name)
+                for join in query.get("join") if isinstance(query.get("join"), list) else []:
+                    brought = join.get("columns") if isinstance(join, dict) else None
+                    if isinstance(brought, dict) and as_name in brought:
+                        fail(f"{at}: a derivada '{as_name}' é também uma coluna que o junte de "
+                             f"'{join.get('table')}' traz; um nome, um valor")
+            source = derive.get("from")
+            if isinstance(source, str) and source in months:
+                fail(f"{at}: a derivada '{as_name}' deriva de '{source}', que já é um mês derivado: ela guarda "
+                     "um mês, não um instante; derive do instante de que '" + source + "' foi derivada")
+            if isinstance(derive.get("apply"), str) and derive["apply"] in DERIVE_COMPOSITION_ONLY:
+                if query.get("from") is None:
+                    fail(f"{at}: a derivada '{derive.get('as')}' aplica {derive.get('apply')!r} numa leitura de "
+                         "tabela; só uma composição (from) a executa, sobre as linhas da base")
+                if calendar is None:
+                    fail(f"{at}: a derivada '{derive.get('as')}' deriva o fim do dia útil anterior, e o contrato "
+                         "não publica calendário (metadata.sourceOfTruth.calendar)")
+            if derive.get("civilDate") is True and query.get("from") is None:
+                fail(f"{at}: a derivada '{derive.get('as')}' marca civilDate numa leitura de tabela; só uma "
+                     "composição a executa")
+
+        def walk(conditions: object, nested: bool, having: bool) -> None:
+            for condition in conditions if isinstance(conditions, list) else []:
+                if not isinstance(condition, dict):
+                    continue
+                walk(condition.get("anyOf"), True, having)
+                walk(condition.get("allOf"), True, having)
+                values = condition.get("values")
+                columns = [v for v in values if isinstance(v, dict) and "column" in v and "query" not in v
+                           and "parameter" not in v] if isinstance(values, list) else []
+                if not columns:
+                    continue
+                here = f"{at}: filtro '{condition.get('field')}'"
+                if len(columns) > 1 or len(columns) != len(values):
+                    fail(f"{here} compara com uma coluna da linha e com outros valores (ou com duas colunas); "
+                         "uma condição lê uma coluna da linha, e só ela")
+                if set(columns[0]) != {"column"} or not isinstance(columns[0]["column"], str) or not columns[0]["column"]:
+                    fail(f"{here}: um valor lido de outra coluna é só column, o nome dela, em texto")
+                if query.get("from") is None:
+                    fail(f"{here} compara com a coluna '{columns[0].get('column')}' da mesma linha numa leitura de "
+                         "tabela, que filtra antes de juntar e derivar; compare as duas colunas numa composição "
+                         "sobre a leitura (from)")
+                elif having:
+                    fail(f"{here} compara com uma coluna da linha em having; a comparação de duas colunas é "
+                         "feita antes de agrupar, e vai em filters")
+                elif nested:
+                    fail(f"{here} compara com uma coluna da linha dentro de anyOf ou allOf; é uma condição "
+                         "própria em filters")
+                elif condition.get("civilDate") is True:
+                    fail(f"{here} compara um dia civil com uma coluna da linha; civilDate compara um dia escrito "
+                         "ou o de um parâmetro")
+                if condition.get("operator") not in COLUMN_VALUE_OPERATORS:
+                    fail(f"{here} compara com {condition.get('operator')!r} com uma coluna da linha; uma coluna se "
+                         f"compara com outra com {', '.join(COLUMN_VALUE_OPERATORS)}")
+
+        walk(query.get("filters"), False, False)
+        walk(query.get("having"), False, True)
+
+        if query.get("from") is None:
+            continue
+        families: dict[str, str] = {}
+        walking, seen = query, set()
+        while isinstance(walking, dict) and walking.get("name") not in seen:
+            seen.add(walking.get("name"))
+            for derive in walking.get("derive") if isinstance(walking.get("derive"), list) else []:
+                if (isinstance(derive, dict) and isinstance(derive.get("apply"), str)
+                        and isinstance(derive.get("as"), str) and derive["apply"] in DERIVE_FAMILY):
+                    families.setdefault(derive["as"], DERIVE_FAMILY[derive["apply"]])
+            following = walking.get("from")
+            walking = queries.get(following) if isinstance(following, str) else None
+        for condition in query.get("filters") if isinstance(query.get("filters"), list) else []:
+            values = condition.get("values") if isinstance(condition, dict) else None
+            if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
+                continue
+            field, other = condition.get("field"), values[0].get("column")
+            left = families.get(field) if isinstance(field, str) else None
+            right = families.get(other) if isinstance(other, str) else None
+            if left and right and left != right:
+                fail(f"{at}: filtro '{condition.get('field')}' compara com a coluna '{values[0].get('column')}' da "
+                     f"linha, e uma é {left} e a outra {right}; duas famílias de valor que não querem dizer a "
+                     "mesma leitura não se comparam")
+
+
+def _readable_columns(name: str, queries: dict[str, dict], walking: frozenset[str] = frozenset()) -> set[str] | None:
+    """O que as linhas finais de uma consulta carregam, quando ela seleciona ou agrupa
+    (ou compõe sobre uma que o faz), mais o que os juntes de consulta trazem; None
+    quando não se sabe.
+
+    espelha readableOutputs: um junte de consulta não soma nada a uma composição que
+    agrupa, porque ele acontece antes de agrupar.
+    """
+    query = queries.get(name)
+    if query is None or name in walking:
+        return None
+    walking = walking | {name}
+
+    columns = own_columns(query, queries)
+    if columns is None:
+        return None
+
+    if query.get("from") is None or _aggregation(query) is None:
+        joins = query.get("join") if isinstance(query.get("join"), list) else []
+        for join in joins:
+            partner = join.get("query") if isinstance(join, dict) else None
+            if isinstance(partner, str):
+                brought = _readable_columns(partner, queries, walking)
+                if brought is not None:
+                    columns = columns | brought
+
+    return columns
+
+
+def _check_running(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """Um total corrido (`aggregate.running`) é carregado como o motor o carrega.
+
+    O total corrido soma, mês a mês ao longo de um período (`span`), uma medida `sum`
+    da mesma agregação, ao longo da ÚLTIMA coluna do groupBy (a do mês), a partir de
+    um saldo de abertura opcional lido de outra consulta. O motor o carrega em
+    memória, então só numa composição. Cada recusa aqui é uma do motor: sem ela o
+    binding passaria no CI e pararia na primeira geração.
+    """
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str)}
+
+    for qname, query in queries.items():
+        aggregate = _aggregation(query)
+        if aggregate is None or "running" not in aggregate:
+            continue
+
+        where = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}': aggregate.running"
+        running = aggregate.get("running")
+        if running is None:
+            continue
+        if not isinstance(running, list):
+            fail(f"{where} é {running!r}; running é a lista dos totais carregados ao longo dos meses de um período")
+            continue
+
+        # espelha readRunning: a forma de cada total, antes do que ele significa
+        totals = [total for index, total in enumerate(running) if _running_shape(f"{where}[{index}]", total)]
+        if len(totals) != len(running) or not totals:
+            continue
+
+        # espelha refuseUnrunnableTotals
+        if query.get("from") is None:
+            fail(f"{where} carrega um total corrido sobre uma consulta lida de tabela; calcule-o numa composição "
+                 "sobre ela, porque o motor carrega totais corridos em memória")
+            continue
+
+        group = _texts(aggregate.get("groupBy"))
+        measures = [m for m in aggregate.get("measures") or [] if isinstance(m, dict)] \
+            if isinstance(aggregate.get("measures"), list) else []
+        names = group + [m.get("as") for m in measures] + [t["as"] for t in totals]
+        sums = {m["as"] for m in measures if m.get("fn") == "sum" and isinstance(m.get("as"), str)}
+
+        for total in totals:
+            at = f"{where}.{total['as']}"
+            span = total["span"]
+            # espelha refuseRunningShape
+            if names.count(total["as"]) > 1:
+                fail(f"{at} é um nome que a agregação já dá; o segundo substituiria o primeiro em silêncio")
+            elif total["of"] not in sums:
+                fail(f"{at} carrega '{total['of']}', que não é uma medida 'sum' desta agregação")
+            elif not group or group[-1] != total["along"]:
+                fail(f"{at} é carregado ao longo de '{total['along']}', e um total corrido é carregado ao longo da "
+                     "ÚLTIMA coluna do groupBy, a que tem o mês")
+            elif span["parameter"] not in params:
+                fail(f"{at} percorre o período do parâmetro '{span['parameter']}', que o contrato não declara")
+            elif params[span["parameter"]].get("type") not in ("month", "date"):
+                fail(f"{at} percorre o período do parâmetro '{span['parameter']}', do tipo "
+                     f"{params[span['parameter']].get('type')!r}; só um month ou um date nomeia o mês em que o "
+                     "período fecha")
+            elif span["of"] not in RUNNING_SPANS:
+                fail(f"{at} abre o período com {span['of']!r}; um total corrido anda desde o início de "
+                     f"{' ou '.join(repr(s) for s in RUNNING_SPANS)}")
+            elif span != totals[0]["span"]:
+                fail(f"{at} percorre outro período que o de '{totals[0]['as']}'; os totais corridos de uma "
+                     "agregação preenchem um período só")
+            elif total.get("opening") is not None:
+                _check_opening(at, qname, group[:-1], total["opening"], queries)
+
+
+def _running_shape(at: str, total: object) -> bool:
+    """A forma de um total corrido, como o motor a lê; False quando foi recusada."""
+    if not isinstance(total, dict):
+        fail(f"{at} é {total!r}; um total corrido é um mapeamento de as, of, along, span e opening")
+        return False
+
+    ok = True
+    unknown = sorted(str(key) for key in set(total) - RUNNING_KEYS)
+    if unknown:
+        fail(f"{at} declara {unknown}, que o motor não conhece; um total corrido é as, of, along, span e opening")
+        ok = False
+    for key in ("as", "of", "along"):
+        if not isinstance(total.get(key), str) or not total.get(key):
+            fail(f"{at}.{key} é {total.get(key)!r}; as nomeia o total, of a medida 'sum' que ele carrega e along "
+                 "a coluna do mês")
+            ok = False
+
+    span = total.get("span")
+    if span is None:
+        fail(f"{at} não nomeia span, então os meses ao longo dos quais ele é carregado não são conhecidos")
+        ok = False
+    elif not isinstance(span, dict):
+        fail(f"{at}.span é {span!r}; span é um mapeamento de parameter e of")
+        ok = False
+    else:
+        unknown = sorted(str(key) for key in set(span) - RUNNING_SPAN_KEYS)
+        if unknown:
+            fail(f"{at}.span declara {unknown}, que o motor não conhece; span é parameter e of")
+            ok = False
+        for key in sorted(RUNNING_SPAN_KEYS):
+            if not isinstance(span.get(key), str) or not span.get(key):
+                fail(f"{at}.span.{key} é {span.get(key)!r}; o período fecha no mês de um parâmetro (parameter) e "
+                     "abre no início de um semestre ou ano (of)")
+                ok = False
+
+    if "opening" in total:
+        opening = total.get("opening")
+        if not isinstance(opening, dict):
+            fail(f"{at}.opening é {opening!r}; opening é um mapeamento de query, match e column")
+            return False
+        unknown = sorted(str(key) for key in set(opening) - OPENING_KEYS)
+        if unknown:
+            fail(f"{at}.opening declara {unknown}, que o motor não conhece; opening é query, match e column")
+            ok = False
+        for key in ("query", "column"):
+            if not isinstance(opening.get(key), str) or not opening.get(key):
+                fail(f"{at}.opening.{key} é {opening.get(key)!r}; a abertura nomeia a consulta e a coluna de que "
+                     "o valor é lido")
+                ok = False
+        match = opening.get("match")
+        if (not isinstance(match, dict) or not match
+                or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in match.items())):
+            fail(f"{at}.opening.match é {match!r}; match pareia cada coluna de partição desta agregação com a "
+                 "coluna da consulta de abertura")
+            ok = False
+
+    return ok
+
+
+def _check_opening(at: str, qname: str, partition: list[str], opening: dict, queries: dict[str, dict]) -> None:
+    """A abertura nomeia a partição e tem valor (espelha refuseUnpairableOpening)."""
+    at = f"{at}.opening"
+    source = opening["query"]
+    if source not in queries:
+        fail(f"{at} aponta para a consulta '{source}', que o binding não declara")
+        return
+    if source == qname:
+        fail(f"{at} abre o total corrido da própria consulta; ele abre das linhas de outra")
+        return
+
+    match = opening["match"]
+    for mine in match:
+        if mine not in partition:
+            fail(f"{at} pareia '{mine}', que não é coluna de partição desta agregação; ela pareia {partition}")
+            return
+    for column in partition:
+        if column not in match:
+            fail(f"{at} não pareia a coluna de partição '{column}', então uma linha de abertura não nomeia partição")
+            return
+
+    theirs = _readable_columns(source, queries)
+    if theirs is None:
+        fail(f"{at} lê '{source}', que nem seleciona nem agrupa, então o que ela entrega não é conhecido; "
+             "acrescente um select a ela")
+        return
+    for column in sorted(set(match.values())) + [opening["column"]]:
+        if column not in theirs:
+            fail(f"{at} lê '{column}' da consulta '{source}', que entrega {sorted(theirs)}")
+
+
+def _sources(entry: object) -> list[dict]:
+    """As fontes de um conjunto do binding: o próprio mapeamento e cada `also`."""
+    if not isinstance(entry, dict):
+        return []
+    also = entry.get("also")
+    return [entry] + ([source for source in also if isinstance(source, dict)] if isinstance(also, list) else [])
+
+
+def _source_query(source: dict) -> str | None:
+    raw = source.get("from")
+    name = raw.get("query") if isinstance(raw, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def _not_of_the_table(qname: str, query: dict, column: str, queries: dict[str, dict]) -> str | None:
+    """Por que uma coluna não é da tabela da consulta; None quando nada diz que não é.
+
+    espelha notOfTheTable: o que a consulta calcula, deriva, traz por um junte ou
+    produz como medida não existe na tabela, e um `in` empurrado a ela não casa nada.
+    """
+    if column in (_as_names(query.get("compute")) or set()):
+        return f"que a consulta '{qname}' calcula"
+    if column in (_as_names(query.get("derive")) or set()):
+        return f"que a consulta '{qname}' deriva"
+    joins = query.get("join") if isinstance(query.get("join"), list) else []
+    for join in joins:
+        if not isinstance(join, dict):
+            continue
+        brought = join.get("columns")
+        if isinstance(brought, dict) and column in brought:
+            return f"que a consulta '{qname}' traz por um junte da tabela '{join.get('table')}'"
+    if column in _query_joined_names(query, queries):
+        return f"que um junte de consulta traz à consulta '{qname}'"
+    aggregate = _aggregation(query)
+    if aggregate and column in (_as_names(aggregate.get("measures")) or set()):
+        return f"que a consulta '{qname}' produz como medida"
+    return None
+
+
+def _query_joined_names(query: dict, queries: dict[str, dict]) -> set[str]:
+    """O que os juntes de consulta trazem, além do que cada um pareia com o mesmo nome."""
+    names: set[str] = set()
+    joins = query.get("join") if isinstance(query.get("join"), list) else []
+    for join in joins:
+        partner = join.get("query") if isinstance(join, dict) else None
+        if not isinstance(partner, str):
+            continue
+        match = join.get("match") if isinstance(join.get("match"), dict) else {}
+        for name in _readable_columns(partner, queries) or set():
+            if match.get(name) != name:
+                names.add(name)
+    return names
+
+
+def _not_returned(qname: str, query: dict, column: str) -> str | None:
+    """Por que o resultado da leitura não carrega a coluna (espelha notReturned)."""
+    aggregate = _aggregation(query)
+    if aggregate is not None:
+        if column not in _texts(aggregate.get("groupBy")):
+            return f"pela qual a consulta '{qname}' não agrupa; uma leitura que agrega entrega os seus grupos"
+        return None
+    select = _texts(query.get("select"))
+    computed = (_as_names(query.get("compute")) or set()) | (_as_names(query.get("derive")) or set())
+    if select and column not in select and column not in computed:
+        return f"que a consulta '{qname}' não seleciona"
+    return None
+
+
+def _check_partition(doc_dir: Path, contract: dict, binding: dict) -> bool:
+    """`datasets.<conjunto dividido>.partition` corta a leitura do conjunto dividido em grupos
+    de chaves, e só onde a passada de chaves lê tudo o que o corte precisa.
+
+    Uma geração particionada primeiro lê, de cada fonte do conjunto dividido, a coluna
+    da partição e as do grão — essa leitura sozinha, sem nada juntado depois — e corta
+    as chaves em partições. Todo valor que o corte usa sai dessa leitura: um grão lido
+    de constante, parâmetro, outra consulta ou de um junte de consulta não é lido ali,
+    e um corte feito sem ele poria as linhas de uma entrega em duas partições. O motor
+    recusa o mesmo (refuseUnpartitionable). Responde se o conjunto dividido é
+    particionado.
+    """
+    where = doc_dir.relative_to(ROOT)
+    split = split_set_name(contract)
+    datasets = binding.get("datasets") if isinstance(binding.get("datasets"), dict) else {}
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+
+    # espelha readPartition e refusePartitionsOutsideTheSplitSet
+    partitioned = False
+    for name, entry in datasets.items():
+        for position, source in enumerate(_sources(entry)):
+            if "partition" not in source:
+                continue
+            at = f"{where}: {name}{'' if position == 0 else f'.also[{position}]'}.partition"
+            block = source.get("partition")
+            if not isinstance(block, dict):
+                fail(f"{at} é {block!r}; partition é um mapeamento que nomeia a coluna cujos valores uma partição lista")
+                continue
+            unknown = sorted(str(key) for key in set(block) - PARTITION_KEYS)
+            if unknown:
+                fail(f"{at} declara {unknown}, que o motor não conhece; partition é column")
+            if not isinstance(block.get("column"), str) or not block.get("column"):
+                fail(f"{at}.column é {block.get('column')!r}; a partição nomeia a coluna da consulta da fonte cujos "
+                     "valores cada partição lista")
+            if split is None:
+                fail(f"{at} está num conjunto de um documento entregue uma vez por período; só o conjunto dividido "
+                     "de um documento dividido é lido um grupo de chaves por vez")
+            elif name != split:
+                fail(f"{at} está num conjunto que não é o conjunto dividido do contrato; só '{split}' é lido um "
+                     "grupo de chaves por vez")
+            else:
+                partitioned = True
+
+    if not partitioned:
+        return False
+
+    # espelha refuseUnreadablePartitions e refuseUnreadableGrain
+    grain = next((ds.get("grain") for ds in datasets_of(contract) if ds["name"] == split), None)
+    read: set[str] = set()
+    for position, source in enumerate(_sources(datasets.get(split))):
+        label = f"{where}: {split}{'' if position == 0 else f'.also[{position}]'}"
+        qname = _source_query(source)
+        block = source.get("partition")
+        if qname is None:
+            fail(f"{label}.partition está num conjunto dividido mapeado sem consulta; uma partição lista valores "
+                 "de uma coluna que uma consulta lê, e esta fonte não lê nenhuma")
+            continue
+        if qname in read:
+            fail(f"{label}.partition está numa fonte cuja consulta '{qname}' outra fonte do conjunto dividido já "
+                 "lê; cada fonte é cortada pelos seus valores, e uma consulta lida por duas seria lida duas vezes")
+            continue
+        read.add(qname)
+        if block is None:
+            fail(f"{label} lê o conjunto dividido sem partition, ao lado de outra fonte dele que a declara; toda "
+                 "fonte de um conjunto dividido particionado declara a sua, ou as linhas de uma fonte lida inteira "
+                 "se repetiriam em toda partição")
+            continue
+        query = queries.get(qname)
+        if query is None or not isinstance(block, dict) or not isinstance(block.get("column"), str):
+            continue
+        if query.get("from") is not None:
+            fail(f"{label}.partition está numa fonte cuja consulta '{qname}' compõe sobre '{query.get('from')}'; "
+                 "uma partição estreita a leitura de uma tabela, e uma composição não lê nenhuma")
+            continue
+        joins = query.get("join") if isinstance(query.get("join"), list) else []
+        partner = next((j.get("query") for j in joins if isinstance(j, dict) and j.get("query")), None)
+        if partner is not None:
+            fail(f"{label}.partition está numa fonte cuja consulta '{qname}' junta a consulta '{partner}'; a "
+                 "passada de chaves lê a fonte sozinha, antes de qualquer junte de consulta, então uma fonte lida "
+                 "em partições só junta tabelas")
+            continue
+        column = block["column"]
+        reason = _not_of_the_table(qname, query, column, queries) or _not_returned(qname, query, column)
+        if reason:
+            fail(f"{label}.partition.column nomeia '{column}', {reason}; a partição é empurrada à tabela como um `in`")
+            continue
+        fields = source.get("fields") if isinstance(source.get("fields"), dict) else {}
+        for key in _texts(grain):
+            spec = fields.get(key)
+            column = spec.get("column") if isinstance(spec, dict) else None
+            own = spec.get("query") if isinstance(spec, dict) else None
+            if (not isinstance(spec, dict) or spec.get("from") != "query" or not isinstance(column, str)
+                    or not column or (own is not None and own != qname)):
+                fail(f"{label}.fields.{key} é campo do grão do conjunto dividido e não é lido de uma coluna da "
+                     f"consulta '{qname}'; as partições são cortadas pelo grão como essa consulta sozinha o lê, "
+                     "então um valor de grão de constante, parâmetro, outra consulta ou junte de consulta não é lido ali")
+                continue
+            if column in _query_joined_names(query, queries):
+                reason = "que um junte de consulta traz depois da leitura"
+            else:
+                reason = _not_returned(qname, query, column)
+            if reason:
+                fail(f"{label}.fields.{key} é campo do grão do conjunto dividido lido de '{column}', {reason}; as "
+                     f"partições são cortadas pelo grão como a consulta '{qname}' sozinha o lê")
+
+    return True
+
+
+def _split_source_queries(contract: dict, binding: dict) -> set[str]:
+    """As consultas das fontes particionadas do conjunto dividido."""
+    split = split_set_name(contract)
+    datasets = binding.get("datasets") if isinstance(binding.get("datasets"), dict) else {}
+    return {
+        _source_query(source) for source in _sources(datasets.get(split))
+        if source.get("partition") is not None and _source_query(source) is not None
+    } if split else set()
+
+
+def _narrow_by(query: dict) -> dict | None:
+    narrow = query.get("narrowBy")
+    return narrow if isinstance(narrow, dict) else None
+
+
+def _stage_edges(query: dict, through_narrowing: bool = True) -> list[str]:
+    """As consultas cujas linhas finais a leitura de uma consulta precisa: sobre a que
+    compõe, as que junta, as de que abre um total corrido e a que a estreita."""
+    edges: list[str] = []
+    if isinstance(query.get("from"), str):
+        edges.append(query["from"])
+    for join in query.get("join") if isinstance(query.get("join"), list) else []:
+        if isinstance(join, dict) and isinstance(join.get("query"), str):
+            edges.append(join["query"])
+    aggregate = _aggregation(query) or {}
+    for total in aggregate.get("running") if isinstance(aggregate.get("running"), list) else []:
+        opening = total.get("opening") if isinstance(total, dict) else None
+        if isinstance(opening, dict) and isinstance(opening.get("query"), str):
+            edges.append(opening["query"])
+    narrow = _narrow_by(query)
+    if through_narrowing and narrow is not None and isinstance(narrow.get("query"), str):
+        edges.append(narrow["query"])
+    return edges
+
+
+def _check_narrow_by(doc_dir: Path, contract: dict, binding: dict, partitioned: bool) -> None:
+    """`queries[].narrowBy` estreita uma leitura às linhas que a partição referencia.
+
+    Numa geração particionada, uma consulta estreitada é lida, em cada partição, só
+    pelos valores que a consulta nomeada produziu naquela partição: as contas das
+    pessoas da partição, os movimentos daquelas contas. Por isso só existe num binding
+    particionado, numa leitura de tabela que não é fonte do conjunto dividido, sobre
+    uma coluna da tabela, e lê uma coluna que a consulta nomeada produz. O motor recusa
+    o mesmo (readNarrowBy, resolveQueryReferences, refuseUnexecutableNarrowing,
+    refuseStageCycles).
+    """
+    where = doc_dir.relative_to(ROOT)
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    sources = _split_source_queries(contract, binding)
+
+    for qname, query in queries.items():
+        if "narrowBy" not in query:
+            continue
+        at = f"{where}: consulta '{qname}'.narrowBy"
+        narrow = query.get("narrowBy")
+        # espelha readNarrowBy
+        if not isinstance(narrow, dict):
+            fail(f"{at} é {narrow!r}; narrowBy é um mapeamento da coluna estreitada, da consulta cujas linhas a "
+                 "estreitam e da coluna dessas linhas")
+            continue
+        unknown = sorted(str(key) for key in set(narrow) - NARROW_BY_KEYS)
+        if unknown:
+            fail(f"{at} declara {unknown}, que o motor não conhece; narrowBy é column, query e as")
+        if not all(isinstance(narrow.get(key), str) and narrow.get(key) for key in NARROW_BY_KEYS):
+            fail(f"{at} não nomeia column, query e as em texto; um estreitamento sem um deles não diz nada que "
+                 "uma leitura execute")
+            continue
+
+        # espelha resolveQueryReferences
+        if narrow["query"] not in queries:
+            fail(f"{at}.query aponta para a consulta '{narrow['query']}', que o binding não declara")
+            continue
+        if narrow["query"] == qname:
+            fail(f"{at}.query estreita a consulta pelas próprias linhas; uma leitura é estreitada pelas linhas que "
+                 "outra consulta produziu antes dela")
+            continue
+
+        # espelha refuseUnexecutableNarrowing
+        if not partitioned:
+            fail(f"{at} está num binding cujo conjunto dividido não declara partition; uma leitura é estreitada "
+                 "pelas linhas da mesma partição, e este binding lê tudo de uma vez")
+            continue
+        if query.get("from") is not None:
+            fail(f"{at} está numa consulta que compõe sobre '{query.get('from')}'; uma composição lê as linhas da "
+                 "base, já estreitadas, e estreitá-la de novo não diz nada")
+            continue
+        if qname in sources:
+            fail(f"{at} está numa consulta que é fonte do conjunto dividido particionado; a leitura dela já é "
+                 "cortada pela partição")
+            continue
+        reason = _not_of_the_table(qname, query, narrow["column"], queries)
+        if reason:
+            fail(f"{at}.column nomeia '{narrow['column']}', {reason}; o estreitamento é empurrado à tabela como "
+                 "um `in`, então nomeia uma coluna da tabela")
+            continue
+        produced = _readable_columns(narrow["query"], queries)
+        if produced is not None and narrow["as"] not in produced:
+            fail(f"{at}.as nomeia '{narrow['as']}', que a consulta '{narrow['query']}' não produz; ela produz "
+                 f"{sorted(produced)}")
+
+    # espelha refuseStageCycles, no caso que as conferências de ciclo de from e join não
+    # alcançam: um anel fechado por um estreitamento ou por uma abertura
+    reported: set[frozenset[str]] = set()
+    for start in queries:
+        ring = _stage_ring(queries, start, [])
+        if ring is None or frozenset(ring) in reported:
+            continue
+        reported.add(frozenset(ring))
+        if any(_narrow_by(queries[a]) is not None and _narrow_by(queries[a]).get("query") == b
+               for a, b in zip(ring, ring[1:])):
+            fail(f"{where}: consulta '{ring[0]}' depende de si mesma pelas consultas sobre que compõe, que junta e "
+                 f"por que é estreitada: {' -> '.join(ring)}; cada consulta é lida depois das que ela lê, e a "
+                 "estreitada depois da que a estreita, então um anel não tem primeira")
+
+
+def _stage_ring(queries: dict[str, dict], name: str, walked: list[str]) -> list[str] | None:
+    """O anel que um caminho a partir de `name` fecha, escrito de onde ele fecha."""
+    if name in walked:
+        return walked[walked.index(name):] + [name]
+    query = queries.get(name)
+    if query is None:
+        return None
+    for following in _stage_edges(query):
+        ring = _stage_ring(queries, following, walked + [name])
+        if ring is not None:
+            return ring
+    return None
+
+
+def _check_partitioned_reads(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """Num binding particionado, o que é lido uma partição por vez não alimenta leitura inteira.
+
+    Uma consulta cortada (fonte particionada do conjunto dividido, ou estreitada) só
+    tem as linhas de uma partição. Um filtro pelos valores dela entregaria a cada
+    partição só os seus, e o conjunto que não pende do dividido (lido para a geração
+    inteira) perderia as linhas das outras partições. A exceção é a evidência de uma
+    regra de manter linhas (contract.IsEvidenceSet), que pode ler leituras estreitadas
+    e nunca uma fonte particionada. O motor recusa o mesmo
+    (refusePartitionedUpstreams, refuseCutReadsOutsideTheSplitFamily).
+    """
+    where = doc_dir.relative_to(ROOT)
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str)}
+    sources = _split_source_queries(contract, binding)
+    narrowed = {name for name, query in queries.items() if _narrow_by(query) is not None}
+    cut = sources | narrowed
+
+    def _reaches_cut(name: str) -> bool:
+        """espelha reachesCutQuery: a consulta é calculada, pelo que compõe, junta, abre, a estreita
+        ou pelos valores de que uma composição filtra, de uma consulta cortada."""
+        seen: set[str] = set()
+
+        def reaches(current: str) -> bool:
+            if current in seen:
+                return False
+            seen.add(current)
+            if current in cut:
+                return True
+            query = queries.get(current)
+            if query is None:
+                return False
+            edges = _stage_edges(query)
+            if query.get("from") is not None:  # numa composição, o filtro lê as linhas da origem antes do estágio
+
+                def upstreams(conditions: object) -> None:
+                    # espelha upstreamsOf: percorre anyOf e allOf
+                    for condition in conditions if isinstance(conditions, list) else []:
+                        if not isinstance(condition, dict):
+                            continue
+                        for value in condition.get("values") if isinstance(condition.get("values"), list) else []:
+                            if is_query_value(value) and isinstance(value.get(QUERY_VALUE_KEYS[0]), str):
+                                edges.append(value[QUERY_VALUE_KEYS[0]])
+                        upstreams(condition.get("anyOf"))
+                        upstreams(condition.get("allOf"))
+
+                upstreams(query.get("filters"))
+            return any(reaches(edge) for edge in edges)
+
+        return reaches(name)
+
+    # espelha refusePartitionedUpstreams
+    def walk(qname: str, conditions: object) -> None:
+        for condition in conditions if isinstance(conditions, list) else []:
+            if not isinstance(condition, dict):
+                continue
+            walk(qname, condition.get("anyOf"))
+            walk(qname, condition.get("allOf"))
+            values = condition.get("values")
+            for value in values if isinstance(values, list) else []:
+                upstream = value.get(QUERY_VALUE_KEYS[0]) if is_query_value(value) else None
+                if not isinstance(upstream, str):
+                    continue
+                if condition.get("operator") == "nin":
+                    # Uma exclusão não se estreita (narrowBy lista o que ler, e nin o que deixar fora), e
+                    # uma consulta calculada sobre uma cortada entrega, em cada partição, só os valores
+                    # da sua: cada partição deixaria fora só os seus.
+                    if upstream in cut or _reaches_cut(upstream):
+                        fail(f"{where}: consulta '{qname}' deixa fora de '{condition.get('field')}' os valores da "
+                             f"consulta '{upstream}', que uma geração particionada lê, ou calcula de uma que lê, "
+                             "uma partição por vez; cada partição deixaria fora só os seus valores, e a leitura "
+                             "seria outra que a feita sobre tudo. Deixe fora os valores de uma consulta lida inteira")
+                elif upstream in cut:
+                    fail(f"{where}: consulta '{qname}' filtra '{condition.get('field')}' pelos valores da consulta "
+                         f"'{upstream}', que uma geração particionada lê uma partição por vez; cada partição "
+                         "entregaria só os seus valores. Filtre por uma consulta lida inteira, ou estreite esta "
+                         f"com narrowBy em '{upstream}'")
+
+    for qname, query in queries.items():
+        walk(qname, query.get("filters"))
+
+    # espelha refuseCutReadsOutsideTheSplitFamily
+    split = split_set_name(contract)
+    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
+    datasets = binding.get("datasets") if isinstance(binding.get("datasets"), dict) else {}
+    for name, entry in datasets.items():
+        root = _root_set(by_name, name)
+        if root is None or root == split:
+            continue
+        evidence = by_name[root].get("grain") != "singleton" and "rowSet" not in by_name[root]
+        reached: list[str] = []
+
+        def visit(qname: str) -> None:
+            if qname in reached or qname not in queries:
+                return
+            reached.append(qname)
+            for following in _stage_edges(queries[qname], through_narrowing=not evidence):
+                visit(following)
+
+        for source in _sources(entry):
+            visit(_source_query(source) or "")
+            fields = source.get("fields") if isinstance(source.get("fields"), dict) else {}
+            for spec in fields.values():
+                if isinstance(spec, dict) and isinstance(spec.get("query"), str):
+                    visit(spec["query"])
+
+        for qname in reached:
+            if qname in narrowed and not evidence:
+                fail(f"{where}: consulta '{qname}'.narrowBy está numa consulta que o conjunto '{name}' lê, e "
+                     f"'{name}' não é o conjunto dividido nem pende dele; uma leitura estreitada tem as linhas de "
+                     f"uma partição, e '{name}' é lido para a geração inteira")
+            elif qname in sources:
+                fail(f"{where}: {split}.partition está numa fonte cuja consulta '{qname}' o conjunto '{name}' também "
+                     f"lê, e '{name}' não é o conjunto dividido nem pende dele; uma leitura particionada tem as "
+                     f"linhas de uma partição, e '{name}' é lido para a geração inteira")
+
+
+def _root_set(by_name: dict[str, dict], name: str) -> str | None:
+    """O conjunto de topo de que um conjunto pende; None quando o caminho não fecha."""
+    seen: set[str] = set()
+    while name in by_name and name not in seen:
+        seen.add(name)
+        parent = child_parent(by_name[name])
+        if parent is None:
+            return name
+        name = parent
+    return None
+
+
 def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
     """As colunas que uma consulta tem ANTES dos juntes: o que um valor de consulta lê.
 
@@ -2321,7 +3487,10 @@ def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
             measures = _as_names(aggregate.get("measures"))
             if not isinstance(group, list) or measures is None:
                 return None
-            return {g for g in group if isinstance(g, str)} | measures | names | derived
+            running = _as_names(aggregate.get("running"))
+            if running is None:
+                return None
+            return {g for g in group if isinstance(g, str)} | measures | running | names | derived
 
         # O `select` fecha o que a consulta entrega antes das derivadas dela: as que
         # contam são as das consultas de cima, que compõem sobre esta (resolveSelected).
@@ -2369,12 +3538,20 @@ def produced_columns(
     if name:
         seen = seen | {name}
 
-    derived = {d["as"] for d in query.get("derive") or [] if d.get("as")}
+    # Pela porta de `as`: uma derivada ou medida malformada responde "não sei", e a
+    # forma é recusada em _check_derive_apply e _check_measure_fns.
+    derived = _as_names(query.get("derive"))
+    if derived is None:
+        return None
 
     aggregate = _aggregation(query)
     if aggregate:
-        columns = set(aggregate.get("groupBy") or [])
-        columns |= {m["as"] for m in aggregate.get("measures") or [] if m.get("as")}
+        measures = _as_names(aggregate.get("measures"))
+        if measures is None or not isinstance(aggregate.get("groupBy") or [], list):
+            return None
+        columns = set(_texts(aggregate.get("groupBy"))) | measures
+        # O total corrido é carregado depois de agrupar, ao lado das medidas.
+        columns |= _as_names(aggregate.get("running")) or set()
 
         # Um junte de CONSULTA depois da agregação soma o que a parceira entrega (o Reporter o
         # executa sobre as linhas agrupadas). Parceira de esquema cru não tem conjunto conhecido.
@@ -2415,7 +3592,8 @@ def produced_columns(
 
         base = base | joined_columns
 
-    return base | derived
+    # O compute de uma composição entrega a coluna calculada, como o motor a devolve.
+    return base | derived | (_as_names(query.get("compute")) or set())
 
 
 def condition_fields(node: object) -> tuple[set[str], list[object]]:
@@ -2465,20 +3643,30 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
     # Mesma guarda de forma de check_binding_queries: esta função lê as MESMAS
     # estruturas, e blindar um leitor e não o outro é o caminho gêmeo esquecido —
     # o padrão que mais me pegou neste validador.
-    queries = {q["name"]: q for q in query_list(binding) if q.get("name")}
+    queries = {q["name"]: q for q in query_list(binding) if isinstance(q.get("name"), str) and q.get("name")}
 
     for name, query in queries.items():
         base_name = query.get("from")
         available = (
             produced_columns(queries[base_name], queries)
-            if base_name in queries
+            if isinstance(base_name, str) and base_name in queries
             else None
         )
 
         if available is not None:
-            aggregate = query.get("aggregate", {}) or {}
-            used = set(aggregate.get("groupBy", []) or [])
-            used |= {m["of"] for m in aggregate.get("measures", []) or [] if m.get("of")}
+            # A composição deriva e calcula as colunas dela ANTES de agrupar: o mês
+            # derivado de um instante entra no groupBy sem vir da base.
+            available = available | (_as_names(query.get("derive")) or set()) \
+                | (_as_names(query.get("compute")) or set())
+            # Pela porta de _aggregation e _texts: um aggregate em lista ou uma medida
+            # que não é mapeamento é recusado em check_binding_queries, e aqui vira
+            # ausência em vez de estourar.
+            aggregate = _aggregation(query) or {}
+            group_by = aggregate.get("groupBy")
+            measures = aggregate.get("measures")
+            used = set(_texts(group_by)) if isinstance(group_by, list) else set()
+            used |= {m["of"] for m in (measures if isinstance(measures, list) else [])
+                     if isinstance(m, dict) and isinstance(m.get("of"), str) and m["of"]}
 
             for column in sorted(used - available):
                 fail(
@@ -2503,7 +3691,8 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
                     f"'{column}', que a própria consulta não entrega após agregar"
                 )
 
-    for name, entry in (binding.get("datasets") or {}).items():
+    datasets = binding.get("datasets")
+    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
         if not isinstance(entry, dict):
             continue
 
@@ -2512,7 +3701,7 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
             continue
 
         own = raw_from.get("query")
-        if own not in queries:
+        if not isinstance(own, str) or own not in queries:
             continue
 
         # CADA ORIGEM É CONFERIDA CONTRA A CONSULTA QUE ELA LÊ. Uma origem pode
@@ -2547,13 +3736,15 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
 
             used.add((str(spec["column"]), str(named or own)))
 
-        for f in (entry.get("fields") or {}).values():
+        fields = entry.get("fields")
+        for f in (fields if isinstance(fields, dict) else {}).values():
             if not isinstance(f, dict):
                 continue
 
             _read(f)
 
-            for case in f.get("byRowClass") or []:
+            cases = f.get("byRowClass")
+            for case in cases if isinstance(cases, list) else []:
                 if isinstance(case, dict):
                     _read(case)
 
@@ -2700,6 +3891,14 @@ def check_tables(doc_dir: Path, contract: dict) -> None:
             if not isinstance(key, str) or not key.strip() or not isinstance(value, str) or not value.strip():
                 fail(f"{where}: {source}: a entrada {key!r}: {value!r} não é texto → texto")
 
+        # espelha Contract.refuseLimitsThatAreNotNumbers: um limite que não é número
+        # recusaria a geração na primeira linha comparada com ele.
+        if name in tables_read_by_keep_limits(contract):
+            for key, value in entries.items():
+                if isinstance(value, str) and value.strip() and not DECIMAL_TEXT.fullmatch(value.strip()):
+                    fail(f"{where}: a tabela '{name}' dá limites a uma regra keepWhen, e a entrada "
+                         f"{key!r} é {value!r}; um limite é um número")
+
         # A tabela de NATUREZA, desta curadoria: gerada do elenco, amarrada ao PDF e
         # idêntica em todo documento que a leva.
         if source == "natureza.yaml":
@@ -2766,12 +3965,10 @@ def check_nature_copies() -> None:
 FIELD_TYPES = {"string", "integer", "decimal", "boolean", "date", "month"}
 NORMALIZATIONS = {"digits", "alphanumeric"}
 CHECK_DIGITS = {"cnpj"}
-GENERATORS = {"timeOrderedId"}
-# Dígitos do maior número que o gerador emite (59 bits); o motor recusa um
-# length menor.
-GENERATED_MIN_LENGTH = 18
-# O preenchimento é escrito a cada geração; nenhum arquivo precisa de mais.
-GENERATED_MAX_LENGTH = 64
+# Cada gerador e as posições que o campo declara. O número ordenado (59 bits) tem 18 dígitos no
+# maior valor, e o preenchimento é escrito a cada geração, então nenhum arquivo precisa de mais de 64.
+# O instante e a sequência têm as 19 posições que o gerador escreve.
+GENERATORS = {"timeOrderedId": (18, 64), "instantSequence": (19, 19)}
 # O identificador da instituição que o motor confere contra a declarante.
 MAX_SCALE = 34
 MONTHS_OF_YEAR = {f"{m:02d}" for m in range(1, 13)}
@@ -2819,8 +4016,20 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
         for field in fields_of(ds):
             _check_field_shape(doc_dir, name, field)
         _check_derivations(doc_dir, name, ds)
-        _check_generated_set(doc_dir, name, ds)
+        _check_hierarchy(doc_dir, name, ds)
+        _check_generated_set(doc_dir, name, ds, split_set_name(contract))
         _check_not_after(doc_dir, name, ds)
+
+    # O instante gerado é lido no fuso do documento; sem ele o motor recusa o contrato.
+    metadata = contract.get("metadata")
+    if not (isinstance(metadata, dict) and metadata.get("timezone")):
+        for ds in datasets_of(contract):
+            for f in fields_of(ds):
+                if f.get("generate") == "instantSequence":
+                    fail(f"{doc_dir.relative_to(ROOT)}: {ds.get('name')}.{f.get('name')}.generate é instantSequence, "
+                         f"que se lê no fuso do documento; declare metadata.timezone")
+
+    _check_calendar(doc_dir, contract)
 
     # Uma entrega é declarada por uma instituição: dois campos marcados poderiam
     # ser conferidos e ainda assim nomear duas.
@@ -2833,6 +4042,127 @@ def check_engine_parity(doc_dir: Path, contract: dict) -> None:
     if len(marked) > 1:
         fail(f"{doc_dir.relative_to(ROOT)}: identifiesInstitution em {', '.join(marked)}; "
              f"uma entrega é declarada por uma instituição, então um campo carrega a identidade dela")
+
+
+def _check_calendar(doc_dir: Path, contract: dict) -> None:
+    """O calendário que o contrato anuncia é um arquivo publicado, e é um calendário.
+
+    espelha Contract.CatalogFiles e LoadCalendar: o motor carrega o arquivo com o
+    contrato, e um que falta ou que não é calendário recusa o documento inteiro.
+    """
+    metadata = contract.get("metadata")
+    declared = metadata.get("sourceOfTruth") if isinstance(metadata, dict) else None
+    if not isinstance(declared, dict) or "calendar" not in declared:
+        return
+    at = f"{doc_dir.relative_to(ROOT)}: metadata.sourceOfTruth.calendar"
+    name = source_of_truth(contract, "calendar")
+    if name is None or "/" in name or name.startswith("."):
+        fail(f"{at} é {declared.get('calendar')!r}; é o nome do arquivo de calendário, na pasta do documento")
+        return
+    path = doc_dir / name
+    if not path.is_file():
+        fail(f"{at} cita {name}, que não existe na pasta do documento")
+        return
+    loaded = load(path)
+    if loaded is None:
+        return
+    if not isinstance(loaded, dict) or loaded.get("kind") != "BusinessCalendar":
+        kind = loaded.get("kind") if isinstance(loaded, dict) else loaded
+        fail(f"{at} cita {name}, que declara kind {kind!r}; um calendário é 'BusinessCalendar'")
+        return
+    covers = loaded.get("covers")
+    if not isinstance(covers, dict) or not all(
+            isinstance(covers.get(edge), str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", covers[edge])
+            for edge in ("from", "until")):
+        fail(f"{at} cita {name}, cujo covers é {covers!r}; um calendário diz os dias por que responde, "
+             "com from e until escritos AAAA-MM-DD")
+
+
+HIERARCHY_KEYS = {"levels", "checkDigit", "checkDigitWeights", "checkDigitModulus"}
+
+
+def _whole(value: object) -> int | None:
+    """Um número inteiro como o motor o lê (strconv.Atoi sobre o escalar); None se não é."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value):
+        return int(value)
+    return None
+
+
+def _check_hierarchy(doc_dir: Path, dataset: str, ds: dict) -> None:
+    """A hierarquia de um conjunto aberto descreve um código que o motor sabe soletrar.
+
+    espelha readHierarchy, Hierarchy.Validate e readOpenHierarchy: as larguras dos
+    níveis, o dígito verificador e, quando há dígito, os pesos que o calculam. Sem os
+    pesos as linhas de cima (as contas-mãe) seriam códigos que ninguém escreveu, e o
+    motor recusa o contrato na carga.
+    """
+    if "hierarchy" not in ds:
+        return
+    at = f"{doc_dir.relative_to(ROOT)}: {dataset}.hierarchy"
+    block = ds.get("hierarchy")
+    if not isinstance(block, dict):
+        fail(f"{at} é {block!r}; uma hierarquia é um mapeamento das larguras dos níveis e do dígito verificador")
+        return
+    for key in sorted(str(k) for k in block if k not in HIERARCHY_KEYS):
+        fail(f"{at} declara '{key}', que uma hierarquia não tem; ela declara {', '.join(sorted(HIERARCHY_KEYS))}")
+
+    levels = block.get("levels")
+    if not isinstance(levels, list) or not levels:
+        fail(f"{at}.levels é {levels!r}; é a lista da largura de cada nível, do mais externo ao mais interno")
+        return
+    widths = [_whole(level) for level in levels]
+    if any(width is None or width <= 0 for width in widths):
+        fail(f"{at}.levels é {levels!r}; cada nível tem ao menos uma posição, escrita como número inteiro")
+        return
+
+    check_digit = 0
+    if block.get("checkDigit") is not None:
+        check_digit = _whole(block.get("checkDigit"))
+        if check_digit is None or check_digit < 0:
+            fail(f"{at}.checkDigit é {block.get('checkDigit')!r}; é quantos caracteres finais não são posição, um inteiro de 0 para cima")
+            return
+
+    raw_weights = block.get("checkDigitWeights")
+    weights: list[int | None] = []
+    if raw_weights is not None:
+        if not isinstance(raw_weights, list):
+            fail(f"{at}.checkDigitWeights é {raw_weights!r}; é a lista de um peso por posição, do nível mais externo ao mais interno")
+            return
+        weights = [_whole(weight) for weight in raw_weights]
+        if any(weight is None for weight in weights):
+            fail(f"{at}.checkDigitWeights é {raw_weights!r}; cada peso é um número inteiro")
+            return
+
+    modulus = 10
+    if block.get("checkDigitModulus") is not None:
+        modulus = _whole(block.get("checkDigitModulus"))
+        if modulus is None:
+            fail(f"{at}.checkDigitModulus é {block.get('checkDigitModulus')!r}; o módulo é um número inteiro")
+            return
+
+    if weights:
+        positions = sum(widths)
+        if check_digit != 1:
+            fail(f"{at} declara checkDigitWeights para {check_digit} dígitos verificadores; a soma ponderada escreve exatamente um")
+        elif len(weights) != positions:
+            fail(f"{at} declara {len(weights)} checkDigitWeights para {positions} posições; é um peso por posição")
+        elif not 2 <= modulus <= 10:
+            fail(f"{at} declara checkDigitModulus {modulus}; o módulo fica entre 2 e 10, e o resto é um dígito só")
+
+    # readOpenHierarchy: a hierarquia de um conjunto aberto.
+    if "rowSet" in ds:
+        fail(f"{at} está ao lado de um rowSet; um conjunto fechado declara a hierarquia no rowSet, cujas linhas ela descreve")
+    grain = ds.get("grain")
+    keys = len(grain) if isinstance(grain, list) else 0
+    if "rowSet" not in ds and keys != 1:
+        fail(f"{at} precisa de um grão de exatamente uma chave, o código que ela descreve, e o grão deste conjunto tem {keys}")
+    if check_digit > 0 and not weights:
+        fail(f"{at} tem dígito verificador e nenhum checkDigitWeights; as linhas de cima seriam códigos que "
+             "ninguém escreveu, e o motor tem de soletrá-los")
 
 
 def _check_derivations(doc_dir: Path, dataset: str, ds: dict) -> None:
@@ -2858,16 +4188,23 @@ def _check_derivations(doc_dir: Path, dataset: str, ds: dict) -> None:
             fail(f"{where} nomeia '{source}', do tipo {by_name[source].get('type')!r}; só texto é cortado em posições")
 
 
-def _check_generated_set(doc_dir: Path, dataset: str, ds: dict) -> None:
-    """Um campo gerado mora num conjunto de UMA linha: o motor gera um valor por entrega."""
+def _check_generated_set(doc_dir: Path, dataset: str, ds: dict, split: str | None) -> None:
+    """Um campo gerado mora num conjunto de UMA linha, ou no conjunto dividido: o motor
+    gera um valor por entrega, e cada linha do conjunto dividido é uma entrega.
+
+    espelha refuseGeneratedOutsideSingleton
+    """
     if ds.get("grain") == "singleton" and ds.get("childOf") is None:
+        return
+    if split is not None and dataset == split:
         return
     for field in fields_of(ds):
         if isinstance(field, dict) and field.get("generate") is not None:
             fail(
                 f"{doc_dir.relative_to(ROOT)}: {dataset}.{field.get('name')}.generate está num conjunto "
-                f"que não é singleton; o motor gera um valor por entrega, então o campo gerado mora "
-                f"num conjunto de uma linha"
+                f"que não é singleton nem o conjunto dividido da entrega (filing.splitBy); o motor gera um "
+                f"valor por entrega, então o campo gerado mora num conjunto de uma linha ou no conjunto "
+                f"cuja linha é uma entrega"
             )
 
 
@@ -2880,13 +4217,13 @@ def _check_generate(where: str, field: dict, ftype, length) -> None:
     if not isinstance(generate, str) or generate not in GENERATORS:
         fail(f"{at} é {generate!r}; o motor gera {sorted(GENERATORS)}")
         return
+    low, high = GENERATORS[generate]
     if ftype != "string":
         fail(f"{at} está num campo do tipo {ftype!r}; o número gerado é escrito como texto, com zeros à esquerda")
         return
     if (not isinstance(length, int) or isinstance(length, bool)
-            or not GENERATED_MIN_LENGTH <= length <= GENERATED_MAX_LENGTH):
-        fail(f"{at} exige length de {GENERATED_MIN_LENGTH} (os dígitos do maior número gerado) a "
-             f"{GENERATED_MAX_LENGTH}; o campo declara {length!r}")
+            or not low <= length <= high):
+        fail(f"{at} exige length de {low} a {high}; o campo declara {length!r}")
         return
     for conflict in ("prefixOf", "identifiesInstitution", "expects", "normalize", "checkDigit", "domain", "pattern"):
         if field.get(conflict) is not None:
@@ -2912,8 +4249,24 @@ def _check_not_after(doc_dir: Path, dataset: str, ds: dict) -> None:
             fail(f"{where} compara '{name}' com '{other}'; os dois são datas")
 
 
+# O bloco de um campo é fechado (espelha readField, pkg/reporter/contract/load.go).
+FIELD_KEYS = {"name", "type", "required", "length", "pattern", "format", "domain", "normalize",
+              "checkDigit", "prefixOf", "notAfter", "identifiesInstitution", "generate",
+              "description", "means", "expects", "change"}
+# Da gramática e ainda não executados num campo: o motor recusa o campo que os declara.
+NOT_EXECUTED_FIELD_KEYS = {"refersTo", "equalsSumOf", "requiredWhen", "forbiddenWhen"}
+
+
 def _check_field_shape(doc_dir: Path, dataset: str, field: dict) -> None:
     where = f"{doc_dir.relative_to(ROOT)}: {dataset}.{field.get('name', '<sem nome>')}"
+
+    # espelha readField (RefuseUnknownKeys): uma chave que o motor não lê é recusada na
+    # carga, e aceitá-la aqui era um contrato que passava no CI e parava na instalação.
+    for key in sorted((str(k) for k in field if k not in FIELD_KEYS), key=str):
+        why = (" — é da gramática, e o motor ainda não a executa num campo"
+               if key in NOT_EXECUTED_FIELD_KEYS else "")
+        fail(f"{where} declara '{key}', que um campo não tem{why}; um campo declara "
+             f"{', '.join(sorted(FIELD_KEYS))}")
 
     ftype = required_text(f"{where} type", field.get("type"),
                           f"o tipo de um campo é uma palavra: {sorted(FIELD_TYPES)}")
@@ -2971,8 +4324,122 @@ def _check_field_shape(doc_dir: Path, dataset: str, field: dict) -> None:
             f"arquivo carrega, então está entre 0 e {MAX_SCALE} — acima disso é um "
             f"número que fonte nenhuma responde, e o motor a converte para int32"
         )
+        scale = None
 
-    _check_pattern(f"{where}.format.pattern", optional_at(f"{where}.format", fmt, "pattern"))
+    # espelha readScale: "exatamente quantas casas" sem dizer quantas. Lido ao pé da
+    # letra seria zero casas, e a outra leitura (as que o valor traz) é o que a
+    # ausência de scaleIsExact já faz; as duas diferem pelos centavos.
+    exact = optional_at(f"{where}.format", fmt, "scaleIsExact")
+    if exact is not None and not isinstance(exact, bool):
+        fail(f"{where}.format.scaleIsExact é {exact!r}; é true ou false")
+    elif exact is True and "scale" not in fmt:
+        fail(f"{where}.format.scaleIsExact é true e nenhuma scale é declarada; quantas casas o arquivo "
+             "carrega exatamente fica sem dizer")
+
+    pattern = optional_at(f"{where}.format", fmt, "pattern")
+    _check_pattern(f"{where}.format.pattern", pattern)
+    _check_format_pattern(where, fmt, ftype, scale, exact is True)
+
+
+# Os valores com que a conferência do formato escreve um decimal: o zero, um valor com
+# milhar e fração curta, e o mesmo negativo quando o pattern declara um sinal.
+FORMAT_PROBES = ("0", "1234.5")
+FORMAT_NEGATIVE_PROBE = "-1234.5"
+
+
+def _render_decimal(amount: str, scale: int | None, exact: bool, decimal_separator: str, group_separator: str) -> str:
+    """O texto que o motor escreve para um decimal (espelha writeFormatted e applySeparators).
+
+    Com scale e scaleIsExact, exatamente `scale` casas; com scale sem scaleIsExact,
+    arredondado a `scale` e sem os zeros à direita (o String do shopspring); sem scale,
+    as casas que o valor traz. Depois o sinal, o milhar agrupado de três em três e o
+    separador decimal (o ponto, quando nenhum é declarado).
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+
+    value = Decimal(amount)
+    if scale is not None:
+        value = value.quantize(Decimal(1).scaleb(-scale), rounding=ROUND_HALF_UP)
+        digits = f"{value:f}" if exact else f"{value.normalize():f}"
+    else:
+        digits = f"{value:f}"
+
+    sign = ""
+    if digits.startswith("-"):
+        sign, digits = "-", digits[1:]
+    whole, dot, fraction = digits.partition(".")
+    if group_separator and len(whole) > 3:
+        lead = len(whole) % 3 or 3
+        whole = whole[:lead] + "".join(group_separator + whole[i:i + 3] for i in range(lead, len(whole), 3))
+    if not dot:
+        return sign + whole
+    return sign + whole + (decimal_separator or ".") + fraction
+
+
+def _declares_a_sign(pattern: str) -> bool:
+    """Se o pattern escreve um hífen literal em algum lugar: o campo admite valor negativo.
+
+    Dentro de colchetes, um hífen entre dois caracteres é um intervalo (`0-9`), não um
+    sinal; escapado, no começo ou no fim dos colchetes, ou fora deles, é literal.
+    """
+    i, size = 0, len(pattern)
+    while i < size:
+        char = pattern[i]
+        if char == "\\":
+            if pattern[i + 1:i + 2] == "-":
+                return True
+            i += 2
+            continue
+        if char == "[":
+            j = i + 1
+            if pattern[j:j + 1] == "^":
+                j += 1
+            first = j
+            if pattern[j:j + 1] == "]":
+                j += 1
+            while j < size and pattern[j] != "]":
+                if pattern[j] == "\\":
+                    if pattern[j + 1:j + 2] == "-":
+                        return True
+                    j += 2
+                    continue
+                if pattern[j] == "-" and (j == first or pattern[j + 1:j + 2] == "]"):
+                    return True
+                j += 1
+            i = j + 1
+            continue
+        if char == "-":
+            return True
+        i += 1
+    return False
+
+
+def _check_format_pattern(where: str, fmt: dict, ftype: str | None, scale: int | None, exact: bool) -> None:
+    """O `format.pattern` de um decimal aceita o que o próprio formato escreve.
+
+    O motor escreve o valor (escala, separadores, milhar) e DEPOIS o confere contra o
+    `format.pattern`, valor a valor, na geração: um pattern que recusa o que o formato
+    escreve (`[0-9]+\\.[0-9]{2}` com o separador vírgula) recusa toda linha, e só na
+    primeira geração. Regra do catálogo — o motor recusa por valor, na hora de escrever —
+    que escreve o zero, `1234.5` e, quando o pattern declara um sinal, `-1234.5`.
+    """
+    pattern = fmt.get("pattern")
+    decimal_separator = fmt.get("decimalSeparator", "")
+    group_separator = fmt.get("groupSeparator", "")
+    if (ftype != "decimal" or not isinstance(pattern, str) or not pattern
+            or not isinstance(decimal_separator, str) or not isinstance(group_separator, str)):
+        return
+    try:
+        compiled = re.compile(f"(?:{pattern})")
+    except re.error:
+        return  # já recusado em _check_pattern
+
+    probes = FORMAT_PROBES + ((FORMAT_NEGATIVE_PROBE,) if _declares_a_sign(pattern) else ())
+    for amount in probes:
+        text = _render_decimal(amount, scale, exact, decimal_separator, group_separator)
+        if not compiled.fullmatch(text):
+            fail(f"{where}.format.pattern: o formato escreve '{text}' (o valor {amount}) e o pattern "
+                 f"{pattern!r} o recusa; toda linha com um valor assim seria recusada na geração")
 
 
 def _check_pattern(where: str, pattern) -> None:
@@ -3170,7 +4637,19 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty"}
+# As chaves que o motor lê em `filing` (pkg/reporter/contract/filing.go, filingKeys).
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName"}
+EVENT_ID_KEYS = {"field", "prefix"}
+EXCLUDES_KEYS = {"parameter", "documents"}
+# `filing.fileName`: o tamanho máximo do nome, em bytes, e o que um valor de parâmetro tem de
+# ser para entrar nele (pkg/reporter/contract/filing_file_name.go, maxFileNameBytes e
+# safeFileNamePiece).
+FILE_NAME_MAX_BYTES = 200
+FILE_NAME_PIECE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# Um caractere do texto de `fileName`, fora dos marcadores (isFileNameRune).
+FILE_NAME_CHAR = re.compile(r"[A-Za-z0-9._-]")
+# `filing.eventId.prefix`: no máximo tantos caracteres (filing_event_id.go, maxEventIDPrefix).
+EVENT_ID_PREFIX_MAX = 16
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
 # não escrever) ou só a que nada mais novo da mesma entrega substitui.
 FILING_APPROVE = ("any", "newest")
@@ -3190,14 +4669,12 @@ def check_multiple_period(doc_dir: Path, contract: dict) -> None:
     filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
     params = {p["name"]: p for p in parameters_of(contract)
               if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    if "period" in filing and not isinstance(filing["period"], list):
+        return  # a forma, check_filing a recusa
+    _, period = _period_parameters(filing, params)
     if "period" in filing:
-        named = filing.get("period") if isinstance(filing.get("period"), list) else []
-        period = [n for n in named if isinstance(n, str)]
         how = "filing.period nomeia"
     else:
-        remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
-        outside = {remittance.get("parameter"), remittance.get("reference")}
-        period = [n for n in params if n not in outside]
         how = "sem filing.period, o período é todo parâmetro menos o da remessa, e inclui"
     for name in period:
         if params.get(name, {}).get("multiple") is True:
@@ -3215,13 +4692,18 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     período e da mesma remessa substitui a anterior não aprovada — sobre os
     parâmetros que este bloco nomeia. Um nome errado aqui desliga a regra em
     silêncio, ou a aplica sobre o parâmetro errado; por isso é conferido.
+
+    As outras chaves do motor também são lidas aqui: `fileName` (o nome com que o
+    arquivo é entregue), `splitBy`, `eventId` e `excludes`, com as recusas que o
+    motor faz na carga e que só pedem parâmetros, metadata e conjuntos.
     """
     if "filing" not in contract:
         return
 
     where = f"{doc_dir.relative_to(ROOT)}: filing"
     filing = mapping_at(where, contract.get("filing"),
-                        "filing é um mapeamento de period, remittance, approve e allowEmpty")
+                        "filing é um mapeamento de period, remittance, approve, allowEmpty, splitBy, "
+                        "eventId, excludes e fileName")
     if filing is None:
         return
 
@@ -3267,6 +4749,13 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
             seen.add(name)
             if name not in params:
                 fail(f"{where}.period nomeia {name!r}, que não é parâmetro deste contrato")
+
+    split_by = _read_split_by(where, filing)
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    _check_split_set(where, contract, filing, params, split_by)
+    _check_file_name(where, filing, params, metadata.get("output"), split_by)
+    _check_event_id(where, contract, filing)
+    _check_excludes(where, filing, params, metadata.get("id"), split_by)
 
     if "remittance" not in filing:
         return
@@ -3348,6 +4837,25 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
              "period: [] para um documento sem período")
 
 
+def split_set_name(contract: dict) -> str | None:
+    """O conjunto dividido do contrato: cada linha dele é uma entrega à parte.
+
+    None quando o contrato não nomeia um em texto; a forma errada é recusada em
+    _read_split_by e _check_split_set.
+    """
+    filing = contract.get("filing")
+    name = filing.get("splitBy") if isinstance(filing, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def excluded_documents(contract: dict) -> list[str]:
+    """Os documentos que `filing.excludes.documents` nomeia, em texto; nenhum quando a forma é outra."""
+    filing = contract.get("filing")
+    block = filing.get("excludes") if isinstance(filing, dict) else None
+    documents = block.get("documents") if isinstance(block, dict) else None
+    return [d for d in documents if isinstance(d, str)] if isinstance(documents, list) else []
+
+
 def _replacement_values(where: str, raw) -> list:
     """`replacement` é um valor ou uma lista deles: ao menos um, nenhum repetido.
 
@@ -3375,9 +4883,649 @@ def _replacement_values(where: str, raw) -> list:
 
     return values
 
-CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "columns"}
+
+def _read_split_by(where: str, filing: dict) -> str | None:
+    """`splitBy` na forma que o motor lê: o nome, não vazio, do conjunto dividido.
+
+    Escrita e vazia é recusa, como nas outras construções opcionais. Devolve o nome
+    escrito, ou None.
+    """
+    split_by = optional_at(where, filing, "splitBy")
+    if split_by is not None and (not isinstance(split_by, str) or not split_by):
+        fail(f"{where}.splitBy é {split_by!r}; nomeia o conjunto cuja linha é entregue uma a uma")
+        split_by = None
+
+    return split_by
+
+
+def _period_parameters(filing: dict, params: dict) -> tuple[bool, list]:
+    """O período da entrega como o motor o responde (Contract.PeriodParameters).
+
+    Devolve (sem período, nomes): `period: []` escrito é o documento sem período;
+    `period` com nomes é a lista escrita; sem `period`, todo parâmetro menos o da
+    remessa e a referência dela.
+    """
+    raw = filing.get("period")
+    if isinstance(raw, list):
+        if not raw:
+            return True, []
+        return False, [name for name in raw if isinstance(name, str)]
+
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    outside = [remittance.get("parameter"), remittance.get("reference")]
+
+    return False, [name for name in params if name not in outside]
+
+
+def _check_split_set(where: str, contract: dict, filing: dict, params: dict, split_by: str | None) -> None:
+    """O conjunto de `splitBy` divide a entrega: o resolveSplit do motor, na mesma ordem.
+
+    Um conjunto declarado, num documento com período, de muitas linhas, aberto, de
+    topo e com grain: cada linha dele é uma entrega à parte, e os valores do grain a
+    distinguem da outra. Só a primeira recusa, como o motor.
+    """
+    if split_by is None:
+        return
+
+    at = f"{where}.splitBy"
+    ds = next((d for d in datasets_of(contract) if d["name"] == split_by), None)
+    no_period, period = _period_parameters(filing, params)
+
+    if ds is None:
+        fail(f"{at} nomeia {split_by!r}, que não é conjunto deste contrato; nomeia o conjunto cuja linha "
+             "é entregue uma a uma")
+    elif no_period:
+        fail(f"{at} está declarado com `period: []`; o período de cada entrega dividida estende o período "
+             "do documento, então um documento dividido declara um")
+    elif not period:
+        fail(f"{at} está declarado e nenhum parâmetro faz o período da entrega: `period` foi omitido e o "
+             "contrato não tem parâmetro de onde derivá-lo. O período de cada entrega dividida estende o do "
+             "documento, então um documento dividido o declara em filing.period")
+    elif ds.get("grain") == "singleton":
+        fail(f"{at} nomeia {split_by!r}, um singleton; a divisão entrega cada linha à parte, então o conjunto "
+             "dividido tem muitas linhas")
+    elif ds.get("rowSet") is not None:
+        fail(f"{at} nomeia {split_by!r}, um conjunto fechado, cujas linhas são do catálogo; a divisão entrega "
+             "uma linha dos dados do cliente por entrega, então o conjunto dividido é aberto")
+    elif ds.get("childOf") is not None:
+        parent = child_parent(ds)
+        fail(f"{at} nomeia {split_by!r}, que pende de {parent if parent else 'outro conjunto'!r}; cada linha "
+             "do conjunto dividido é uma entrega à parte, então o conjunto dividido é de topo")
+    elif not (isinstance(ds.get("grain"), list) and ds.get("grain")):
+        fail(f"{at} nomeia {split_by!r}, que não declara grain; os valores do grain distinguem uma entrega "
+             "dividida da outra, então o conjunto dividido declara os campos que fazem a linha única")
+
+
+def _check_event_id(where: str, contract: dict, filing: dict) -> None:
+    """`filing.eventId`: o campo gerado que a resposta do regulador nomeia, e o prefixo dela.
+
+    Um mapeamento de `field` (obrigatório) e `prefix`. O prefixo é qualquer escalar,
+    lido como texto (o motor o lê por OptionalString): até 16 caracteres de ASCII
+    imprimível, sem espaço. O campo é `<conjunto>.<campo>`, de um conjunto e de um
+    campo declarados, e gerado (`generate`). A ordem é a do motor (readEventID,
+    refuseEventIDPrefix, resolveEventID), e só a primeira recusa.
+    """
+    raw = optional_at(where, filing, "eventId")
+    if raw is None:
+        return
+
+    at = f"{where}.eventId"
+    block = mapping_at(at, raw, "eventId é um mapeamento de field e prefix: o campo gerado que a resposta "
+                                "do regulador nomeia")
+    if block is None:
+        return
+
+    unknown = sorted(set(block) - EVENT_ID_KEYS, key=str)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; eventId aceita {sorted(EVENT_ID_KEYS)}")
+    if unknown:
+        return
+
+    written = required_text(f"{at}.field", block.get("field"), "field é obrigatório em eventId")
+    if written is None:
+        return
+
+    prefix = optional_at(at, block, "prefix")
+    if isinstance(prefix, (list, dict)):
+        fail(f"{at}.prefix é {prefix!r}; é o texto que a resposta do regulador escreve antes do valor gerado")
+        return
+    text = "" if prefix is None else str(prefix)
+    if len(text) > EVENT_ID_PREFIX_MAX:
+        fail(f"{at}.prefix tem {len(text)} caracteres; um prefixo tem no máximo {EVENT_ID_PREFIX_MAX}: os "
+             "poucos caracteres que a resposta do regulador escreve antes do valor gerado")
+        return
+    if any(char <= " " or char > "~" for char in text):
+        fail(f"{at}.prefix tem um espaço, um caractere de controle ou um caractere fora do ASCII imprimível; "
+             "a resposta do regulador grafa o id do evento como o prefixo e o valor juntos, então o prefixo "
+             "é ASCII imprimível sem espaço")
+        return
+
+    set_name, dot, field_name = written.partition(".")
+    ds = next((d for d in datasets_of(contract) if d["name"] == set_name), None)
+    if not dot or not set_name or not field_name or "." in field_name:
+        fail(f"{at}.field é {written!r}, que não é <conjunto>.<campo>; nomeia o campo gerado que a resposta "
+             "do regulador nomeia pelo conjunto e pelo campo, unidos por um ponto")
+    elif ds is None:
+        fail(f"{at}.field nomeia {written!r}, e {set_name!r} não é conjunto deste contrato")
+    elif not any(f["name"] == field_name for f in fields_of(ds)):
+        fail(f"{at}.field nomeia {written!r}, e o conjunto {set_name!r} não declara o campo {field_name!r}")
+    elif all(f.get("generate") is None for f in fields_of(ds) if f["name"] == field_name):
+        fail(f"{at}.field nomeia {written!r}, que o motor não gera; a resposta do regulador nomeia um evento "
+             "pelo valor que o motor gerou para ele, então o campo declara `generate:`")
+
+
+def _check_excludes(where: str, filing: dict, params: dict, self_id: object, split_by: str | None) -> None:
+    """`filing.excludes`: o parâmetro com o recibo da entrega excluída e os documentos que ela exclui.
+
+    O readExcludes do motor, na mesma ordem e só a primeira recusa: o parâmetro é
+    declarado, string, nem o da remessa nem a referência dela, e faz o período (uma
+    exclusão é uma entrega por recibo excluído); `documents` lista ao menos um
+    documento, nenhum vazio, nenhum duas vezes, nunca o próprio; e o documento não é
+    dividido. Que os documentos nomeados existem, o motor confere com o catálogo
+    inteiro, e não é refeito aqui.
+    """
+    raw = optional_at(where, filing, "excludes")
+    if raw is None:
+        return
+
+    at = f"{where}.excludes"
+    block = mapping_at(at, raw, "excludes é um mapeamento de parameter e documents: o que a entrega deste "
+                                "documento exclui")
+    if block is None:
+        return
+
+    unknown = sorted(set(block) - EXCLUDES_KEYS, key=str)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; excludes aceita {sorted(EXCLUDES_KEYS)}")
+    if unknown:
+        return
+
+    name = required_text(f"{at}.parameter", block.get("parameter"), "parameter é obrigatório em excludes")
+    if name is None:
+        return
+
+    pat = f"{at}.parameter"
+    remittance = filing.get("remittance") if isinstance(filing.get("remittance"), dict) else {}
+    no_period, period = _period_parameters(filing, params)
+    if name not in params:
+        fail(f"{pat} nomeia {name!r}, que não é parâmetro deste contrato")
+        return
+    if params[name].get("type") != "string":
+        fail(f"{pat} nomeia {name!r}, do tipo {params[name].get('type')!r}; ele carrega o recibo da entrega "
+             "excluída, que é string")
+        return
+    if remittance and name == remittance.get("parameter"):
+        fail(f"{pat} nomeia {name!r}, o parâmetro da remessa; o recibo da entrega excluída é um valor à parte, "
+             "e não qual entrega do período esta é")
+        return
+    if remittance and name == remittance.get("reference"):
+        fail(f"{pat} nomeia {name!r}, a referência da remessa; a referência carrega o que a substituição "
+             "substitui, e o recibo da entrega excluída é um parâmetro à parte")
+        return
+    if no_period or name not in period:
+        how = "e filing.period é []" if no_period else "que filing.period deixa de fora"
+        fail(f"{pat} nomeia {name!r}, {how}; uma exclusão é uma entrega por recibo excluído, então o recibo "
+             f"faz o período: nomeie {name!r} em filing.period")
+        return
+
+    documents = optional_at(at, block, "documents") if "documents" in block else []
+    if documents is None:
+        return
+    problem = _excludes_documents_refusal(f"{at}.documents", documents, self_id)
+    if problem:
+        fail(problem)
+        return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; uma exclusão é uma entrega por recibo excluído, "
+             "então sai inteira")
+
+
+def _excludes_documents_refusal(dat: str, documents: object, self_id: object) -> str:
+    """A primeira recusa do readExcludes do motor a `excludes.documents`, ou "" quando a lista serve."""
+    if not isinstance(documents, list):
+        return (f"{dat} é {documents!r}; documents é a lista dos documentos cujas entregas este documento pode "
+                "excluir")
+    if not documents:
+        return (f"{dat} não nomeia documento nenhum; uma exclusão nomeia os documentos cujas entregas ela pode "
+                "excluir")
+    for index, document in enumerate(documents):
+        if document is None or isinstance(document, (list, dict)):
+            return f"{dat} lista {document!r}; cada item é o id de um documento cujas entregas este pode excluir"
+        if document == "":
+            return f"{dat} lista um nome vazio; cada item é o id de um documento cujas entregas este pode excluir"
+        if document in documents[:index]:
+            return f"{dat} nomeia {document!r} duas vezes"
+        if document == self_id:
+            return (f"{dat} nomeia {document!r}, o próprio documento deste contrato; uma exclusão exclui as "
+                    "entregas de outro documento")
+    return ""
+
+
+def _parse_file_name(template: str) -> tuple[list[tuple[str, str]], str]:
+    """O nome em pedaços: ("texto", ...) e ("marcador", nome do parâmetro).
+
+    Devolve também o primeiro motivo que impede a leitura, como o resto da frase da
+    recusa, ou "" quando lê. É o parseFileName do motor, na mesma ordem.
+    """
+    parts: list[tuple[str, str]] = []
+    current = ""
+    opened = False
+
+    for char in template:
+        if char == "{" and opened:
+            return [], "abre um marcador dentro de outro; um marcador é o nome de um parâmetro, como {caso}"
+        if char == "{":
+            if current:
+                parts.append(("texto", current))
+            current = ""
+            opened = True
+        elif char == "}" and not opened:
+            return [], "fecha com '}' um marcador que não abriu"
+        elif char == "}":
+            if not current:
+                return [], "tem um marcador vazio {}; um marcador nomeia um parâmetro, como {caso}"
+            parts.append(("marcador", current))
+            current = ""
+            opened = False
+        elif not opened and not FILE_NAME_CHAR.fullmatch(char):
+            return [], (f"{char!r} não cabe num nome de arquivo; o texto é letra, algarismo, '.', '_' e '-', "
+                        "e um parâmetro se escreve {nome}")
+        else:
+            current += char
+
+    if opened:
+        return [], "abre um marcador com '{' e não o fecha"
+    if current:
+        parts.append(("texto", current))
+
+    return parts, ""
+
+
+def _file_name_marker_refusal(at: str, parts: list[tuple[str, str]], params: dict) -> str:
+    """A primeira recusa a um marcador do nome, na ordem dos marcadores, ou "" quando todos servem."""
+    unsafe = ("que um nome de arquivo não leva: um valor num nome de arquivo é uma letra ou um algarismo "
+              "seguido de até 63 letras, algarismos, '.', '_' ou '-'")
+    # O YAML daqui já converteu o que não está entre aspas (`.5` é 0.5, `+1` é 1), e o motor
+    # lê o texto escrito: só um valor escrito como texto é conferido igual nos dois.
+    not_text = ("que não é texto; escreva entre aspas: o motor lê o texto escrito, e o que o YAML "
+                "converteu já não é ele")
+    for kind, name in parts:
+        if kind != "marcador":
+            continue
+        param = params.get(name)
+        if param is None:
+            return f"{at} nomeia '{{{name}}}', e {name!r} não é parâmetro deste contrato"
+        if param.get("multiple") is True:
+            return (f"{at} nomeia '{{{name}}}', e {name!r} é multiple; um nome de arquivo leva um valor só, "
+                    "então o marcador nomeia um parâmetro de um valor")
+        default = param.get("default")
+        if default is not None and not isinstance(default, str):
+            return f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {not_text}"
+        if default is not None and not FILE_NAME_PIECE.fullmatch(default):
+            return f"{at} nomeia '{{{name}}}', e o default de {name!r} é {default!r}, {unsafe}"
+        domain = param.get("domain") if isinstance(param.get("domain"), list) else []
+        for value in domain:
+            if value is not None and not isinstance(value, str):
+                return f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {not_text}"
+            if value is not None and not FILE_NAME_PIECE.fullmatch(value):
+                return f"{at} nomeia '{{{name}}}', e o domain de {name!r} lista {value!r}, {unsafe}"
+    return ""
+
+
+def _check_file_name(where: str, filing: dict, params: dict, output: object, split_by: str | None) -> None:
+    """`filing.fileName`: o nome com que o arquivo é entregue, que o motor sabe preencher.
+
+    Texto e marcadores `{parametro}`. O motor recusa na carga
+    (pkg/reporter/contract/filing_file_name.go) o que não é texto, o vazio, o maior que
+    200 bytes, o marcador mal escrito, o texto fora de [A-Za-z0-9._-], o marcador de
+    parâmetro que não existe ou é `multiple`, o parâmetro cujo default ou valor do
+    domain não cabe num nome de arquivo, o nome que começa com '.' ou '-', o que não
+    termina na extensão de `metadata.output` (sem caixa) e o nome num documento
+    dividido (`splitBy`). Na mesma ordem, e só a primeira recusa, como ele.
+
+    Duas recusas são só daqui, mais estritas que o motor: `fileName: ~`, que ele lê
+    como ausente (optional_at), e o default ou valor do domain do parâmetro de um
+    marcador que não é texto, porque o PyYAML já o converteu e o motor lê o escrito.
+    """
+    template = optional_at(where, filing, "fileName")
+    if template is None:
+        return
+
+    at = f"{where}.fileName"
+    if not isinstance(template, str):
+        fail(f"{at} é {template!r}, que não é texto; é o nome com que o arquivo é entregue, como "
+             "{caso}_CONTAS.txt")
+        return
+    if not template:
+        fail(f"{at} está vazio; é o nome com que o arquivo é entregue, como {{caso}}_CONTAS.txt")
+        return
+
+    size = len(template.encode("utf-8"))
+    if size > FILE_NAME_MAX_BYTES:
+        fail(f"{at} tem {size} bytes; um nome de arquivo tem no máximo {FILE_NAME_MAX_BYTES}")
+        return
+
+    parts, problem = _parse_file_name(template)
+    if problem:
+        fail(f"{at} é {template!r}, e {problem}")
+        return
+
+    problem = _file_name_marker_refusal(at, parts, params)
+    if problem:
+        fail(problem)
+        return
+
+    if template[0] in ".-":
+        fail(f"{at} é {template!r}, e começa com {template[0]!r}; um nome de arquivo começa com letra, "
+             "algarismo, '_' ou um marcador")
+        return
+
+    if isinstance(output, str) and output:
+        extension = "." + output.lower()
+        if not template.lower().endswith(extension):
+            fail(f"{at} é {template!r}, que não termina em {extension!r}; o arquivo é entregue no formato "
+                 f"de metadata.output ({output!r}), e o nome termina nessa extensão")
+            return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha "
+             "do conjunto, e um nome só não os distingue")
+
+CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "withinSource", "columns"}
 CONSOLIDATION_MODES = {"combine", "refuse"}
 CONSOLIDATION_RULES = {"sum", "equal", "first"}
+WITHIN_SOURCE_KEYS = {"prefer"}
+PREFER_KEYS = {"field", "order", "empty"}
+PREFER_ORDERS = ("ascending", "descending")
+PREFER_EMPTY = ("first", "last")
+
+
+COMPARE_KEYS = {"documents", "period", "whenNone"}
+COMPARE_PERIODS = ("same", "any")
+COMPARE_WHEN_NONE = ("refuse", "empty")
+CHANGE_KEYS = {"added", "changed", "removed", "removedWhen"}
+REMOVED_WHEN_KEYS = {"field", "equals"}
+
+
+def mark_fields(contract: dict) -> set[tuple[str, str]]:
+    """Os campos de MARCA de cada conjunto: (conjunto, campo).
+
+    Um campo com `change` não vem de origem nenhuma: o motor escreve o valor da
+    comparação com a entrega aceita. Nenhum binding o mapeia e nenhuma linha à mão o escreve.
+    """
+    return {
+        (ds["name"], f["name"])
+        for ds in datasets_of(contract)
+        for f in fields_of(ds)
+        if "change" in f
+    }
+
+
+def _mark_of(ds: dict) -> dict | None:
+    return next((f for f in fields_of(ds) if "change" in f), None)
+
+
+def _change_of(mark: dict) -> dict:
+    return mark["change"] if isinstance(mark.get("change"), dict) else {}
+
+
+def _removal_mode(mark: dict) -> str:
+    """Como o conjunto exclui: `absence`, `explicit` (removedWhen) ou `never` (sem removed)."""
+    change = _change_of(mark)
+    if not change.get("removed"):
+        return "never"
+    return "explicit" if change.get("removedWhen") is not None else "absence"
+
+
+def _check_change_shape(where: str, mark: dict) -> None:
+    """A forma de `change` e do campo que o carrega: o readChange do motor, na mesma ordem."""
+    at = f"{where}.change"
+    change = mapping_at(at, mark.get("change"), "change é um mapeamento de added, changed, removed e removedWhen")
+    if change is None:
+        return
+
+    for key in sorted(set(change) - CHANGE_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; change aceita {sorted(CHANGE_KEYS)}")
+
+    values = [required_text(f"{at}.{key}", change.get(key), why) for key, why in (
+        ("added", "added é o texto da marca de uma linha que a entrega aceita não tem"),
+        ("changed", "changed é o texto da marca de uma linha que difere da entrega aceita"))]
+    if "removed" in change:
+        values.append(required_text(f"{at}.removed", change.get("removed"),
+                                    "removed é o texto da marca de uma linha excluída"))
+
+    if "removedWhen" in change:
+        _check_removed_when(f"{at}.removedWhen", change)
+
+    ftype = mark.get("type")
+    if ftype != "string":
+        fail(f"{at} está num campo do tipo {ftype!r}; a marca é escrita como texto")
+    elif mark.get("required") is True:
+        fail(f"{at} está num campo required; uma linha que a comparação deixa sem marca não tem o que escrever")
+    elif mark.get("prefixOf") is not None or mark.get("generate") is not None:
+        fail(f"{at} está num campo que o contrato deriva (prefixOf) ou que o motor gera (generate); "
+             "uma posição, uma resposta")
+    else:
+        domain = mark.get("domain")
+        listed = {str(v) for v in domain} if isinstance(domain, list) else set()
+        for value in values:
+            if value is not None and value not in listed:
+                fail(f"{at} escreve {value!r}, que o `domain` do campo não lista")
+
+
+def _check_removed_when(at: str, change: dict) -> None:
+    block = mapping_at(at, change.get("removedWhen"), "removedWhen é um mapeamento de field e equals")
+    if block is None:
+        return
+    if not change.get("removed"):
+        fail(f"{at} está declarado sem `removed`; a condição de excluir precisa da marca com que exclui")
+        return
+    for key in sorted(set(block) - REMOVED_WHEN_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; removedWhen aceita {sorted(REMOVED_WHEN_KEYS)}")
+    required_text(f"{at}.field", block.get("field"), "field nomeia o campo do conjunto que diz que a linha foi excluída")
+    required_text(f"{at}.equals", block.get("equals"), "equals é o texto com que esse campo é escrito numa linha excluída")
+
+
+def _read_compare(rel: str, contract: dict) -> dict | None:
+    """O bloco `compare`: as três chaves são obrigatórias, porque `whenNone` ausente decidiria em silêncio."""
+    if "compare" not in contract:
+        return None
+
+    at = f"{rel}: compare"
+    block = mapping_at(at, contract["compare"], "compare é um mapeamento de documents, period e whenNone")
+    if block is None:
+        return None
+
+    for key in sorted(set(block) - COMPARE_KEYS, key=str):
+        fail(f"{at} declara {key!r}, que o motor não conhece; compare aceita {sorted(COMPARE_KEYS)}")
+
+    documents = block.get("documents")
+    if not isinstance(documents, list) or not documents:
+        fail(f"{at}.documents é {documents!r}; é a lista, não vazia, dos documentos cujas entregas podem ser a base")
+    else:
+        for index, document in enumerate(documents):
+            if not isinstance(document, str) or not document:
+                fail(f"{at}.documents lista {document!r}; cada item é o id de um documento")
+            elif document in documents[:index]:
+                fail(f"{at}.documents nomeia {document!r} duas vezes")
+
+    for key, options in (("period", COMPARE_PERIODS), ("whenNone", COMPARE_WHEN_NONE)):
+        if block.get(key) not in options:
+            fail(f"{at}.{key} é {block.get(key)!r}; é um de {list(options)}")
+
+    return block
+
+
+def _is_carried(by_name: dict, ds: dict) -> bool:
+    """Sem marca e pendurado, em qualquer fundura, de um conjunto marcado: as linhas viajam com a marcada."""
+    if _mark_of(ds) is not None:
+        return False
+    seen = {ds["name"]}
+    parent = child_parent(ds)
+    while parent in by_name and parent not in seen:
+        seen.add(parent)
+        if _mark_of(by_name[parent]) is not None:
+            return True
+        parent = child_parent(by_name[parent])
+    return False
+
+
+def _has_grain(ds: dict) -> bool:
+    return isinstance(ds.get("grain"), list) and bool(ds["grain"]) and "rowSet" not in ds
+
+
+def check_compare(doc_dir: Path, contract: dict) -> None:
+    """`compare`, `newestBy` e `change`: as regras de carga do motor (resolveCompare), na mesma ordem.
+
+    Um contrato que passa aqui e o motor recusa na primeira geração é o defeito que este
+    validador existe para impedir; por isso cada recusa daqui é uma recusa de
+    pkg/reporter/contract/compare-load.go.
+    """
+    rel = doc_dir.relative_to(ROOT)
+    datasets = datasets_of(contract)
+    by_name = {d["name"]: d for d in datasets}
+
+    for ds in datasets:
+        for f in fields_of(ds):
+            if "change" in f:
+                _check_change_shape(f"{rel}: {ds['name']}.{f['name']}", f)
+
+    compare = _read_compare(rel, contract)
+    marked = [(ds, mark) for ds in datasets if (mark := _mark_of(ds)) is not None]
+
+    if marked and compare is None:
+        ds, mark = marked[0]
+        fail(f"{rel}: {ds['name']}.{mark['name']}.change está declarado e o contrato não tem bloco `compare` "
+             "para dar base a ele")
+    elif compare is not None and not marked:
+        fail(f"{rel}: compare está declarado e nenhum conjunto tem um campo com `change` para levar a marca")
+
+    if compare is not None:
+        _check_compare_filing(rel, contract, compare)
+
+    for ds, mark in marked:
+        _check_mark_placement(rel, ds, mark)
+    for ds, mark in marked:
+        _check_marked_hierarchy(rel, by_name, ds, mark)
+    for ds in datasets:
+        if _is_carried(by_name, ds) and not _has_grain(ds):
+            fail(f"{rel}: {ds['name']} pende de um conjunto marcado e não declara chaves de grain; "
+                 "as linhas dele casam pelo grain")
+    for ds in datasets:
+        _check_newest_by(rel, by_name, ds)
+    _check_contains_on_compared(rel, contract, by_name)
+
+
+def _check_compare_filing(rel: str, contract: dict, compare: dict) -> None:
+    filing = contract.get("filing")
+    if not isinstance(filing, dict) or filing.get("splitBy") is not None:
+        fail(f"{rel}: compare precisa de um bloco `filing` que não seja dividido (splitBy): "
+             "a base é uma entrega de uma entrega")
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    documents = compare.get("documents")
+    if compare.get("period") == "any" and isinstance(documents, list):
+        for document in documents:
+            if document != metadata.get("id"):
+                fail(f"{rel}: compare.documents lista {document!r} com `period: any`; entre períodos só o "
+                     f"próprio documento do contrato ({metadata.get('id')!r}) é coberto")
+
+
+def _check_mark_placement(rel: str, ds: dict, mark: dict) -> None:
+    at = f"{rel}: {ds['name']}.{mark['name']}.change"
+    marks = [f for f in fields_of(ds) if "change" in f]
+    grain = ds.get("grain")
+    if grain == "singleton" or "rowSet" in ds or not _has_grain(ds):
+        fail(f"{at} está num conjunto de uma linha, fechado (rowSet) ou sem chaves de grain; as linhas casam pelo grain")
+    elif mark["name"] in grain:
+        fail(f"{at} está num campo do grain; o motor escreve a marca, então ela não identifica a linha")
+    elif len(marks) > 1:
+        fail(f"{rel}: {ds['name']} tem dois campos com `change`; um conjunto tem uma marca")
+    elif any(f.get("prefixOf") == mark["name"] for f in fields_of(ds)):
+        fail(f"{at} é a origem de um campo derivado (prefixOf), que leria a marca escrita depois da linha")
+
+    when = _change_of(mark).get("removedWhen")
+    if isinstance(when, dict) and isinstance(when.get("field"), str):
+        named = next((f for f in fields_of(ds) if f["name"] == when["field"]), None)
+        if named is None or named is mark or any(
+                named.get(key) is not None for key in ("prefixOf", "generate", "change")):
+            fail(f"{at}.removedWhen.field é {when['field']!r}; é outro campo de '{ds['name']}' que uma origem preenche")
+
+
+def _check_marked_hierarchy(rel: str, by_name: dict, ds: dict, mark: dict) -> None:
+    parent = by_name.get(child_parent(ds) or "")
+    if parent is None:
+        return
+    parent_mark = _mark_of(parent)
+    if parent_mark is None and parent.get("grain") != "singleton":
+        fail(f"{rel}: {ds['name']} é marcado e pende de {parent['name']!r}, que não é de uma linha nem marcado; "
+             "as linhas que ele exclui não teriam pai no arquivo")
+    elif parent_mark is not None and _removal_mode(mark) == "absence" and _removal_mode(parent_mark) != "absence":
+        fail(f"{rel}: {ds['name']} exclui uma linha pela ausência sob {parent['name']!r}, que não exclui assim; "
+             "a linha de um pai que fica não tem base de onde sair")
+
+
+def _check_newest_by(rel: str, by_name: dict, ds: dict) -> None:
+    if "newestBy" not in ds:
+        return
+    at = f"{rel}: {ds['name']}.newestBy"
+    newest = optional_at(f"{rel}: {ds['name']}", ds, "newestBy")
+    if not isinstance(newest, str) or not newest:
+        if newest is not None:
+            fail(f"{at} é {newest!r}; é o nome do campo date ou month que ordena as linhas do conjunto")
+        return
+    field = next((f for f in fields_of(ds) if f["name"] == newest), None)
+    if _mark_of(ds) is None and not _is_carried(by_name, ds):
+        fail(f"{at} está num conjunto que a comparação nem marca nem carrega")
+    elif field is None:
+        fail(f"{at} nomeia {newest!r}, que o conjunto não declara")
+    elif any(field.get(key) is not None for key in ("prefixOf", "generate", "change")) or newest in (
+            ds.get("grain") if isinstance(ds.get("grain"), list) else []):
+        fail(f"{at} nomeia {newest!r}, que o motor preenche ou o grain guarda; a ordem é um campo que a origem dá")
+    elif field.get("type") not in ("date", "month"):
+        fail(f"{at} nomeia {newest!r}, do tipo {field.get('type')!r}; a ordem é uma data ou um mês")
+
+
+def _check_contains_on_compared(rel: str, contract: dict, by_name: dict) -> None:
+    """Uma regra `contains` sobre conjunto comparado recusaria o arquivo em que nada mudou."""
+    for rule in rules_of(contract):
+        if not isinstance(rule, dict) or not isinstance(rule.get("appliesTo"), str):
+            continue
+        check = rule.get("check")
+        target = by_name.get(rule["appliesTo"])
+        if isinstance(check, dict) and "contains" in check and target is not None and (
+                _mark_of(target) is not None or _is_carried(by_name, target)):
+            fail(f"{rel}: a regra {rule.get('id')!r} tem uma checagem `contains` sobre {target['name']!r}, que a "
+                 "comparação preenche com o que mudou; um arquivo em que nada mudou seria recusado")
+
+
+def check_compare_scope(contracts: dict[str, dict]) -> None:
+    """Os documentos de `compare.documents` existem e declaram o mesmo período de entrega.
+
+    O `same` do motor casa pelo `filingPeriod` gravado ("nome=valor"): com outro nome o
+    documento não acha a base, e com `whenNone: empty` o arquivo sairia inteiro sem aviso.
+    """
+    for doc_id, contract in contracts.items():
+        compare = contract.get("compare")
+        documents = compare.get("documents") if isinstance(compare, dict) else None
+        if not isinstance(documents, list):
+            continue
+        own = _filing_period(contract)
+        for other in documents:
+            if not isinstance(other, str) or other == doc_id:
+                continue
+            if other not in contracts:
+                fail(f"{doc_id}: compare.documents lista {other!r}, que não é documento do catálogo")
+            elif (theirs := _filing_period(contracts[other])) != own:
+                fail(f"{doc_id}: compare.documents lista {other!r}, que declara o período {sorted(theirs)} e "
+                     f"este documento declara {sorted(own)}; os documentos do alcance declaram os mesmos "
+                     "parâmetros de período, com os mesmos nomes, ou o `same` não acha a entrega base")
+
+
+def _filing_period(contract: dict) -> set[str]:
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    params = {p["name"]: p for p in parameters_of(contract) if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    return set(_period_parameters(filing, params)[1])
 
 
 def check_consolidation(doc_dir: Path, contract: dict) -> None:
@@ -3475,6 +5623,66 @@ def check_consolidation(doc_dir: Path, contract: dict) -> None:
             fail(f"{where}.columns não diz nada de {column!r}; todo campo que não é chave diz o que "
                  f"acontece com os seus valores: sum, equal ou first")
 
+        if "withinSource" in block:
+            _check_within_source(where, ds, fields, key, block["withinSource"])
+
+
+def _check_within_source(where: str, ds: dict, fields: dict, key: list, within) -> None:
+    """`withinSource.prefer`: qual linha vale quando UMA fonte repete a chave — a mesma recusa do motor.
+
+    Uma fonte pode guardar de propósito mais de uma linha para a mesma chave (um registro
+    apagado ao lado do que o substituiu). O curador diz qual vale: o campo do conjunto
+    que ordena as linhas, a ordem, e onde vai a linha sem valor nele (um ORDER BY com o
+    NULLS). A primeira vale e as outras se dobram nela pelas regras das colunas; duas
+    linhas que a ordem não distingue o motor recusa na geração. O motor não sabe o que o
+    campo significa.
+    """
+    at = f"{where}.withinSource"
+    block = mapping_at(at, within, "withinSource é um mapeamento de prefer: a linha que vale quando uma fonte repete a chave")
+    if block is None:
+        return
+
+    for name in sorted(set(block) - WITHIN_SOURCE_KEYS):
+        fail(f"{at} declara {name!r}, que o motor não conhece; withinSource aceita {sorted(WITHIN_SOURCE_KEYS)}")
+
+    # Toda fonte de um conjunto fechado ou de níveis escreve cada linha uma vez: nenhuma repete a chave.
+    if isinstance(ds.get("rowSet"), dict) or "hierarchy" in ds:
+        fail(f"{at} está num conjunto em que toda fonte escreve cada linha uma vez (as do catálogo, ou as "
+             f"que os níveis derivam), então nenhuma fonte repete a chave")
+        return
+
+    if "prefer" not in block:
+        fail(f"{at}.prefer não está declarado, e ele diz qual linha vale: o campo que ordena as linhas, a ordem, "
+             f"e onde vai a linha sem valor")
+        return
+
+    prefer = mapping_at(f"{at}.prefer", block["prefer"], "prefer é um mapeamento de field, order e empty")
+    if prefer is None:
+        return
+
+    for name in sorted(set(prefer) - PREFER_KEYS):
+        fail(f"{at}.prefer declara {name!r}, que o motor não conhece; prefer aceita {sorted(PREFER_KEYS)}")
+
+    name = prefer.get("field")
+    if not isinstance(name, str) or not name:
+        fail(f"{at}.prefer.field não nomeia o campo do conjunto que ordena as linhas")
+    elif name not in fields:
+        fail(f"{at}.prefer.field nomeia {name!r}, que o conjunto não declara")
+    elif name in key:
+        fail(f"{at}.prefer.field nomeia {name!r}, que é chave; toda linha que ele ordena tem a mesma chave")
+    else:
+        field = fields[name]
+        if field.get("prefixOf") or field.get("generate") is not None or "change" in field:
+            fail(f"{at}.prefer.field nomeia {name!r}, que o motor escreve depois de unificar as linhas; "
+                 f"a ordem é um campo que a fonte dá")
+
+    for option, choices in (("order", PREFER_ORDERS), ("empty", PREFER_EMPTY)):
+        value = prefer.get(option)
+        if value is None:
+            fail(f"{at}.prefer.{option} não está declarado; diz {' ou '.join(map(repr, choices))}")
+        elif not isinstance(value, str) or value not in choices:
+            fail(f"{at}.prefer.{option} é {value!r}; diz {' ou '.join(map(repr, choices))}")
+
 
 def check_parameters(doc_dir: Path, contract: dict) -> None:
     """Os parâmetros de geração são declarações que o motor consegue satisfazer.
@@ -3563,6 +5771,14 @@ def check_parameters(doc_dir: Path, contract: dict) -> None:
             fail(f"{where} tem closed {closed!r}; é true ou false")
         elif closed and ptype not in ("month", "date"):
             fail(f"{where} declara closed e não é do tipo month nem date, então não nomeia período que feche")
+
+        # O limite conta meses para trás a partir do último mês fechado (RPT-0140).
+        back = optional_at(where, param, "maxMonthsBack")
+        if back is not None:
+            if ptype != "month" or closed is not True:
+                fail(f"{where} declara maxMonthsBack e não é um month closed, então não há último mês fechado de onde contar")
+            elif isinstance(back, bool) or not isinstance(back, int) or back < 1:
+                fail(f"{where} tem maxMonthsBack {back!r}; é um inteiro positivo, o número de meses antes do último mês fechado")
 
         # `periods` é a chave sob a qual o motor publica ao template os limites dos
         # períodos (system.periods.<nome>.start/end); um parâmetro com esse nome
@@ -3809,8 +6025,479 @@ def _check_parameter_relations(doc_dir: Path, contract: dict) -> None:
             cursor = params[cursor].get("notBefore")
 
 
+# ---------------------------------------------------------------------------
+# O que vem das outras entregas: o parâmetro derivado (`fromFilings`) e os avisos
+# (`warnWhen`). Os dois leem o MESMO alcance (documento, período, resultado), com o
+# mesmo conferidor, como o motor (readFilingReach e Contract.resolveFilingReach).
+# ---------------------------------------------------------------------------
+
+FILING_REACH_KEYS = ("document", "within", "covering", "result", "fallback")
+FROM_FILINGS_KEYS = FILING_REACH_KEYS + ("yields",)
+FILING_YIELD_KEYS = ("exists", "none", "field", "map")
+FILING_RESULTS = ("accepted", "approved")
+FILING_RELATIONS = ("within", "covering")
+WARNING_KEYS = ("id", "message", "noFiling", "filing", "hasRows")
+WARNING_CONDITIONS = ("noFiling", "filing", "hasRows")
+ROWS_REACH_KEYS = ("set", "show")
+WARNING_ID = re.compile(r"[a-z0-9-]{1,64}")
+MAX_WARNING_MESSAGE = 300
+# O que strconv.ParseBool lê como booleano.
+GO_BOOLEANS = {"1", "t", "T", "TRUE", "true", "True", "0", "f", "F", "FALSE", "false", "False"}
+MONTH_TEXT = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def _scalar_text(value: object) -> str | None:
+    """O texto de um valor escalar como o leitor do motor o vê, ou None para lista, mapa ou nulo.
+
+    O motor lê o valor escrito no YAML; um `true` sai "true", e não o "True" do Python.
+    """
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    return None
+
+
+def _written(block: dict, key: str) -> bool:
+    """A chave está escrita com valor: nulo é ausente para o motor (Mapping.Child)."""
+    return block.get(key) is not None
+
+
+def _reach_text(where: str, block: dict, key: str, requirement: str) -> str:
+    """Um texto opcional do alcance: "" quando ausente; lista ou mapa é recusa (Mapping.OptionalString)."""
+    if not _written(block, key):
+        return ""
+    text = _scalar_text(block[key])
+    if text is None:
+        fail(f"{where}.{key} é {block[key]!r}; {requirement}")
+        return ""
+    return text
+
+
+def _unknown_keys(where: str, block: dict, known: tuple[str, ...]) -> None:
+    """Uma chave fora da gramática é recusada (refuseUnknownKeys)."""
+    unknown = sorted(str(k) for k in block if k not in known)
+    if unknown:
+        fail(f"{where} declara {unknown}, que o motor não conhece; aceita {list(known)}")
+
+
+def _parameter_value_requirement(param: dict, value: str) -> str | None:
+    """Por que o parâmetro recusa um valor, ou None (espelha Parameter.yieldRequirement).
+
+    O domain, o tipo, os meses aceitos e o pattern, nesta ordem, como na requisição.
+    """
+    domain = param.get("domain")
+    if isinstance(domain, list) and domain:
+        accepted = [_scalar_text(d) for d in domain]
+        if value not in accepted:
+            return f"está fora do domain {accepted}"
+
+    ptype = param.get("type")
+    if ptype == "integer" and not re.fullmatch(r"[+-]?[0-9]+", value):
+        return "não é um número inteiro, e o parâmetro é integer"
+    if ptype == "decimal" and not DECIMAL_TEXT.fullmatch(value):
+        return "não é um número com ponto decimal, e o parâmetro é decimal"
+    if ptype == "boolean" and value not in GO_BOOLEANS:
+        return "não é true nem false, e o parâmetro é boolean"
+    if ptype == "date":
+        try:
+            datetime.date.fromisoformat(value)
+            ok = re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is not None
+        except ValueError:
+            ok = False
+        if not ok:
+            return "não é uma data AAAA-MM-DD que existe, e o parâmetro é date"
+    if ptype == "month" and not MONTH_TEXT.fullmatch(value):
+        return "não é um mês AAAA-MM, e o parâmetro é month"
+
+    months = param.get("allowedMonths")
+    if isinstance(months, list) and months and (len(value) < 7 or value[5:7] not in months):
+        return f"não é um mês dos allowedMonths {months}"
+
+    pattern = param.get("pattern")
+    if isinstance(pattern, str):
+        try:
+            whole = re.compile(f"(?:{pattern})")
+        except re.error:
+            whole = None  # check_parameters já reprovou o pattern
+        if whole is not None and not whole.fullmatch(value):
+            return f"o pattern {pattern!r} do parâmetro o recusa"
+
+    return None
+
+
+def _check_filing_reach(where: str, block: dict, params: dict[str, dict]) -> dict:
+    """O alcance de entregas que um parâmetro derivado e um aviso leem.
+
+    Espelha readFilingReach (o documento, within ou covering, o resultado, o
+    fallback) e Contract.resolveFilingReach (o período é um parâmetro month ou date
+    deste contrato, respondido pela requisição e não derivado). Devolve o que leu,
+    para a conferência entre documentos (_check_named_documents).
+    """
+    document = _reach_text(where, block, "document", "é o id do documento cujas entregas contam")
+    if not document.strip():
+        fail(f"{where}.document está em branco; é o id do documento cujas entregas contam, do mesmo declarante")
+
+    within = _reach_text(where, block, "within", "within nomeia o parâmetro em cujo período as entregas cabem")
+    covering = _reach_text(where, block, "covering", "covering nomeia o parâmetro cujo período as entregas contêm")
+    if within and covering:
+        fail(f"{where} declara within e covering; as entregas alcançadas cabem no período de um parâmetro "
+             "ou o contêm, não as duas coisas")
+
+    result = _reach_text(where, block, "result", "result é accepted ou approved")
+    if result not in FILING_RESULTS:
+        fail(f"{where}.result é {result!r}; é accepted (as entregas que o regulador aceitou) ou approved "
+             "(as Finais nem excluídas nem recusadas)")
+
+    fallback = _reach_text(where, block, "fallback", "fallback é approved")
+    if fallback and fallback != "approved":
+        fail(f"{where}.fallback é {fallback!r}; o único fallback é approved: as entregas aprovadas contam "
+             "quando nenhuma alcançada tem resultado do regulador")
+    elif fallback and result == "approved":
+        fail(f"{where}.fallback é declarado com result approved, que já conta as aprovadas; "
+             "o fallback é para result accepted")
+
+    relation, name = ("within", within) if within else ("covering", covering) if covering else (None, "")
+    if relation is not None and not (within and covering):
+        reached = params.get(name)
+        if reached is None:
+            fail(f"{where}.{relation} nomeia '{name}', que não é parâmetro deste contrato")
+        elif reached.get("type") not in ("month", "date"):
+            fail(f"{where}.{relation} nomeia '{name}', do tipo {reached.get('type')!r}; o alcance é o período "
+                 "de um parâmetro month ou date")
+        elif reached.get("fromFilings") is not None:
+            fail(f"{where}.{relation} nomeia '{name}', que também é derivado das entregas; o alcance é o período "
+                 "que a requisição responde, e um derivado não é conhecido quando a derivação o lê")
+
+    return {"where": where, "document": document}
+
+
+def _check_filing_yield(where: str, block: dict) -> tuple[list[tuple[str, str | None, str]], str]:
+    """`yields`: exists e none, ou field com map opcional (espelha readFilingYield).
+
+    Devolve os valores que a derivação pode dar — (caminho, chave do map ou None,
+    valor) — e o `field` lido, para a conferência entre documentos.
+    """
+    where = f"{where}.yields"
+    yields = block.get("yields")
+    if yields is not None and not isinstance(yields, dict):
+        fail(f"{where} é {yields!r}; yields é um mapeamento: exists e none, ou field e map")
+        return [], ""
+    yields = yields or {}
+    _unknown_keys(where, yields, FILING_YIELD_KEYS)
+
+    values: list[tuple[str, str | None, str]] = []
+    for key in ("exists", "none"):
+        if not _written(yields, key):
+            continue
+        text = _scalar_text(yields[key])
+        if text is None:
+            fail(f"{where}.{key} é {yields[key]!r}; {key} é o valor que o parâmetro toma")
+            continue
+        values.append((f"{where}.{key}", None, text))
+
+    field = _reach_text(where, yields, "field", "field nomeia um campo da entrega mais nova, como <conjunto>.<campo>")
+    if field:
+        set_name, dot, field_name = field.partition(".")
+        if not dot or not set_name or not field_name or "." in field_name:
+            fail(f"{where}.field é {field!r}, que não é <conjunto>.<campo>; nomeia um campo de um conjunto de uma "
+                 "linha do documento alcançado, pelo conjunto e pelo campo, unidos por um ponto")
+            field = ""
+
+    if _written(yields, "map"):
+        pairs = yields["map"]
+        if not isinstance(pairs, dict):
+            fail(f"{where}.map é {pairs!r}; map é um mapeamento dos valores do campo para os valores do parâmetro")
+        elif not pairs:
+            fail(f"{where}.map não pareia valor nenhum; map lista os valores do campo e o valor do parâmetro "
+                 "para cada um")
+        else:
+            for key, value in pairs.items():
+                text = _scalar_text(value)
+                if text is None:
+                    fail(f"{where}.map.{key} é {value!r}; um valor de map é o valor que o parâmetro toma")
+                    continue
+                values.append((f"{where}.map", _scalar_text(key) or str(key), text))
+
+    by_existence = _written(yields, "exists") or _written(yields, "none")
+    by_field = _written(yields, "field")
+    mapped = _written(yields, "map")
+    if by_existence and by_field:
+        fail(f"{where} declara exists/none e field; um parâmetro derivado responde por haver entrega que conte, "
+             "ou por um campo da mais nova, não pelos dois")
+    elif not by_existence and not by_field and mapped:
+        fail(f"{where} declara map sem field; map traduz o valor do campo que a entrega mais nova leva")
+    elif by_existence and mapped:
+        fail(f"{where} declara map ao lado de exists/none; map traduz o valor de um campo, e exists e none "
+             "já são os valores")
+    elif not by_existence and not by_field:
+        fail(f"{where} não declara exists/none nem field; um parâmetro derivado responde por haver entrega que "
+             "conte (exists, none) ou por um campo da mais nova (field, com map opcional)")
+
+    return values, field
+
+
+def _check_from_filings(doc_dir: Path, contract: dict) -> list[dict]:
+    """Um parâmetro derivado das entregas é um que o motor deriva (espelha readFromFilings,
+    refuseFromFilingsDeclaration e Contract.resolveFromFilings).
+
+    Sem esta conferência, um `fromFilings` passava sem ser lido, o que é pior que
+    recusá-lo: o motor do Reporter o recusa na carga, e o catálogo publicaria um
+    contrato que nenhum Reporter abre.
+    """
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"]}
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else None
+    period = _period_parameters(filing or {}, params)[1]
+    remittance = filing.get("remittance") if filing is not None else None
+    remittance = remittance if isinstance(remittance, dict) else {}
+    reaches: list[dict] = []
+
+    for name, param in params.items():
+        if not _written(param, "fromFilings"):
+            continue
+
+        where = f"{doc_dir.relative_to(ROOT)}: parâmetro '{name}' fromFilings"
+        block = param["fromFilings"]
+        if not isinstance(block, dict):
+            fail(f"{where} é {block!r}; fromFilings é um mapeamento de document, alcance, result e yields: "
+                 "de onde o parâmetro é derivado")
+            continue
+
+        _unknown_keys(where, block, FROM_FILINGS_KEYS)
+        reach = _check_filing_reach(where, block, params)
+        values, field = _check_filing_yield(where, block)
+        reach["field"] = field
+        reaches.append(reach)
+
+        # A derivação é o default do parâmetro; um segundo a contradiria.
+        if _written(param, "default"):
+            fail(f"{where} é declarado ao lado de um default {param['default']!r}; o que as entregas dão é o "
+                 "default do parâmetro, e um segundo o contradiria")
+        if param.get("multiple") is True:
+            fail(f"{where} é declarado num parâmetro multiple; a derivação dá um valor, e um parâmetro "
+                 "multiple é respondido por uma lista")
+
+        for path, key, value in values:
+            requirement = _parameter_value_requirement(param, value)
+            if requirement is None:
+                continue
+            if key is None:
+                fail(f"{path} é {value!r}, que o próprio parâmetro recusa: {requirement}")
+            else:
+                fail(f"{path} pareia {key!r} com {value!r}, que o próprio parâmetro recusa: {requirement}")
+
+        # Um valor derivado nunca move a entrega: o período, a remessa e a referência
+        # são da requisição (refuseDerivedFiling).
+        if name == remittance.get("parameter"):
+            fail(f"{where} é declarado em '{name}', o parâmetro da remessa; original ou substituição é a "
+                 "requisição que responde, e um valor derivado não pode mover a entrega")
+        elif name == remittance.get("reference"):
+            fail(f"{where} é declarado em '{name}', a referência da remessa; o que a substituição substitui é a "
+                 "requisição que responde, e um valor derivado não pode mover a entrega")
+        elif name in period:
+            if filing is not None and isinstance(filing.get("period"), list) and filing["period"]:
+                fail(f"{where} é declarado em '{name}', que faz o período da entrega; o período é a requisição "
+                     "que responde, e um valor derivado não pode mover a entrega")
+            else:
+                fail(f"{where} é declarado em '{name}', e filing.period está omitido, então todo parâmetro menos "
+                     "a remessa e a referência faz o período; declare filing.period nomeando os parâmetros que "
+                     "a requisição responde")
+
+    return reaches
+
+
+def _dataset_by_name(contract: dict) -> dict[str, dict]:
+    return {ds["name"]: ds for ds in datasets_of(contract)}
+
+
+def _check_rows_reach(where: str, block: dict, contract: dict) -> None:
+    """`hasRows`: um conjunto aberto, com grão, que a geração lê (espelha readRowsReach e refuseRowsSet)."""
+    _unknown_keys(where, block, ROWS_REACH_KEYS)
+    set_name = _reach_text(where, block, "set", "set nomeia o conjunto cujas linhas avisam")
+    show = _reach_text(where, block, "show", "show nomeia um campo do conjunto cujos valores o aviso lista")
+
+    by_name = _dataset_by_name(contract)
+    ds = by_name.get(set_name)
+    if ds is None:
+        fail(f"{where}.set nomeia {set_name!r}, que não é conjunto deste contrato; um aviso de linhas é sobre "
+             "as linhas de um conjunto declarado")
+        return
+
+    grain = ds.get("grain")
+    if not (grain == "singleton" or (isinstance(grain, list) and grain)):
+        fail(f"{where}.set nomeia '{set_name}', que não declara grain; o aviso conta as linhas pelo grão, então "
+             "o conjunto declara os campos que distinguem uma linha da outra")
+        return
+
+    split = split_set_name(contract)
+    if split is not None:
+        top, seen = set_name, set()
+        while top not in seen and child_parent(by_name.get(top, {})) in by_name:
+            seen.add(top)
+            top = child_parent(by_name[top])
+        if set_name == split:
+            fail(f"{where}.set nomeia '{set_name}', o conjunto dividido; cada linha dele é uma entrega à parte, "
+                 "então as linhas são de cada entrega filha, e não da geração")
+            return
+        if top == split:
+            fail(f"{where}.set nomeia '{set_name}', que pende do conjunto dividido '{split}'; as linhas dele são "
+                 "cortadas com as do dividido, então são de cada entrega filha, e não da geração")
+            return
+
+    if show and show not in {f["name"] for f in fields_of(ds)}:
+        fail(f"{where}.show nomeia {show!r}, que não é campo de '{set_name}'; o aviso lista os valores de um "
+             "campo do conjunto")
+
+
+def check_warn_when(doc_dir: Path, contract: dict) -> list[dict]:
+    """Os avisos que uma geração dá sem ser recusada (espelha readWarnWhen).
+
+    Um aviso nunca bloqueia: diz a quem gera um fato sobre as outras entregas do
+    declarante (`noFiling`, `filing`) ou sobre linhas lidas num conjunto à parte
+    (`hasRows`). Devolve os alcances de entregas, para a conferência entre documentos.
+    """
+    if not _written(contract, "warnWhen"):
+        return []
+
+    here = f"{doc_dir.relative_to(ROOT)}: warnWhen"
+    items = contract["warnWhen"]
+    if not isinstance(items, list):
+        fail(f"{here} é {items!r}; warnWhen é a lista dos avisos que uma geração pode dar sem ser recusada")
+        return []
+
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"]}
+    reaches: list[dict] = []
+    seen: set[str] = set()
+
+    for index, item in enumerate(items):
+        where = f"{here}[{index}]"
+        if not isinstance(item, dict):
+            fail(f"{where} é {item!r}; um aviso é um mapeamento de id, message e uma condição: noFiling, "
+                 "filing ou hasRows")
+            continue
+
+        _unknown_keys(where, item, WARNING_KEYS)
+
+        ident = _reach_text(where, item, "id", "um id nomeia o aviso")
+        if not ident.strip():
+            fail(f"{where}.id está em branco; um aviso é nomeado por um id de letras minúsculas, dígitos e "
+                 "hífens, de 1 a 64")
+        elif not WARNING_ID.fullmatch(ident):
+            fail(f"{where}.id é {ident!r}; um id de aviso tem letras minúsculas, dígitos e hífens, de 1 a 64")
+        elif ident in seen:
+            fail(f"{where}.id é {ident!r}, que um aviso anterior já é; um aviso é reportado pelo id, e dois com "
+                 "o mesmo id não se distinguem")
+        seen.add(ident)
+
+        message = _reach_text(where, item, "message", "a mensagem é a frase que a pessoa lê")
+        if not message.strip():
+            fail(f"{where}.message está em branco; é a frase que a pessoa lê quando o aviso sai")
+        elif "\r" in message or "\n" in message:
+            fail(f"{where}.message tem mais de uma linha; a mensagem de um aviso é uma linha, mostrada ao lado "
+                 "da geração")
+        elif len(message) > MAX_WARNING_MESSAGE:
+            fail(f"{where}.message tem {len(message)} caracteres, e a mensagem de um aviso tem no máximo "
+                 f"{MAX_WARNING_MESSAGE}")
+
+        declared = [key for key in WARNING_CONDITIONS if _written(item, key)]
+        if len(declared) != 1:
+            fail(f"{where} declara {len(declared)} de noFiling, filing e hasRows, e um aviso declara exatamente "
+                 "um: nenhuma entrega alcançada, uma entrega alcançada, ou linhas num conjunto")
+            continue
+
+        kind = declared[0]
+        block = item[kind]
+        if not isinstance(block, dict):
+            fail(f"{where}.{kind} é {block!r}; {kind} é um mapeamento")
+            continue
+
+        if kind == "hasRows":
+            _check_rows_reach(f"{where}.hasRows", block, contract)
+            continue
+
+        _unknown_keys(f"{where}.{kind}", block, FILING_REACH_KEYS)
+        reaches.append(_check_filing_reach(f"{where}.{kind}", block, params))
+
+    return reaches
+
+
+def fields_read_by_warnings(contract: dict) -> set[tuple[str, str]]:
+    """Os campos que um aviso de linhas lê: o grão, que conta as linhas, e o `show`, que ele lista."""
+    read: set[tuple[str, str]] = set()
+    items = contract.get("warnWhen")
+    by_name = _dataset_by_name(contract)
+    for item in items if isinstance(items, list) else []:
+        block = item.get("hasRows") if isinstance(item, dict) else None
+        if not isinstance(block, dict) or not isinstance(block.get("set"), str):
+            continue
+        ds = by_name.get(block["set"])
+        if ds is None:
+            continue
+        grain = ds.get("grain")
+        for name in (grain if isinstance(grain, list) else []) + [block.get("show")]:
+            if isinstance(name, str) and name:
+                read.add((block["set"], name))
+    return read
+
+
+def _check_named_documents(catalog: dict, contracts: dict[str, dict],
+                           reaches: dict[str, list[dict]]) -> None:
+    """Os documentos que um contrato nomeia existem no catálogo.
+
+    Regra só do catálogo: o motor não sabe, na carga, que documentos existem — ele
+    julga o documento alcançado no pedido, e o `yields.field` contra o contrato a que
+    a entrega lida foi fixada (Parameter.ResolveYieldField). Aqui, com a árvore
+    inteira à mão, um id errado ou um campo que não existe aparece antes de qualquer
+    cliente gerar.
+    """
+    documents = catalog.get("documents") if isinstance(catalog, dict) else None
+    indexed = {e["id"] for e in documents if isinstance(e, dict) and isinstance(e.get("id"), str)} \
+        if isinstance(documents, list) else set()
+
+    for doc_id, found in reaches.items():
+        for reach in found:
+            where, document = reach["where"], reach["document"]
+            if not document.strip():
+                continue  # já reprovado como em branco
+            if document == doc_id:
+                fail(f"{where}.document é o próprio documento ('{doc_id}'); o alcance lê as entregas de OUTRO "
+                     "documento do mesmo declarante")
+                continue
+            if document not in indexed:
+                fail(f"{where}.document é '{document}', que não é id de documento do catalog.yaml")
+                continue
+
+            field = reach.get("field") or ""
+            reached = contracts.get(document)
+            if not field or reached is None:
+                continue
+            set_name, _, field_name = field.partition(".")
+            ds = _dataset_by_name(reached).get(set_name)
+            if ds is None:
+                fail(f"{where}.yields.field nomeia '{field}', e o contrato de '{document}' não declara o conjunto "
+                     f"'{set_name}'; o campo é lido de um conjunto de uma linha do documento alcançado")
+            elif ds.get("grain") != "singleton":
+                fail(f"{where}.yields.field nomeia '{field}', e '{set_name}' de '{document}' é um conjunto de "
+                     "várias linhas; o campo é lido de um conjunto de uma linha, que tem um valor só a dar")
+            elif field_name not in {f["name"] for f in fields_of(ds)}:
+                fail(f"{where}.yields.field nomeia '{field}', e '{set_name}' de '{document}' não declara o campo "
+                     f"'{field_name}'")
+
+    # O que uma exclusão exclui. O motor recusa na carga o nome vazio, o repetido e o
+    # do próprio documento (_excludes_documents_refusal); que o id exista é só daqui. Um
+    # documento nomeado sem remessa nem eventId é aceito: o Reporter exclui qualquer
+    # entrega final com resultado aceito.
+    for doc_id, contract in contracts.items():
+        where = f"{doc_id}: filing.excludes.documents"
+        for document in excluded_documents(contract):
+            if document and document != doc_id and document not in indexed:
+                fail(f"{where} nomeia '{document}', que não é id de documento do catalog.yaml")
+
+
 RULE_KEYS = {"id", "severity", "appliesTo", "message", "where", "transform", "check"}
-TRANSFORM_KINDS = {"negateWhen"}
+TRANSFORM_KINDS = {"negateWhen", "keepWhen", "setUnless"}
 CHECK_KINDS = {"unique", "notStartsWith", "existsIn", "equalsLookup", "contains"}
 # Definidos na gramática e ainda não executados pelo motor: um contrato que os use
 # é recusado lá, e aqui também, em vez de carregar uma regra que ninguém roda.
@@ -3837,7 +6524,7 @@ def check_rules(doc_dir: Path, contract: dict) -> None:
               if isinstance(t, dict) and isinstance(t.get("name"), str)}
     seen: set[str] = set()
 
-    for rule in rules_of(contract):
+    for index, rule in enumerate(rules_of(contract)):
         if mapping_at(f"{where}: uma regra", rule, "uma regra é um mapeamento de id, appliesTo e transform ou check") is None:
             continue
 
@@ -3896,7 +6583,26 @@ def check_rules(doc_dir: Path, contract: dict) -> None:
         if kind == "contains":
             _check_contains_target(label, contract, target, spec)
 
-        named_fields, named_tables = _rule_names(label, kind, spec, row_sets.get(target))
+        if kind == "keepWhen":
+            # espelha refuseWhereOnKeep e a primeira recusa de Contract.resolveKeepWhen
+            if "where" in rule:
+                fail(f"{label} declara where numa regra keepWhen; as condições dela já dizem quais "
+                     "linhas ficam, então tire o where")
+            if target in row_sets:
+                fail(f"{label} mantém linhas de '{target}', um conjunto fechado cujas linhas são do "
+                     "catálogo; uma regra keepWhen descarta linhas de um conjunto aberto")
+            named_fields, named_tables = _check_keep_when(label, contract, target, spec)
+        elif kind == "setUnless":
+            # espelha refuseWhereOnKeep e a primeira recusa de Contract.resolveSetUnless
+            if "where" in rule:
+                fail(f"{label} declara where numa regra setUnless; as condições dela já dizem em quais "
+                     "linhas os campos são escritos, então tire o where")
+            if target in row_sets:
+                fail(f"{label} escreve campos de '{target}', um conjunto fechado cujas linhas são do "
+                     "catálogo; uma regra setUnless escreve linhas de um conjunto aberto")
+            named_fields, named_tables = _check_set_unless(label, doc_dir, contract, target, spec, index)
+        else:
+            named_fields, named_tables = _rule_names(label, kind, spec, row_sets.get(target))
         where_clause = rule.get("where")
         if where_clause is not None:
             named_fields |= _rule_where(label, where_clause, row_sets.get(target))
@@ -3926,6 +6632,457 @@ def _check_contains_target(label: str, contract: dict, target: str, spec: object
         for value in spec["values"]:
             if isinstance(value, str) and value not in allowed:
                 fail(f"{label} pede '{value}', que o domain de '{spec.get('field')}' não permite; nenhum arquivo passaria")
+
+
+KEEP_KINDS = ("parameter", "field", "exceeds", "hasRows")
+KEEP_PARTS = {"month", "year"}
+# O que shopspring/decimal.NewFromString lê: sinal opcional, dígitos com um ponto, expoente.
+DECIMAL_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+def _keep_scalar(value: object) -> bool:
+    """Um valor escrito que o motor lê como texto: qualquer escalar que não seja nulo."""
+    return isinstance(value, (str, int, float, bool))
+
+
+def _keep_values(where: str, block: dict) -> None:
+    """`in` lista os valores comparados, não vazia (espelha readKeepValues e keepNoValues)."""
+    values = block.get("in")
+    if not isinstance(values, list) or not all(_keep_scalar(v) for v in values):
+        fail(f"{where}.in é {values!r}; in lista os valores com que se compara")
+    elif not values:
+        fail(f"{where}.in não lista valor nenhum; a condição vale quando o valor é um dos listados")
+
+
+def _check_keep_when(label: str, contract: dict, target: str, spec: object) -> tuple[set[str], set[str]]:
+    """Uma regra `keepWhen` é uma que o motor executa (espelha readKeepWhen e Contract.resolveKeepWhen).
+
+    Mantém uma linha do conjunto quando QUALQUER condição vale e descarta a linha, e
+    tudo o que pende dela, quando nenhuma vale. Cada condição é exatamente uma de
+    `parameter` (o valor, ou a parte mês/ano, de um parâmetro de geração), `field`
+    (um campo da linha escrito, ou com um dos valores), `exceeds` (uma soma agrupada
+    de outro conjunto acima do limite que uma tabela publica) e `hasRows` (a linha
+    ainda tem linhas num conjunto pendurado nela).
+
+    Devolve os campos do PRÓPRIO conjunto que a regra lê e as tabelas que consulta,
+    para as conferências comuns a toda regra (campo declarado, campo gerado, tabela
+    publicada). Os campos do conjunto somado são conferidos aqui.
+    """
+    at = f"{label}: keepWhen"
+
+    if not isinstance(spec, dict):
+        fail(f"{at} é {spec!r}; keepWhen é um mapeamento com anyOf, as condições que mantêm uma linha")
+        return set(), set()
+
+    extra = set(spec) - {"anyOf"}
+    if extra:
+        fail(f"{at} declara {sorted(extra)}; keepWhen é só anyOf")
+
+    return _check_conditions(at, contract, target, spec.get("anyOf"), KEEP_KINDS,
+                             "anyOf lista as condições que mantêm uma linha",
+                             "uma linha fica quando uma das condições vale, então uma regra sem nenhuma "
+                             "descartaria toda linha")
+
+
+def _check_conditions(at: str, contract: dict, target: str, conditions: object, kinds: tuple[str, ...],
+                      expected: str, none: str) -> tuple[set[str], set[str]]:
+    """O `anyOf` de uma regra que julga linhas por condições (espelha readKeepConditions e
+    Contract.resolveKeepConditions): keepWhen as lê todas; setUnless, todas menos hasRows.
+
+    Devolve os campos do PRÓPRIO conjunto que as condições leem e as tabelas que consultam.
+    """
+    by_name = {ds["name"]: ds for ds in datasets_of(contract)}
+    params = {p["name"]: p for p in parameters_of(contract)
+              if isinstance(p, dict) and isinstance(p.get("name"), str)}
+    own: set[str] = set()
+    tables: set[str] = set()
+
+    if conditions is not None and not isinstance(conditions, list):
+        fail(f"{at}.anyOf é {conditions!r}; {expected}")
+        return own, tables
+    if not conditions:
+        fail(f"{at}.anyOf não lista condição nenhuma; {none}")
+        return own, tables
+
+    for index, condition in enumerate(conditions):
+        where = f"{at}.anyOf[{index}]"
+        if not isinstance(condition, dict):
+            fail(f"{where} é {condition!r}; uma condição é um mapeamento que nomeia um de {', '.join(KEEP_KINDS)}")
+            continue
+        if len(condition) != 1:
+            fail(f"{where} nomeia {len(condition)} tipos de condição; uma condição é exatamente um de "
+                 f"{', '.join(KEEP_KINDS)}")
+            continue
+
+        kind, body = next(iter(condition.items()))
+        if kind not in KEEP_KINDS:
+            fail(f"{where} é {kind!r}; uma condição é um de {', '.join(KEEP_KINDS)}")
+            continue
+        if kind not in kinds:
+            # espelha readSetUnless: um valor escrito não depende do que uma regra seguinte mantém
+            fail(f"{where} é {kind}, que lê linhas que uma regra seguinte ainda pode descartar; um valor "
+                 f"escrito não depende do que uma regra seguinte mantém. Uma condição de setUnless é um de "
+                 f"{', '.join(kinds)}")
+            continue
+
+        where = f"{where}.{kind}"
+        if kind == "hasRows":
+            _keep_has_rows(where, by_name, target, body)
+        elif kind == "parameter":
+            _keep_parameter(where, params, body)
+        elif kind == "field":
+            own |= _keep_field(where, body)
+        else:
+            read_own, read_tables = _keep_exceeds(where, by_name, target, body)
+            own |= read_own
+            tables |= read_tables
+
+    return own, tables
+
+
+def _keep_has_rows(where: str, by_name: dict[str, dict], target: str, child: object) -> None:
+    """espelha Contract.resolveKeepHasRows: um conjunto pendurado DIRETAMENTE no conjunto da regra."""
+    if not isinstance(child, str) or not child:
+        fail(f"{where} é {child!r}; hasRows nomeia um conjunto pendurado no conjunto da regra")
+    elif child not in by_name or child_parent(by_name[child]) != target:
+        fail(f"{where} nomeia '{child}', que não é um conjunto pendurado diretamente em '{target}'; "
+             "hasRows lê as linhas que a linha mantida tem num conjunto pendurado nela")
+
+
+def _keep_parameter(where: str, params: dict[str, dict], body: object) -> None:
+    """espelha readKeepParameter e Contract.resolveKeepParameter."""
+    if not isinstance(body, dict):
+        fail(f"{where} é {body!r}; parameter é um mapeamento de name, part e in")
+        return
+
+    extra = set(body) - {"name", "part", "in"}
+    if extra:
+        fail(f"{where} declara {sorted(extra)}; parameter é name, part e in")
+
+    part = body.get("part")
+    known_part = isinstance(part, str) and part in KEEP_PARTS
+    if part is not None and not known_part:
+        fail(f"{where}.part é {part!r}; part é month ou year, ou fica de fora para comparar o valor inteiro")
+    _keep_values(where, body)
+
+    name = body.get("name")
+    if not isinstance(name, str) or not name:
+        fail(f"{where}.name é {name!r}; parameter nomeia um parâmetro de geração")
+    elif name not in params:
+        fail(f"{where} nomeia o parâmetro '{name}', que o contrato não declara")
+    elif known_part and params[name].get("type") not in ("month", "date"):
+        fail(f"{where} lê o {'mês' if part == 'month' else 'ano'} do parâmetro '{name}', do tipo "
+             f"{params[name].get('type')!r}; uma parte se lê de um month ou de um date")
+
+
+def _keep_field(where: str, body: object) -> set[str]:
+    """espelha readKeepField: name, e exatamente um de present ou in."""
+    if not isinstance(body, dict):
+        fail(f"{where} é {body!r}; field é um mapeamento de name, e present ou in")
+        return set()
+
+    extra = set(body) - {"name", "present", "in"}
+    if extra:
+        fail(f"{where} declara {sorted(extra)}; field é name, e present ou in")
+    if ("present" in body) == ("in" in body):
+        fail(f"{where} compara com present ou in, exatamente um dos dois")
+    elif "present" in body and not isinstance(body["present"], bool):
+        fail(f"{where}.present é {body['present']!r}; present é true ou false")
+    elif "in" in body:
+        _keep_values(where, body)
+
+    name = body.get("name")
+    if not isinstance(name, str) or not name:
+        fail(f"{where}.name é {name!r}; field nomeia um campo do conjunto da regra")
+        return set()
+    return {name}
+
+
+def _keep_exceeds(where: str, by_name: dict[str, dict], target: str, body: object) -> tuple[set[str], set[str]]:
+    """espelha readKeepExceeds e Contract.resolveKeepExceeds.
+
+    Os pares de `match` ligam um campo do conjunto somado (a chave) a um campo da
+    linha mantida (o valor); `groupBy` e `sum` são do conjunto somado, `over.key` da
+    linha mantida. Os campos do conjunto somado são conferidos aqui, como
+    keepFieldDeclared: declarados, e não gerados (a regra roda antes de o motor
+    gerar os valores).
+    """
+    if not isinstance(body, dict):
+        fail(f"{where} é {body!r}; exceeds é um mapeamento de set, match, groupBy, sum e over")
+        return set(), set()
+
+    extra = set(body) - {"set", "match", "groupBy", "sum", "over"}
+    if extra:
+        fail(f"{where} declara {sorted(extra)}; exceeds é set, match, groupBy, sum e over")
+
+    own: set[str] = set()
+    tables: set[str] = set()
+    summed_fields: list[tuple[str, str]] = []
+
+    match = body.get("match")
+    if not isinstance(match, dict):
+        fail(f"{where}.match é {match!r}; match pareia campos do conjunto somado com campos da linha mantida")
+    elif not match:
+        fail(f"{where}.match não pareia campo nenhum; exceeds soma as linhas do seu conjunto que carregam, "
+             "nos campos que match pareia, os valores da linha mantida")
+    else:
+        for summed, kept in match.items():
+            summed_fields.append(("pareia", str(summed)))
+            if not isinstance(kept, str) or not kept:
+                fail(f"{where}.match.{summed} é {kept!r}; um par liga um campo do conjunto somado a um da linha mantida")
+            else:
+                own.add(kept)
+
+    group_by = body.get("groupBy")
+    if group_by is not None and (not isinstance(group_by, list) or not all(_keep_scalar(g) for g in group_by)):
+        fail(f"{where}.groupBy é {group_by!r}; groupBy lista os campos por que uma soma é feita")
+    elif group_by:
+        summed_fields += [("agrupa por", str(g)) for g in group_by]
+
+    total = body.get("sum")
+    if not isinstance(total, str) or not total:
+        fail(f"{where}.sum é {total!r}; sum nomeia o campo do conjunto que é somado")
+        total = None
+    else:
+        summed_fields.append(("soma", total))
+
+    over = body.get("over")
+    if not isinstance(over, dict):
+        fail(f"{where}.over é {over!r}; over nomeia a tabela em que o limite é procurado e o campo por que é procurado")
+    else:
+        extra = set(over) - {"table", "key"}
+        if extra:
+            fail(f"{where}.over declara {sorted(extra)}; over é table e key")
+        if isinstance(over.get("table"), str) and over["table"]:
+            tables.add(over["table"])
+        else:
+            fail(f"{where}.over.table é {over.get('table')!r}; over nomeia a tabela que publica o limite")
+        if isinstance(over.get("key"), str) and over["key"]:
+            own.add(over["key"])
+        else:
+            fail(f"{where}.over.key é {over.get('key')!r}; over nomeia o campo da linha mantida por que o limite é procurado")
+
+    name = body.get("set")
+    if not isinstance(name, str) or not name:
+        fail(f"{where}.set é {name!r}; exceeds nomeia o conjunto cujas linhas são somadas")
+        return own, tables
+    if name not in by_name:
+        fail(f"{where} soma o conjunto '{name}', que o contrato não declara")
+        return own, tables
+
+    declared = {f["name"]: f for f in fields_of(by_name[name])}
+    for verb, field_name in summed_fields:
+        found = declared.get(field_name)
+        if found is None:
+            fail(f"{where} {verb} '{name}.{field_name}', um campo que esse conjunto não declara")
+        elif found.get("generate") is not None:
+            fail(f"{where} {verb} '{name}.{field_name}', que o motor gera depois das transformações")
+        elif verb == "soma" and found.get("type") != "decimal":
+            fail(f"{where} soma '{name}.{field_name}', um campo {found.get('type')!r}; uma soma lê um campo decimal")
+
+    return own, tables
+
+
+SET_UNLESS_KINDS = ("parameter", "field", "exceeds")
+
+
+def _check_set_unless(label: str, doc_dir: Path, contract: dict, target: str, spec: object,
+                      index: int) -> tuple[set[str], set[str]]:
+    """Uma regra `setUnless` é uma que o motor executa (espelha readSetUnless e Contract.resolveSetUnless).
+
+    Escreve cada campo de `set` com o valor dele em toda linha do conjunto para a qual
+    NENHUMA condição de `anyOf` vale, e deixa como estão as outras linhas e os outros
+    campos. As condições são as de keepWhen, lidas pela mesma conferência, menos
+    `hasRows`: um valor escrito não pode depender de linhas que uma regra seguinte
+    ainda pode descartar.
+    """
+    at = f"{label}: setUnless"
+
+    if not isinstance(spec, dict):
+        fail(f"{at} é {spec!r}; setUnless é um mapeamento com set, os valores escritos, e anyOf, as condições "
+             "que poupam uma linha")
+        return set(), set()
+
+    extra = set(spec) - {"set", "anyOf"}
+    if extra:
+        fail(f"{at} declara {sorted(str(k) for k in extra)}; setUnless é set e anyOf")
+
+    ds = next((d for d in datasets_of(contract) if d.get("name") == target), {})
+    _check_set_values(f"{at}.set", doc_dir, target, ds, spec.get("set"), index)
+
+    return _check_conditions(at, contract, target, spec.get("anyOf"), SET_UNLESS_KINDS,
+                             "anyOf lista as condições que poupam uma linha",
+                             "os campos são escritos nas linhas para as quais nenhuma condição vale, então uma "
+                             "regra sem nenhuma os escreveria em toda linha")
+
+
+def _set_entries(doc_dir: Path, index: int, written: dict) -> list[tuple[str, str, str]]:
+    """Os pares de `set` como escritos: (campo, forma, texto), forma null, scalar ou other.
+
+    Lidos do NÓ YAML, como o motor os lê: o dicionário de yaml.safe_load guarda só a
+    última de uma chave repetida, e o texto do valor como escrito (`0.00` viraria o
+    número 0.0). Sem o nó (o YAML não compõe ou a forma não é a esperada), do dicionário.
+    """
+    try:
+        root = yaml.compose((doc_dir / "contract.yaml").read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, yaml.YAMLError):
+        root = None
+
+    rules = _node_child(root, "rules")
+    node = None
+    if isinstance(rules, yaml.SequenceNode) and index < len(rules.value):
+        node = _node_child(_node_child(_node_child(rules.value[index], "transform"), "setUnless"), "set")
+
+    if isinstance(node, yaml.MappingNode):
+        out = []
+        for key, value in node.value:
+            name = key.value if isinstance(key, yaml.ScalarNode) else str(key)
+            if isinstance(value, yaml.ScalarNode):
+                out.append((name, "null", "") if value.tag == YAML_NULL else (name, "scalar", value.value))
+            else:
+                out.append((name, "other", ""))
+        return out
+
+    out = []
+    for name, value in written.items():
+        text = _scalar_text(value)
+        out.append((str(name), "null" if value is None else "other" if text is None else "scalar", text or ""))
+    return out
+
+
+def _check_set_values(at: str, doc_dir: Path, target: str, ds: dict, written: object, index: int) -> None:
+    """espelha readSetValues e Contract.resolveSetValue."""
+    if written is not None and not isinstance(written, dict):
+        fail(f"{at} é {written!r}; set é um mapeamento de cada campo ao valor em que ele é escrito")
+        return
+    if not written:
+        fail(f"{at} não escreve campo nenhum; uma regra setUnless escreve ao menos um campo nas linhas para as "
+             "quais nenhuma condição vale")
+        return
+
+    fields = {f.get("name"): f for f in fields_of(ds) if isinstance(f, dict)}
+    grain = ds.get("grain") if isinstance(ds.get("grain"), list) else []
+    seen: set[str] = set()
+
+    for name, shape, text in _set_entries(doc_dir, index, written):
+        if name in seen:
+            fail(f"{at} nomeia o campo '{name}' duas vezes; um campo é escrito com um valor só")
+            continue
+        seen.add(name)
+        if shape == "null":
+            fail(f"{at}.{name} não escreve valor; escreva o valor, ou \"\" para escrever o campo em branco")
+            continue
+        if shape == "other":
+            fail(f"{at}.{name} não é um valor só; um valor é o texto em que o campo é escrito")
+            continue
+
+        field = fields.get(name)
+        if field is None:
+            fail(f"{at} escreve '{target}.{name}', um campo que o conjunto não declara")
+        elif field.get("generate") is not None:
+            fail(f"{at} escreve '{target}.{name}', que o motor gera depois das transformações")
+        elif field.get("prefixOf") is not None:
+            fail(f"{at} escreve '{target}.{name}', que o motor corta de '{field.get('prefixOf')}' ao popular as "
+                 "linhas")
+        elif name in grain:
+            fail(f"{at} escreve '{target}.{name}', um campo do grão do conjunto; um valor em muitas linhas faria "
+                 "das linhas que o grão distingue uma linha só")
+        elif not text.strip():
+            if field.get("required") is True:
+                fail(f"{at}.{name} escreve '{target}.{name}' em branco, e o campo é obrigatório; um campo "
+                     "obrigatório nunca é escrito em branco")
+        else:
+            refusal = _constant_refusal(field, text)
+            if refusal is not None:
+                fail(f"{at}.{name} escreve '{text}', que o campo '{target}.{name}' recusa: {refusal}")
+
+
+def _constant_refusal(field: dict, text: str) -> str | None:
+    """Por que um campo recusa um valor que o contrato escreve, ou None (espelha Contract.checkConstant).
+
+    Como o motor ao popular a linha: o tipo, o formato de um número, e então o domain,
+    o pattern, o format.pattern e o length sobre o texto escrito. Um campo com
+    `normalize` fica para o motor, como o dígito verificador e o declarante.
+    """
+    if field.get("normalize") is not None:
+        return None
+
+    ftype = field.get("type")
+    if ftype == "integer" and not re.fullmatch(r"[+-]?[0-9]+", text):
+        return "é integer, e o valor não é um número inteiro"
+    if ftype == "decimal" and not DECIMAL_TEXT.fullmatch(text):
+        return "é decimal, e o valor não é um número com ponto decimal"
+    if ftype == "boolean" and text not in GO_BOOLEANS:
+        return "é boolean, e o valor não é true nem false"
+    if ftype == "date":
+        try:
+            datetime.date.fromisoformat(text)
+            ok = re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text) is not None
+        except ValueError:
+            ok = False
+        if not ok:
+            return "é date, e o valor não é uma data AAAA-MM-DD que existe"
+    if ftype == "month" and not MONTH_TEXT.fullmatch(text):
+        return "é month, e o valor não é um mês AAAA-MM"
+
+    written = text
+    fmt = field.get("format") if isinstance(field.get("format"), dict) else None
+    if fmt is not None and ftype in ("decimal", "integer"):
+        scale = fmt.get("scale")
+        scale = scale if isinstance(scale, int) and not isinstance(scale, bool) and 0 <= scale <= MAX_SCALE else None
+        separators = (fmt.get("decimalSeparator", ""), fmt.get("groupSeparator", ""))
+        if not all(isinstance(sep, str) for sep in separators):
+            return None
+        try:
+            written = _render_decimal(text, scale, fmt.get("scaleIsExact") is True, *separators)
+        except (ArithmeticError, ValueError):
+            return None
+
+    domain = field.get("domain")
+    if isinstance(domain, list) and domain and written not in [_scalar_text(d) for d in domain]:
+        return f"permite só {[_scalar_text(d) for d in domain]}"
+
+    for pattern, what in ((field.get("pattern"), "o pattern"),
+                          (fmt.get("pattern") if fmt is not None else None, "o format.pattern")):
+        if not isinstance(pattern, str) or not pattern:
+            continue
+        try:
+            compiled = re.compile(f"(?:{pattern})")
+        except re.error:
+            continue  # já recusado em _check_pattern
+        if not compiled.fullmatch(written):
+            return f"{what} {pattern!r} recusa o texto escrito '{written}'"
+
+    length = field.get("length")
+    if isinstance(length, int) and not isinstance(length, bool) and len(written) != length:
+        return f"ocupa exatamente {length} posições, e o valor ocupa {len(written)}"
+
+    return None
+
+
+def tables_read_by_keep_limits(contract: dict) -> set[str]:
+    """As tabelas de onde uma regra keepWhen lê limites (`exceeds.over.table`)."""
+    out: set[str] = set()
+    for _, condition in _keep_conditions(contract):
+        body = condition.get("exceeds")
+        over = body.get("over") if isinstance(body, dict) else None
+        if isinstance(over, dict) and isinstance(over.get("table"), str):
+            out.add(over["table"])
+    return out
+
+
+def _keep_conditions(contract: dict) -> Iterator[tuple[str, dict]]:
+    """Cada condição bem formada de toda regra keepWhen ou setUnless: (conjunto da regra, condição)."""
+    for rule in rules_of(contract):
+        if not isinstance(rule, dict) or not isinstance(rule.get("appliesTo"), str):
+            continue
+        transform = rule.get("transform")
+        for kind in ("keepWhen", "setUnless"):
+            spec = transform.get(kind) if isinstance(transform, dict) else None
+            conditions = spec.get("anyOf") if isinstance(spec, dict) else None
+            for condition in conditions if isinstance(conditions, list) else []:
+                if isinstance(condition, dict):
+                    yield rule["appliesTo"], condition
 
 
 def _rule_names(label: str, kind: str, spec: object, row_set: str | None) -> tuple[set[str], set[str]]:
@@ -4263,6 +7420,7 @@ def main() -> int:
 
     contracts: dict[str, dict] = {}
     dirs: dict[str, Path] = {}
+    reaches: dict[str, list[dict]] = {}
 
     for path in contract_paths(ROOT):
         contract = load(path)
@@ -4297,7 +7455,9 @@ def main() -> int:
         check_engine_parity(doc_dir, contract)
         check_parameters(doc_dir, contract)
         check_filing(doc_dir, contract)
+        reaches[doc_id] = _check_from_filings(doc_dir, contract) + check_warn_when(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
+        check_compare(doc_dir, contract)
         check_consolidation(doc_dir, contract)
         check_structure(doc_dir, contract)
         check_template_parses(doc_dir)
@@ -4308,8 +7468,13 @@ def main() -> int:
         check_tables(doc_dir, contract)
         check_rules(doc_dir, contract)
 
+    for problem in gemeos.twin_problems(contracts, dirs):
+        fail(problem)
+
     check_nature_copies()
+    check_compare_scope(contracts)
     check_index(catalog, contracts)
+    _check_named_documents(catalog, contracts, reaches)
     check_released_versions(contracts, dirs)
 
     for warning in WARNINGS:

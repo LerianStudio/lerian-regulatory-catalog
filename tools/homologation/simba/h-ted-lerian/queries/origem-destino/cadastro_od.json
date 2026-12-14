@@ -1,0 +1,14 @@
+[
+  {
+    "_id": "h1",
+    "document": "12345678909",
+    "name": "Ana Investigada",
+    "tipo_pessoa": "1"
+  },
+  {
+    "_id": "h9",
+    "document": "98765432100",
+    "name": "Lia Contraparte",
+    "tipo_pessoa": "1"
+  }
+]

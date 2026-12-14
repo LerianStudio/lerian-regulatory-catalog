@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Doc3026 DtBase="2026-12" CNPJ="11222333">
+  <CongEcon Cd="GRUPO-A">
+    <Part Cd="11444777" Tp="2"/>
+    <Part Cd="34028316" Tp="2"/>
+    <Part Cd="52998224725" Tp="1"/>
+  </CongEcon>
+  <CongEcon Cd="GRUPO-E">
+    <Part Cd="12ABC345" Tp="2"/>
+  </CongEcon>
+  <CongEcon Cd="GRUPO-G">
+    <Part Cd="71428793860" Tp="1"/>
+  </CongEcon>
+</Doc3026>

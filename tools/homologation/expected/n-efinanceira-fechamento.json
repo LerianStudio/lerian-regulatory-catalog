@@ -1,12 +1,12 @@
 {
-  "_about": "Gabarito ESCRITO À MÃO a partir de scenario/n-efinanceira-fechamento.json e do XSD evtFechamentoeFinanceira-v1_5_0. Caminho debaixo de evtFechamentoeFinanceira, sem o namespace; texto, null para ausente; o id pela forma e maior que os anteriores da execução. As datas: semestre 2026-06 = 2026-01-01 a 2026-06-30, 2026-12 = 2026-07-01 a 2026-12-31, salvo dtInicio/dtFim informados. sitEspecial sai sempre (0 quando não informado); ContasAReportarCRS e ContasAReportarFATCA só quando informados; nadaADeclarar, FechamentoPP, EntPatDecExterior e FechamentoMovOpFinAnual nunca (o nadaADeclarar não é parâmetro do contrato: knownGap nada-a-declarar-fora). A ordem importa: o original de 2026-06 é julgado e SÓ ENTÃO aprovado; depois dele, outro original de 2026-06 é recusado (RPT-0197), e a outra entrada gerada de 2026-06 é retificação. As de 2026-12 ficam em rascunho (nenhuma é aprovada), então se geram de novo a cada execução. As recusas de parâmetro são de 2026-12, onde não há original aprovado: só a regra do parâmetro responde.",
+  "_about": "Gabarito ESCRITO À MÃO a partir de scenario/n-efinanceira-fechamento.json e do XSD evtFechamentoeFinanceira-v1_5_0. Caminho debaixo de evtFechamentoeFinanceira, sem o namespace; texto, null para ausente; o id pela forma e maior que os anteriores da execução. As datas: semestre 2026-06 = 2026-01-01 a 2026-06-30, 2026-12 = 2026-07-01 a 2026-12-31, salvo dtInicio/dtFim informados. sitEspecial sai sempre (0 quando não informado). Os indicadores são DERIVADOS no Fechamento 1.1.0 (fromFilings), e o valor informado prevalece: FechamentoMovOpFin das movimentações (evtMovOpFin) que o Reporter entregou para a declarante no semestre (nenhuma nesta organização: 0); ContasAReportarCRS e ContasAReportarFATCA do cadastro do declarante mais novo que o Reporter entregou, o do cenário J (aprovado, sem resultado importado: base approved), com inDeclaranteCRS 1 e inDeclaranteFATCA 1, que derivam 0 e 0. Por isso toda entrada gerada sob a 1.1.0 traz os dois em 0, informados ou não: o 0 derivado não se tira na geração (knownGap contas-crs-enviadas). O N depende do J (roda depois dele, na mesma organização). nadaADeclarar, FechamentoPP, EntPatDecExterior e FechamentoMovOpFinAnual nunca (o nadaADeclarar não é parâmetro do contrato: knownGap nada-a-declarar-fora). A ordem importa: o original de 2026-06 é julgado e SÓ ENTÃO aprovado; depois dele, outro original de 2026-06 é recusado (RPT-0197), e a outra entrada gerada de 2026-06 é retificação. As de 2026-12 ficam em rascunho (nenhuma é aprovada), então se geram de novo a cada execução. As recusas de parâmetro são de 2026-12, onde não há original aprovado: só a regra do parâmetro responde; a de datas (within) é de 2025-12, porque um semestre em curso é recusado antes, por não ter fechado. O SEMESTRE ENCERRADO (Fechamento 2.0.0, semestre `closed`): toda entrada de 2026-12 que não traz `refused` espera, até 31/12/2026, a recusa 400 RPT-0140 `has not closed` (a ferramenta decide pela data de hoje em Brasília) e, a partir de 01/01/2027, é gerada e julgada contra os elementos daqui, sem mudar o gabarito; `semestre-em-curso` prova a recusa num semestre sempre à frente.",
   "documents": [
     {
       "documentId": "br.rfb.efinanceira-fechamento",
       "label": "original-com-movimento",
       "parameters": {"semestre": "2026-06", "indRetificacao": "1", "fechamentoMovOpFin": "1"},
       "approve": true,
-      "_note": "O fechamento do primeiro semestre de 2026 com movimento de operações financeiras, sem datas nem situação especial informadas: as datas do semestre e sitEspecial 0 (o padrão do contrato). Sem CRS nem FATCA. Julgado elemento a elemento e só então aprovado; numa execução seguinte, o aprovado é o julgado.",
+      "_note": "O fechamento do primeiro semestre de 2026 com movimento de operações financeiras, sem datas nem situação especial informadas: as datas do semestre e sitEspecial 0 (o padrão do contrato). Com ContasAReportarCRS e ContasAReportarFATCA 0, derivados do cadastro do J (aprovado, inDeclaranteCRS e inDeclaranteFATCA 1), como em toda entrada gerada desde a 1.1.0: o N roda depois do J. Até 07/12/2026 o gabarito dizia os dois ausentes, o do aprovado gerado sob o Fechamento 1.0.0 no ambiente antigo; num Reporter novo, o original é gerado de novo e os traz.",
       "elements": {
         "ideEvento/indRetificacao": "1",
         "ideEvento/nrRecibo": null,
@@ -20,8 +20,8 @@
         "infoFechamento/nadaADeclarar": null,
         "FechamentoPP": null,
         "FechamentoMovOpFin/FechamentoMovOpFin": "1",
-        "FechamentoMovOpFin/ContasAReportarCRS": null,
-        "FechamentoMovOpFin/ContasAReportarFATCA": null,
+        "FechamentoMovOpFin/ContasAReportarCRS": "0",
+        "FechamentoMovOpFin/ContasAReportarFATCA": "0",
         "FechamentoMovOpFin/EntPatDecExterior": null,
         "FechamentoMovOpFinAnual": null
       }
@@ -62,7 +62,7 @@
       "documentId": "br.rfb.efinanceira-fechamento",
       "label": "original-sem-movimento",
       "parameters": {"semestre": "2026-12", "indRetificacao": "1", "fechamentoMovOpFin": "0"},
-      "_note": "O original do segundo semestre de 2026 sem movimento de operações financeiras (FechamentoMovOpFin 0): o grupo sai mesmo assim, com o indicador. Não é aprovado: fica em rascunho, e a execução seguinte gera outro rascunho da mesma entrega.",
+      "_note": "O original do segundo semestre de 2026 sem movimento de operações financeiras (FechamentoMovOpFin 0, informado, igual ao derivado): o grupo sai mesmo assim, com o indicador. CRS e FATCA não informados: saem 0 e 0, derivados do cadastro do J (inDeclaranteCRS e inDeclaranteFATCA 1), depois do indicador e na ordem do XSD. Não é aprovado: fica em rascunho, e a execução seguinte gera outro rascunho da mesma entrega.",
       "elements": {
         "ideEvento/indRetificacao": "1",
         "ideEvento/nrRecibo": null,
@@ -76,8 +76,8 @@
         "infoFechamento/nadaADeclarar": null,
         "FechamentoPP": null,
         "FechamentoMovOpFin/FechamentoMovOpFin": "0",
-        "FechamentoMovOpFin/ContasAReportarCRS": null,
-        "FechamentoMovOpFin/ContasAReportarFATCA": null,
+        "FechamentoMovOpFin/ContasAReportarCRS": "0",
+        "FechamentoMovOpFin/ContasAReportarFATCA": "0",
         "FechamentoMovOpFin/EntPatDecExterior": null,
         "FechamentoMovOpFinAnual": null
       }
@@ -87,7 +87,7 @@
       "label": "extincao-no-meio",
       "parameters": {"semestre": "2026-12", "indRetificacao": "2", "nrRecibo": "777-02-345-2026-9",
                      "dtFim": "2026-11-30", "sitEspecial": "1", "fechamentoMovOpFin": "0"},
-      "_note": "Retificação do fechamento de 2026-12 de uma instituição extinta em 30/11/2026: dtFim informado no meio do semestre e sitEspecial 1 (extinção), como a Receita exige (MS1045, que o motor não cruza: knownGap situacao-especial-no-meio-do-semestre). Sem dtInicio, o primeiro dia do semestre. Retificação sem original aprovado no Reporter: aceita, porque nomeia o recibo. Fica em rascunho.",
+      "_note": "Retificação do fechamento de 2026-12 de uma instituição extinta em 30/11/2026: dtFim informado no meio do semestre e sitEspecial 1 (extinção), como a Receita exige (MS1045, que o motor não cruza: knownGap situacao-especial-no-meio-do-semestre). Sem dtInicio, o primeiro dia do semestre. Retificação sem original aprovado no Reporter: aceita, porque nomeia o recibo. CRS e FATCA não informados: 0 e 0, derivados do cadastro do J. Fica em rascunho.",
       "elements": {
         "ideEvento/indRetificacao": "2",
         "ideEvento/nrRecibo": "777-02-345-2026-9",
@@ -101,8 +101,8 @@
         "infoFechamento/nadaADeclarar": null,
         "FechamentoPP": null,
         "FechamentoMovOpFin/FechamentoMovOpFin": "0",
-        "FechamentoMovOpFin/ContasAReportarCRS": null,
-        "FechamentoMovOpFin/ContasAReportarFATCA": null,
+        "FechamentoMovOpFin/ContasAReportarCRS": "0",
+        "FechamentoMovOpFin/ContasAReportarFATCA": "0",
         "FechamentoMovOpFin/EntPatDecExterior": null,
         "FechamentoMovOpFinAnual": null
       }
@@ -132,17 +132,49 @@
       "documentId": "br.rfb.efinanceira-fechamento",
       "label": "sem-indicador-de-movimento",
       "parameters": {"semestre": "2026-12", "indRetificacao": "1"},
-      "refused": {"status": 400, "code": "RPT-0140", "detailContains": ["fechamentoMovOpFin"]},
-      "_note": "O contrato pede o indicador de movimento, sem padrão: sem ele, a geração é recusada na hora."
+      "_note": "Sem o indicador de movimento. Na 1.0.0 era recusado (400 RPT-0140: obrigatório, sem padrão); na 1.1.0 ele é derivado (fromFilings) e só é recusado quando nada o deriva nem é informado. Nenhuma movimentação entregue pela declarante no semestre: 0. CRS e FATCA 0, do cadastro do J. Mesmo arquivo que o original-sem-movimento, que informou o 0; a entrada seguinte (a prévia) confere a origem do valor. Fica em rascunho.",
+      "elements": {
+        "ideEvento/indRetificacao": "1",
+        "ideEvento/nrRecibo": null,
+        "ideEvento/tpAmb": "2",
+        "ideEvento/aplicEmi": "1",
+        "ideEvento/verAplic": "Lerian Reporter",
+        "ideDeclarante/cnpjDeclarante": "EF9J2K7A000114",
+        "infoFechamento/dtInicio": "2026-07-01",
+        "infoFechamento/dtFim": "2026-12-31",
+        "infoFechamento/sitEspecial": "0",
+        "infoFechamento/nadaADeclarar": null,
+        "FechamentoPP": null,
+        "FechamentoMovOpFin/FechamentoMovOpFin": "0",
+        "FechamentoMovOpFin/ContasAReportarCRS": "0",
+        "FechamentoMovOpFin/ContasAReportarFATCA": "0",
+        "FechamentoMovOpFin/EntPatDecExterior": null,
+        "FechamentoMovOpFinAnual": null
+      }
+    },
+    {
+      "documentId": "br.rfb.efinanceira-fechamento",
+      "label": "sem-indicador-de-movimento-previa",
+      "action": "preview",
+      "parameters": {"semestre": "2026-12", "indRetificacao": "1"},
+      "_note": "A prévia dos mesmos parâmetros, sem criar nada: os três indicadores derivados, nenhum trocado. O de movimento contou zero movimentações; o CRS e o FATCA, o cadastro do J. Nenhum resultado importado nesta organização: a base é approved, com a nota dizendo que contou as aprovadas. O fromReportId (o cadastro do J) não é escrito à mão: é o id desta execução.",
+      "derivedParameters": [
+        {"name": "fechamentoMovOpFin", "derived": "0", "used": "0", "overridden": false, "basis": "approved", "counted": 0,
+         "noteContains": "approved filings counted"},
+        {"name": "contasAReportarCRS", "derived": "0", "used": "0", "overridden": false, "basis": "approved",
+         "noteContains": "approved filings counted"},
+        {"name": "contasAReportarFATCA", "derived": "0", "used": "0", "overridden": false, "basis": "approved",
+         "noteContains": "approved filings counted"}
+      ]
     },
     {
       "documentId": "br.rfb.efinanceira-fechamento",
       "label": "fim-depois-do-semestre",
-      "parameters": {"semestre": "2026-12", "indRetificacao": "1", "fechamentoMovOpFin": "0",
-                     "dtFim": "2027-01-01", "sitEspecial": "1"},
+      "parameters": {"semestre": "2025-12", "indRetificacao": "1", "fechamentoMovOpFin": "0",
+                     "dtFim": "2026-01-01", "sitEspecial": "1"},
       "refused": {"status": 400, "code": "RPT-0140",
-                  "detailContains": ["dtFim", "outside semestre 2026-12 (2026-07-01 to 2026-12-31)"]},
-      "_note": "O primeiro dia de 2027 como data de encerramento do segundo semestre de 2026: recusado na hora (within), com o parâmetro e as datas do semestre na recusa."
+                  "detailContains": ["dtFim", "outside semestre 2025-12 (2025-07-01 to 2025-12-31)"]},
+      "_note": "O primeiro dia de 2026 como data de encerramento do segundo semestre de 2025: recusado na hora (within), com o parâmetro e as datas do semestre na recusa. Num semestre já encerrado, porque o de um semestre em curso é recusado antes, por não ter fechado (2.0.0); 2025-12 não tem original nesta organização."
     },
     {
       "documentId": "br.rfb.efinanceira-fechamento",
@@ -151,6 +183,13 @@
                      "fechamentoMovOpFin": "0"},
       "refused": {"status": 400, "code": "RPT-0140", "detailContains": ["indRetificacao"]},
       "_note": "A regra MS1119 cita o 3 (retificação a pedido), o XSD do fechamento não: vale o XSD, e o domínio do parâmetro é 1 ou 2."
+    },
+    {
+      "documentId": "br.rfb.efinanceira-fechamento",
+      "label": "semestre-em-curso",
+      "parameters": {"semestre": "2099-12", "indRetificacao": "1", "fechamentoMovOpFin": "0"},
+      "refused": {"status": 400, "code": "RPT-0140", "detailContains": ["semestre", "has not closed", "2100-01-01 00:00"]},
+      "_note": "Um semestre que não terminou não fecha (2.0.0, semestre `closed`): recusado na hora, com o dia em que o semestre fecha (o primeiro dia do mês seguinte ao último dele). Um semestre sempre à frente, para a recusa valer em qualquer data; as entradas de 2026-12 acima provam o mesmo sobre o semestre da execução enquanto ele não termina."
     }
   ]
 }

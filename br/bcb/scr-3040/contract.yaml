@@ -7,14 +7,16 @@
 # XSD OFICIAL: schema/scr3040.202607.xsd (origem em schema/README.md). O motor não confere o arquivo contra ele em tempo de execução.
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
-# Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0304,
-# 0310, 0311, 0316, 0317). Ficam fora Agreg, Sicor, ConIpocs, ContInstFinRes4966,
-# Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
+# Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
+# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos ClasAtFin, VlrContBr, TJE, RendMes e CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
+# o resto de ContInstFinRes4966, Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
-# DE ONDE VÊM AS LINHAS: Op, Venc e Gar são as três visões *_current que o Lender publica
-# (docs/contracts/lender-reporting-dataset.md do Lender). O Lender nunca publica CPF,
-# CNPJ ou nome: o documento do cliente e o do garantidor chegam do CRM do Midaz pelo
-# junte de consultas do binding. Os nomes dos campos-chave (holder_id, contract_id,
+# DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
+# (a quarta, scr_connected_counterparty_current, é o vínculo do titular a um conglomerado;
+# docs/contracts/lender-reporting-dataset.md do Lender). O Lender publica o titular por
+# holder_id e o IPOC, que leva o CPF inteiro da PF, nas colunas ipoc e exit_ipoc;
+# o documento do cliente e o do garantidor chegam do CRM do Midaz pelo junte de consultas
+# do binding. Os nomes dos campos-chave (holder_id, contract_id,
 # guarantee_source, guarantee_id) são os das colunas das visões, porque é por coluna que
 # o binding amarra filho e pai.
 
@@ -31,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.1.0
+  version: 1.9.1
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -128,7 +130,7 @@ datasets:
       key: [holder_id]
       whenKeyRepeats: combine
       columns: {document: first, Tp: first, Autorzc: first, PorteCli: first, TpCtrl: first,
-                IniRelactCli: first, FirstContractDate: first, FatAnual: first, CongEcon: first}
+                IniRelactCli: first, FirstContractDate: first, FatAnual: first, income_currency: first, CongEcon: first}
     fields:
       - name: holder_id
         type: string
@@ -180,9 +182,15 @@ datasets:
         required: true
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: Faturamento anual do PJ ou renda mensal do PF, em reais (L Doc3040 l.24).
+      - name: income_currency
+        type: string
+        required: true
+        domain: [BRL]
+        description: Moeda do faturamento ou da renda no CRM. O documento escreve FatAnual em reais; outra moeda é recusada, não convertida (a conversão pela PTAX800 não é produzida). Não vai ao arquivo.
       - name: CongEcon
         type: string
         required: false
+        pattern: '^([^\r\n|0]|[^\r\n|]{2,40})$'   # tipoCodConglomerado (schema/scr3040.202607.xsd:579-586) sem "0" (schema/SCR3040_Criticas.xls)
         description: Código interno do conglomerado econômico; ausente diz que o cliente não pertence a nenhum (L Doc3040 l.27).
 
   # ─── Op: uma por operação do cliente (I p.17-72; L Doc3040 l.39-65) ──────────────────────
@@ -199,10 +207,17 @@ datasets:
         type: string
         required: true
         description: Conta de empréstimo do Lender. Amarra Venc, Gar e Inf à operação. Não vai ao arquivo.
+      - name: IPOC
+        type: string
+        required: true
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc (schema/scr3040.202607.xsd:980-986)
+        description: >-
+          IPOC da operação (I p.17-18), composto e publicado pelo Lender (coluna ipoc): raiz do CNPJ da
+          instituição, modalidade, tipo e código do cliente, código do contrato.
       - name: Contrt
         type: string
         required: true
-        pattern: '^[^\r\n|"]{1,40}$'   # tipoCodContrato (schema/scr3040.202607.xsd:563-569); entra também no IPOC
+        pattern: '^[^\r\n|"]{1,40}$'   # tipoCodContrato (schema/scr3040.202607.xsd:563-569)
         description: Código do contrato, até 40 posições (I p.17-18). O número do cliente, senão o id da conta.
       - name: Mod
         type: string
@@ -284,23 +299,68 @@ datasets:
       - name: exitType
         type: string
         required: false          # vazio no contrato vivo
-        domain: ["0301", "0302", "0304", "0310", "0311", "0316", "0317"]
+        domain: ["0301", "0302", "0303", "0304", "0310", "0311", "0316", "0317"]
         description: Tipo do Inf de saída da operação que deixou a instituição no mês (Anexo 26; I p.88-95). Vazio no contrato vivo.
       - name: exitCd
         type: string
         required: false
         pattern: '^[^\r\n|"]{1,67}$'   # tipoCodCdInfoAdiconal (schema/scr3040.202607.xsd:571-577)
-        description: Cd do Inf de saída. 0304, dia da cessão; 0311, código de portabilidade da CIP; 0316, código do contrato sucessor (I p.88).
+        description: Cd do Inf de saída. 0303 e 0304, dia da cessão; 0311, código de portabilidade da CIP (I p.88).
       - name: exitIdent
         type: string
         required: false
         pattern: '^[0-9A-Za-z-]{1,14}$'  # tipoIdentInf (schema/scr3040.202607.xsd:811-818)
-        description: Ident do Inf de saída. 0304, raiz do CNPJ do fundo; 0316, modalidade de 4 dígitos do sucessor, que compõe o IPOC novo.
+        description: Ident do Inf de saída. 0303 e 0304, raiz do CNPJ do cessionário.
       - name: exitValue
         type: decimal
         required: false
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
-        description: Valor do Inf de saída. 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+        description: Valor do Inf de saída. 0303 e 0304, valor negociado; 0316, valor renegociado (I p.88, p.95).
+      - name: exitIpoc
+        type: string
+        required: false
+        pattern: '^[^\r\n|"]{1,67}$'   # tipoIpoc (schema/scr3040.202607.xsd:980-986)
+        description: IPOC novo da 0316, publicado pelo Lender (coluna exit_ipoc); vazio quando o sucessor não tem código ou modalidade.
+      - name: CartProvMin
+        type: string
+        required: false          # ausente na operação que saiu no mês (crítica C74 a isenta) e na sem medição de provisão
+        domain: ["C1", "C2", "C3", "C4", "C5"]
+        description: >-
+          Carteira da provisão mínima (Res. BCB 352/2023 art. 81), a do contrato: a da versão do produto sem garantia, baixada pelas
+          garantias vinculadas no dia à de menor provisão (art. 81 §1º). Sai em ContInstFinRes4966/CartProvMin (XSD tipoCarteira).
+      - name: VlrContBr
+        type: decimal
+        required: false          # ausente na operação que saiu no mês (crítica C79 a isenta) e na sem medição de provisão
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Valor contábil bruto do contrato (Res. BCB 352/2023 art. 73 ou 75), o da medição de onde vem a provisão; (L Doc3040 l.137); 0.00 no contrato baixado
+          a prejuízo, pelo dataset do Lender (lender#1835). Sai em ContInstFinRes4966/VlrContBr (XSD tipoValor10TrilhoesInstrumentoFinanceiro).
+      - name: ClasAtFin
+        type: string
+        required: true           # crítica C70; o contrato não tem obrigatório por linha, então o plano sem a conta de categoria pede o valor também na saída e fora do escopo da C70
+        domain: ["1", "2", "3"]
+        description: >-
+          Classificação do ativo financeiro (Anexo 40; L Doc3040 l.134): 1 custo amortizado, 2 valor justo em outros resultados
+          abrangentes, 3 valor justo no resultado, pelo grupo 3.2.1 (10, 20 ou 30) da conta de categoria do ativo que o plano contábil
+          da versão do produto mapeia no Lender. Plano sem essa conta deixa a linha em aberto no rascunho, e o operador do cliente
+          informa. Sai em ContInstFinRes4966/ClasAtFin (XSD tipo1a3).
+      - name: TJE
+        type: decimal
+        required: false          # a C73 exige de ClasAtFin 1 ou 2 com MetodDifTJE="N"; a operação que saiu no mês é isenta e o template não a escreve nela
+        format: {scale: 7, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Taxa de juros efetiva (I p.128, g; L Doc3040 l.140): a taxa, em percentual anual, que desconta os fluxos de caixa esperados
+          ao valor contábil bruto, na taxa de reconhecimento em vigor na data-base: depois de uma renegociação do art. 23 ou de uma tranche nova, a taxa efetiva que o ajuste fixou para o instrumento, a mesma que gera RendMes (leitura na lacuna `cont-inst-fin-res4966`). Sai em ContInstFinRes4966/TJE (XSD tipoTaxa,
+          N11,7, menor que 10000). A operação que saiu no mês é isenta (C73) e o template não a escreve nela.
+      - name: RendMes
+        type: decimal
+        required: false          # a C85 isenta só a operação em prejuízo; o Lender publica a coluna em toda linha
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Rendas do mês (I p.129, h; L Doc3040 l.141): o que a operação reconheceu no mês como juros e como amortização dos custos de
+          transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora, salvo no estágio 3 (lacuna `cont-inst-fin-res4966`). Pode ser negativa (XSD
+          tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
+          Na linha da operação que saiu no mês, a renda que o razão lança depois desse mês entra pela lacuna `rendmes-renda-depois-da-saida`.
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -455,8 +515,8 @@ knownGaps:
   # ── As sete perguntas regulatórias abertas (consulta ao BACEN) ──
   - id: q1-ipoc
     description: >-
-      Op.IPOC é composto no template (CNPJ raiz da instituição, modalidade, tipo do cliente, código do
-      cliente, código do contrato; I p.17-18) e nunca conferido contra o SCR. Se a regra de unicidade e de
+      Op.IPOC vem do Lender (coluna ipoc), composto pela regra do I p.17-18, e nunca é conferido contra o SCR;
+      um IPOC NULL recusa a geração inteira (manual.md, IPOC obrigatório). Se a regra de unicidade e de
       mudança de IPOC vale para a operação carregada espera a consulta ao BACEN. Responde: a Lerian, com o BACEN.
   - id: q2-contrt-unico
     description: >-
@@ -503,8 +563,9 @@ knownGaps:
       parede. Na data-base do corte o contrato sai sem Gar. Responde: a Lerian.
   - id: venc-205-290-stop-accrual
     description: >-
-      Venc 205 a 290 saem sem a dedução da renda não recebida do ativo problemático em stop accrual. O Lender não guarda esse saldo em D
-      pronto para ler. A dedução ainda não é feita.
+      Venc 205 a 290 saem com a renda não recebida do ativo problemático em stop accrual deduzida pelo Lender: a renda a apropriar do
+      razão na data-base, da faixa mais nova para a mais antiga e sem passar de zero. A divisão por faixa é uma convenção provisória do
+      Lender, não regra do BACEN. Responde: a Lerian, com o BACEN.
   - id: venc-310-330-liquido-ou-bruto
     description: >-
       Venc v310 a v330 carregam o carrying_amount da baixa, bruto das recuperações posteriores (credit_loss_recoveries). Se o valor
@@ -525,21 +586,27 @@ knownGaps:
       Op.Indx e Op.PercIndx só saem para origin fixa (Indx 11 e PercIndx 0, I p.50). Para taxa flutuante o Lender publica o código do
       índice da tabela de taxas dele, sem mapa para o Anexo 5, e o percentual do indexador ainda não é publicado: Indx e PercIndx ficam
       de fora, e o arquivo sai sem eles. O XSD oficial exige Indx em todo Op (schema/scr3040.202607.xsd, tipoOperacao): a remessa com flutuante não valida.
+      A TJE da linha flutuante também não é publicada (o Lender não declara regra para ela), e a C73 a exige sem exceção para flutuante:
+      a mesma remessa é recusada. A TJE fica vazia, com a C73 a exigi-la, em quatro casos: taxa flutuante; operação sem ClasAtFin
+      (o operador o preenche à mão e a TJE não abre no rascunho); taxa por trecho de cronograma; taxa que a execução não resolve.
 
   # ── Campos sem fonte viva, marcados como pendência no binding ──
   - id: cli-sem-fonte
     description: >-
-      Cli.Autorzc, Cli.TpCtrl, Cli.FatAnual, Cli.PorteCli e Cli.CongEcon não têm fonte viva (fontes planejadas no catálogo do Lender).
-      PorteCli é derivado pelo Reporter na data-base, que ainda não o executa.
+      Cli.Autorzc e Cli.TpCtrl não têm fonte viva (fontes planejadas no catálogo do Lender); o template escreve TpCtrl só para PJ.
+      PorteCli é derivado pelo Reporter na data-base, que ainda não o executa. FatAnual vem do CRM: a renda mensal do PF e o
+      faturamento anual do PJ, lidos por um compute do binding que escolhe a coluna pelo tipo do titular. Titular sem esse valor no CRM sai com FatAnual
+      e a moeda em aberto só na linha dele, e o operador do cliente digita o valor antes de aprovar. Moeda que não é BRL recusa a geração.
   - id: gar-sem-valor-original
     description: >-
-      A remessa exige VlrOrig quando TpVlrGar é 01, e o XSD recusa vazio. O Lender aceita ativo sem originalValue e aval com valueType 1, e o
-      template escreve VlrOrig="" nesses casos; o contrato não tem requiredWhen executável (pkg/reporter/contract/rules.go). O Lender deve
-      recusar valueType 1 sem originalValue e valueType 1 em garantidor. Responde: a Lerian.
+      A remessa exige VlrOrig quando TpVlrGar é 01, e o XSD recusa vazio. O Lender recusa o registro de garantia com valueType 1 sem
+      originalValue e com valueType 1 em garantidor, então garantia nova sai com VlrOrig. O template ainda escreve VlrOrig="" para uma
+      garantia registrada antes da recusa, e o contrato não tem requiredWhen executável (pkg/reporter/contract/rules.go) que a pegue.
   - id: perfil-da-instituicao
     description: >-
-      Doc3040.NomeResp, EmailResp, TelResp, MetodApPE e MetodDifTJE, Op.OrigemRec e Op.CEP vêm do perfil de reporte da instituição
+      Doc3040.NomeResp, EmailResp, TelResp e MetodApPE, Op.OrigemRec e Op.CEP vêm do perfil de reporte da instituição
       (fonte planejada institution.reporting_profile, ainda sem dado). Ficam como pendência no binding até a instituição informar.
+      MetodDifTJE sai N no binding de referência, porque o Lender apropria só pela taxa de juros efetiva.
   - id: cli-por-holder
     description: >-
       O Cli é agrupado por holder, não pela raiz do CNPJ: dois holders da mesma PJ (matriz e filial) saem como dois Cli com o mesmo Cd, e
@@ -549,15 +616,37 @@ knownGaps:
     description: >-
       A operação que saiu do livro durante o mês (quitada, cedida, portada, renegociada ou estornada) sai uma vez, no mês da saída, com um Inf
       de saída (I p.88-95) e sem ProvConsttd nem Venc (I p.89). O que o Lender não entrega fica declarado e a remessa mantém a lacuna, sem
-      recusar o contrato: 0311 Ident (o Lender guarda o código COMPE do destino, não a raiz do CNPJ) e 0311 Cd até a efetivada chegar; 0316
+      recusar o contrato: 0311 Ident, quando o operador não informou o CNPJ do destino e nenhuma correção o trouxe, e 0311 Cd quando nem a efetivada nem o operador deram o número; 0316
       Valor da renegociação do art. 22 (candidatos: principal baixado, saldo contábil ou principal mais juros baixados; I p.95 diz só
-      "valor renegociado") e, sem contrato ou modalidade do sucessor, 0316 Cd; 0304 Ident quando o fundo não tem CNPJ. Responde: a Lerian, com o BACEN.
+      "valor renegociado") e, sem `exitIpoc` (sucessor sem modalidade, ou parte inválida), 0316 Cd; 0303 e 0304 Ident quando o cessionário não tem CNPJ. Responde: a Lerian, com o BACEN.
   - id: verba-rescisoria
     description: >-
       A fração de verbas rescisórias da garantia do consignado não tem subtipo no Anexo 12: nenhuma linha Gar sai para ela, e a leitura é do
       compliance do cliente.
   - id: fora-do-escopo
-    description: Agreg, Sicor, ConIpocs, ContInstFinRes4966, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
+    description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
+  - id: cont-inst-fin-res4966
+    description: >-
+      De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, TJE e RendMes, cobrindo as críticas C70, C74, C79, C73 e C85.
+      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
+      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
+      pela C78.
+      A TJE sai só quando o Lender a publica: nos quatro casos da lacuna `indx-pos-fixado` ela fica vazia e a C73 recusa a remessa.
+      Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na
+      data-base: o Lender trata a renegociação do art. 23 e a tranche nova como ajustes que fixam uma nova taxa efetiva do
+      instrumento, e essa taxa é a que gera RendMes (I p.129, h, Obs 2). Nenhuma crítica do Validador confere o valor.
+      No estágio 3, o Lender guarda juros, multa e mora juntos na renda suspensa e os reconhece quando o portador paga. Até uma
+      versão do Lender separá-los, a RendMes da operação no estágio 3 conta como renda a multa e a mora que um recebimento
+      reconhece dessa renda suspensa, e as devolve no estorno desse recebimento. Responde: a Lerian.
+  - id: rendmes-renda-depois-da-saida
+    description: >-
+      A RendMes da linha do mês em que a operação saiu (lacuna `saida-do-mes`) soma também a renda que o razão lança depois desse
+      mês, até o mês anterior ao do próximo fato do ciclo de vida da operação; sem fato seguinte, a janela não fecha. O caso é a
+      saída gravada depois do fechamento do mês: o acerto cai no mês aberto, e a operação não tem linha depois da saída, então essa
+      renda não chegaria a nenhuma linha do 3040. Consequência: a RendMes do mês da saída difere do balancete desse mês pelo valor
+      lançado depois, e a soma da RendMes ao longo dos meses fecha com o razão nos lançamentos que ela soma. A publicação
+      seguinte a um lançamento posterior gera versão nova da data-base da saída, candidata a retificação. Se o BACEN aceita essa atribuição (I p.129, h pede
+      as rendas do mês) espera a consulta. Responde: a Lerian, com o BACEN.
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft

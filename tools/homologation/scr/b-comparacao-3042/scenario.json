@@ -1,0 +1,19 @@
+{
+  "description": "Sintetico. SCR 3042 pelo binding de referencia, data-base 2027-02, e reproduz byte a byte o gabarito de a-correcao-3042: o 3040 aceito leu a versao 1 (baseline/scr-3042.json) e a leitura atual, a versao 2 (queries/), e a comparacao decide a acao. h1 (PF): a Op k1 mudou (provisao 10.00 na base, 0.00 agora), entao Op A sob Cli A; a Op k3 sumiu, Op E no mesmo Cli. h2 (PJ) entrou, com a Op k2 que saiu no mes: Cli I e Op I. h3 (PF) sumiu: Cli E sem filhos. h4 (PJ) sumiu: Cli A com a Op k5 em E. Os campos que o cliente preenche chegam por binding-edits.json: constantes no cabecalho e colunas do CRM e da operacao no resto.",
+  "documents": [
+    "br/bcb/scr-3042"
+  ],
+  "bindings": {
+    "br/bcb/scr-3042": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-02"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "11222333000181"
+  }
+}

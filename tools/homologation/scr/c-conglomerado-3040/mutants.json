@@ -1,0 +1,65 @@
+[
+  {
+    "name": "CongEcon lido de outra coluna e nao do codigo que o Lender publica",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "      CongEcon: {from: query, column: code}\n",
+    "new": "      CongEcon: {from: query, column: holder_id}\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 3, "field": 1}
+  },
+  {
+    "name": "template sem o atributo CongEcon",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if cli.CongEcon %} CongEcon=\"{{ cli.CongEcon }}\"{% endif %}",
+    "new": "",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 3, "field": 1}
+  },
+  {
+    "name": "template escreve TpCtrl tambem para PF",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if cli.Tp == \"2\" and cli.TpCtrl %}",
+    "new": "{% if cli.TpCtrl %}",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 13, "field": 1}
+  },
+  {
+    "name": "RendMes lido do valor contabil bruto e nao da renda do mes que o Lender publica",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "      RendMes: {from: query, column: month_income}\n",
+    "new": "      RendMes: {from: query, column: gross_carrying_amount}\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
+  },
+  {
+    "name": "binding escreve ClasAtFin 1 em toda operacao em vez de ler o Lender",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "        from: query\n        column: asset_classification\n",
+    "new": "        from: constant\n        value: \"1\"\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 15, "field": 1}
+  },
+  {
+    "name": "template sem o atributo ClasAtFin",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if op.ClasAtFin and not op.exitType %} ClasAtFin=\"{{ op.ClasAtFin }}\"{% endif %}",
+    "new": "",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
+  },
+  {
+    "name": "TJE lida da taxa contratual e nao da taxa efetiva de reconhecimento",
+    "document": "br/bcb/scr-3040",
+    "file": "binding-edits.json",
+    "old": "      TJE: {from: query, column: effective_interest_rate}\n",
+    "new": "      TJE: {from: query, column: annual_effective_rate_percent}\n",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 5, "field": 1}
+  }
+]

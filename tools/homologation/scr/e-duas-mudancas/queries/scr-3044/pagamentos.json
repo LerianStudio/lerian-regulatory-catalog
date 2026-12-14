@@ -1,0 +1,10 @@
+[
+  {"contract_id": "k1", "competencia": "2023-11-15", "event_date": "2023-11-15", "live": true, "amount": "1000.00", "reason": ""},
+  {"contract_id": "k1", "competencia": "2023-12-23", "event_date": "2023-11-15", "live": false, "amount": "1000.00", "reason": ""},
+  {"contract_id": "k2", "competencia": "2023-12-14", "event_date": "2023-12-12", "live": true, "amount": "1000.00", "reason": ""},
+  {"contract_id": "k2", "competencia": "2023-12-20", "event_date": "2023-12-12", "live": true, "amount": "1500.00", "reason": ""},
+  {"contract_id": "k3", "competencia": "2023-12-14", "event_date": "2023-12-13", "live": true, "amount": "1000.00", "reason": ""},
+  {"contract_id": "k3", "competencia": "2023-12-20", "event_date": "2023-12-13", "live": false, "amount": "1000.00", "reason": ""},
+  {"contract_id": "k4", "competencia": "2023-12-01", "event_date": "2023-12-01", "live": true, "amount": "800.00", "reason": ""},
+  {"contract_id": "k4", "competencia": "2023-12-18", "event_date": "2023-12-01", "live": true, "amount": "900.00", "reason": ""}
+]
