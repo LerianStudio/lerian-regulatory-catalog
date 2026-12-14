@@ -1468,14 +1468,16 @@ queries:
   # sai das contas do titular, das da pessoa ligada e do limite. Um instrumento sem
   # tipo fica: é conta de depósito ou de pagamento até o cliente dizer outra coisa.
   # Se a sua instituição tem outro tipo de investimento, acrescente-o aqui.
+  # O filtro corre sobre `instrumentosTodos`, já lida, e não no CRM: um CRM em que
+  # nenhum instrumento tem `regulatory_fields` responde aqui nenhum instrumento de
+  # investimento. Filtrado no CRM, o motor recusava o campo que nenhum documento tem
+  # (RPT-0143) e derrubava o mês. Os instrumentos dos outros titulares não casam
+  # nas junções seguintes, que são pelas contas dos titulares que a parte alcança.
   - name: instrumentosDeInvestimento
     description: Os instrumentos de investimento dos titulares que a parte alcança — as contas deles ficam fora da entrega e do limite.
-    dataSource: plugin_crm
-    table: aliases
-    narrowBy: {column: holder_id, query: titularNoEscopo, as: _id}
+    from: instrumentosTodos
     filters:
       - {field: regulatory_fields.account_type, operator: in, values: [INVESTMENT, OTHER_FINANCIAL_INVESTMENTS]}
-    select: [_id, account_id, regulatory_fields.account_type]
 
   # A marca de cada conta de investimento, com o nome da conta trocado para a junção
   # não repetir `account_id`.
