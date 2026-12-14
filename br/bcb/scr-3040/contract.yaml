@@ -634,7 +634,7 @@ knownGaps:
       Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na
       data-base: o Lender trata a renegociação do art. 23 e a tranche nova como ajustes que fixam uma nova taxa efetiva do
       instrumento, e essa taxa é a que gera RendMes (I p.129, h, Obs 2). Nenhuma crítica do Validador confere o valor.
-      Antes da migration 000597 do Lender, a RendMes do estágio 3 conta como renda a multa e a mora que um recebimento reconhece
+      Antes da migration 000598 do Lender, a RendMes do estágio 3 conta como renda a multa e a mora que um recebimento reconhece
       da renda suspensa, e o mesmo vale depois dela para o reescalonamento do estágio 3 gravado antes, que a migration não reescreve.
       Responde: a Lerian.
 
