@@ -638,7 +638,7 @@ knownGaps:
       A RendMes de um reescalonamento do estágio 3, ou de uma retenção tardia da multa e da mora dele, gravados antes da migration
       000598 do Lender conta como renda a multa e a mora que um recebimento reconhece da renda suspensa, porque a migration não
       reescreve esses registros. Vale para a vida do reescalonamento e para a operação que o substitui pelo art. 22 e herda essa
-      renda suspensa, que é outra operação no 3040. Responde: a Lerian.
+      renda suspensa. Responde: a Lerian.
   - id: rendmes-renda-depois-da-saida
     description: >-
       A RendMes da linha do mês em que a operação saiu (lacuna `saida-do-mes`) soma também a renda que o razão lança depois desse
