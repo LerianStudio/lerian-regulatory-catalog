@@ -47,7 +47,7 @@ só esta, e o Lender publica a coluna em toda linha.
 Lacuna declarada (`rendmes-renda-depois-da-saida`): na linha da operação que saiu no mês, o Lender soma também a renda que o
 razão lança depois desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação. Para o cliente, isso quer dizer
 que o valor do mês da saída pode diferir do balancete desse mês pelo valor lançado depois, que o total de `RendMes` ao longo dos
-meses fecha com o razão nos lançamentos que ela soma, e que cada lançamento posterior gera versão nova da data-base da saída, que
+meses fecha com o razão nos lançamentos que ela soma, e que a publicação seguinte a um lançamento posterior gera versão nova da data-base da saída, que
 o compliance do cliente avalia como retificação.
 
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros

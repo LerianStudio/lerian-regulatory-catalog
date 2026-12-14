@@ -644,8 +644,8 @@ knownGaps:
       mês, até o mês anterior ao do próximo fato do ciclo de vida da operação; sem fato seguinte, a janela não fecha. O caso é a
       saída gravada depois do fechamento do mês: o acerto cai no mês aberto, e a operação não tem linha depois da saída, então essa
       renda não chegaria a nenhuma linha do 3040. Consequência: a RendMes do mês da saída difere do balancete desse mês pelo valor
-      lançado depois, e a soma da RendMes ao longo dos meses fecha com o razão nos lançamentos que ela soma. Cada lançamento
-      posterior gera versão nova da data-base da saída, candidata a retificação. Se o BACEN aceita essa atribuição (I p.129, h pede
+      lançado depois, e a soma da RendMes ao longo dos meses fecha com o razão nos lançamentos que ela soma. A publicação
+      seguinte a um lançamento posterior gera versão nova da data-base da saída, candidata a retificação. Se o BACEN aceita essa atribuição (I p.129, h pede
       as rendas do mês) espera a consulta. Responde: a Lerian, com o BACEN.
 
   # ── Limites desta curadoria ──
