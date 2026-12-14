@@ -44,7 +44,8 @@ líquido do que estornou. Multa e mora ficam fora, inclusive as que um reescalon
 os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
 só esta, e o Lender publica a coluna em toda linha.
 A linha da operação que saiu no mês soma também a renda que o razão lança depois
-desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação: o total de `RendMes` ao longo dos meses fecha com o razão nos lançamentos que ela soma, e o
+desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação: o total de `RendMes` ao longo dos meses fecha com o razão nos lançamentos que ela soma, que deixam de fora a multa e a mora do estágio 3 que um movimento do pool
+consome (migration 000598 do Lender), e o
 valor do mês da saída pode diferir do balancete desse mês, por desenho.
 
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
@@ -57,7 +58,7 @@ para `S` no binding dela logo depois de adotar a versão.
 **`TJE`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `effective_interest_rate` do Lender (I p.128, g): a taxa de juros
 efetiva, a que desconta os fluxos de caixa esperados ao valor contábil bruto, em percentual anual, na taxa de reconhecimento em vigor
 na data-base. Atende a crítica C73, que a exige de `ClasAtFin` 1 ou 2 com `MetodDifTJE="N"`. A operação que saiu no mês é isenta (C73)
-e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, que depois de uma renegociação do art. 23 ou de uma tranche nova é a taxa efetiva que o ajuste fixou e a mesma que gera `RendMes` (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589,
+e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, que depois de uma renegociação do art. 23 ou de uma tranche nova é a taxa efetiva que o ajuste fixou e a mesma que gera `RendMes` (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589 e
 000590 aplicadas, senão o binding lê uma coluna que não existe. Sem a migration 000598 do Lender, a `RendMes` do estágio 3 ainda conta a multa e a mora que um recebimento tira da renda suspensa (lacuna `cont-inst-fin-res4966`).
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
