@@ -84,8 +84,8 @@
 # duas vezes (`titularDoInstrumento`).
 #
 # O SUBTIPO DA CONTA aparece duas vezes, em `contaTitular` e em `contaVinculado`, com
-# a mesma tabela: troque nas duas. O mesmo para formaAberturaConta, pendente nos dois
-# conjuntos.
+# a mesma tabela: troque nas duas. O mesmo para formaAberturaConta, celularAberturaConta e
+# MACAddressAberturaConta, pendentes nos dois conjuntos.
 #
 # OS TOTAIS DO MÊS (D12). Por conta, as operações do mês civil em America/Sao_Paulo
 # (`operation.created_at`) que mexem no saldo (`balance_affected`), dos tipos DEBIT,
@@ -196,7 +196,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-mov-op-fin
-contractVersion: 1.1.0
+contractVersion: 1.1.1
 
 queries:
   # ---------------------------------------------------------------------------
@@ -2746,8 +2746,19 @@ datasets:
       formaAberturaConta:
         from: manual
         pendingReason: "como as contas foram abertas: 1 presencial, 2 virtual (a sugestão é 2)"
-      # O celular e o MAC address da abertura (MS1222, a partir de 01/01/2027) o Midaz
-      # não guarda; aponte aqui o campo em que a sua instituição os guarda.
+      # O celular e o MAC address da abertura (opcionais no XSD; MS1222, a partir de
+      # 01/01/2027, para a conta de depósito aberta de forma virtual). O Midaz não guarda
+      # nenhum dos dois, e a referência os deixa para o cliente, como formaAberturaConta.
+      # Aponte cada um para a sua consulta (um campo de metadata do CRM ou uma tabela
+      # sua) ou dê um valor fixo. Em branco, o elemento não sai. O CRM tem
+      # contact.mobile_phone, o celular atual do titular, que não é necessariamente o da
+      # abertura: o cliente decide se ele serve.
+      celularAberturaConta:
+        from: manual
+        pendingReason: "o Midaz não guarda o celular usado na abertura da conta; aponte para a sua consulta (um campo de metadata do CRM ou a sua tabela) ou dê um valor fixo; a Receita exige a partir de 01/01/2027 na conta de depósito aberta de forma virtual (MS1222); o contact.mobile_phone do CRM é o celular atual do titular, não necessariamente o da abertura, e você decide se ele serve"
+      MACAddressAberturaConta:
+        from: manual
+        pendingReason: "o Midaz não guarda o MAC address usado na abertura da conta; aponte para a sua consulta (um campo de metadata do CRM ou a sua tabela) ou dê um valor fixo; a Receita exige, a partir de 01/01/2027, o celular ou o MAC address na conta de depósito aberta de forma virtual (MS1222)"
       tpRelacaoDeclarado:
         from: constant
         value: "1"
@@ -2800,6 +2811,20 @@ datasets:
       formaAberturaConta:
         from: manual
         pendingReason: "como as contas foram abertas: 1 presencial, 2 virtual (a sugestão é 2; o mesmo valor das contas do titular)"
+      # O celular e o MAC address da abertura (opcionais no XSD; MS1222, a partir de
+      # 01/01/2027, para a conta de depósito aberta de forma virtual). O Midaz não guarda
+      # nenhum dos dois, e a referência os deixa para o cliente, como formaAberturaConta.
+      # O mesmo tratamento de contaTitular: o mesmo valor ou a mesma consulta.
+      # Aponte cada um para a sua consulta (um campo de metadata do CRM ou uma tabela
+      # sua) ou dê um valor fixo. Em branco, o elemento não sai. O CRM tem
+      # contact.mobile_phone, o celular atual do titular, que não é necessariamente o da
+      # abertura: o cliente decide se ele serve.
+      celularAberturaConta:
+        from: manual
+        pendingReason: "o Midaz não guarda o celular usado na abertura da conta; aponte para a sua consulta (um campo de metadata do CRM ou a sua tabela) ou dê um valor fixo; a Receita exige a partir de 01/01/2027 na conta de depósito aberta de forma virtual (MS1222); o contact.mobile_phone do CRM é o celular atual do titular, não necessariamente o da abertura, e você decide se ele serve"
+      MACAddressAberturaConta:
+        from: manual
+        pendingReason: "o Midaz não guarda o MAC address usado na abertura da conta; aponte para a sua consulta (um campo de metadata do CRM ou a sua tabela) ou dê um valor fixo; a Receita exige, a partir de 01/01/2027, o celular ou o MAC address na conta de depósito aberta de forma virtual (MS1222)"
       tpRelacaoDeclarado: {from: query, column: tpRelacaoVinculado}
       noTitulares: {from: query, column: noTitulares}
       dtEncerramentoConta: {from: query, column: dtEncerramento}
