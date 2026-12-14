@@ -44,9 +44,11 @@ líquido do que estornou. Multa e mora ficam fora, salvo no estágio 3 até o Le
 `cont-inst-fin-res4966`), e os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
 os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
 só esta, e o Lender publica a coluna em toda linha.
-A linha da operação que saiu no mês soma também a renda que o razão lança depois
-desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação: o total de `RendMes` ao longo dos meses fecha com o razão nos lançamentos que ela soma, e o
-valor do mês da saída pode diferir do balancete desse mês, por desenho.
+Lacuna declarada (`rendmes-renda-depois-da-saida`): na linha da operação que saiu no mês, o Lender soma também a renda que o
+razão lança depois desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação. Para o cliente, isso quer dizer
+que o valor do mês da saída pode diferir do balancete desse mês pelo valor lançado depois, que o total de `RendMes` ao longo dos
+meses fecha com o razão nos lançamentos que ela soma, e que cada lançamento posterior gera versão nova da data-base da saída, que
+o compliance do cliente avalia como retificação.
 
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
 efetiva, nunca pela metodologia diferenciada do art. 75 da Res. BCB 352 (I p.9). A instituição cujo contador adote a diferenciada troca

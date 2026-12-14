@@ -360,7 +360,7 @@ datasets:
           Rendas do mês (I p.129, h; L Doc3040 l.141): o que a operação reconheceu no mês como juros e como amortização dos custos de
           transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora, salvo no estágio 3 (lacuna `cont-inst-fin-res4966`). Pode ser negativa (XSD
           tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
-          A linha da operação que saiu no mês soma também a renda que o razão lança depois desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação.
+          Na linha da operação que saiu no mês, a renda que o razão lança depois desse mês entra pela lacuna `rendmes-renda-depois-da-saida`.
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -638,6 +638,15 @@ knownGaps:
       No estágio 3, o Lender guarda juros, multa e mora juntos na renda suspensa e os reconhece quando o portador paga. Até uma
       versão do Lender separá-los, a RendMes da operação no estágio 3 conta como renda a multa e a mora que um recebimento
       reconhece dessa renda suspensa, e as devolve no estorno desse recebimento. Responde: a Lerian.
+  - id: rendmes-renda-depois-da-saida
+    description: >-
+      A RendMes da linha do mês em que a operação saiu (lacuna `saida-do-mes`) soma também a renda que o razão lança depois desse
+      mês, até o mês anterior ao do próximo fato do ciclo de vida da operação; sem fato seguinte, a janela não fecha. O caso é a
+      saída gravada depois do fechamento do mês: o acerto cai no mês aberto, e a operação não tem linha depois da saída, então essa
+      renda não chegaria a nenhuma linha do 3040. Consequência: a RendMes do mês da saída difere do balancete desse mês pelo valor
+      lançado depois, e a soma da RendMes ao longo dos meses fecha com o razão nos lançamentos que ela soma. Cada lançamento
+      posterior gera versão nova da data-base da saída, candidata a retificação. Se o BACEN aceita essa atribuição (I p.129, h pede
+      as rendas do mês) espera a consulta. Responde: a Lerian, com o BACEN.
 
   # ── Limites desta curadoria ──
   - id: arredondamento-taxeft
