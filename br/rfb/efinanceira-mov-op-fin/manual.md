@@ -3,7 +3,10 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.1.0. A 1.1.0 fecha quatro lacunas da 1.0.x e acrescenta ao contrato
+**Versão do documento:** 1.1.1. A 1.1.1 só traz o celular e o MAC address da abertura da conta
+(`celularAberturaConta`, `MACAddressAberturaConta`) no mapeamento de referência, como campos
+`manual` com pendência, nos dois conjuntos de contas; o contrato muda só no texto da lacuna
+`celular-ou-mac-a-partir-de-2027` e o arquivo gerado não muda, e quem não os preenche gera o mesmo arquivo de antes. A 1.1.0 fecha quatro lacunas da 1.0.x e acrescenta ao contrato
 um campo que não vai ao arquivo e o calendário de dias úteis:
 
 - **A mesma titularidade passa a ser a igualdade do conjunto de titulares**, como pede o
@@ -516,10 +519,17 @@ instituição, for outro, na tabela de `contaTitular` e na de `contaVinculado`:
   instituição marca investimento com outro tipo, acrescente-o ao filtro dessa leitura; não
   o mapeie para um subtipo de conta de depósito.
 
-**O celular e o MAC address da abertura.** A partir de 01/01/2027, a conta aberta de forma
-virtual tem de trazer um dos dois (MS1222). O Midaz não guarda nenhum, e o mapeamento de
-referência não os preenche: aponte em `contaTitular` e `contaVinculado` o campo em que a sua
-instituição os guarda.
+**O celular e o MAC address da abertura.** A partir de 01/01/2027, a conta de depósito aberta
+de forma virtual (`formaAberturaConta` 2) tem de trazer um dos dois (MS1222). Os dois campos
+são opcionais no XSD e no contrato. O Midaz não guarda nenhum: o mapeamento de referência os
+traz em `contaTitular` e `contaVinculado` como `manual` com pendência, como a
+`formaAberturaConta`, e a pendência não bloqueia (o campo é opcional). Você aponta cada um
+para a sua consulta (um campo de metadata do CRM ou uma tabela sua) ou dá um valor fixo; em
+branco, o elemento não sai. O CRM tem `contact.mobile_phone`, o celular atual do titular, que
+não é necessariamente o da abertura: você decide se ele serve. O contrato não confere a
+combinação de forma de abertura, data e campo. Sobre a regra: em produção restrita a Receita
+respondeu MS1222 como aviso ("Telefone de abertura não informado."), e o texto dela não diz se
+a data vale para a abertura da conta ou para a recepção do evento.
 
 **As contas de cliente sem titular — escolha sua.** O aviso lê as contas sem titular dos
 tipos de conta (o `key_value` do tipo de conta no Midaz) que a sua instituição usa para
@@ -676,7 +686,7 @@ mapeamento só a lê pelos ids das operações da própria organização.
 | `numConta` | `banking_details.account` do instrumento. |
 | `dtAberturaConta` | `banking_details.opening_date` do instrumento. |
 | `formaAberturaConta` | Você preenche. |
-| `celularAberturaConta`, `MACAddressAberturaConta` | Não saem, até você apontar o campo. |
+| `celularAberturaConta`, `MACAddressAberturaConta` | Você preenche (opcionais; pendência que não bloqueia). Em branco, não saem. |
 | `tpRelacaoDeclarado` | `1` na conta do titular; pelo papel da parte relacionada na da pessoa ligada. |
 | `NoTitulares` | O titular mais os cotitulares vigentes. |
 | `dtEncerramentoConta` | `account.closed_at`, no dia civil de Brasília, só na conta encerrada no mês. |
@@ -759,7 +769,8 @@ partição (Done, 40 partições, 1.558 s no total, pico de 1.663 MiB, ~1,62 GiB
   referência só lê as contas encerradas dentro do mês; o contrato não compara a data com o
   mês.
 - **Celular ou MAC address na conta aberta de forma virtual** a partir de 01/01/2027
-  (MS1222).
+  (MS1222): o contrato não confere a combinação; a Receita respondeu aviso em produção
+  restrita.
 - **Abertura do semestre e fechamento aceito** (MS1047) e **mês dentro do período da
   abertura** (MS1043): o Reporter avisa, pelas entregas dele, e não recusa.
 - **Original ativo na Receita** (MS0023) e **recibo do último evento** (MS1004, MS1006): o
