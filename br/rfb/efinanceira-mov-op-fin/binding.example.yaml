@@ -153,7 +153,7 @@
 # das contas das duas entregas, a do titular e a da pessoa ligada, saem das mesmas
 # leituras. A prontidão lista como aviso (NarrowedEvidenceNote) as leituras
 # estreitadas que os conjuntos de fora da entrega leem — as do limite e as dos avisos
-# (contas, contasEncerradasAntes, instrumentosDeInvestimento, todasContasDosTitulares,
+# (contas, contasEncerradasAntes, todasContasDosTitulares,
 # fluxoMes, estoqueConta, estornosDoMes, originaisAnterioresLidas): é o esperado.
 #
 # O LEDGER. Toda leitura de `operation` filtra `ledger_id` pelos ledgers da
@@ -1474,7 +1474,7 @@ queries:
   # (RPT-0143) e derrubava o mês. Os instrumentos dos outros titulares não casam
   # nas junções seguintes, que são pelas contas dos titulares que a parte alcança.
   - name: instrumentosDeInvestimento
-    description: Os instrumentos de investimento dos titulares que a parte alcança — as contas deles ficam fora da entrega e do limite.
+    description: Os instrumentos de investimento da organização inteira (instrumentosTodos, sem estreitar) — entre as contas dos titulares que a parte alcança, as deles ficam fora da entrega e do limite.
     from: instrumentosTodos
     filters:
       - {field: regulatory_fields.account_type, operator: in, values: [INVESTMENT, OTHER_FINANCIAL_INVESTMENTS]}
