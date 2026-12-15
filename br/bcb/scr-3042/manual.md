@@ -55,7 +55,7 @@ aceita mais nova da data-base, que o Reporter tem das entregas.
 
 1. **Leitura das visões.** `SELECT` nas visões que o binding do 3040 já lê (`scr_operation_current`, `scr_maturity_current`,
    `scr_guarantee_current` e `scr_connected_counterparty_current`), para o mesmo papel do Reporter. O 3042 não pede grant a mais.
-   Adotar esta versão pede o Lender do ambiente com a coluna `fair_value` em `scr_operation_current`, como o 3040. A instituição com contratos a valor justo adota a 3040 1.10.0 e a 3042 1.4.0 juntas: com o 3042 em versão anterior, a correção de um contrato a valor justo sai sem `VlrJusto`.
+   Adotar esta versão pede o Lender do ambiente com a coluna `fair_value` em `scr_operation_current`, como o 3040. A instituição com contratos a valor justo adota a 3040 1.11.0 e a 3042 1.4.0 juntas: com o 3042 em versão anterior, a correção de um contrato a valor justo sai sem `VlrJusto`.
 2. **Escopo da fonte `lender`.** O mesmo do 3040: as quatro visões, cada uma com a condição
    `midaz_organization_id = <organização da instituição>`. Sem ele o Reporter recusa a leitura.
 3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`,
