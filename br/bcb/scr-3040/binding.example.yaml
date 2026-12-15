@@ -287,6 +287,7 @@ datasets:
           3.2.1.30). Informe 1 (custo amortizado), 2 (valor justo em outros resultados abrangentes) ou 3 (valor justo no resultado).
       TJE: {from: query, column: effective_interest_rate}
       RendMes: {from: query, column: month_income}
+      VlrJusto: {from: query, column: fair_value}
       OrigemRec:
         from: manual
         pendingReason: Perfil de reporte da instituição ainda sem dado (institution.reporting_profile).

@@ -8,7 +8,7 @@
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
 # Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
-# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos ClasAtFin, VlrContBr, TJE, RendMes e CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
+# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos ClasAtFin, VlrContBr, VlrJusto, TJE, RendMes e CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
 # o resto de ContInstFinRes4966, Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
 # DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
@@ -364,6 +364,14 @@ datasets:
           transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora, inclusive as que um reescalonamento levou à renda suspensa do estágio 3 (salvo o limite da lacuna `cont-inst-fin-res4966`). Pode ser negativa (XSD
           tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
           Na linha da operação que saiu no mês, a renda que o razão lança depois desse mês entra pela lacuna `rendmes-renda-depois-da-saida`.
+      - name: VlrJusto
+        type: decimal
+        required: false          # a C77 o exige de ClasAtFin 2 ou 3 fora da saída 03xx, nas modalidades 1 a 11, 13, 14 e 18; o contrato não tem obrigatório por linha
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Valor justo do instrumento a valor justo (I p.128, f; L Doc3040 l.139), entre VlrContBr (l.137) e TJE (l.140): a marcação do Lender na data-base, a coluna `fair_value`;
+          0.00 no contrato baixado a prejuízo; vazio no custo amortizado e na operação que saiu no mês. Sai em ContInstFinRes4966/VlrJusto (XSD
+          tipoValor10TrilhoesInstrumentoFinanceiro).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
