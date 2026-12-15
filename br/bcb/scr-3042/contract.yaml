@@ -365,7 +365,7 @@ datasets:
           Na linha da operação que saiu no mês, a renda que o razão lança depois desse mês entra pela lacuna `rendmes-renda-depois-da-saida`.
       - name: VlrJusto
         type: decimal
-        required: false          # a C77 o exige de ClasAtFin 2 ou 3 fora da saída 03xx, nas modalidades 1 a 11, 13, 14 e 18; o contrato não tem obrigatório por linha
+        required: false          # a C77 o exige de ClasAtFin 2 ou 3 fora da saída 03xx, nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32; o contrato não tem obrigatório por linha
         format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
         description: >-
           Valor justo do instrumento a valor justo (I p.128, f; L Doc3040 l.139), entre VlrContBr (l.137) e TJE (l.140): a marcação do Lender na data-base, a coluna `fair_value`;

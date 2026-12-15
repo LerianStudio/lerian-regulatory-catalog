@@ -101,7 +101,7 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
   base vai como `<Op TipoAcao="E" IPOC=""/>`, que o Validador e o BACEN recusam (o IPOC tem ao menos uma posição). O Reporter ainda não
   recusa esse rascunho: a correção dessa data-base vai pelo 3040 inteiro.
 - **Validador e as lacunas do 3040.** O corpo é o do 3040, que já produz `ClasAtFin`, `CartProvMin`, `VlrContBr`, `VlrJusto`, `TJE` e `RendMes`
-  (críticas C70, C74, C79, C77, C73 e C85). Resta a C77 para a operação sem o valor e a C78 para `ClasAtFin` 2 fora das modalidades 14 e 18 (lacuna `cont-inst-fin-res4966` do 3040), e a `TJE` vazia onde a C73 a exige: taxa flutuante, operação sem `ClasAtFin`, taxa por trecho de cronograma e taxa que a execução não resolve (lacuna `indx-pos-fixado`). A
+  (críticas C70, C74, C79, C77, C73 e C85). Resta a C77 para a operação sem o valor (nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32) e a C78 para `ClasAtFin` 2 fora das modalidades 14 e 18 (lacuna `cont-inst-fin-res4966` do 3040), e a `TJE` vazia onde a C73 a exige: taxa flutuante, operação sem `ClasAtFin`, taxa por trecho de cronograma e taxa que a execução não resolve (lacuna `indx-pos-fixado`). A
   saída (Inf 03xx) é isenta de C70, C73, C74 e C79, não da C85 (`RendMes`).
 
 ## O que este documento ainda não entrega

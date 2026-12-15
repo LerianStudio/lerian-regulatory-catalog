@@ -40,7 +40,7 @@ fica recusado pela C78.
 
 **`VlrJusto`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `fair_value` do Lender (I p.128, f): a marcação do contrato a valor justo
 vivo na data-base, `0.00` no contrato baixado a prejuízo, e nada no custo amortizado e na operação que saiu no mês. O contrato não pede o
-valor por linha: uma operação com `ClasAtFin` 2 ou 3 sem valor sai sem o atributo, e a C77 recusa a remessa.
+valor por linha: uma operação com `ClasAtFin` 2 ou 3 sem valor sai sem o atributo, e a C77 recusa a remessa (nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32).
 
 **`RendMes`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `month_income`: as rendas do mês da operação
 (I p.129, h), o que ela reconheceu no mês como juros e como amortização dos custos de transação e dos valores recebidos diferidos,
