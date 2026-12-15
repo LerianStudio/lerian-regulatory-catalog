@@ -68,8 +68,8 @@ parameters:
 # substituição do `filing.remittance` não se aplica: o 3040 numera a remessa, não a classifica.
 filing:
   period: [dataBase]
-  # Cada remessa nova substitui a anterior da data-base no BACEN, e aprovar envia pela ponte:
-  # aprovar uma geração já substituída entregaria o conteúdo velho por último.
+  # A remessa aprovada é a que vai ao BACEN e substitui a anterior da data-base: aprovar uma
+  # geração já substituída entregaria o conteúdo velho por último.
   approve: newest
 
 datasets:
