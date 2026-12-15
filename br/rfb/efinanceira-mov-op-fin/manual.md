@@ -3,7 +3,14 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.1.1. A 1.1.1 só traz o celular e o MAC address da abertura da conta
+**Versão do documento:** 1.1.2. A 1.1.2 só muda o mapeamento de referência: os instrumentos de
+investimento (`instrumentosDeInvestimento`) são filtrados sobre `instrumentosTodos`, já lida, e não
+no CRM. Num CRM em que nenhum instrumento tem `regulatory_fields`, a geração do mês era recusada
+(RPT-0143, campo que nenhum documento tem); agora ela sai, sem conta de investimento. O contrato e
+o arquivo gerado não mudam. Quem já assina mantém o próprio mapeamento: adote a 1.1.2 e refaça a
+consulta, ou recomece o mapeamento pela referência.
+
+A 1.1.1 só traz o celular e o MAC address da abertura da conta
 (`celularAberturaConta`, `MACAddressAberturaConta`) no mapeamento de referência, como campos
 `manual` com pendência, nos dois conjuntos de contas; o contrato muda só no texto da lacuna
 `celular-ou-mac-a-partir-de-2027` e o arquivo gerado não muda, e quem não os preenche gera o mesmo arquivo de antes. A 1.1.0 fecha quatro lacunas da 1.0.x e acrescenta ao contrato
