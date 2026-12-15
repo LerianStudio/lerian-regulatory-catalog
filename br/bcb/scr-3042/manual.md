@@ -55,7 +55,7 @@ aceita mais nova da data-base, que o Reporter tem das entregas.
 
 1. **Leitura das visões.** `SELECT` nas visões que o binding do 3040 já lê (`scr_operation_current`, `scr_maturity_current`,
    `scr_guarantee_current` e `scr_connected_counterparty_current`), para o mesmo papel do Reporter. O 3042 não pede grant a mais.
-   Adotar esta versão pede o Lender do ambiente com a coluna `fair_value` em `scr_operation_current`, como o 3040.
+   Adotar esta versão pede o Lender do ambiente com a coluna `fair_value` em `scr_operation_current`, como o 3040. A instituição com contratos a valor justo adota a 3040 1.10.0 e a 3042 1.4.0 juntas: com o 3042 em versão anterior, a correção de um contrato a valor justo sai sem `VlrJusto`.
 2. **Escopo da fonte `lender`.** O mesmo do 3040: as quatro visões, cada uma com a condição
    `midaz_organization_id = <organização da instituição>`. Sem ele o Reporter recusa a leitura.
 3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`,
@@ -101,8 +101,8 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
   base vai como `<Op TipoAcao="E" IPOC=""/>`, que o Validador e o BACEN recusam (o IPOC tem ao menos uma posição). O Reporter ainda não
   recusa esse rascunho: a correção dessa data-base vai pelo 3040 inteiro.
 - **Validador e as lacunas do 3040.** O corpo é o do 3040, que já produz `ClasAtFin`, `CartProvMin`, `VlrContBr`, `VlrJusto`, `TJE` e `RendMes`
-  (críticas C70, C74, C79, C77, C73 e C85). Resta a C77 para a operação sem o valor (nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32) e a C78 para `ClasAtFin` 2 fora das modalidades 14 e 18 (lacuna `cont-inst-fin-res4966` do 3040), e a `TJE` vazia onde a C73 a exige: taxa flutuante, operação sem `ClasAtFin`, taxa por trecho de cronograma e taxa que a execução não resolve (lacuna `indx-pos-fixado`). A
-  saída (Inf 03xx) é isenta de C70, C73, C74 e C79, não da C85 (`RendMes`).
+  (críticas C70, C74, C79, C77, C73 e C85). Resta a C77 (SCR3040_Criticas.xls, Campos Obrigatórios, linha 77) para a operação sem o valor, fora da saída 03xx, e a C78 para `ClasAtFin` 2 fora das modalidades 14 e 18 (lacuna `cont-inst-fin-res4966` do 3040), e a `TJE` vazia onde a C73 a exige: taxa flutuante, operação sem `ClasAtFin`, taxa por trecho de cronograma e taxa que a execução não resolve (lacuna `indx-pos-fixado`). A
+  saída (Inf 03xx) é isenta de C70, C73, C74, C77 e C79, não da C85 (`RendMes`).
 
 ## O que este documento ainda não entrega
 

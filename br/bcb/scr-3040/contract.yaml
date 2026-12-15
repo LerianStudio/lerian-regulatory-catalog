@@ -639,8 +639,8 @@ knownGaps:
   - id: cont-inst-fin-res4966
     description: >-
       De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, VlrJusto, TJE e RendMes, cobrindo as críticas C70, C74, C79, C77, C73 e C85.
-      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
-      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. O contrato não pede VlrJusto por linha: a operação com ClasAtFin 2 ou 3 sem o valor sai sem o atributo e a C77 recusa a remessa (a C77 vale só nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32);
+      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin), a C77 (VlrJusto) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
+      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. O contrato não pede VlrJusto por linha: a operação com ClasAtFin 2 ou 3 sem o valor sai sem o atributo e a C77 (SCR3040_Criticas.xls, Campos Obrigatórios, linha 77) recusa a remessa, fora da saída 03xx;
       ClasAtFin 2 fora das modalidades 14 e 18 segue recusado pela C78.
       A TJE sai só quando o Lender a publica: nos quatro casos da lacuna `indx-pos-fixado` ela fica vazia e a C73 recusa a remessa.
       Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na
