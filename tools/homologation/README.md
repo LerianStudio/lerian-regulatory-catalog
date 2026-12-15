@@ -782,6 +782,7 @@ o gabarito escrito à mão.
 | `c-conglomerado-3040` | **Sintético.** SCR 3040 com o vínculo de conglomerado do Lender: dois clientes PJ no mesmo grupo (`CongEcon="GRUPO-A"`), titular vinculado sem operação (o vínculo não cria `Cli`) e cliente sem vínculo (junte de esquerda, sem o atributo); `RendMes` positiva e negativa, e `MetodDifTJE="N"` do binding de referência |
 | `d-renda-ausente-3040` | **Sintético.** SCR 3040 com titular sem renda (PF) e sem faturamento (PJ) no CRM: os dois saem com `FatAnual` em branco, em aberto só na linha deles, e os outros dois clientes e todas as operações saem escritos; o motor sem a lacuna por linha recusa a geração inteira (`RPT-0138`). Dois mutantes: o template que escreve `0.01` no titular sem valor e o binding que escreve `0.01` em todo titular |
 | `e-renda-ausente-3042` | **Sintético.** SCR 3042 sobre a comparação do `b-comparacao-3042` com um titular PF e um PJ sem renda ou faturamento no CRM: `FatAnual` em branco só nos dois `Cli`, o resto da comparação como no `b`. Um mutante: o template que escreve `0.01` |
+| `e-valor-justo-3040` | **Sintético.** SCR 3040 com o valor justo que o Lender publica, data-base 2027-02: operação a valor justo viva (`VlrJusto` diferente de `VlrContBr`, sem `TJE`), a custo amortizado (sem `VlrJusto`), a valor justo baixada a prejuízo (`VlrContBr` e `VlrJusto` em `0.00`) e a que saiu no mês por cessão (só o `Inf` 0304, sem `VlrJusto`). Gabarito escrito à mão; reprova até o template escrever o campo |
 
 ## O que esta ferramenta já encontrou
 

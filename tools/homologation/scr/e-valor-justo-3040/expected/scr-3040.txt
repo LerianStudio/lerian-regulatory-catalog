@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Doc3040 DtBase="2027-02" CNPJ="11222333" Remessa="1" Parte="1" TpArq="F" NomeResp="" EmailResp="" TelResp="" TotalCli="2" MetodApPE="" MetodDifTJE="N">
+  <Cli Cd="11444777" Tp="2" Autorzc="" PorteCli="" TpCtrl="2" IniRelactCli="2026-02-10" FatAnual="6000000.00">
+    <Op DetCli="11444777000161" IPOC="112223330216211444777CCB-0001" Contrt="CCB-0001" Mod="0216" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="22.0000000" DtContr="2026-06-10" VlrContr="800000.00" NatuOp="01" DtVencOp="2028-06-10" ProvConsttd="4000.00" QtdParcelas="24">
+      <ContInstFinRes4966 ClasAtFin="3" VlrContBr="800000.00" VlrJusto="742500.50" RendMes="5120.33" CartProvMin="C5"/>
+    </Op>
+    <Op DetCli="11444777000161" IPOC="112223330215211444777CCB-0002" Contrt="CCB-0002" Mod="0215" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="20.0000000" DtContr="2026-04-15" VlrContr="250000.00" NatuOp="01" DtVencOp="2027-04-15" ProvConsttd="1250.00" QtdParcelas="12">
+      <ContInstFinRes4966 ClasAtFin="1" VlrContBr="250000.00" TJE="19.7500000" RendMes="1480.90" CartProvMin="C5"/>
+    </Op>
+  </Cli>
+  <Cli Cd="11144477735" Tp="1" Autorzc="" PorteCli="" IniRelactCli="2026-01-12" FatAnual="15000.50">
+    <Op IPOC="112223330203111144477735CCB-0003" Contrt="CCB-0003" Mod="0203" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="40.0000000" DtContr="2026-01-20" VlrContr="20000.00" NatuOp="01" DtVencOp="2027-01-20" ProvConsttd="0.00" QtdParcelas="12">
+      <ContInstFinRes4966 ClasAtFin="3" VlrContBr="0.00" VlrJusto="0.00" RendMes="0.00" CartProvMin="C5"/>
+    </Op>
+    <Op IPOC="112223330203111144477735CCB-0004" Contrt="CCB-0004" Mod="0203" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="36.0000000" DtContr="2026-03-03" VlrContr="15000.00" NatuOp="01" DtVencOp="2027-03-03" QtdParcelas="10">
+      <Inf Tp="0304" Cd="12" Ident="34028316" Valor="5400.00"/>
+      <ContInstFinRes4966 RendMes="9.80" CartProvMin="C5"/>
+    </Op>
+  </Cli>
+</Doc3040>
