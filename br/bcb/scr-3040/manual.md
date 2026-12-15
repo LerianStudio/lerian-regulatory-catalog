@@ -13,7 +13,7 @@ SHA-256 em `schema/README.md`).
 
 O esquema oficial vem dentro do validador
 (`SCR3040_Validador.zip`) e está fixado em `schema/scr3040.202607.xsd` (ver `schema/README.md`).
-O validador oficial (Java) não está neste repositório: **rode-o sobre o arquivo gerado antes de enviar.**
+O validador oficial (Java) não está neste repositório: **rode-o sobre o arquivo gerado antes de enviar.** O BACEN só aceita o `NomeDoArquivo_VALIDADO.zip` que o validador gera; o XML original e qualquer zip feito por outra ferramenta são recusados (regra B02; manual do validador, §D).
 
 ## O que esta versão cobre
 

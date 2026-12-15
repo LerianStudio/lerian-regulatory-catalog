@@ -33,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.9.2
+  version: 1.10.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -68,6 +68,9 @@ parameters:
 # substituição do `filing.remittance` não se aplica: o 3040 numera a remessa, não a classifica.
 filing:
   period: [dataBase]
+  # A remessa aprovada é a que vai ao BACEN e substitui a anterior da data-base: aprovar uma
+  # geração já substituída entregaria o conteúdo velho por último.
+  approve: newest
 
 datasets:
   # ─── Cabeçalho: Doc3040 (I p.7-9; L Doc3040 l.7-9) ───────────────────────────────────────
