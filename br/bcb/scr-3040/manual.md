@@ -20,7 +20,7 @@ O validador oficial (Java) não está neste repositório: **rode-o sobre o arqui
 Cabeçalho (`Doc3040`), `Cli`, `Op`, `Venc`, `Gar` e dois `Inf`: 1002 (adquirida de pessoa não
 integrante do SFN, hoje só a recompra de consignado) e 1701 (reestruturação), mais o `Inf`
 de saída da operação que deixou a instituição no mês. Ficam fora `Agreg`, `Sicor`, `ConIpocs`,
-`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `ClasAtFin`, `CartProvMin`, `VlrContBr`, `TJE` e `RendMes`.
+`Estagio`, `Perda` e os demais `Inf`, e de `ContInstFinRes4966` tudo menos `ClasAtFin`, `CartProvMin`, `VlrContBr`, `VlrJusto`, `TJE` e `RendMes`.
 
 **`CartProvMin`.** Sai em `ContInstFinRes4966`, depois dos `Inf`, quando o Lender traz a coluna `provision_carteira`: a carteira
 (C1 a C5, Res. BCB 352 art. 81) da provisão do contrato, que uma garantia vinculada baixa para a de menor provisão. Fica ausente na
@@ -35,8 +35,12 @@ justo em outros resultados abrangentes, 3 valor justo no resultado): o grupo 3.2
 contábil da versão do produto mapeia. Quando o plano não mapeia essa conta, a operação sai em aberto no rascunho, só na linha dela, e o
 operador do cliente informa o valor antes de aprovar. O contrato não distingue linhas, então essa pendência abre em toda operação do plano
 sem a conta, inclusive a que saiu no mês e a de modalidade ou natureza fora da C70: na saída o template descarta o valor (a C70 a isenta);
-fora do escopo da C70 o valor sai no arquivo. O remédio é mapear a conta de categoria do ativo no plano da versão. `VlrJusto` não é produzido: com `ClasAtFin` 2 ou 3 o validador recusa pela C77, e 2 fora das modalidades 14 e 18
-pela C78.
+fora do escopo da C70 o valor sai no arquivo. O remédio é mapear a conta de categoria do ativo no plano da versão. `ClasAtFin` 2 fora das modalidades 14 e 18
+fica recusado pela C78.
+
+**`VlrJusto`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `fair_value` do Lender (I p.128, f): a marcação do contrato a valor justo
+vivo na data-base, `0.00` no contrato baixado a prejuízo, e nada no custo amortizado e na operação que saiu no mês. O contrato não pede o
+valor por linha: uma operação com `ClasAtFin` 2 ou 3 sem valor sai sem o atributo, e a C77 recusa a remessa.
 
 **`RendMes`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `month_income`: as rendas do mês da operação
 (I p.129, h), o que ela reconheceu no mês como juros e como amortização dos custos de transação e dos valores recebidos diferidos,
@@ -61,7 +65,7 @@ para `S` no binding dela logo depois de adotar a versão.
 efetiva, a que desconta os fluxos de caixa esperados ao valor contábil bruto, em percentual anual, na taxa de reconhecimento em vigor
 na data-base. Atende a crítica C73, que a exige de `ClasAtFin` 1 ou 2 com `MetodDifTJE="N"`. A operação que saiu no mês é isenta (C73)
 e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, que depois de uma renegociação do art. 23 ou de uma tranche nova é a taxa efetiva que o ajuste fixou e a mesma que gera `RendMes` (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589 e
-000590 aplicadas, senão o binding lê uma coluna que não existe. Sem a migration 000598 do Lender, a `RendMes` do estágio 3 ainda conta a multa e a mora que um recebimento tira da renda suspensa (lacuna `cont-inst-fin-res4966`).
+000590 aplicadas e com a coluna `fair_value` em `scr_operation_current`, senão o binding lê uma coluna que não existe e a leitura falha. Sem a migration 000598 do Lender, a `RendMes` do estágio 3 ainda conta a multa e a mora que um recebimento tira da renda suspensa (lacuna `cont-inst-fin-res4966`).
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`

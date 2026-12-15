@@ -36,7 +36,7 @@ reenvio inteiro: republica a data-base mudada como versão nova, e o 3040 gerado
 
 ## O que cobre
 
-O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `ClasAtFin`, `CartProvMin`, `VlrContBr`, `TJE`, `RendMes`) mais `TipoAcao`.
+O corpo do 3040 (`Cli`, `Op`, `Venc`, `Gar`, `Inf` 1002, 1701 e de saída, `ClasAtFin`, `CartProvMin`, `VlrContBr`, `VlrJusto`, `TJE`, `RendMes`) mais `TipoAcao`.
 O `br/bcb/scr-3040` é o original: a conferência do validador do catálogo reprova qualquer mudança no
 corpo dele que o 3042 não repita, e a mudança vai nos dois com as duas versões subidas.
 
@@ -55,6 +55,7 @@ aceita mais nova da data-base, que o Reporter tem das entregas.
 
 1. **Leitura das visões.** `SELECT` nas visões que o binding do 3040 já lê (`scr_operation_current`, `scr_maturity_current`,
    `scr_guarantee_current` e `scr_connected_counterparty_current`), para o mesmo papel do Reporter. O 3042 não pede grant a mais.
+   Adotar esta versão pede o Lender do ambiente com a coluna `fair_value` em `scr_operation_current`, como o 3040.
 2. **Escopo da fonte `lender`.** O mesmo do 3040: as quatro visões, cada uma com a condição
    `midaz_organization_id = <organização da instituição>`. Sem ele o Reporter recusa a leitura.
 3. **Os mesmos valores manuais do mapeamento do 3040** (`Doc3042.NomeResp`, `EmailResp`, `TelResp`, `MetodApPE`,
@@ -99,12 +100,12 @@ na validação com sucesso!` e nenhuma linha `ERROR` no relatório.
 - **Base de um 3040 anterior à versão 1.6.0**: aquele 3040 compunha o IPOC no template e não o guardava. Uma operação que sai dessa
   base vai como `<Op TipoAcao="E" IPOC=""/>`, que o Validador e o BACEN recusam (o IPOC tem ao menos uma posição). O Reporter ainda não
   recusa esse rascunho: a correção dessa data-base vai pelo 3040 inteiro.
-- **Validador e as lacunas do 3040.** O corpo é o do 3040, que já produz `ClasAtFin`, `CartProvMin`, `VlrContBr`, `TJE` e `RendMes`
-  (críticas C70, C74, C79, C73 e C85). Resta `VlrJusto`, recusado pela C77 e pela C78 (lacuna `cont-inst-fin-res4966` do 3040), e a `TJE` vazia onde a C73 a exige: taxa flutuante, operação sem `ClasAtFin`, taxa por trecho de cronograma e taxa que a execução não resolve (lacuna `indx-pos-fixado`). A
+- **Validador e as lacunas do 3040.** O corpo é o do 3040, que já produz `ClasAtFin`, `CartProvMin`, `VlrContBr`, `VlrJusto`, `TJE` e `RendMes`
+  (críticas C70, C74, C79, C77, C73 e C85). Resta a C77 para a operação sem o valor e a C78 para `ClasAtFin` 2 fora das modalidades 14 e 18 (lacuna `cont-inst-fin-res4966` do 3040), e a `TJE` vazia onde a C73 a exige: taxa flutuante, operação sem `ClasAtFin`, taxa por trecho de cronograma e taxa que a execução não resolve (lacuna `indx-pos-fixado`). A
   saída (Inf 03xx) é isenta de C70, C73, C74 e C79, não da C85 (`RendMes`).
 
 ## O que este documento ainda não entrega
 
 As lacunas estão em `knownGaps` do contrato: o que o 3040 deixa de produzir vale aqui; a correção à mão feita no rascunho do 3040 não
 passa ao 3042; os valores do CRM não têm versão; uma base de 3040 anterior à versão 1.6.0 não traz o IPOC; uma leitura atual vazia apaga no BACEN todo cliente da data-base, e quem aprova o
-rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `ClasAtFin`, `CartProvMin`, `VlrContBr`, `TJE` e `RendMes` e `Agreg` ficam fora, como no 3040.
+rascunho confere o escopo da fonte. `Sicor`, `ContInstFinRes4966` além de `ClasAtFin`, `CartProvMin`, `VlrContBr`, `VlrJusto`, `TJE` e `RendMes` e `Agreg` ficam fora, como no 3040.

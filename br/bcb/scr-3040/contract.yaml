@@ -638,10 +638,10 @@ knownGaps:
     description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
   - id: cont-inst-fin-res4966
     description: >-
-      De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, TJE e RendMes, cobrindo as críticas C70, C74, C79, C73 e C85.
+      De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, VlrJusto, TJE e RendMes, cobrindo as críticas C70, C74, C79, C77, C73 e C85.
       A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
-      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
-      pela C78.
+      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. O contrato não pede VlrJusto por linha: a operação com ClasAtFin 2 ou 3 sem o valor sai sem o atributo e a C77 recusa a remessa;
+      ClasAtFin 2 fora das modalidades 14 e 18 segue recusado pela C78.
       A TJE sai só quando o Lender a publica: nos quatro casos da lacuna `indx-pos-fixado` ela fica vazia e a C73 recusa a remessa.
       Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na
       data-base: o Lender trata a renegociação do art. 23 e a tranche nova como ajustes que fixam uma nova taxa efetiva do
