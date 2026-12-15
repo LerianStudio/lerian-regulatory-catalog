@@ -40,14 +40,14 @@ pela C78.
 
 **`RendMes`.** Sai no mesmo `ContInstFinRes4966`, quando o Lender traz a coluna `month_income`: as rendas do mês da operação
 (I p.129, h), o que ela reconheceu no mês como juros e como amortização dos custos de transação e dos valores recebidos diferidos,
-líquido do que estornou. Multa e mora ficam fora, salvo no estágio 3 até o Lender separá-las da renda suspensa (lacuna
-`cont-inst-fin-res4966`), e os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
+líquido do que estornou. Multa e mora ficam fora, inclusive as que um reescalonamento levou à renda suspensa do estágio 3 (salvo o limite da lacuna `cont-inst-fin-res4966`). Os juros que o art. 17 da Res. CMN 4.966 suspende só entram quando um recebimento
 os reconhece, então o valor pode ser negativo. Sai também na operação que saiu no mês e na baixada a prejuízo: a crítica C85 isenta
 só esta, e o Lender publica a coluna em toda linha.
 Lacuna declarada (`rendmes-renda-depois-da-saida`): na linha da operação que saiu no mês, o Lender soma também a renda que o
 razão lança depois desse mês, até o mês anterior ao do próximo fato do ciclo de vida da operação. Para o cliente, isso quer dizer
 que o valor do mês da saída pode diferir do balancete desse mês pelo valor lançado depois, que o total de `RendMes` ao longo dos
-meses fecha com o razão nos lançamentos que ela soma, e que a publicação seguinte a um lançamento posterior gera versão nova da data-base da saída, que
+meses fecha com o razão nos lançamentos que ela soma,
+menos a multa e a mora do estágio 3 que um movimento do pool consome (migration 000598 do Lender; salvo o limite da lacuna `cont-inst-fin-res4966`), e que a publicação seguinte a um lançamento posterior gera versão nova da data-base da saída, que
 o compliance do cliente avalia como retificação.
 
 **`MetodDifTJE`.** O binding de referência escreve `N`: o Lender apropria juros e custos de transação só pelo método da taxa de juros
@@ -60,8 +60,8 @@ para `S` no binding dela logo depois de adotar a versão.
 **`TJE`.** Sai no mesmo `ContInstFinRes4966`, pela coluna `effective_interest_rate` do Lender (I p.128, g): a taxa de juros
 efetiva, a que desconta os fluxos de caixa esperados ao valor contábil bruto, em percentual anual, na taxa de reconhecimento em vigor
 na data-base. Atende a crítica C73, que a exige de `ClasAtFin` 1 ou 2 com `MetodDifTJE="N"`. A operação que saiu no mês é isenta (C73)
-e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, que depois de uma renegociação do art. 23 ou de uma tranche nova é a taxa efetiva que o ajuste fixou e a mesma que gera `RendMes` (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589
-e 000590 aplicadas, senão o binding lê uma coluna que não existe.
+e o template não a escreve nela. A C73 segue aberta onde a TJE vem vazia (lacuna `indx-pos-fixado`): taxa flutuante, operação sem `ClasAtFin` (cuja TJE o rascunho não abre para o operador), taxa por trecho de cronograma e taxa que a execução não resolve. A Obs 1 pede a taxa na origem do instrumento; o binding escreve a em vigor na data-base, que depois de uma renegociação do art. 23 ou de uma tranche nova é a taxa efetiva que o ajuste fixou e a mesma que gera `RendMes` (lacuna `cont-inst-fin-res4966`). Antes de adotar esta versão, a instituição precisa do Lender com as migrations 000540, 000575, 000589 e
+000590 aplicadas, senão o binding lê uma coluna que não existe. Sem a migration 000598 do Lender, a `RendMes` do estágio 3 ainda conta a multa e a mora que um recebimento tira da renda suspensa (lacuna `cont-inst-fin-res4966`).
 
 **Operação que saiu no mês.** O Lender entrega a linha uma vez, no mês da saída, com `exit_type` (0301, 0302,
 0303, 0304, 0310, 0311, 0316 ou 0317), e o template escreve um `Inf` de saída: sem `ProvConsttd` e sem `Venc`
