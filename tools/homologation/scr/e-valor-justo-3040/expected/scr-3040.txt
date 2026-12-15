@@ -13,8 +13,8 @@
       <ContInstFinRes4966 ClasAtFin="3" VlrContBr="0.00" VlrJusto="0.00" RendMes="0.00" CartProvMin="C5"/>
     </Op>
     <Op IPOC="112223330203111144477735CCB-0004" Contrt="CCB-0004" Mod="0203" OrigemRec="" Indx="11" PercIndx="0" VarCamb="790" CEP="" TaxEft="36.0000000" DtContr="2026-03-03" VlrContr="15000.00" NatuOp="01" DtVencOp="2027-03-03" QtdParcelas="10">
-      <Inf Tp="0304" Cd="12" Ident="34028316" Valor="5400.00"/>
-      <ContInstFinRes4966 RendMes="9.80" CartProvMin="C5"/>
+      <Inf Tp="0304" Cd="2027-02-09" Ident="34028316" Valor="5400.00"/>
+      <ContInstFinRes4966 RendMes="9.80"/>
     </Op>
   </Cli>
 </Doc3040>
