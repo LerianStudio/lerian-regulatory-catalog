@@ -31,7 +31,7 @@
       <Inf Tp="{{ r.Tp }}" Cd="{{ r.Cd }}"/>
 {%- endfor %}
 {%- if op.CartProvMin or op.VlrContBr or op.RendMes or (not op.exitType and (op.ClasAtFin or op.TJE)) %}
-      <ContInstFinRes4966{% if op.ClasAtFin and not op.exitType %} ClasAtFin="{{ op.ClasAtFin }}"{% endif %}{% if op.VlrContBr %} VlrContBr="{{ op.VlrContBr }}"{% endif %}{% if op.TJE and not op.exitType %} TJE="{{ op.TJE }}"{% endif %}{% if op.RendMes %} RendMes="{{ op.RendMes }}"{% endif %}{% if op.CartProvMin %} CartProvMin="{{ op.CartProvMin }}"{% endif %}/>
+      <ContInstFinRes4966{% if op.ClasAtFin and not op.exitType %} ClasAtFin="{{ op.ClasAtFin }}"{% endif %}{% if op.VlrContBr %} VlrContBr="{{ op.VlrContBr }}"{% endif %}{% if op.VlrJusto %} VlrJusto="{{ op.VlrJusto }}"{% endif %}{% if op.TJE and not op.exitType %} TJE="{{ op.TJE }}"{% endif %}{% if op.RendMes %} RendMes="{{ op.RendMes }}"{% endif %}{% if op.CartProvMin %} CartProvMin="{{ op.CartProvMin }}"{% endif %}/>
 {%- endif %}
     </Op>
 {%- endif %}

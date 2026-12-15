@@ -8,7 +8,7 @@
 #
 # ESCOPO: cabeçalho, Cli, Op, Venc, Gar e dois
 # Inf (1002 e 1701) e o Inf de saída da operação que deixou a instituição no mês (0301, 0302, 0303, 0304,
-# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos ClasAtFin, VlrContBr, TJE, RendMes e CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
+# 0310, 0311, 0316, 0317) e, de ContInstFinRes4966, só os atributos ClasAtFin, VlrContBr, VlrJusto, TJE, RendMes e CartProvMin. Ficam fora Agreg, Sicor, ConIpocs,
 # o resto de ContInstFinRes4966, Estagio, Perda e os demais Inf; cada um está declarado em knownGaps.
 #
 # DE ONDE VÊM AS LINHAS: Op, Venc, Gar e Cli.CongEcon vêm das quatro visões *_current que o Lender publica
@@ -33,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.10.0
+  version: 1.11.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -364,6 +364,14 @@ datasets:
           transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora, inclusive as que um reescalonamento levou à renda suspensa do estágio 3 (salvo o limite da lacuna `cont-inst-fin-res4966`). Pode ser negativa (XSD
           tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
           Na linha da operação que saiu no mês, a renda que o razão lança depois desse mês entra pela lacuna `rendmes-renda-depois-da-saida`.
+      - name: VlrJusto
+        type: decimal
+        required: false          # a C77 o exige de ClasAtFin 2 ou 3 fora da saída 03xx, nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32; o contrato não tem obrigatório por linha
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Valor justo do instrumento a valor justo (I p.128, f; L Doc3040 l.139), entre VlrContBr (l.137) e TJE (l.140): a marcação do Lender na data-base, a coluna `fair_value`;
+          0.00 no contrato baixado a prejuízo; vazio no custo amortizado e na operação que saiu no mês. Sai em ContInstFinRes4966/VlrJusto (XSD
+          tipoValor10TrilhoesInstrumentoFinanceiro).
 
   # ─── Venc: vencimentos da operação (I p.73-77; L Doc3040 l.69-70) ────────────────────────
   - name: Venc
@@ -630,10 +638,10 @@ knownGaps:
     description: Agreg, Sicor, ConIpocs, Estagio, Perda e os Inf fora 1002, 1701 e os de saída listados acima não são produzidos.
   - id: cont-inst-fin-res4966
     description: >-
-      De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, TJE e RendMes, cobrindo as críticas C70, C74, C79, C73 e C85.
-      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
-      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. VlrJusto não é produzido: ClasAtFin 2 ou 3 é recusado pela C77, e 2 fora das modalidades 14 e 18
-      pela C78.
+      De ContInstFinRes4966 saem ClasAtFin, CartProvMin, VlrContBr, VlrJusto, TJE e RendMes, cobrindo as críticas C70, C74, C79, C77, C73 e C85.
+      A C74 (CartProvMin), a C79 (VlrContBr), a C70 (ClasAtFin), a C77 (VlrJusto) e a C73 (TJE) isentam a operação de saída (Inf 03xx); a C70 também
+      deixa de fora as modalidades e naturezas fora da lista dela. A C85 (RendMes) isenta só a operação em prejuízo. O contrato não pede VlrJusto por linha: a operação com ClasAtFin 2 ou 3 sem o valor sai sem o atributo e a C77 (SCR3040_Criticas.xls, Campos Obrigatórios, linha 77) recusa a remessa, fora da saída 03xx;
+      ClasAtFin 2 fora das modalidades 14 e 18 segue recusado pela C78.
       A TJE sai só quando o Lender a publica: nos quatro casos da lacuna `indx-pos-fixado` ela fica vazia e a C73 recusa a remessa.
       Obs 1 (I p.128, g) pede a taxa efetiva na origem do instrumento. O binding escreve a taxa de reconhecimento em vigor na
       data-base: o Lender trata a renegociação do art. 23 e a tranche nova como ajustes que fixam uma nova taxa efetiva do
