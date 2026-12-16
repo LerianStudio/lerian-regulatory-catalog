@@ -3,7 +3,12 @@
 Evento de Movimento de Operações Financeiras da e-Financeira, leiaute v1.5.0 (ADE Cofis
 10/2026), em produção desde 01/09/2026.
 
-**Versão do documento:** 1.1.2. A 1.1.2 só muda o mapeamento de referência: os instrumentos de
+**Versão do documento:** 1.1.3. A 1.1.3 só corrige a versão que o mapeamento de referência declara
+(`contractVersion`): ele ficou em 1.1.1 quando o documento passou à 1.1.2, e quem começava pela
+referência via o aviso de mapeamento escrito para outra versão. As consultas, o contrato e o
+arquivo gerado não mudam.
+
+A 1.1.2 só muda o mapeamento de referência: os instrumentos de
 investimento (`instrumentosDeInvestimento`) são filtrados sobre `instrumentosTodos`, já lida, e não
 no CRM. Num CRM em que nenhum instrumento tem `regulatory_fields`, a geração do mês era recusada
 (RPT-0143, campo que nenhum documento tem); agora ela sai, sem conta de investimento. O contrato e
