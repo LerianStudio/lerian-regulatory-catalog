@@ -196,7 +196,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.rfb.efinanceira-mov-op-fin
-contractVersion: 1.1.1
+contractVersion: 1.1.3
 
 queries:
   # ---------------------------------------------------------------------------
