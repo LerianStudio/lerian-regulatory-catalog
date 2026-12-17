@@ -4638,7 +4638,9 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 # As chaves que o motor lê em `filing` (pkg/reporter/contract/filing.go, filingKeys).
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName"}
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName", "validator"}
+# `filing.validator`: o nome do validador do regulador (filing_validator.go, validatorNamePattern).
+VALIDATOR_NAME = re.compile(r"[a-z0-9-]{1,40}")
 EVENT_ID_KEYS = {"field", "prefix"}
 EXCLUDES_KEYS = {"parameter", "documents"}
 # `filing.fileName`: o tamanho máximo do nome, em bytes, e o que um valor de parâmetro tem de
@@ -4749,6 +4751,9 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
             seen.add(name)
             if name not in params:
                 fail(f"{where}.period nomeia {name!r}, que não é parâmetro deste contrato")
+
+    if "validator" in filing and not (isinstance(filing["validator"], str) and VALIDATOR_NAME.fullmatch(filing["validator"])):
+        fail(f"{where}.validator é {filing['validator']!r}; é um nome de 1 a 40 letras minúsculas, dígitos e hífens")
 
     split_by = _read_split_by(where, filing)
     metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}

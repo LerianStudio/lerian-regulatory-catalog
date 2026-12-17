@@ -132,6 +132,13 @@ documento escreve antes do valor e que a resposta repete (opcional, até 16 cara
 ASCII imprimíveis, sem espaço). É por ele que o resultado do regulador (recibo ou
 recusa) é casado com a entrega, venha da API, do arquivo de retorno ou de um CSV.
 
+## O validador do regulador (`filing.validator`)
+
+Um regulador que só aceita o arquivo que o validador dele devolveu (o BACEN, no SCR 3040,
+aceita só o `<arquivo>_VALIDADO.zip`) tem o documento com `validator: <nome>`: de 1 a 40
+letras minúsculas, dígitos e hífens (`bcb-scr3040`). O Reporter roda esse validador sobre o
+rascunho antes da aprovação; o nome é a chave do validador no Reporter, não um caminho.
+
 ## O que uma exclusão exclui (`filing.excludes`)
 
 Um regulador que só retira uma entrega aceita por outra entrega (uma exclusão, com o

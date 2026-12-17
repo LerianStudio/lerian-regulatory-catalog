@@ -129,6 +129,10 @@ geração sai de novo.
    para a competência; o 3040 de um mês lê a última versão publicada dela.
 5. **Os campos pendentes**, abaixo.
 
+## A conferência antes de aprovar
+
+O BACEN só aceita o `<arquivo>_VALIDADO.zip` do validador dele (regra B02): antes da aprovação, o Reporter roda o validador `bcb-scr3040` sobre o rascunho.
+
 ## A versão que a remessa leu
 
 As consultas que leem as quatro visões declaram, no binding de referência, a coluna de versão
