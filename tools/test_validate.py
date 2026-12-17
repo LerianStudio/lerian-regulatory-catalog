@@ -6366,6 +6366,15 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"filing.allowEmpty booleano deveria validar:\n{out}")
 
+    def test_filing_validator_name(self) -> None:
+        """`filing.validator`: nome de 1 a 40 de [a-z0-9-]; qualquer outro é recusado."""
+        for name, ok in (("bcb-scr3040", True), ("BCB", False), ("", False), ("a" * 41, False), (7, False)):
+            with self.subTest(name=name):
+                data = fixtures.bundle()
+                data[PLANO]["contract"]["filing"]["validator"] = name
+                code, out = _run(self._write(data))
+                self.assertEqual(code == 0, ok, out)
+
     def test_filing_file_name_is_valid(self) -> None:
         """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.
 

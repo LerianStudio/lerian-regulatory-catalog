@@ -77,7 +77,7 @@ PLANO_CONTRACT = {
         {"name": "tipoRemessa", "type": "string", "required": True, "default": "I", "domain": ["I", "S"],
          "description": "Remessa."},
     ],
-    "filing": {"period": ["dataBase"], "approve": "newest", "allowEmpty": False,
+    "filing": {"period": ["dataBase"], "approve": "newest", "allowEmpty": False, "validator": "bcb-fixture",
                "remittance": {"parameter": "tipoRemessa", "original": "I", "replacement": "S"}},
     "datasets": [
         {"name": "institution", "description": "Declarante.", "grain": "singleton",

@@ -33,7 +33,7 @@ metadata:
   summary: >-
     Remessa mensal ao SCR com cada cliente, as operações dele, os vencimentos, as garantias e as
     informações adicionais de aquisição e reestruturação, a partir do dataset que o Lender publica.
-  version: 1.11.0
+  version: 1.12.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -71,6 +71,9 @@ filing:
   # A remessa aprovada é a que vai ao BACEN e substitui a anterior da data-base: aprovar uma
   # geração já substituída entregaria o conteúdo velho por último.
   approve: newest
+  # O BACEN só aceita o <arquivo>_VALIDADO.zip do validador (regra B02); o Reporter o roda
+  # sobre o rascunho antes da aprovação.
+  validator: bcb-scr3040
 
 datasets:
   # ─── Cabeçalho: Doc3040 (I p.7-9; L Doc3040 l.7-9) ───────────────────────────────────────
