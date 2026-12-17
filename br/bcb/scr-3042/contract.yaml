@@ -26,7 +26,7 @@ metadata:
   summary: >-
     Correção parcial de uma data-base do 3040 já processada: inclusão, alteração e exclusão por cliente e
     por operação, com o corpo do 3040 mais a ação, a partir do dataset que o Lender publica.
-  version: 1.3.2
+  version: 1.4.0
   status: draft
   output: xml
   # O filtro do catálogo, não uma regra do BACEN: são os tipos de instituição que o Lender atende.
@@ -363,6 +363,14 @@ datasets:
           transação e dos valores recebidos diferidos, líquido do que estornou; multa e mora ficam fora, inclusive as que um reescalonamento levou à renda suspensa do estágio 3 (salvo o limite da lacuna `cont-inst-fin-res4966`). Pode ser negativa (XSD
           tipoValor10TrilhoesInstrumentoFinanceiroRendMes). Sai em ContInstFinRes4966/RendMes, também na operação que saiu no mês.
           Na linha da operação que saiu no mês, a renda que o razão lança depois desse mês entra pela lacuna `rendmes-renda-depois-da-saida`.
+      - name: VlrJusto
+        type: decimal
+        required: false          # a C77 o exige de ClasAtFin 2 ou 3 fora da saída 03xx, nas modalidades 1 a 11, 13, 14 e 18 e nas naturezas 1, 2, 3, 11, 13, 14, 15 e 32; o contrato não tem obrigatório por linha
+        format: {scale: 2, scaleIsExact: true, decimalSeparator: ".", groupSeparator: ""}
+        description: >-
+          Valor justo do instrumento a valor justo (I p.128, f; L Doc3040 l.139), entre VlrContBr (l.137) e TJE (l.140): a marcação do Lender na data-base, a coluna `fair_value`;
+          0.00 no contrato baixado a prejuízo; vazio no custo amortizado e na operação que saiu no mês. Sai em ContInstFinRes4966/VlrJusto (XSD
+          tipoValor10TrilhoesInstrumentoFinanceiro).
       - name: TipoAcao
         type: string
         domain: [I, A, E]

@@ -1,0 +1,11 @@
+[
+  {
+    "name": "template escreve VlrJusto sem conferir o valor",
+    "document": "br/bcb/scr-3040",
+    "file": "template.tpl",
+    "old": "{% if op.VlrJusto %} VlrJusto=\"{{ op.VlrJusto }}\"{% endif %}",
+    "new": " VlrJusto=\"{{ op.VlrJusto }}\"",
+    "count": 1,
+    "expect": {"document": "br/bcb/scr-3040", "line": 8, "field": 1}
+  }
+]
