@@ -1,0 +1,19 @@
+{
+  "description": "Sintetico. SCR 3042 pelo binding de referencia, data-base 2027-02, sobre a comparacao do cenario b-comparacao-3042 com titular sem renda ou faturamento no CRM: h1 (PF, sem renda) e h2 (PJ, sem faturamento) saem em acao A e I com FatAnual em branco, em aberto so na linha deles; os outros clientes e operacoes saem como na comparacao, e nada preenche o valor sozinho.",
+  "documents": [
+    "br/bcb/scr-3042"
+  ],
+  "bindings": {
+    "br/bcb/scr-3042": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-02"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "11222333000181"
+  }
+}

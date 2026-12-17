@@ -1,0 +1,152 @@
+{
+ "_about": "Cenário P2 — o saldo da conta ENCERRADA no evtMovOpFin (IN RFB 1571/2015, art. 5º, § 2º; Anexo III, dtEncerramentoConta): o do fim do dia útil ANTERIOR ao encerramento, e não o do instante dele (knownGap saldo-da-conta-encerrada da 1.0.2, fechado na 1.1.0). Sintético. Uma organização só deste cenário, ledger com validação de rotas. O Midaz só encerra conta de saldo zero e grava o encerramento no dia da chamada (`{runDay}`), então o dinheiro sai no dia do encerramento: Dora tem dois depósitos retrodatados em novembro de 2026 (1.000,00 em 10/11 e 250,00 em 12/11) e, no dia da execução, uma retenção de 1.250,00 confirmada na mesma chamada (o saque que zera a conta), e a conta é encerrada em seguida. O saldo no instante do encerramento é 0,00; o do fim do dia útil anterior é 1.250,00 (o saque é do próprio dia do encerramento, depois do corte, qualquer que seja o dia da semana: o corte de um encerramento numa segunda, num sábado ou num domingo é a sexta anterior, e o de um dia útil é o fim do dia útil de antes). A segunda conta da Dora nunca teve movimento e é encerrada no mesmo dia: 0,00. Bruno é cotitular da primeira conta (PRIMARY_HOLDER no instrumento) e a declara, como pessoa ligada, com os mesmos valores. O mês da execução só se gera depois de fechar (closed: true): até lá a geração é recusada (has not closed). A cobertura de dia útil de FIM DE SEMANA e feriado (um encerramento numa segunda lê a sexta; num sábado, a sexta) é do teste do motor, e daqui só do dia da semana em que o setup roda: o Midaz não deixa escolher o dia do encerramento. OS CPFs DESTE CENÁRIO TÊM DÍGITO VERIFICADOR INVÁLIDO DE PROPÓSITO (o Reporter confia na origem do dado; knownGap digitos-verificadores).",
+ "organization": {
+  "legalName": "e-Financeira MovOpFin Conta Encerrada Dia Util (sintética, homologação)",
+  "doingBusinessAs": "MovOpFin Conta Encerrada Dia Util",
+  "legalDocument": "61554310000142",
+  "address": {
+   "line1": "Rua Dois 2",
+   "zipCode": "80010000",
+   "city": "Curitiba",
+   "state": "PR",
+   "country": "BR"
+  }
+ },
+ "ledger": "Razão MovOpFin Conta Encerrada Dia Util",
+ "accountTypes": [
+  {
+   "keyValue": "ativo",
+   "name": "Ativo",
+   "defaultDirection": "debit"
+  },
+  {
+   "keyValue": "passivo",
+   "name": "Passivo",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "dora",
+   "type": "NATURAL_PERSON",
+   "document": "72130801038",
+   "name": "Dora Conta Encerrada",
+   "birthDate": "1978-02-14",
+   "address": {
+    "line1": "Rua Tres 3",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "bruno",
+   "type": "NATURAL_PERSON",
+   "document": "72130802018",
+   "name": "Bruno Cotitular Encerrada",
+   "birthDate": "1980-08-21",
+   "address": {
+    "line1": "Rua Quatro 4",
+    "zipCode": "80010000",
+    "city": "Curitiba",
+    "state": "PR",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@caixa",
+   "type": "ativo",
+   "code": "1110000009",
+   "name": "Caixa"
+  },
+  {
+   "alias": "@p2-dora",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Dora — conta encerrada com saldo antes do dia",
+   "holder": "dora",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8800101",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   },
+   "relatedParties": [
+    {
+     "document": "72130801038",
+     "name": "Dora Conta Encerrada",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    },
+    {
+     "document": "72130802018",
+     "name": "Bruno Cotitular Encerrada",
+     "role": "PRIMARY_HOLDER",
+     "startDate": "2025-01-02"
+    }
+   ]
+  },
+  {
+   "alias": "@p2-dora2",
+   "type": "passivo",
+   "code": "4111000005",
+   "name": "Dora — segunda conta, sem movimento, encerrada",
+   "holder": "dora",
+   "accountType": "PAYMENT",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "8800202",
+    "type": "TRAN",
+    "openingDate": "2025-05-02"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "D1",
+   "date": "2026-11-10T10:00:00-03:00",
+   "amount": "1000.00",
+   "description": "Dora: depósito de novembro de 2026",
+   "debit": "@caixa",
+   "credit": "@p2-dora"
+  },
+  {
+   "key": "D2",
+   "date": "2026-11-12T10:00:00-03:00",
+   "amount": "250.00",
+   "description": "Dora: depósito de novembro de 2026",
+   "debit": "@caixa",
+   "credit": "@p2-dora"
+  },
+  {
+   "key": "D3",
+   "kind": "hold",
+   "amount": "1250.00",
+   "description": "Dora: saque de tudo no dia do encerramento (retenção)",
+   "debit": "@p2-dora",
+   "credit": "@caixa"
+  },
+  {
+   "key": "D4",
+   "kind": "commit",
+   "of": "D3"
+  }
+ ],
+ "close": [
+  "@p2-dora",
+  "@p2-dora2"
+ ],
+ "fills": {
+  "br.rfb.efinanceira-mov-op-fin": {
+   "declarado.tpAmb": "2",
+   "declarado.cnpjDeclarante": "61554310000142",
+   "declarado.inDeclaracaoPropriaCRS": "CRS902",
+   "contaTitular.formaAberturaConta": "2",
+   "contaVinculado.formaAberturaConta": "2"
+  }
+ }
+}

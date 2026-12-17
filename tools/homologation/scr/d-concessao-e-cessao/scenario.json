@@ -1,0 +1,7 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2025-12-12. k1 e o exemplo 18 das Instrucoes pelo lado do cedente (concessao de R$ 12.000 e cessao de R$ 13.000 sem retencao de risco no mesmo dia, saldo zerado) e k2 pelo lado do cessionario (aquisicao com saldo 12000.00); as duas saem com acao 1, e o cedente escreve concessao e cessao no mesmo dia sem colidir, porque cada lista tem a sua consulta. k3 teve a cessao de 2025-12-05 excluida (live false na leitura, a base a tem): a cessao sai com acao 2, so data e cdCessionario (B01), e a posicao volta a 7000.00. k4 teve a aquisicao de 2025-12-04 excluida: sai com acao 2 so com a data, sem cdCedente, e a posicao cai a zero.",
+  "documents": ["br/bcb/scr-3044"],
+  "bindings": {"br/bcb/scr-3044": {"from": "binding.example.yaml", "edits": "binding-edits.json"}},
+  "system": {"ate": "2025-12-12"},
+  "institution": {"name": "SCD Exemplo S.A.", "identifier": "12345678000195"}
+}

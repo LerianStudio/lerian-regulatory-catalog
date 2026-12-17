@@ -1,0 +1,50 @@
+versão=23 COD_TIPO, NOM_TIPO, DT_INI, DT_FIM
+101|Conta Corrente|01012014|
+102|Conta Poupança|01012014|
+103|Conta de Caução|01012014|
+104|Conta de Consignação em Pagamento|01012014|
+198|FGTS|01012014|
+199|Demais Contas de Depósito|01012014|
+201|Custódia em Ações|01012014|
+202|Debêntures|01012014|
+203|Derivativos|01012014|
+299|Demais Contas de Custódia|01012014|
+301|Fundos de Investimento|01012014|
+302|Clube de Investimento|01012014|
+303|Fundo de Investimento por Conta e Ordem ou Intermediário|01012014|
+399|Demais Contas de Investimento|01012014|
+401|Seguros|01012014|
+402|Previdência|01012014|
+499|Demais Produtos de Seguro, Previdência ou Assemelhados|01012014|
+599|Consórcio de Bens ou Serviços|01012014|18042026
+601|Conta corrente em moeda estrangeira (DKK - COROA DINAMARQUESA)|01012014|21032026
+602|Conta corrente em moeda estrangeira (NOK - COROA NORUEGUESA)|01012014|21032026
+603|Conta corrente em moeda estrangeira (SEK - COROA SUECA)|01012014|21032026
+604|Conta corrente em moeda estrangeira (AUD - DOLAR AUSTRALIANO)|01012014|21032026
+605|Conta corrente em moeda estrangeira (CAD - DOLAR CANADENSE)|01012014|21032026
+606|Conta corrente em moeda estrangeira (USD - DOLAR DOS EUA)|01012014|21032026
+607|Conta corrente em moeda estrangeira (EUR - EURO)|01012014|21032026
+608|Conta corrente em moeda estrangeira (CHF - FRANCO SUICO)|01012014|21032026
+609|Conta corrente em moeda estrangeira (JPY - IENE)|01012014|21032026
+610|Conta corrente em moeda estrangeira (GBP - LIBRA ESTERLINA)|01012014|21032026
+611|Conta corrente em moeda estrangeira (TRY - LIRA TURCA)|01012014|21032026
+612|Conta corrente em moeda estrangeira (MXN - PESO/MEXICO)|01012014|21032026
+613|Conta corrente em moeda estrangeira (CNY - RENMIMBI IUAN)|01012014|21032026
+614|Conta corrente em moeda estrangeira (CNH - RENMINBI HONG KONG)|01012014|21032026
+615|Conta corrente em moeda estrangeira (SAR - RIAL/ARAB SAUDITA)|01012014|21032026
+616|Conta corrente em moeda estrangeira (RUB - RUBLO/RUSSIA)|01012014|21032026
+617|Conta corrente em moeda estrangeira (INR - RUPIA/INDIA)|01012014|21032026
+618|Conta corrente em moeda estrangeira (IDR - RUPIA/INDONESIA)|01012014|21032026
+619|Conta corrente em moeda estrangeira (KRW - WON COREIA SUL)|01012014|21032026
+620|Conta corrente em moeda estrangeira (ARS - PESO ARGENTINO)|01012014|21032026
+621|Conta corrente em moeda estrangeira (NZD - DÓLAR NEO ZELANDÊS)|01012014|21032026
+622|Conta corrente em moeda estrangeira (ZAR - RAND ou RANS SUL-AFRICANO)|01012014|21032026
+105|Conta de Pagamento do tipo pré-paga|18092024|
+106|Conta de Pagamento do tipo pós-paga|18092024|
+107|Conta em moeda eletrônica|18092024|
+108|crédito de capital e empréstimol|01012025|
+109|Conta Salário|01012025|
+110|Conta consórcio|01012026|
+304|Conta Consórcio|01012026|20032026
+310|Conta Consórcio|01012026|
+599|Consórcio de Bens ou Serviços|19042026|03052026

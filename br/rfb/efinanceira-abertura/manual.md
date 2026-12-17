@@ -3,9 +3,14 @@
 Evento de Abertura da e-Financeira, leiaute v1.5.0 (ADE Cofis 10/2026), em produção desde
 01/09/2026.
 
+**Versão do documento:** 1.1.0. A 1.1 importa o resultado da Receita pelo id do evento e
+toma o recibo guardado na retificação. Quem assinou a 1.0.0 adota a 1.1.0 quando quiser;
+o que foi preenchido no mapeamento é levado junto. O arquivo gerado não muda.
+
 **Versão mínima do Reporter:** a que traz os períodos de parâmetro (`span`, `within`,
-`notBefore`) e as linhas escritas à mão no mapeamento (`rows`). Um Reporter anterior
-recusa este contrato ao assinar o documento.
+`notBefore`), as linhas escritas à mão no mapeamento (`rows`), o id do evento
+(`filing.eventId`) e o recibo guardado. Um Reporter anterior recusa este contrato ao
+assinar o documento.
 
 ## O que é
 
@@ -64,10 +69,17 @@ naquelas datas, só a Receita confere.
 O XSD da abertura não aceita o `3` (retificação a pedido), embora o Anexo II o liste:
 vale o XSD, que é o que recusa o arquivo.
 
-Numa retificação, informe também `nrRecibo`: o recibo de entrega do **último** evento
-aceito daquela abertura. A Receita devolve o recibo a quem transmitiu o arquivo; o
-Reporter não o vê, então você o digita ao gerar. O formato é conferido na hora
-(`999999999999999999-99-999-9999-999999999999999999`, de 15 a 49 posições).
+Numa retificação, o `nrRecibo` é o recibo de entrega do **último** evento aceito daquela
+abertura. Você pode:
+
+- **deixá-lo em branco**: o Reporter toma o recibo da última abertura aceita do
+  semestre, a do resultado importado (ver "Resultado da Receita"), e registra no
+  relatório de onde o tirou. Sem um recibo para tomar, a geração é recusada
+  (`409 RPT-0275`), dizendo por quê: nada aceito, o resultado da última ainda não
+  importado, ou a última excluída;
+- **digitá-lo**, quando a abertura foi enviada por outra ferramenta ou o resultado não
+  foi importado. O formato é conferido na hora
+  (`999999999999999999-99-999-9999-999999999999999999`, de 15 a 49 posições).
 
 Um original aprovado impede outro original **do mesmo semestre** (`409 RPT-0197`), mesmo
 com outras datas: a Receita aceita uma abertura original ativa por semestre (MS1034).
@@ -85,13 +97,34 @@ Receita faz com uma retificação que muda uma data não foi conferido.
 Cada geração tira um **id de evento novo** (`ID` + 18 dígitos, ordenado pelo instante da
 geração): uma retificação é um evento novo, ligado ao anterior pelo recibo, nunca pelo id.
 
-## Abertura excluída: marque o relatório antes de abrir de novo
+## Resultado da Receita
+
+A Receita responde por evento, pelo **id** que o arquivo levou (`ID` + 18 dígitos). O
+resultado é importado no Reporter pelo id, de três formas: pela API, pelo XML de retorno
+do lote da Receita ou por um CSV. A abertura Final passa a mostrar:
+
+- **Aceita pela Receita**, com o recibo; é ele que a retificação e a exclusão tomam;
+- **Recusada pela Receita**, com as ocorrências (código e mensagem). Uma original
+  recusada libera o semestre: gere uma nova original.
+
+Importar o mesmo resultado de novo não muda nada. Um aceite não é trocado por outro
+resultado: o evento aceito fica na base da Receita até uma exclusão o tirar.
+
+## Excluir a abertura
 
 Uma abertura enviada por engano, ainda sem fechamento, é excluída pela **Exclusão da
 e-Financeira** (`br.rfb.efinanceira-exclusao-efinanceira`), com o recibo dela — e com ela
 saem todos os eventos de movimento enviados depois. Uma abertura excluída não se
 retifica: o recibo dela não está mais ativo, e a Receita recusa a retificação. O
 semestre é aberto de novo **como original**.
+
+**Pelo Reporter.** Gere a exclusão **a partir da abertura aceita**: o Reporter preenche
+o recibo dela, e uma abertura sem aceite importado não tem exclusão (`409 RPT-0277`).
+Uma abertura tem uma exclusão por vez: com uma exclusão dela aprovada e não recusada, a
+retificação da abertura é recusada (`409 RPT-0282`). Quando o **aceite** da exclusão é
+importado, a abertura é marcada como **"excluída na Receita"** sozinha. Os eventos de
+movimento que a Receita exclui junto **não** são marcados: marque-os você (ver abaixo).
+A exclusão gerada a partir da abertura pede a Exclusão da e-Financeira 1.1.
 
 A Exclusão da e-Financeira só vale **enquanto o fechamento do semestre não foi enviado**
 (A II p.60-61). Depois do fechamento, a abertura não se exclui, e o fechamento também não
@@ -100,12 +133,21 @@ semestre já fechado, **retifique** a abertura: o semestre volta a "em andamento
 os movimentos novos ou as retificações deles e retifique o fechamento (Manual de
 Orientação do Usuário v2.1.2, p.23-24; ver o manual do fechamento).
 
-O Reporter não fica sabendo da exclusão. Depois que ela for transmitida e **aceita** pela
-Receita, marque no Reporter como **"excluída na Receita"** o relatório Final da abertura
-excluída **e cada retificação aprovada** dela. Só então gere a nova abertura original
-do semestre: sem a marca, ela é recusada (`409 RPT-0197`), e com uma retificação
-aprovada sem marca, também (`409 RPT-0203`). A marcação só existe a partir da versão do
-Reporter que a traz.
+**A marca encerra a cadeia do semestre.** A Receita só exclui a abertura ativa, que é a
+última aceita. Excluída uma retificação, a original e as retificações anteriores ficam
+"retificadas" na Receita, e nada fica ativo no semestre. O Reporter lê do mesmo jeito: só a
+abertura excluída leva a marca, e as anteriores deixam de contar sem marca. A nova
+abertura original do semestre é aceita (nem `409 RPT-0197` nem `409 RPT-0203`).
+
+**A marca à mão.** Uma exclusão enviada por outra ferramenta, ou digitada sem partir da
+abertura, o Reporter não liga à abertura. Depois que ela for transmitida e **aceita**
+pela Receita, marque no Reporter como **"excluída na Receita"** o relatório Final da
+abertura que ela excluiu (a última aceita do semestre; as anteriores não precisam de
+marca), e as movimentações do semestre enviadas depois dela. Depois, gere a nova abertura
+original do semestre.
+
+> Este comportamento segue o Manual de Orientação do Usuário da e-Financeira, mas ainda
+> não foi homologado frente à Receita; será confirmado com o primeiro cliente.
 
 ## O arquivo sai sem assinatura
 
@@ -125,7 +167,8 @@ não guarda: você preenche **uma vez** no mapeamento, e vale para todos os seme
 | No arquivo | De onde vem |
 |---|---|
 | `id` | Gerado pelo motor a cada geração. |
-| `indRetificacao`, `nrRecibo` | Parâmetros da geração. |
+| `indRetificacao` | Parâmetro da geração. |
+| `nrRecibo` | Parâmetro da geração; em branco na retificação, o recibo da última abertura aceita do semestre. |
 | `tpAmb` | Você preenche: `1` produção, `2` produção restrita (testes). |
 | `aplicEmi`, `verAplic` | Constantes: `1` (aplicativo da empresa) e `Lerian Reporter`. |
 | `cnpjDeclarante` | `organization.legal_document`, conferido contra o cadastro da instituição. |
@@ -184,8 +227,8 @@ pendência e não pode ser aprovado nem baixado.
 
 - O `semestre` em junho ou dezembro; `dtInicio` e `dtFim` dentro dele, o fim não antes do
   início — ao gerar.
-- O formato do recibo, exigido na retificação e recusado no original; original único por
-  semestre.
+- O formato do recibo, recusado no original; na retificação, digitado ou tomado da última
+  abertura aceita do semestre; original único por semestre.
 - O CNPJ da declarante e o do responsável pela RMF: 14 posições, letras e dígitos; o da
   declarante, o da instituição da entrega.
 - Tamanho e formato de cada campo pelo XSD; CPF com 11 algarismos; a UF pela tabela de UF
@@ -202,7 +245,8 @@ pendência e não pode ser aprovado nem baixado.
 - **Data de implantação do sistema** (MS1020): o Anexo II não diz qual é.
 - **Retificação que muda as datas** (MS1194, MS1198, MS1011, MS1006): depende do que já
   foi enviado, e o Anexo II não diz se a chave pode mudar.
-- **Recibo do último evento** (MS1004, MS1006): só o formato é conferido.
+- **Recibo do último evento** (MS1004, MS1006): o tomado é o da última abertura aceita no
+  Reporter; um recibo digitado tem só o formato conferido.
 - **Dígitos verificadores do CNPJ e do CPF** (MS1002, MS1057): o Reporter confere só o
   formato (14 posições no CNPJ, 11 no CPF) e confia na origem do dado, o Midaz ou quem
   digita o valor no mapeamento ou corrige o rascunho; quem preenche responde por ele, e a
@@ -214,8 +258,9 @@ pendência e não pode ser aprovado nem baixado.
   dele; um id já enviado por outra ferramenta, só a Receita vê.
 - **Hífen duplo** (`--`) num campo de texto: a Receita recusa (MS1124, "caracteres especiais restritos", do Manual de
   Orientação do Usuário da e-Financeira v1.2, §6.2).
-- **Abertura excluída**: você marca os relatórios como "excluída na Receita" antes de
-  abrir o semestre de novo.
+- **Abertura excluída fora do Reporter**: você marca como "excluída na Receita" a
+  abertura que a exclusão citou (a última aceita) antes de abrir o semestre de novo. Excluída pelo Reporter, a abertura é
+  marcada sozinha; os eventos de movimento excluídos junto, não.
 - **Assinatura e transmissão**: da etapa que envia o arquivo.
 
 ## Fonte primária

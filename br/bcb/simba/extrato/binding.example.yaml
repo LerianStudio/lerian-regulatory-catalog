@@ -1,7 +1,7 @@
 # Binding do SIMBA EXTRATO — QUEM PREENCHE E O CLIENTE.
 #
 # Exemplo preenchido contra o Midaz (`midaz_onboarding`, `midaz_transaction`), a
-# metadata do Midaz (`midaz_metadata`, o Mongo das colecoes `transaction` e
+# metadata do Midaz (`midaz_transaction_mongodb`, o Mongo das colecoes `transaction` e
 # `operation`) e o CRM do Midaz (`plugin_crm`). As contas do caso saem de
 # `contas_do_caso` e de `contas_cotitular`, as mesmas consultas (mesmo texto) nos
 # bindings de AGENCIAS, CONTAS, TITULARES e ORIGEM-DESTINO.
@@ -28,6 +28,10 @@
 # junte (`join`) a consulta dela a `lancamentos_dados` pelo id da operacao e
 # mapeie o campo `from: query`.
 #
+# PIX: o mapeamento de referencia le a stack Lerian, o Pix Lerian pela fonte `spi`. A
+# instituicao que liquida o Pix pelo Pix JD aplica o `binding.jd.example.yaml` desta
+# pasta (a receita JD do IMPLANTACAO.md): aqui os conjuntos do Pix JD ficam vazios.
+#
 # Filtro encadeado `{query, column}`: grafia provisoria do motor; se
 # mudar, e `sed` nos bindings.
 
@@ -35,7 +39,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.simba.extrato
-contractVersion: 1.3.0
+contractVersion: 1.5.0
 
 queries:
 
@@ -236,21 +240,24 @@ queries:
 
   # A metadata que os plugins gravam na transacao do Midaz (Mongo do Midaz, colecao
   # `transaction`): rail, flow, direction e aggregateId do contrato de
-  # correlacao (TED e Pix JD); payment_type, initiation_type e os E2E do Pix lerian.
+  # correlacao (TED e Pix JD, lidos pelo binding.jd.example.yaml); payment_type,
+  # initiation_type e os E2E do Pix lerian;
+  # tedTransferId e tedIncomingTransferId do TED Lerian (o id da TED enviada e o da recebida,
+  # que so o ORIGEM-DESTINO le).
   - name: metadados_transacao
     description: A metadata de cada transação dos lançamentos do caso.
-    dataSource: midaz_metadata
+    dataSource: midaz_transaction_mongodb
     table: transaction
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: transaction_id}]}
       - {field: deleted_at, operator: isNull}
-    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id]
+    select: [entity_id, metadata.rail, metadata.flow, metadata.direction, metadata.aggregateId, metadata.payment_type, metadata.initiation_type, metadata.end_to_end_id, metadata.initiation_id, metadata.inbound_end_to_end_id, metadata.refund_id, metadata.original_end_to_end_id, metadata.tedTransferId, metadata.tedIncomingTransferId]
 
   # A perna de tarifa: o motor de tarifas do Midaz grava feeLeg = "true" na metadata
   # da operacao que ele criou (colecao `operation`).
   - name: taxas_lancamento
     description: As operações dos lançamentos do caso que são perna de tarifa.
-    dataSource: midaz_metadata
+    dataSource: midaz_transaction_mongodb
     table: operation
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos_dados, column: id}]}
@@ -270,13 +277,14 @@ queries:
     select: [id]
 
   # O TxId do Pix (campo 26, IN :195) esta so no plugin que liquidou o Pix, na mesma linha
-  # que o ORIGEM-DESTINO le para a contraparte: tx_id no Pix lerian, conciliation_id no Pix
-  # JD. Mesmas consultas do ORIGEM-DESTINO, so com a referencia e o TxId. Quem nao usa um
-  # plugin apaga as consultas dele e declara vazio cada conjunto trilho_* dele com
-  # `emptyReason` (apagado, o conjunto fica pendente e o rascunho nao pode ser aprovado).
+  # que o ORIGEM-DESTINO le para a contraparte: tx_id no Pix lerian (fonte `spi`). Mesmas
+  # consultas do ORIGEM-DESTINO, so com a referencia e o TxId. O Pix JD (conciliation_id)
+  # esta no binding.jd.example.yaml. Quem nao usa o Pix lerian apaga as consultas dele e
+  # declara vazio cada conjunto trilho_* dele com `emptyReason` (apagado, o conjunto fica
+  # pendente e o rascunho nao pode ser aprovado).
   - name: pix_lerian_envios_txid
     description: Pix enviados pelo Pix lerian, com o TxId.
-    dataSource: pix_lerian
+    dataSource: spi
     table: transfers
     filters:
       - {field: end_to_end_id, operator: in, values: [{query: metadados_transacao, column: metadata.end_to_end_id}]}
@@ -305,64 +313,12 @@ queries:
 
   - name: pix_lerian_recebimentos_txid
     description: Pix recebidos pelo Pix lerian, com o TxId.
-    dataSource: pix_lerian
+    dataSource: spi
     table: transfers
     filters:
       - {field: end_to_end_id, operator: in, values: [{query: metadados_transacao, column: metadata.inbound_end_to_end_id}]}
       - {field: direction, operator: eq, values: ["INBOUND"]}
     select: [end_to_end_id, tx_id]
-
-  # Pix JD: flow 2 e o envio (CASH_OUT), flow 1 o recebimento (CASH_IN); a linha de
-  # devolucao (is_refund) fica fora. O plugin so grava o TxId no recebimento.
-  - name: pix_jd_envios_txid
-    description: Pix enviados pelo Pix JD, com o TxId.
-    dataSource: pix_jd
-    table: transaction
-    filters:
-      - {field: id, operator: in, values: [{query: metadados_transacao, column: metadata.aggregateId}]}
-      - {field: flow, operator: eq, values: ["2"]}
-      - {field: is_refund, operator: eq, values: ["false"]}
-      - {field: deleted_at, operator: isNull}
-    # A chave Pix (a do recebedor, usada no envio, campos 24 e 25) e o tipo dela, no codigo do plugin (0 CPF, 1 CNPJ,
-    # 2 e-mail, 3 telefone, 4 aleatoria, internal/transactions/domain/enums.go), que vira o
-    # codigo da IN (1 CPF/CNPJ, 2 telefone, 3 e-mail, 4 aleatoria).
-    compute:
-      - as: tipo_chave
-        case:
-          column: payee_key_type
-          when:
-            "0": {constant: "1"}
-            "1": {constant: "1"}
-            "2": {constant: "3"}
-            "3": {constant: "2"}
-            "4": {constant: "4"}
-          otherwise: {constant: "-"}
-    select: [id, conciliation_id, payee_key, tipo_chave]
-
-  - name: pix_jd_recebimentos_txid
-    description: Pix recebidos pelo Pix JD, com o TxId.
-    dataSource: pix_jd
-    table: transaction
-    filters:
-      - {field: id, operator: in, values: [{query: metadados_transacao, column: metadata.aggregateId}]}
-      - {field: flow, operator: eq, values: ["1"]}
-      - {field: is_refund, operator: eq, values: ["false"]}
-      - {field: deleted_at, operator: isNull}
-    # A chave Pix (a do recebedor, a conta do caso, pela qual o Pix chegou, campos 24 e 25) e o tipo dela, no codigo do plugin (0 CPF, 1 CNPJ,
-    # 2 e-mail, 3 telefone, 4 aleatoria, internal/transactions/domain/enums.go), que vira o
-    # codigo da IN (1 CPF/CNPJ, 2 telefone, 3 e-mail, 4 aleatoria).
-    compute:
-      - as: tipo_chave
-        case:
-          column: payee_key_type
-          when:
-            "0": {constant: "1"}
-            "1": {constant: "1"}
-            "2": {constant: "3"}
-            "3": {constant: "2"}
-            "4": {constant: "4"}
-          otherwise: {constant: "-"}
-    select: [id, conciliation_id, payee_key, tipo_chave]
 
 datasets:
 
@@ -418,6 +374,8 @@ datasets:
       e2eRecebimento: {from: query, column: metadata.inbound_end_to_end_id}
       devolucao: {from: query, column: metadata.refund_id}
       e2eOriginal: {from: query, column: metadata.original_end_to_end_id}
+      tedEnvio: {from: query, column: metadata.tedTransferId}
+      tedRecebimento: {from: query, column: metadata.tedIncomingTransferId}
       infoLocal: {from: manual, pendingReason: "a informação adicional do local da transação. O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       interface: {from: manual, pendingReason: "o canal deste lançamento no código da IN (vazio: o da instituição). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
       codigoCidade: {from: manual, pendingReason: "o código IBGE do município da transação, 7 dígitos (vazio: 0000000). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua"}
@@ -454,22 +412,10 @@ datasets:
       referencia: {from: query, column: end_to_end_id}
       txid: {from: query, column: tx_id}
 
-  trilho_pix_jd_envios:
-    from:
-      query: pix_jd_envios_txid
-    fields:
-      referencia: {from: query, column: id}
-      txid: {from: query, column: conciliation_id}
-      tipoChave: {from: query, column: tipo_chave}
-      chave: {from: query, column: payee_key}
+  # O Pix JD fica fora do mapeamento de referencia: a receita JD do IMPLANTACAO.md troca
+  # estes dois pelos do binding.jd.example.yaml.
+  trilho_pix_jd_envios: {emptyReason: "o mapeamento de referencia le a stack Lerian (Pix pelo spi); a instituicao que usa o Pix JD aplica o binding.jd.example.yaml do documento (ver o manual)"}
 
-  trilho_pix_jd_recebimentos:
-    from:
-      query: pix_jd_recebimentos_txid
-    fields:
-      referencia: {from: query, column: id}
-      txid: {from: query, column: conciliation_id}
-      tipoChave: {from: query, column: tipo_chave}
-      chave: {from: query, column: payee_key}
+  trilho_pix_jd_recebimentos: {emptyReason: "o mapeamento de referencia le a stack Lerian (Pix pelo spi); a instituicao que usa o Pix JD aplica o binding.jd.example.yaml do documento (ver o manual)"}
 
 manualOverrides: []

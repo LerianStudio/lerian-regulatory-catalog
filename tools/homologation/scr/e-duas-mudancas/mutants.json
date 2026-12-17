@@ -1,0 +1,41 @@
+[
+  {
+    "name": "evento anulado e excluido quando esta vivo",
+    "document": "br/bcb/scr-3044",
+    "file": "contract.yaml",
+    "old": "removedWhen: {field: live, equals: \"false\"}}\n        description: Ação sobre o pagamento",
+    "new": "removedWhen: {field: live, equals: \"true\"}}\n        description: Ação sobre o pagamento",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 14,
+      "field": 1
+    }
+  },
+  {
+    "name": "pagamento alterado marcado como excluido",
+    "document": "br/bcb/scr-3044",
+    "file": "contract.yaml",
+    "old": "change: {added: \"1\", changed: \"3\", removed: \"2\", removedWhen: {field: live, equals: \"false\"}}\n        description: Ação sobre o pagamento",
+    "new": "change: {added: \"1\", changed: \"2\", removed: \"2\", removedWhen: {field: live, equals: \"false\"}}\n        description: Ação sobre o pagamento",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 48,
+      "field": 1
+    }
+  },
+  {
+    "name": "atraso escrito sempre N",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "\"atraso\": \"{{ op.atraso }}\"",
+    "new": "\"atraso\": \"N\"",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 45,
+      "field": 1
+    }
+  }
+]

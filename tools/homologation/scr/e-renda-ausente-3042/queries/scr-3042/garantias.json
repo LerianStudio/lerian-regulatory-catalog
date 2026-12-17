@@ -1,0 +1,3 @@
+[
+  {"contract_id": "k1", "guarantee_source": "registered", "guarantee_id": "g1", "midaz_organization_id": "019247a1-6b3c-7d20-8e41-5f6a7b8c9d01", "guarantor_holder_id": null, "situation": "01", "scr_type": "0201", "value_type": "01", "covered_percent": null, "original_value": "6000.00", "reassessed_value": null, "reassessed_percent": null, "reassessed_on": null, "identification": null}
+]

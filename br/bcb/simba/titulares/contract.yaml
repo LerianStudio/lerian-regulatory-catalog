@@ -35,7 +35,7 @@ metadata:
   summary: >-
     Titulares, cotitulares, representantes e procuradores das contas investigadas e das contas com que elas
     transacionaram, uma linha por vínculo da pessoa com a conta, com cadastro, renda e datas do vínculo.
-  version: 1.4.0
+  version: 1.5.0
   status: draft
   output: txt
   timezone: America/Sao_Paulo
@@ -59,8 +59,10 @@ parameters:
     multiple: true
     required: true
     description: >-
-      CPFs e CNPJs da ordem, somente dígitos, sem pontos, traços ou barras: o documento formatado não encontra contas,
-      e o caso sai como resposta vazia para ele, sem erro.
+      CPFs e CNPJs da ordem, sem pontos, traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas,
+      como a Receita o escreve. O documento precisa estar escrito igual no Midaz (no cadastro do titular e nas
+      partes da conta): o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+      dos lados, não encontra contas; o caso sai como resposta vazia para ele, sem erro.
   - name: contas
     type: string
     multiple: true
@@ -86,6 +88,9 @@ filing:
   # geracao mais nova do mesmo caso pode ser aprovada: aprovar uma anterior
   # entregaria ao orgao o arquivo que a correcao ja substituiu.
   approve: newest
+  # Nome do arquivo entregue: o numero do caso como prefixo, no formato
+  # 999-XXX-999999-99_arquivo.txt (MI 001 - ASSPA/PGR v2.2, item 1.5, b).
+  fileName: "{caso}_TITULARES.txt"
 
 datasets:
   # Os campos 1, 22 e 23 sao da instituicao e se repetem em toda linha (IN :137,

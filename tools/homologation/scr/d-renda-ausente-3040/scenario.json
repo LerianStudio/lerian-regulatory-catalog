@@ -1,0 +1,20 @@
+{
+  "description": "Sintetico. SCR 3040 pelo binding de referencia com titular sem renda ou faturamento no CRM, data-base 2026-11. Quatro clientes com operacao: h1 (PJ) com faturamento e h3 (PF) com renda saem com FatAnual escrito; h2 (PJ) sem faturamento e h4 (PF) sem renda saem com FatAnual em branco, em aberto so na linha deles. O resto do documento e gerado e nada preenche o valor sozinho: o operador do cliente o digita no rascunho antes de aprovar.",
+  "documents": [
+    "br/bcb/scr-3040"
+  ],
+  "bindings": {
+    "br/bcb/scr-3040": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2026-11",
+    "remessa": "1"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "11222333000181"
+  }
+}

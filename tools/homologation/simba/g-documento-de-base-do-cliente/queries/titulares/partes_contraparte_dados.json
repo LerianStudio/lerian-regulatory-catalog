@@ -1,0 +1,38 @@
+[
+  {
+    "account_id": "c9",
+    "related_parties._id": "p8",
+    "banking_details.branch": "0001",
+    "banking_details.account": "6666669",
+    "tipo_conta": "1",
+    "vinculo": "C",
+    "related_parties.document": "390.533.447-05",
+    "related_parties.name": "Pedro Cotitular",
+    "related_parties.start_date": "2023-04-05",
+    "related_parties.end_date": null
+  },
+  {
+    "account_id": "c9",
+    "related_parties._id": "p9",
+    "banking_details.branch": "0001",
+    "banking_details.account": "6666669",
+    "tipo_conta": "1",
+    "vinculo": "L",
+    "related_parties.document": "77788899900",
+    "related_parties.name": "Rita Representante",
+    "related_parties.start_date": "2025-03-01",
+    "related_parties.end_date": null
+  },
+  {
+    "account_id": "c9",
+    "related_parties._id": "p91",
+    "banking_details.branch": "0001",
+    "banking_details.account": "6666669",
+    "tipo_conta": "1",
+    "vinculo": "P",
+    "related_parties.document": "52998224725",
+    "related_parties.name": "Otavio Procurador",
+    "related_parties.start_date": "2025-06-15",
+    "related_parties.end_date": null
+  }
+]

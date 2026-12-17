@@ -1,0 +1,55 @@
+{
+  "cnpjIF": "12345678",
+  "dataHoraRemessa": "2023-12-23 23:59:59",
+  "envia3050": "N",
+  "operacoes": [
+    {
+      "acao": 1,
+      "ipoc": "876543210216210020716C1234",
+      "saldoDevedor": 5000.00,
+      "dataSaldoDevedor": "2023-12-23",
+      "atraso": "N",
+      "pagamentos": [
+        {
+          "acao": 2,
+          "data": "2023-11-15"
+        }
+      ]
+    },
+    {
+      "acao": 1,
+      "ipoc": "876543210216210020716C2222",
+      "saldoDevedor": 7500.00,
+      "dataSaldoDevedor": "2023-12-20",
+      "atraso": "N",
+      "pagamentos": [
+        {
+          "acao": 1,
+          "data": "2023-12-12",
+          "valor": 1500.00
+        }
+      ]
+    },
+    {
+      "acao": 1,
+      "ipoc": "876543210216210020716C3333",
+      "saldoDevedor": 6000.00,
+      "dataSaldoDevedor": "2023-12-20",
+      "atraso": "N"
+    },
+    {
+      "acao": 1,
+      "ipoc": "876543210216210020716C4444",
+      "saldoDevedor": 1900.00,
+      "dataSaldoDevedor": "2023-12-18",
+      "atraso": "S",
+      "pagamentos": [
+        {
+          "acao": 3,
+          "data": "2023-12-01",
+          "valor": 900.00
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "old": "    select: [account_id, holder_id, banking_details.branch,",
+    "new": "    select: [account_id, holder_id, document, banking_details.branch,",
+    "count": 2
+  },
+  {
+    "old": "    select: [_id, document, name, tipo_pessoa, codigo_uf, nome_pais, addresses.primary.line_1, addresses.primary.line_2, addresses.primary.country, addresses.primary.zip_code, contact.mobile_phone, contact.other_phone, contact.primary_email, contact.secondary_email, natural_person.social_name, natural_person.monthly_gross_income.value, natural_person.monthly_gross_income.reference_date, natural_person.monthly_gross_income.currency, legal_person.annual_gross_revenue.value, legal_person.annual_gross_revenue.reference_date, legal_person.annual_gross_revenue.currency]\n",
+    "new": "    select: [_id, name, tipo_pessoa, codigo_uf, nome_pais, addresses.primary.line_1, addresses.primary.line_2, addresses.primary.country, addresses.primary.zip_code, contact.mobile_phone, contact.other_phone, contact.primary_email, contact.secondary_email, natural_person.social_name, natural_person.monthly_gross_income.value, natural_person.monthly_gross_income.reference_date, natural_person.monthly_gross_income.currency, legal_person.annual_gross_revenue.value, legal_person.annual_gross_revenue.reference_date, legal_person.annual_gross_revenue.currency]\n",
+    "count": 2
+  },
+  {
+    "old": "      - query: cadastro_titulares\n        match: {holder_id: _id}\n",
+    "new": "      - query: cadastro_titulares\n        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n",
+    "count": 1
+  },
+  {
+    "old": "      - query: cadastro_contraparte\n        match: {holder_id: _id}\n",
+    "new": "      - query: cadastro_contraparte\n        match: {holder_id: _id}\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n",
+    "count": 1
+  },
+  {
+    "old": "    select: [_id, document, name, tipo_pessoa, codigo_uf, nome_pais, addresses.primary.line_1, addresses.primary.line_2, addresses.primary.country, addresses.primary.zip_code, contact.mobile_phone, contact.other_phone, contact.primary_email, contact.secondary_email, natural_person.social_name, natural_person.monthly_gross_income.value, natural_person.monthly_gross_income.reference_date, legal_person.annual_gross_revenue.value, legal_person.annual_gross_revenue.reference_date]\n",
+    "new": "    join:\n      - query: documentos_banco\n        match: {document: cpf}\n        normalize: alphanumeric\n    select: [_id, document, name, tipo_pessoa, codigo_uf, nome_pais, addresses.primary.line_1, addresses.primary.line_2, addresses.primary.country, addresses.primary.zip_code, contact.mobile_phone, contact.other_phone, contact.primary_email, contact.secondary_email, natural_person.social_name, natural_person.monthly_gross_income.value, natural_person.monthly_gross_income.reference_date, legal_person.annual_gross_revenue.value, legal_person.annual_gross_revenue.reference_date]\n",
+    "count": 2
+  },
+  {
+    "old": "\ndatasets:\n",
+    "new": "\n  # A base do cliente com o documento de identificacao de cada pessoa (campos 10 e 11), lida\n  # inteira: um filtro iria ao banco e compararia o texto como esta gravado, e o documento\n  # formatado de um lado nao voltaria. O par sai so pela juncao de consulta, em memoria, com a\n  # chave comparada em A-Z e 0-9 maiusculo (normalize: alphanumeric); tipo e numero saem como\n  # estao gravados.\n  - name: documentos_banco\n    description: O documento de identificação (RG, CNH, passaporte, contrato social...) de cada pessoa, na base do cliente, uma linha por CPF/CNPJ.\n    dataSource: base_cliente\n    table: documentos_identificacao\n    select: [cpf, tipo, numero]\n\ndatasets:\n",
+    "count": 1
+  },
+  {
+    "old": "nomeDocIdentificacao: {from: manual, pendingReason: \"o nome do documento de identificação da pessoa que não seja CPF ou CNPJ (RG, CNH, passaporte...). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua\"}",
+    "new": "nomeDocIdentificacao: {from: query, column: tipo}",
+    "count": 4
+  },
+  {
+    "old": "numeroDocIdentificacao: {from: manual, pendingReason: \"o número e o complemento do documento de identificação da pessoa (ex.: RG 123456 SSP/DF). O Midaz não possui este campo: preencha manualmente no rascunho, linha a linha, ou mapeie para uma base sua\"}",
+    "new": "numeroDocIdentificacao: {from: query, column: numero}",
+    "count": 4
+  },
+  {
+    "old": "      compe:\n        from: manual\n        pendingReason: \"o código Compe da instituição, com 3 dígitos; 999 se ela não tem código Compe\"\n",
+    "new": "      compe:\n        from: constant\n        value: \"123\"\n",
+    "count": 1
+  },
+  {
+    "old": "      nomeUnicad:\n        from: manual\n        pendingReason: \"o nome da instituição exatamente como está no Unicad do Banco Central\"\n",
+    "new": "      nomeUnicad:\n        from: constant\n        value: \"INSTITUICAO EXEMPLO DE PAGAMENTO S.A.\"\n",
+    "count": 1
+  },
+  {
+    "old": "      operaCambio:\n        from: manual\n        pendingReason: '\"nao\" se a instituição não firma contrato de câmbio (campo 28 = 0); \"sim\" se firma (o campo 28 de cada pessoa sai de contratoCambio)'\n",
+    "new": "      operaCambio:\n        from: constant\n        value: \"nao\"\n",
+    "count": 1
+  },
+  {
+    "old": "RESPONSIBLE_PARTY: {constant: \"O\"}",
+    "new": "RESPONSIBLE_PARTY: {constant: \"P\"}",
+    "count": 2
+  }
+]

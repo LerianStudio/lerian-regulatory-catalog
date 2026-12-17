@@ -1,0 +1,7 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-11, com a base vazia (nenhuma entrega aceita: o primeiro arquivo leva tudo, whenNone empty). Exemplo 17 das Instrucoes (concessao de nova operacao de R$ 10.000) em k1, e k2 e uma concessao de portabilidade de entrada (tpMotivo 1, exemplo 8b da secao E), que sai com tpMotivo entre acao e data. Nada esta na base, entao toda operacao e todo evento saem com acao 1.",
+  "documents": ["br/bcb/scr-3044"],
+  "bindings": {"br/bcb/scr-3044": {"from": "binding.example.yaml", "edits": "binding-edits.json"}},
+  "system": {"ate": "2023-12-11"},
+  "institution": {"name": "SCD Exemplo S.A.", "identifier": "12345678000195"}
+}

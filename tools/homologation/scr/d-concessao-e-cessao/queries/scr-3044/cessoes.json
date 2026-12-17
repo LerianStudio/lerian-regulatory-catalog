@@ -1,0 +1,5 @@
+[
+  {"contract_id": "k1", "competencia": "2025-12-12", "event_date": "2025-12-12", "live": true, "amount": "13000.00", "counterparty_root": "12344321"},
+  {"contract_id": "k3", "competencia": "2025-12-05", "event_date": "2025-12-05", "live": true, "amount": "9000.00", "counterparty_root": "12344321"},
+  {"contract_id": "k3", "competencia": "2025-12-12", "event_date": "2025-12-05", "live": false, "amount": "9000.00", "counterparty_root": "12344321"}
+]

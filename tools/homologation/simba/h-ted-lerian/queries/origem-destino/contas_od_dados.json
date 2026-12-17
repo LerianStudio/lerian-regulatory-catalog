@@ -1,0 +1,16 @@
+[
+  {
+    "account_id": "c1",
+    "holder_id": "h1",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "5555551"
+  },
+  {
+    "account_id": "c9",
+    "holder_id": "h9",
+    "banking_details.branch": "0001",
+    "tipo_conta": "1",
+    "banking_details.account": "7777779"
+  }
+]

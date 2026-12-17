@@ -1,0 +1,7 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-11, sobre o sucessor de uma renegociacao que mantem o IPOC: o BCB conhece a operacao pelo IPOC, e o Lender grava a posicao do antecessor com o IPOC do sucessor. O IPOC C1111 esta na base com saldo 6000.00 de ka (antecessor); a leitura traz ka em 2023-12-05 (posicao do sucessor, saldo 4000.00) e kb em 2023-12-05 e 2023-12-11 (saldo 3000.00), e a operacao sai uma vez, com acao 1, saldo 3000.00 e os dois pagamentos (o de ka em 2023-12-05 e o do sucessor em 2023-12-11, que o Lender grava no contrato ka) sob o mesmo IPOC. O IPOC C2222 tem ka2 e kb2 no mesmo lote, com a mesma linha: sai uma vez.",
+  "documents": ["br/bcb/scr-3044"],
+  "bindings": {"br/bcb/scr-3044": {"from": "binding.example.yaml", "edits": "binding-edits.json"}},
+  "system": {"ate": "2023-12-11"},
+  "institution": {"name": "SCD Exemplo S.A.", "identifier": "12345678000195"}
+}

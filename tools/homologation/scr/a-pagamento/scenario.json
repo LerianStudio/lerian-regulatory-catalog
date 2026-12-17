@@ -1,0 +1,19 @@
+{
+  "description": "Sintetico. SCR 3044 pelo binding de referencia, ate 2023-12-11, sobre o exemplo 1 das Instrucoes (pagamento de prestacao de R$ 1.000 em operacao em curso normal): o IPOC k1 estava na entrega aceita com saldo 6000.00 em 2023-11-10 e sem evento, e a leitura atual traz o lote antigo e o de 2023-12-11, entao a posicao mais nova vence (newestBy) e a operacao sai com acao 1, saldo 5000.00 e o pagamento novo com acao 1. O IPOC k2 esta igual na base e na leitura e fica fora do arquivo. Os valores e o IPOC sao os do exemplo, sem class3050 porque envia3050 e N.",
+  "documents": [
+    "br/bcb/scr-3044"
+  ],
+  "bindings": {
+    "br/bcb/scr-3044": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "ate": "2023-12-11"
+  },
+  "institution": {
+    "name": "SCD Exemplo S.A.",
+    "identifier": "12345678000195"
+  }
+}

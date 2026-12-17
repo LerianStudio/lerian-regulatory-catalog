@@ -1,0 +1,15 @@
+[
+  {
+    "name": "atraso fixo em S",
+    "document": "br/bcb/scr-3044",
+    "file": "binding-edits.json",
+    "old": "atraso: {from: query, column: atraso}",
+    "new": "atraso: {from: constant, value: \"S\"}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 11,
+      "field": 1
+    }
+  }
+]

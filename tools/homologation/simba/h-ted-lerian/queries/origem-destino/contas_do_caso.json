@@ -1,0 +1,12 @@
+[
+  {
+    "account_id": "c1",
+    "document": "12345678909",
+    "banking_details.branch": "0001",
+    "banking_details.account": "5555551",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "banking_details.type": "CHECKING",
+    "banking_details.opening_date": "2024-01-02",
+    "banking_details.closing_date": null
+  }
+]

@@ -13,13 +13,17 @@ mesmos parâmetros.
 
 ## Parâmetros da geração
 
-Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, somente
-dígitos, sem pontos, traços ou barras: o documento formatado não encontra contas e o caso sai
-como resposta vazia para ele, sem erro; a conferência antes da aprovação avisa o documento sem
-conta), `contas` (números de conta da ordem com DV, só dígitos; preencher só quando o ofício
-restringir a contas específicas: o normal é não preencher, e, ausente, entram todas as contas
-dos documentos; preencher sem a ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do afastamento). Duas gerações do
-mesmo `caso` são a mesma entrega: a mais nova substitui o rascunho anterior.
+Os mesmos nos cinco documentos SIMBA: `caso`, `documentos` (CPFs e CNPJs da ordem, sem pontos,
+traços ou barras, e o CNPJ alfanumérico com as letras em maiúsculas, como a Receita o escreve;
+o documento precisa estar escrito igual no Midaz, no cadastro do titular e nas partes da
+conta: o filtro compara o texto exato, e um documento formatado, ou com letra minúscula de um
+dos lados, não encontra contas e o caso sai como resposta vazia para ele, sem erro; a
+conferência antes da aprovação avisa o documento sem conta), `contas` (números de conta da
+ordem com DV, só dígitos; preencher só quando o ofício restringir a contas específicas: o
+normal é não preencher, e, ausente, entram todas as contas dos documentos; preencher sem a
+ordem pedir omite contas do investigado), `inicio` e `fim` (primeiro e último dia do
+afastamento). Duas gerações do mesmo `caso` são a mesma entrega: a mais nova substitui o
+rascunho anterior.
 
 O `fim` tem de ser um dia que já acabou no calendário do Reporter: a geração lê um período
 fechado, e o lançamento gravado depois não desloca a numeração entre os arquivos.
@@ -74,8 +78,9 @@ conta do caso.
    28 de cada pessoa sai de `contratoCambio` (`0` ou `1`), campo manual: o Midaz não registra
    contrato de câmbio. Sem o valor, o campo sai em branco e a conferência aponta.
 6. **Campos que o Midaz não possui** (manuais, no titular e no cadastro da parte):
-   `nomeDocIdentificacao` e `numeroDocIdentificacao` (10 e 11), `codigoCidade` (13),
-   `dispositivos` e `computadores` (26 e 27); `contratoCambio` (28) no titular e na linha da parte.
+   `nomeDocIdentificacao` e `numeroDocIdentificacao` (10 e 11; ou de uma base da instituição,
+   seção "Documento de identificação de uma base sua"), `codigoCidade` (13), `dispositivos` e
+   `computadores` (26 e 27); `contratoCambio` (28) no titular e na linha da parte.
 
 O CNPJ vem da organização do Midaz. O tipo da conta vem do CRM
 (`regulatory_fields.account_type`: DEPOSIT 1, SAVINGS 2, INVESTMENT 3,
@@ -85,6 +90,36 @@ cadastro (`NATURAL_PERSON` 1, `LEGAL_PERSON` 2); outro valor recusa a geração.
 Num tenant com mais de uma organização, o cadastro da instituição no Reporter restringe
 `organization.id` à organização dela; sem isso a leitura traz todas, e a geração é recusada
 (o CNPJ lido não é o da instituição, ou chegam duas linhas para uma) em vez de escolher uma.
+
+## Fontes de dados
+
+O mapeamento de exemplo lê as fontes abaixo. A equipe de implantação tem o checklist das
+fontes do SIMBA em `br/bcb/simba/IMPLANTACAO.md`, no repositório do catálogo.
+
+O nome de cada fonte no Reporter (`configName`) tem de ser igual ao `dataSource` do binding,
+letra por letra: `midaz_transaction` não é `midaz-transaction` nem `Midaz_Transaction`. O
+Reporter procura a fonte pelo nome exato e não tem apelido: fonte com outro nome é fonte que
+não existe, e a consulta que a lê sai `dataSourceUnknown` na readiness.
+
+Cada fonte abaixo entra no escopo da instituição que a assinatura declara, com as tabelas
+citadas no item dela, inclusive as lidas por junção: cada tabela filtrada ou compartilhada, ou
+a fonte inteira; no `plugin_crm`, as coleções filtradas por `organization_id`, com a
+organização da instituição. A geração e a prévia de consulta recusam com RPT-0181 a tabela que
+o escopo não cobre, e salvar o mapeamento e a readiness não mostram a falta. O escopo se edita
+na tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e
+o `If-Match` da versão lida; o `PUT` troca o escopo inteiro, e o checklist da implantação traz
+o passo.
+
+- `midaz_onboarding` (PostgreSQL): o banco onboarding do Midaz; a organização
+  (`organization`), de onde vem o CNPJ da instituição.
+- `midaz_transaction` (PostgreSQL): o banco transaction do Midaz; os lançamentos do período
+  e as outras pernas das transações (`operation`), que levam às contas de contraparte.
+- `plugin_crm` (MongoDB): o CRM do Midaz; as contas e as partes relacionadas (`aliases`) e o
+  cadastro de titulares (`holders`).
+
+Os campos 10 e 11 podem vir também de uma base da instituição, uma fonte a mais que ela
+registra no Reporter e põe no escopo da instituição (seção "Documento de identificação de uma
+base sua", passo 4).
 
 ## De onde vem cada campo do titular
 
@@ -167,8 +202,9 @@ A IN manda preencher todos os campos e, quando a informação não existe, usar 
 Anexo I indica (IN 636, art. 2º, § 1º; art. 3º, III). Onde o Anexo I não dá código, o campo
 sai em branco:
 
-- `NOME_DOC_IDENTIFICACAO` e `NUMERO_DOC_IDENTIFICACAO` (campos 10 e 11): campos manuais. O
-  CRM guarda só CPF/CNPJ. Vazios, em branco.
+- `NOME_DOC_IDENTIFICACAO` e `NUMERO_DOC_IDENTIFICACAO` (campos 10 e 11): campos manuais, ou
+  de uma base da instituição (seção "Documento de identificação de uma base sua"). O CRM guarda
+  só CPF/CNPJ. Vazios, em branco.
 - `CODIGO_CIDADE` (campo 13): para quem mora no Brasil, o código IBGE do campo manual
   `codigoCidade`; o CRM guarda o nome da cidade, sem o código. Vazio, em branco. Para quem
   mora no exterior sai `0000000`, o código que a IN dá para esse caso (IN 636, Anexo I,
@@ -212,6 +248,169 @@ instituição o informa. Há três formas, e o campo é opcional nas três:
 CUIDADO: nunca dê um valor fixo (`value`) a um campo que muda por pessoa ou por lançamento.
 O valor manual vale para todas as linhas.
 
+Para os campos 10 e 11, a segunda forma está pronta na seção seguinte.
+
+## Documento de identificação de uma base sua
+
+Os campos 10 (nome do documento de identificação) e 11 (número e complemento) podem sair de uma
+base da instituição: uma tabela com uma linha por pessoa, ligada pelo CPF/CNPJ. A receita não
+está no `binding.example.yaml`; copie-a para o seu mapeamento, em quatro passos.
+
+**1. A consulta da base**, lida inteira, sem filtro por documento. Um filtro compara o texto
+como está gravado no banco, e o documento formatado de um lado e não do outro nunca voltaria. A
+ligação com a pessoa é feita depois, pela junção.
+
+```yaml
+  - name: documentos_banco
+    description: O documento de identificação de cada pessoa, uma linha por CPF/CNPJ.
+    dataSource: base_cliente          # a fonte da sua base, como está cadastrada no Reporter
+    table: documentos_identificacao   # a tabela da sua base
+    select: [cpf, tipo, numero]
+```
+
+**2. A junção**, nas quatro consultas que leem as pessoas: `titulares_dados`,
+`titulares_contraparte_dados`, `cadastro_partes` e `cadastro_partes_contraparte`. Cada uma
+ganha este item em `join` (as duas `cadastro_partes` ganham o bloco `join`, que não têm):
+
+```yaml
+      - query: documentos_banco
+        match: {document: cpf}
+        normalize: alphanumeric
+```
+
+Nas duas consultas das contas, a junção pareia pelo `document` do instrumento: acrescente
+`document` ao `select` de `titulares_dados` e de `titulares_contraparte_dados`, e tire-o do
+`select` de `cadastro_titulares` e de `cadastro_contraparte`. Sem isso o mapeamento é recusado:
+a junção pareia por uma coluna que a consulta não devolve, ou duas consultas devolvem o mesmo
+nome. Em `titulares_dados` fica assim (em `titulares_contraparte_dados`, com
+`cadastro_contraparte` no lugar de `cadastro_titulares`):
+
+```yaml
+    join:
+      - query: cadastro_titulares
+        match: {holder_id: _id}
+      - query: documentos_banco
+        match: {document: cpf}
+        normalize: alphanumeric
+    select: [account_id, holder_id, document, banking_details.branch, tipo_conta, banking_details.account, banking_details.opening_date, banking_details.closing_date]
+```
+
+O `normalize` fica no item da junção, ao lado de `match`, e não dentro dele. A junção é de
+consulta (`query`): numa junção de tabela, o `normalize` é recusado. Não declare `type: inner`:
+a pessoa sem linha na base sairia do arquivo, em vez de sair com os campos 10 e 11 em branco.
+
+**3. Os campos 10 e 11** deixam de ser manuais e saem da coluna da base, nos quatro conjuntos
+(`titulares`, `titulares_contraparte`, `cadastro_partes` e `cadastro_partes_contraparte`):
+
+```yaml
+      nomeDocIdentificacao: {from: query, column: tipo}
+      numeroDocIdentificacao: {from: query, column: numero}
+```
+
+**4. O escopo da instituição.** Com a fonte da base registrada no Reporter (o escopo recusa uma
+fonte que o tenant não tem registrada), ponha `base_cliente` no escopo da instituição que a
+assinatura do TITULARES declara, com a tabela `documentos_identificacao` pelo mesmo nome que a
+consulta usa. `documentos_banco` só é lida pela junção, e ainda assim a geração lê a tabela
+dela pelo escopo da instituição: sem a tabela no escopo, toda geração e toda prévia de consulta
+do TITULARES são recusadas com RPT-0181, que nomeia a tabela e a fonte.
+
+Se a base guarda pessoas de mais de uma instituição, a tabela entra filtrada: ao menos uma
+condição `eq` ou `in`, numa coluna da base, diz quais linhas são da instituição, e o Reporter
+soma a condição à leitura de `documentos_banco`. Com uma coluna `instituicao` na base, por
+exemplo, a entrada da fonte em `scope` fica assim:
+
+```json
+"base_cliente": {
+  "whole": false,
+  "tables": {
+    "documentos_identificacao": {
+      "shared": false,
+      "conditions": {"instituicao": {"eq": ["banco-exemplo"]}}
+    }
+  }
+}
+```
+
+Compartilhada (`"shared": true`: toda instituição lê a tabela inteira), ou a fonte inteira
+(`"whole": true`), só quando a instituição pode ler toda linha da base. O escopo se edita na
+tela de instituições do Reporter no Console ou com `PUT /v1/institutions/{institutionId}` e o
+`If-Match` da versão lida: o `PUT` troca nome, CNPJ e escopo de uma vez, então o corpo leva
+também as fontes que já estão no escopo.
+
+`base_cliente`, `documentos_identificacao`, `cpf`, `tipo`, `numero` e `instituicao` são os
+nomes do exemplo: use os da sua base nos quatro passos. Uma coluna trazida da base (o tipo, o
+número) não pode ter o nome de uma que a consulta já devolve (`document` ou `name`, por
+exemplo).
+
+**A chave.** O CPF/CNPJ fica numa coluna de texto. Recomendado nos dois lados (na base e no
+cadastro do titular no Midaz): apenas os algarismos e as letras maiúsculas, sem pontuação (o
+CNPJ alfanumérico tem letras, IN RFB 2.229/2024). A junção compara só as letras de A a Z, em
+maiúscula, e os algarismos da chave: com pontuação ou minúscula de um lado só, a pessoa ainda
+pareia (`529.982.247-25` com `52998224725`, `ab.12c.d34/0001-55` com `AB12CD34000155`). Só a
+chave é comparada assim: o tipo e o número saem como a base os guarda.
+
+**Guarde o documento como texto.** Numa coluna numérica, o CPF que começa com zero perde o zero
+(`01234567890` vira `1234567890`) e não pareia.
+
+**Uma linha por pessoa.** Duas linhas para o mesmo documento, inclusive duas que só ficam
+iguais na comparação da chave (`529.982.247-25` e `52998224725`), recusam a geração do caso em
+que a pessoa está (RPT-0138): a linha dela sairia duas vezes. Manter a base organizada é
+obrigação da instituição.
+
+**O que vai em cada campo.**
+
+- Campo 10: o nome do documento de identificação que não seja CPF nem CNPJ (RG, CNH,
+  passaporte, Carteira de Trabalho); da pessoa jurídica, o documento que a constitui
+  (Contrato Social, Estatuto Social). Não ponha CPF nem CNPJ no campo 10.
+- Campo 11: o número e o complemento (`RG 123456 SSP/DF`), com a formatação que a base guarda.
+- O template tira os acentos e corta o campo 10 em 50 posições e o 11 em 30; um caractere da
+  base que essa conversão não cobre (`°`, `’`, `–`) recusa a geração, e a correção é na base
+  (veja **Texto sem acento**, em Limitações desta versão).
+
+**O que sai em branco, e por quê.**
+
+- Pessoa sem linha na base: os campos 10 e 11 saem em branco. É a informação que não existe
+  (IN 636, art. 2º, § 1º), e só vale quando a instituição de fato não tem o documento dessa
+  pessoa.
+- Parte sem cadastro de titular no CRM: 10 e 11 em branco, como os outros campos do cadastro
+  dela. É limite do template: a parte sem cadastro não tem linha onde receber o valor.
+- Linha que existe na base e não pareia: 10 e 11 em branco, e esse branco **não** é
+  inexistência da informação. Corrigir a base é obrigação da instituição. Acontece com o
+  documento guardado como número e com a chave vazia ou só de pontuação.
+- Base com mais linhas que o teto da fonte: não sai em branco, a geração é recusada (RPT-0143),
+  e a mensagem nomeia `documentos_banco: RPT-0161`. O teto padrão é de 150000 linhas por
+  leitura. O teto de uma fonte é a chave `rowCeiling` do `metadata` dela, escrita como texto
+  (`"300000"`; um número é ignorado sem aviso, e vale o padrão), e muda no Console ou com
+  `PATCH /v1/data-sources/{dataSourceId}`, a partir da geração seguinte. O `PATCH` troca o
+  `metadata` inteiro: mande junto as outras chaves que a fonte já tem. A variável
+  `DATASOURCE_<NOME>_ROW_CEILING`, do Manager, só vale no single-tenant e só quando ele
+  registra a fonte pela primeira vez: numa fonte já registrada, e no multi-tenant, ela não
+  tem efeito. Para uma base maior que o teto, suba o teto da fonte, ou exponha na base uma
+  coluna com a chave já normalizada (apenas algarismos e letras maiúsculas) e filtre
+  `documentos_banco` por ela, com `in`, pelos documentos que as consultas do caso já leem: a
+  coluna `document` de `contas_do_caso`, `contas_cotitular` e `contraparte_titulares`, e a
+  `related_parties.document` de `partes_documentos` e `partes_documentos_contraparte`.
+  Acrescente `document` ao `select` de `contraparte_titulares`: sem ele, o mapeamento é
+  recusado, porque o filtro lê uma coluna que a consulta não devolve. Não filtre pelo parâmetro
+  `documentos`: ele traz só os investigados, e as outras pessoas do arquivo saem com 10 e 11 em
+  branco, sem aviso. Esse filtro compara o texto como está gravado, sem a normalização da
+  junção: só acha a pessoa cujo documento no Midaz (no cadastro do titular e nas partes da
+  conta) também está sem pontuação e em maiúscula, e a que ele não acha sai com 10 e 11 em
+  branco, também sem aviso. A consulta filtrada lê a mesma tabela, e o passo 4 já a cobre; se
+  a coluna normalizada ficar em outra tabela ou visão da base, é essa que entra no escopo.
+
+Nenhum branco dos campos 10 e 11 recusa a geração ou é avisado pelo Reporter. A conferência
+antes da aprovação conta as linhas sem os dois campos, mas não diz se é inexistência ou falta
+de par: confira na base as pessoas dessas linhas.
+
+**Antes de gerar.** Na prontidão do mapeamento, `documentos_banco` aparece com a tabela e as
+colunas da sua base. Coluna não conferida não é coluna certa: a fonte não listou as colunas
+(uma coleção vazia do MongoDB não lista nenhuma) ou não respondeu; confira-a na base. A
+prontidão sem pendência também não garante que a geração passe: ela confere a tabela e as
+colunas, não as linhas, e não vê a base acima do teto, o documento repetido nem a linha que
+não pareia. Também não vê o escopo da instituição: a base fora dele não aparece como
+pendência, e a geração e a prévia de consulta são recusadas com RPT-0181 (passo 4).
+
 ## Versão do Midaz
 
 Os mapeamentos de exemplo leem o CRM do Midaz 4.0 ou posterior. A partir da 4.0, a API do
@@ -224,18 +423,25 @@ plugin de CRM anterior (v2.x) o documento não gera.
 
 ## Nome dos arquivos na entrega
 
-O arquivo baixado do Reporter tem o nome do relatório (o identificador da geração, com
-extensão `.txt`), e não o nome que a entrega exige. Antes de validar e transmitir, renomeie
-cada um dos cinco arquivos com o prefixo do número do caso, no formato
-`999-XXX-999999-99_ARQUIVO.TXT` (Memorando de Instrução MI 001 - ASSPA/PGR, item 1.4, b). O
-número do caso é o mesmo informado no parâmetro `caso` da geração, como está no ofício. Este
-arquivo é o `<caso>_TITULARES.TXT`; para o caso 001-MPF-005097-79, por exemplo,
-`001-MPF-005097-79_TITULARES.TXT`.
+Nas gerações feitas a partir desta versão do documento, o arquivo baixado do Reporter já vem
+com o nome que a entrega exige: o número do caso como prefixo, no formato
+`999-XXX-999999-99_arquivo.txt` (Memorando de Instrução MI 001 - ASSPA/PGR, v2.2, item 1.5,
+b), com a extensão em minúscula, como no formato do memorando e nos arquivos de exemplo
+oficiais do Validador do SIMBA, do caso 001-MPF-000001-18
+(`001-MPF-000001-18_TITULARES.txt`). O número do caso é o informado no parâmetro `caso` da
+geração, como está no ofício. Este arquivo é o `<caso>_TITULARES.txt`; para o caso
+001-MPF-005097-79, por exemplo, `001-MPF-005097-79_TITULARES.txt`. O nome exato é o do
+arquivo aprovado; o rascunho baixa com o prefixo `RASCUNHO_`, para não ser confundido com o
+que vai ao órgão. Uma geração feita com uma versão anterior do documento baixa com o nome
+padrão do Reporter (o identificador da geração, com extensão `.txt`).
 
-Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.TXT`,
-`<caso>_CONTAS.TXT`, `<caso>_TITULARES.TXT`, `<caso>_EXTRATO.TXT` e
-`<caso>_ORIGEM_DESTINO.TXT` (com sublinhado no ORIGEM_DESTINO, como no memorando). Só o nome
-muda: o conteúdo do arquivo não é alterado.
+Os cinco arquivos de uma entrega levam o mesmo prefixo: `<caso>_AGENCIAS.txt`,
+`<caso>_CONTAS.txt`, `<caso>_TITULARES.txt`, `<caso>_EXTRATO.txt` e
+`<caso>_ORIGEM_DESTINO.txt` (com sublinhado no ORIGEM_DESTINO, como no memorando). Os
+exemplos do memorando escrevem a extensão em maiúscula, `.TXT`: se o órgão recusar o nome,
+renomeie só a extensão. Se o valor de `caso` não puder fazer parte de um nome de arquivo, o
+arquivo também baixa com o nome padrão do Reporter; o formato que o parâmetro `caso` exige
+já impede esse caso.
 
 ## Investigado sem conta
 
@@ -305,8 +511,9 @@ rascunho gerado antes continua sem poder ser aprovado.
   recusa a geração, porque o arquivo é ASCII (IN 636, art. 3º): a recusa mostra o campo e o valor,
   e o cadastro tem de ser corrigido.
 - **Pessoa investigada nas partes**: o campo 6 compara o documento da parte com cada
-  elemento da lista `documentos` da ordem, que vem só com dígitos. Vale igual nas contas de
-  contraparte: um investigado que é procurador numa delas sai `1`.
+  elemento da lista `documentos` da ordem, que vem sem pontos, traços ou barras e com as
+  letras do CNPJ alfanumérico em maiúsculas. Vale igual nas contas de contraparte: um
+  investigado que é procurador numa delas sai `1`.
 - **Preview do template**: a pré-visualização de template do manager recusa este template,
   porque ele usa uma macro. A geração não.
 - **Uma instituição por arquivo**: um documento entregue em base individual não soma

@@ -1,0 +1,12 @@
+[
+  {
+    "old": "      compe:\n        from: manual\n        pendingReason: \"o código Compe da instituição, com 3 dígitos; 999 se ela não tem código Compe\"\n",
+    "new": "      compe:\n        from: constant\n        value: \"123\"\n",
+    "count": 1
+  },
+  {
+    "old": "      nomeUnicad:\n        from: manual\n        pendingReason: \"o nome da instituição exatamente como está no Unicad do Banco Central\"\n",
+    "new": "      nomeUnicad:\n        from: constant\n        value: \"INSTITUICAO EXEMPLO DE PAGAMENTO S.A.\"\n",
+    "count": 1
+  }
+]

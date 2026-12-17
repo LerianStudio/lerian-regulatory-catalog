@@ -1,0 +1,21 @@
+{
+  "cnpjIF": "12345678",
+  "dataHoraRemessa": "2023-12-11 23:59:59",
+  "envia3050": "N",
+  "operacoes": [
+    {
+      "acao": 1,
+      "ipoc": "9999C&1<2>'3\\4\\",
+      "saldoDevedor": 5000.00,
+      "dataSaldoDevedor": "2023-12-11",
+      "atraso": "N",
+      "pagamentos": [
+        {
+          "acao": 1,
+          "data": "2023-12-11",
+          "valor": 1000.00
+        }
+      ]
+    }
+  ]
+}

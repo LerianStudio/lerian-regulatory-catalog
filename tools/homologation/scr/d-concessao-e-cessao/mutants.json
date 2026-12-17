@@ -1,0 +1,28 @@
+[
+  {
+    "name": "exclusao da cessao escreve o valor",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "{%- if s.acao != \"2\" %},\n          \"valor\": {{ s.valor }}",
+    "new": "{%- if true %},\n          \"valor\": {{ s.valor }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 53,
+      "field": 1
+    }
+  },
+  {
+    "name": "exclusao da aquisicao escreve o cedente",
+    "document": "br/bcb/scr-3044",
+    "file": "template.tpl",
+    "old": "{%- if q.acao != \"2\" %},\n          \"cdCedente\"",
+    "new": "{%- if true %},\n          \"cdCedente\"",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/scr-3044",
+      "line": 66,
+      "field": 1
+    }
+  }
+]
