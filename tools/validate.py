@@ -4752,10 +4752,8 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
             if name not in params:
                 fail(f"{where}.period nomeia {name!r}, que não é parâmetro deste contrato")
 
-    if "validator" in filing:
-        name = filing.get("validator")
-        if not isinstance(name, str) or not VALIDATOR_NAME.fullmatch(name):
-            fail(f"{where}.validator é {name!r}; é um nome de 1 a 40 letras minúsculas, dígitos e hífens")
+    if "validator" in filing and not (isinstance(filing["validator"], str) and VALIDATOR_NAME.fullmatch(filing["validator"])):
+        fail(f"{where}.validator é {filing['validator']!r}; é um nome de 1 a 40 letras minúsculas, dígitos e hífens")
 
     split_by = _read_split_by(where, filing)
     metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
