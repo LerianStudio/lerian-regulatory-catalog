@@ -1,0 +1,154 @@
+{# reporter:output-encoding=utf-16be #}<?xml version="1.0"?>
+{%- comment %}
+CCS0004 — o participante informa as pessoas vinculadas a uma conta (resposta ao CCS0003). Porte de
+br-ccs reporter-templates/ccs0004.tpl (sha256 3ddbf22b…) para os conjuntos do contrato.
+Estrutura: CCS0004.xsd v5.13 (DOC/BCMSG/SISMSG; obs. 1-4). SitCt: 1 Ativa, 2 Inexistente, 3 Encerrada, 4 Sob Liminar.
+O template responde SÓ a agência consultada; os conjuntos (as linhas) levam todas as agências para o br-ccs.
+Agência canônica (sameBranch do br-ccs): sem espaços, só dígitos, comparada como número ("0001" é "1");
+instrumento sem agência ou com agência não numérica nunca casa (DR-33; a AgIF do BCB é numérica).
+Referência (CCS0004 obs. 3): a data fim do pedido, ou a data de movimento da tentativa sem período
+(CCS0003 obs. 1, "data corrente"). Período: [data início, referência]; sem período, [referência, referência].
+Precedência (negative.Decide do br-ccs): 2 (nenhum instrumento na agência, ou toda abertura informada
+posterior à referência) > 4 (todo vínculo do período sob liminar) > 3/1. Sem vínculo no período e não
+encerrada até a referência é a divergência c4: recusa. 1 e 3 exigem um instrumento só na agência.
+DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a referência.
+{% endcomment -%}
+{%- if alvo.tipo != "by_account" %}{% fail "CCS0004 answers only a by-account detail request" %}{% endif -%}
+{%- set nci = cabecalho.numCtrlIF -%}
+{%- if not nci %}{% fail "NumCtrlIF not stamped on this detail request" %}{% endif -%}
+{%- set nuop = cabecalho.nuop -%}
+{%- if not nuop %}{% fail "answer NUOp not stamped for this detail request" %}{% endif -%}
+{%- if not alvo.dataMovimento %}{% fail "movement date not captured for this attempt" %}{% endif -%}
+{%- set ps = alvo.dataInicio -%}
+{%- set pe = alvo.dataFim -%}
+{%- if (ps and not pe) or (pe and not ps) %}{% fail "requested period is incomplete for this detail request" %}{% endif -%}
+{%- if pe %}{% set ref = pe|cut:"-"|integer %}{% else %}{% set ref = alvo.dataMovimento|cut:"-"|integer %}{% endif -%}
+{%- if ps %}{% set from = ps|cut:"-"|integer %}{% else %}{% set from = ref %}{% endif -%}
+{%- comment %}Retrato de liminares: nenhuma linha é captura que não rodou; hash sem documento é BLOCK ilegível.{% endcomment -%}
+{%- if not liminares %}{% fail "injunction portrait not captured for this attempt" %}{% endif -%}
+{%- for i in liminares %}{% if i.documentoHash and not i.documento %}{% fail "injunction portrait has a BLOCK with no readable document" %}{% endif %}{% endfor -%}
+{%- set ag = alvo.agencia|integer -%}
+{%- macro nondigits(x) -%}{{ x|cut:"0"|cut:"1"|cut:"2"|cut:"3"|cut:"4"|cut:"5"|cut:"6"|cut:"7"|cut:"8"|cut:"9" }}{%- endmacro -%}
+{%- macro in_branch(c, ag) -%}
+{%- if c.agencia %}{% set b = c.agencia|cut:" " %}{% if b and nondigits(b)|length == 0 and b|integer == ag %}s{% endif %}{% endif -%}
+{%- endmacro -%}
+{%- macro under_injunction(doc) -%}
+{%- set d = doc|cut:"."|cut:"/"|cut:"-"|cut:" " -%}
+{%- for i in liminares %}{% if d and i.documento == d %}s{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- comment %}Vínculo do titular: da abertura (ou desde sempre, se não informada) ao encerramento; intervalo fechado.{% endcomment -%}
+{%- macro holder_link(c, from, ref) -%}
+{%- if (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}
+{%- endmacro -%}
+{%- macro party_link(p, from, ref) -%}
+{%- if p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
+{%- endmacro -%}
+{%- macro n_branch(ag) -%}{% for c in contas %}{{ in_branch(c, ag) }}{% endfor %}{%- endmacro -%}
+{%- macro stated_open(ag) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.abertura %}s{% endif %}{% endfor %}{%- endmacro -%}
+{%- macro late_open(ag, ref) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.abertura and c.abertura|date:"20060102"|integer > ref %}s{% endif %}{% endfor %}{%- endmacro -%}
+{%- macro closed_by(ag, ref) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.encerramento and c.encerramento|cut:"-"|integer <= ref %}s{% endif %}{% endfor %}{%- endmacro -%}
+{%- comment %}Nenhum `set x = macro(...)`: a conferência estrita do layout curado não toma esse nome como introduzido (RPT-0141). As contagens vão inline e o que depende do instrumento entra como parâmetro de macro.{% endcomment -%}
+{%- comment %}Um "s" por vínculo do período (titular de cada instrumento da agência e todas as partes dele, como os Links do br-ccs) e outro por vínculo bloqueado.{% endcomment -%}
+{%- macro reportable(ag, from, ref) -%}
+{%- for c in contas %}{% if in_branch(c, ag)|length %}{{ holder_link(c, from, ref) }}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId %}{{ party_link(p, from, ref) }}{% endif %}{% endfor %}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro blocked(ag, from, ref) -%}
+{%- for c in contas %}{% if in_branch(c, ag)|length %}{% if holder_link(c, from, ref)|length and under_injunction(c.titularDocumento)|length %}s{% endif %}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and party_link(p, from, ref)|length and under_injunction(p.documento)|length %}s{% endif %}{% endfor %}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro holder_doc(a) -%}
+{%- for t in titulares %}{% if t.fonte == a.fonte and t.titularId == a.titularId %}{{ t.documento|cut:"."|cut:"/"|cut:"-"|cut:" " }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro holder_name(a) -%}
+{%- for t in titulares %}{% if t.fonte == a.fonte and t.titularId == a.titularId %}{{ t.nome }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- comment %}TpBDV pelo tipo regulatório (mesma tabela do ACCS005); tipo sem mapa recusa.{% endcomment -%}
+{%- macro tp_bdv(a) -%}
+{%- set t = a.tipoConta|upper -%}
+{%- if t == "DEPOSIT" %}1{% elif t == "SAVINGS" %}2{% elif t == "INVESTMENT" %}3{% elif t == "OTHER_FINANCIAL_INVESTMENTS" %}4{% elif t == "NON_RESIDENT" %}5{% elif t == "PAYMENT" %}6{% endif -%}
+{%- endmacro -%}
+{%- macro tp_vinc(p) -%}
+{%- if p.papel == "PRIMARY_HOLDER" %}1{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
+{%- endmacro -%}
+{%- macro start_day(a) -%}
+{%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm|date:"2006-01-02" }}{% endif -%}
+{%- endmacro -%}
+{%- macro tp_pessoa(d) -%}
+{%- if d|length == 11 %}F{% elif d|length == 14 %}J{% endif -%}
+{%- endmacro -%}
+{%- comment %}Pessoas que a resposta lista: o titular e cada outra parte, no período e fora de liminar.{% endcomment -%}
+{%- macro visible_persons(a, hd, from, ref) -%}
+{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}s{% endif %}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- comment %}O Grupo_CCS0004_Conta de SitCt 1 ou 3 do instrumento a; hd e tp chegam como parâmetros.{% endcomment -%}
+{%- macro conta(a, hd, tp, sit, from, ref) -%}
+{%- if hd|length == 0 %}{% fail "relationship instrument without a referenced holder" %}{% endif -%}
+{%- if tp|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif -%}
+{%- if sit == 1 and visible_persons(a, hd, from, ref)|length == 0 %}{% fail "by-account response would list no person" %}{% endif -%}
+{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and tp_pessoa(hd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif -%}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}{% if tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% if tp_pessoa(pd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif %}{% endif %}{% endif %}{% endfor %}
+      <CNPJBasePart>{{ a.documentoParticipante|cut:"."|cut:"/"|cut:"-"|cut:" "|slice:":8" }}</CNPJBasePart>
+      <NumCtrlCCSOr>{{ cabecalho.numCtrlCCSOr }}</NumCtrlCCSOr>
+      <Grupo_CCS0004_Conta>
+        <SitCt>{{ sit }}</SitCt>
+        <TpBDV>{{ tp }}</TpBDV>
+{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}
+        <Grupo_CCS0004_Pessoa>
+          <TpPessoa>{{ tp_pessoa(hd) }}</TpPessoa>
+          <CNPJ_CPFPessoa>{{ hd }}</CNPJ_CPFPessoa>
+          <NomPessoa>{{ holder_name(a) }}</NomPessoa>
+          <TpVincBDV>1</TpVincBDV>
+          <DtIniVinc>{{ start_day(a) }}</DtIniVinc>
+{%- if sit == 3 %}
+          <DtFimVinc>{{ a.encerramento }}</DtFimVinc>
+{%- endif %}
+        </Grupo_CCS0004_Pessoa>
+{%- endif %}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}
+{%- set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
+{%- if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}
+        <Grupo_CCS0004_Pessoa>
+          <TpPessoa>{{ tp_pessoa(pd) }}</TpPessoa>
+          <CNPJ_CPFPessoa>{{ pd }}</CNPJ_CPFPessoa>
+          <NomPessoa>{{ p.nome }}</NomPessoa>
+          <TpVincBDV>{{ tp_vinc(p) }}</TpVincBDV>
+          <DtIniVinc>{{ p.inicio }}</DtIniVinc>
+{%- if p.fim and p.fim|cut:"-"|integer <= ref %}
+          <DtFimVinc>{{ p.fim }}</DtFimVinc>
+{%- endif %}
+        </Grupo_CCS0004_Pessoa>
+{%- endif %}
+{%- endif %}{% endfor %}
+      </Grupo_CCS0004_Conta>
+{%- endmacro -%}
+{%- if n_branch(ag)|length == 0 or (stated_open(ag)|length > 0 and late_open(ag, ref)|length == stated_open(ag)|length) %}{% set sit = 2 -%}
+{%- elif reportable(ag, from, ref)|length > 0 and blocked(ag, from, ref)|length == reportable(ag, from, ref)|length %}{% set sit = 4 -%}
+{%- elif reportable(ag, from, ref)|length == 0 and closed_by(ag, ref)|length != n_branch(ag)|length %}{% fail "by-account account with no link in the period and not closed by the reference (c4)" -%}
+{%- elif n_branch(ag)|length != 1 %}{% fail "by-account request must resolve to exactly one instrument" -%}
+{%- elif closed_by(ag, ref)|length == 1 %}{% set sit = 3 -%}
+{%- else %}{% set sit = 1 %}{% endif -%}
+<DOC xmlns="http://www.bcb.gov.br/MES/CCS0004.xsd">
+  <BCMSG>
+    <IdentdEmissor>{{ cabecalho.emissor }}</IdentdEmissor>
+    <IdentdDestinatario>{{ cabecalho.destinatario }}</IdentdDestinatario>
+    <DomSist>MES01</DomSist>
+    <NUOp>{{ nuop }}</NUOp>
+  </BCMSG>
+  <SISMSG>
+    <CCS0004>
+      <CodMsg>CCS0004</CodMsg>
+      <NumCtrlIF>{{ nci }}</NumCtrlIF>
+      <CNPJBaseEntRespons>{{ cabecalho.emissor }}</CNPJBaseEntRespons>
+{%- if sit == 2 or sit == 4 %}
+      <CNPJBasePart>{{ alvo.cnpjBasePart }}</CNPJBasePart>
+      <NumCtrlCCSOr>{{ cabecalho.numCtrlCCSOr }}</NumCtrlCCSOr>
+      <Grupo_CCS0004_Conta>
+        <SitCt>{{ sit }}</SitCt>
+      </Grupo_CCS0004_Conta>
+{%- else %}
+{%- for a in contas %}{% if in_branch(a, ag)|length %}{{ conta(a, holder_doc(a), tp_bdv(a), sit, from, ref) }}{% endif %}{% endfor %}
+{%- endif %}
+      <DtMovto>{{ alvo.dataMovimento }}</DtMovto>
+    </CCS0004>
+  </SISMSG>
+</DOC>

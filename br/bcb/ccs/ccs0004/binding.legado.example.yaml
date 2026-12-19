@@ -1,0 +1,141 @@
+# Binding de EXEMPLO do CCS0004 sobre uma base legada (PostgreSQL do cliente, datasource `legado`).
+#
+# Para a instituição cujas contas ainda vivem no core antigo. A base publica três visões:
+#   ccs_contas    uma linha por conta: conta_id, conta (número como gravado, colado ou com o dígito
+#                 separado), agencia, titular_id, titular_documento, data_abertura, data_encerramento (DATE),
+#                 tipo_conta (o mesmo vocabulário do Midaz) e cnpj_participante;
+#   ccs_titulares titular_id, documento, nome;
+#   ccs_partes    conta_id, parte_id, documento, nome, papel (PRIMARY_HOLDER, RESPONSIBLE_PARTY,
+#                 LEGAL_REPRESENTATIVE), data_inicio, data_fim (DATE).
+# A linha de consulta, o cabeçalho e as liminares continuam no br-ccs (plugin_ccs). A conta é procurada pelas
+# mesmas duas grafias; a agência não filtra a leitura.
+#
+# Midaz e legado na MESMA geração (`also` + consolidation por fonte e id) é o desenho do contrato, mas o
+# Reporter de hoje recusa uma fonte adicional encadeada (RPT-0143); por isso este binding lê só o legado,
+# e Midaz e legado saem em gerações separadas.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.ccs.ccs0004
+contractVersion: 0.1.0
+
+queries:
+  - name: alvo
+    description: A linha de consulta da tentativa, gravada pelo br-ccs antes da geração.
+    dataSource: plugin_ccs
+    table: detail_scope_lookup
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, detail_request_id, kind, queried_branch, account_glued, account_hyphen, cnpj_base_part,
+             period_start, period_end, movement_date]
+
+  - name: cabecalho
+    description: O cabeçalho do pedido da tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo, column: detail_request_id}]}
+    select: [num_ctrl_if, answer_nuop, issuer_cnpj_base, destinatario_cnpj_base, num_ctrl_ccs_or]
+
+  - name: liminares
+    description: O retrato de liminares da tentativa.
+    dataSource: plugin_ccs
+    table: detail_injunction_document
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [document, document_hash]
+
+  - name: contas_legado
+    description: As contas da base legada com o número consultado, em qualquer grafia e agência.
+    dataSource: legado
+    table: ccs_contas
+    filters:
+      - {field: conta, operator: in, values: [{query: alvo, column: account_glued}, {query: alvo, column: account_hyphen}]}
+    select: [conta_id, titular_id, titular_documento, agencia, data_abertura, data_encerramento, tipo_conta,
+             cnpj_participante]
+
+  - name: titulares_legado
+    description: Os titulares das contas acima.
+    dataSource: legado
+    table: ccs_titulares
+    filters:
+      - {field: titular_id, operator: in, values: [{query: contas_legado, column: titular_id}]}
+    select: [titular_id, documento, nome]
+
+  - name: partes_legado
+    description: As partes das contas acima.
+    dataSource: legado
+    table: ccs_partes
+    filters:
+      - {field: conta_id, operator: in, values: [{query: contas_legado, column: conta_id}]}
+    select: [conta_id, parte_id, documento, nome, papel, data_inicio, data_fim]
+
+datasets:
+  alvo:
+    from:
+      query: alvo
+    fields:
+      attemptId: {from: query, column: attempt_id}
+      detailRequestId: {from: query, column: detail_request_id}
+      tipo: {from: query, column: kind}
+      agencia: {from: query, column: queried_branch}
+      cnpjBasePart: {from: query, column: cnpj_base_part}
+      dataInicio: {from: query, column: period_start}
+      dataFim: {from: query, column: period_end}
+      dataMovimento: {from: query, column: movement_date}
+
+  cabecalho:
+    from:
+      query: cabecalho
+    fields:
+      numCtrlIF: {from: query, column: num_ctrl_if}
+      nuop: {from: query, column: answer_nuop}
+      emissor: {from: query, column: issuer_cnpj_base}
+      destinatario: {from: query, column: destinatario_cnpj_base}
+      numCtrlCCSOr: {from: query, column: num_ctrl_ccs_or}
+
+  liminares:
+    from:
+      query: liminares
+    fields:
+      documento: {from: query, column: document}
+      documentoHash: {from: query, column: document_hash}
+
+  contas:
+    from:
+      query: contas_legado
+    fields:
+      fonte: {from: constant, value: legado}
+      instrumentoId: {from: query, column: conta_id}
+      contaId: {from: query, column: conta_id}
+      titularId: {from: query, column: titular_id}
+      titularDocumento: {from: query, column: titular_documento}
+      agencia: {from: query, column: agencia}
+      abertura: {from: query, column: data_abertura}
+      encerramento: {from: query, column: data_encerramento}
+      criadoEm: {from: query, column: data_abertura}
+      tipoConta: {from: query, column: tipo_conta}
+      documentoParticipante: {from: query, column: cnpj_participante}
+
+  titulares:
+    from:
+      query: titulares_legado
+    fields:
+      fonte: {from: constant, value: legado}
+      titularId: {from: query, column: titular_id}
+      documento: {from: query, column: documento}
+      nome: {from: query, column: nome}
+
+  partes:
+    from:
+      query: partes_legado
+    fields:
+      fonte: {from: constant, value: legado}
+      instrumentoId: {from: query, column: conta_id}
+      parteId: {from: query, column: parte_id}
+      documento: {from: query, column: documento}
+      nome: {from: query, column: nome}
+      papel: {from: query, column: papel}
+      inicio: {from: query, column: data_inicio}
+      fim: {from: query, column: data_fim}

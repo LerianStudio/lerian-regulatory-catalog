@@ -1,0 +1,144 @@
+# Binding de referência do CCS0004 sobre o br-ccs e o CRM do Midaz.
+#
+# Fontes: plugin_ccs (PostgreSQL do br-ccs: a linha de consulta da tentativa, o cabeçalho do pedido e o
+# retrato de liminares) e plugin_crm (MongoDB do CRM do Midaz: instrumentos e titulares da organização do
+# escopo da instituição).
+#
+# A conta é procurada pelas duas grafias de AccountLookupKeys que o br-ccs grava na linha de consulta
+# (colada e com o dígito separado), pelo token de busca do campo cifrado. A agência NÃO filtra a leitura:
+# as linhas levam a conta de todas as agências para o br-ccs, e o template escolhe a agência consultada.
+#
+# Paridade com o que o br-ccs lê hoje: instrumento excluído logicamente não entra (deleted_at isNull, como
+# a API do CRM sem include_deleted); o cadastro do titular é lido sem esse filtro, como o template de hoje
+# (plugin_crm.holders sem escopo, estreitado pelo holder_id do instrumento).
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.ccs.ccs0004
+contractVersion: 0.1.0
+
+queries:
+  - name: alvo
+    description: A linha de consulta da tentativa, gravada pelo br-ccs antes da geração.
+    dataSource: plugin_ccs
+    table: detail_scope_lookup
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, detail_request_id, kind, queried_branch, account_glued, account_hyphen, cnpj_base_part,
+             period_start, period_end, movement_date]
+
+  - name: cabecalho
+    description: O cabeçalho do pedido da tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo, column: detail_request_id}]}
+    select: [num_ctrl_if, answer_nuop, issuer_cnpj_base, destinatario_cnpj_base, num_ctrl_ccs_or]
+
+  - name: liminares
+    description: O retrato de liminares da tentativa.
+    dataSource: plugin_ccs
+    table: detail_injunction_document
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [document, document_hash]
+
+  - name: contas_da_conta
+    description: Os instrumentos da conta consultada, nas duas grafias, em qualquer agência.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: banking_details.account, operator: in, values: [{query: alvo, column: account_glued}, {query: alvo, column: account_hyphen}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, account_id, holder_id, document, banking_details.branch, banking_details.opening_date,
+             banking_details.closing_date, created_at, regulatory_fields.account_type,
+             regulatory_fields.participant_document]
+
+  - name: partes_da_conta
+    description: As partes relacionadas dos mesmos instrumentos, uma linha por parte.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: banking_details.account, operator: in, values: [{query: alvo, column: account_glued}, {query: alvo, column: account_hyphen}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, related_parties._id, related_parties.document, related_parties.name, related_parties.role,
+             related_parties.start_date, related_parties.end_date]
+
+  - name: titulares_da_conta
+    description: O cadastro dos titulares dos instrumentos acima.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_da_conta, column: holder_id}]}
+    select: [_id, document, name]
+
+datasets:
+  alvo:
+    from:
+      query: alvo
+    fields:
+      attemptId: {from: query, column: attempt_id}
+      detailRequestId: {from: query, column: detail_request_id}
+      tipo: {from: query, column: kind}
+      agencia: {from: query, column: queried_branch}
+      cnpjBasePart: {from: query, column: cnpj_base_part}
+      dataInicio: {from: query, column: period_start}
+      dataFim: {from: query, column: period_end}
+      dataMovimento: {from: query, column: movement_date}
+
+  cabecalho:
+    from:
+      query: cabecalho
+    fields:
+      numCtrlIF: {from: query, column: num_ctrl_if}
+      nuop: {from: query, column: answer_nuop}
+      emissor: {from: query, column: issuer_cnpj_base}
+      destinatario: {from: query, column: destinatario_cnpj_base}
+      numCtrlCCSOr: {from: query, column: num_ctrl_ccs_or}
+
+  liminares:
+    from:
+      query: liminares
+    fields:
+      documento: {from: query, column: document}
+      documentoHash: {from: query, column: document_hash}
+
+  contas:
+    from:
+      query: contas_da_conta
+    fields:
+      fonte: {from: constant, value: midaz}
+      instrumentoId: {from: query, column: _id}
+      contaId: {from: query, column: account_id}
+      titularId: {from: query, column: holder_id}
+      titularDocumento: {from: query, column: document}
+      agencia: {from: query, column: banking_details.branch}
+      abertura: {from: query, column: banking_details.opening_date}
+      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      criadoEm: {from: query, column: created_at}
+      tipoConta: {from: query, column: regulatory_fields.account_type}
+      documentoParticipante: {from: query, column: regulatory_fields.participant_document}
+
+  titulares:
+    from:
+      query: titulares_da_conta
+    fields:
+      fonte: {from: constant, value: midaz}
+      titularId: {from: query, column: _id}
+      documento: {from: query, column: document}
+      nome: {from: query, column: name}
+
+  partes:
+    from:
+      query: partes_da_conta
+    fields:
+      fonte: {from: constant, value: midaz}
+      instrumentoId: {from: query, column: _id}
+      parteId: {from: query, column: related_parties._id}
+      documento: {from: query, column: related_parties.document}
+      nome: {from: query, column: related_parties.name}
+      papel: {from: query, column: related_parties.role}
+      inicio: {from: query, column: related_parties.start_date, civilDate: true}
+      fim: {from: query, column: related_parties.end_date, civilDate: true}
