@@ -7385,5 +7385,93 @@ class ReleasedVersions(unittest.TestCase):
         self.assertEqual(1, len(result.failures))
 
 
+CCS_DOCS = ("ccs0002", "ccs0004")
+
+
+class CcsFamily(unittest.TestCase):
+    """A família ccs: o validador aceita os dois documentos publicados e recusa o contrato quebrado.
+
+    A fixture é feita dos arquivos REAIS de `br/bcb/ccs/` e das entradas REAIS deles no
+    `catalog.yaml`, copiados para uma árvore só com a família. Assim ela segue o catálogo
+    quando o documento muda, e a conferência não depende de os outros 19 documentos estarem
+    verdes. O caso negativo quebra uma coisa só e exige que a recusa a nomeie.
+    """
+
+    REPO = TOOLS.parent
+    FAMILY = Path("br") / "bcb" / "ccs"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="catalog-ccs-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = self.tmp / "catalog"
+
+    def build(self) -> None:
+        """A árvore só com a família: os diretórios dos dois documentos e as entradas deles no índice."""
+        shutil.rmtree(self.root, ignore_errors=True)
+
+        for doc in CCS_DOCS:
+            shutil.copytree(self.REPO / self.FAMILY / doc, self.root / self.FAMILY / doc)
+
+        real = yaml.safe_load((self.REPO / "catalog.yaml").read_text(encoding="utf-8"))
+        entries = [d for d in real["documents"] if d["path"] in {f"{self.FAMILY.as_posix()}/{x}" for x in CCS_DOCS}]
+        self.assertEqual(
+            [f"br.bcb.ccs.{x}" for x in CCS_DOCS], [d["id"] for d in entries],
+            "o catalog.yaml real deveria listar os dois documentos da família ccs")
+
+        (self.root / "catalog.yaml").write_text(
+            yaml.safe_dump({**{k: v for k, v in real.items() if k != "documents"}, "documents": entries},
+                           sort_keys=False, allow_unicode=True),
+            encoding="utf-8")
+
+    def mutate(self, doc: str, change: Callable[[dict], object]) -> None:
+        """Reescreve só o contrato de um documento depois de quebrar uma coisa nele."""
+        path = self.root / self.FAMILY / doc / "contract.yaml"
+        contract = yaml.safe_load(path.read_text(encoding="utf-8"))
+        change(contract)
+        path.write_text(yaml.safe_dump(contract, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    def test_the_two_published_documents_are_valid(self) -> None:
+        self.build()
+        code, out = _run(self.root)
+        self.assertEqual(0, code, f"os dois documentos ccs deveriam validar:\n{out}")
+        self.assertIn("2 documento(s) conferido(s), nenhum problema.", out)
+        self.assertNotIn("erro:", out)
+
+    def test_a_contract_without_a_required_field_attribute_is_refused(self) -> None:
+        """Tirar o `type` do primeiro campo de um contrato reprova, nomeando o conjunto e o campo.
+
+        O outro documento da família continua limpo: a recusa é do contrato quebrado, não da família.
+        """
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.build()
+                other = next(x for x in CCS_DOCS if x != doc)
+                broken: dict = {}
+
+                def drop_type(contract: dict) -> None:
+                    ds = contract["datasets"][0]
+                    broken["where"] = f"{ds['name']}.{ds['fields'][0]['name']}"
+                    del ds["fields"][0]["type"]
+
+                self.mutate(doc, drop_type)
+                code, out = _run(self.root)
+                self.assertEqual(1, code, f"o contrato sem `type` deveria reprovar:\n{out}")
+                self.assertNotIn("Traceback", out, f"estourou em vez de reprovar:\n{out}")
+                self.assertIn(
+                    f"erro: br/bcb/ccs/{doc}: {broken['where']} type é None; o tipo de um campo é uma palavra", out)
+                self.assertIn("1 problema(s).", out)
+                self.assertNotIn(f"erro: br/bcb/ccs/{other}", out)
+
+    def test_a_contract_without_its_title_diverges_from_the_index(self) -> None:
+        """O índice espelha o contrato: tirar o título do contrato reprova a entrada do catalog.yaml."""
+        self.build()
+        self.mutate("ccs0002", lambda contract: contract["metadata"].pop("title"))
+        code, out = _run(self.root)
+        self.assertEqual(1, code, out)
+        self.assertIn("erro: catalog.yaml: 'br.bcb.ccs.ccs0002'.title", out)
+        self.assertIn("diverge do contrato (None)", out)
+        self.assertNotIn("br.bcb.ccs.ccs0004'", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
