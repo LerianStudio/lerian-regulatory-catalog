@@ -1,0 +1,425 @@
+# Contrato do ACCS001 do CCS (atualização diária do Cadastro de Clientes do SFN).
+#
+# QUEM CURA: a Lerian. Leiaute: Leiautes de Arquivos e Mensagens do CCS v1.2.5, item 2.3.1
+# (ACCS001, CCSArqAtlzDiaria), o XSD ACCS001.xsd do Banco Central (v4, o mesmo de br-ccs
+# pkg/bacenlayout/schema/v4/ACCS001.xsd) e o Catálogo v5.13, Vol. V, que lista o arquivo.
+# Norma: Res. BCB 179/2022.
+#
+# QUEM PEDE E QUEM TRANSMITE: o br-ccs. Ele gera este documento uma vez por lote
+# aprovado (parâmetro batchId), baixa o rascunho, confere (invariantes, B6) e transmite
+# ao BCB. O NumRemessaArq sai do template, a partir do último aceito que o br-ccs grava
+# no lote (cabecalho.ultimaRemessaAceita). O Reporter não aprova nem transmite: sem
+# filing.remittance, sem filing.fileName e sem prazo ligado ao documento.
+#
+# O QUE O ARQUIVO É: o delta do dia entre o que o BCB já aceitou (o espelho do br-ccs)
+# e o que o cadastro de origem prova hoje: inclusões (I), alterações (A) e exclusões
+# (E) de relacionamento pessoa × participante, com DtIni/DtFim. O delta, os períodos,
+# a liminar e a transferência são decididos no template (pongo2), como hoje; o contrato
+# só declara as linhas que ele lê.
+#
+# DE ONDE VEM CADA CONJUNTO: cabecalho, espelho, transferidos, conglomerado e liminares
+# vêm das visões publicadas do br-ccs (plugin_ccs, esquema fixo, Lerian); titulares,
+# contas e vinculos vêm do cadastro do cliente (no binding de referência, o CRM do
+# Midaz; um core legado entra como fonte adicional `also` de contas e vinculos).
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.ccs.accs001
+  country: BR
+  regulator: BCB
+  document: ACCS001
+  family: ccs
+  title: ACCS001 — Atualização diária de relacionamentos (arquivo)
+  summary: >-
+    Arquivo diário do CCS com as inclusões, alterações e exclusões de relacionamento de clientes por
+    participante, calculado entre o espelho aceito pelo BCB e o cadastro de contas e vínculos da instituição.
+  version: 0.1.0
+  status: draft
+  output: xml
+  timezone: America/Sao_Paulo
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  periodicity: daily
+  layout:
+    version: "ACCS001 XSD v4"
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/ccs
+
+parameters:
+  - name: batchId
+    type: string
+    required: true
+    pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    description: >-
+      Id do lote do br-ccs (UUID em minúsculas). Declarante (config) e data de movimento vêm da visão
+      batch_header pelo lote; nenhum dado pessoal nem data passa como parâmetro.
+
+filing:
+  period: [batchId]
+  # Um reenvio do mesmo lote gera de novo a mesma entrega: só a geração mais nova vale.
+  approve: newest
+
+datasets:
+  # ---------------------------------------------------------------------------
+  # Visões do br-ccs (plugin_ccs).
+  # ---------------------------------------------------------------------------
+  - name: cabecalho
+    description: A linha do lote em batch_header (BCARQ, DtMovto e a base da numeração).
+    grain: singleton
+    fields:
+      - name: batchId
+        type: string
+        required: true
+        description: batch_id; o br-ccs confere que é o lote que pediu.
+      - name: configId
+        type: string
+        required: true
+        description: config_id do declarante; escopo de todas as outras visões do br-ccs.
+      - name: dataMovimento
+        type: date
+        required: true
+        description: movement_date (DtMovto e o dia contra o qual todo período é cortado).
+      - name: emissor
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: issuer_cnpj_base (IdentdEmissor), CNPJ base do declarante.
+      - name: destinatario
+        type: string
+        required: true
+        pattern: '^[0-9]{8}$'
+        description: destinatario_cnpj_base (IdentdDestinatario), o BCB (00038166).
+      - name: ultimaRemessaAceita
+        type: string
+        required: true
+        pattern: '^[0-9]{12}$'
+        description: >-
+          ult_num_remessa_arq, o maior NumRemessaArq que o BCB aceitou para o declarante (AAAAMMDDnnnn), ou doze
+          zeros. O template numera o arquivo a partir dele: nnnn + 1 no mesmo dia, 0001 noutro.
+
+  - name: espelho
+    description: >-
+      mirror_relationship: o relacionamento que o BCB aceitou, um período por pessoa e participante. Só o br-ccs
+      escreve; uma fonte só.
+    grain: [participante, documentoHash, inicio]
+    consolidation:
+      key: [participante, documentoHash, inicio]
+      whenKeyRepeats: refuse
+      columns: {documento: first, tipoPessoa: first, fim: first, qualificador: first}
+    fields:
+      - name: participante
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: cnpj_base_part (CNPJBasePart).
+      - name: documentoHash
+        type: string
+        required: true
+        description: document_hash; identidade estável da pessoa no espelho (índice único com o participante e o início).
+      - name: documento
+        type: string
+        required: false
+        description: >-
+          document, o CPF/CNPJ legível. Ausente numa linha ainda não preenchida: o template não a cruza, e a
+          trava de invariantes do br-ccs recusa o arquivo que a excluiria.
+      - name: tipoPessoa
+        type: string
+        required: true
+        domain: ["F", "J"]
+        description: person_type (TpPessoa).
+      - name: inicio
+        type: date
+        required: true
+        description: start_date (DtIni aceita).
+      - name: fim
+        type: date
+        required: false
+        description: end_date (DtFim aceita); ausente é relacionamento aberto no BCB.
+      - name: qualificador
+        type: string
+        required: false
+        domain: ["N", "L", "E", "C", "P"]
+        description: >-
+          qualifier (QualifdrOpCCS) gravado pelo br-ccs; o template o repete em A e E e nunca o origina (toda
+          inclusão sai com N). O H (carga de histórico de 2005) não é do arquivo diário e fica fora do domínio.
+
+  - name: transferidos
+    description: mirror_suppressed — relacionamentos transferidos a outro participante (regra 6), com a data confirmada.
+    grain: [participante, documentoHash]
+    consolidation:
+      key: [participante, documentoHash]
+      whenKeyRepeats: refuse
+      columns: {documento: first, dataTransferencia: first}
+    fields:
+      - name: participante
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: cnpj_base_part do participante cedente.
+      - name: documentoHash
+        type: string
+        required: true
+        description: document_hash.
+      - name: documento
+        type: string
+        required: false
+        description: document legível.
+      - name: dataTransferencia
+        type: date
+        required: false
+        description: transfer_date; ausente é transferência sem data confirmada (alert_pending_closure).
+
+  - name: conglomerado
+    description: >-
+      snapshot_conglomerate do dia — os participantes do conglomerado do declarante no retrato da data de movimento.
+      Um participante só pode estrear no arquivo (sem espelho) se estiver aqui.
+    grain: [participante]
+    consolidation:
+      key: [participante]
+      whenKeyRepeats: refuse
+      columns: {}
+    fields:
+      - name: participante
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: cnpj_base_part (participant_cnpj_base do retrato).
+
+  - name: liminares
+    description: >-
+      snapshot_injunction_document do dia — as pessoas sob bloqueio judicial em vigor. O template retém a pessoa
+      nas duas pontas (espelho e cadastro) enquanto o bloqueio vale.
+    grain: [documentoHash]
+    consolidation:
+      key: [documentoHash]
+      whenKeyRepeats: refuse
+      columns: {documento: first}
+    fields:
+      - name: documentoHash
+        type: string
+        required: true
+        description: document_hash do bloqueio (único por declarante, dia e pessoa).
+      - name: documento
+        type: string
+        required: false
+        description: >-
+          document legível, a chave que cruza com o cadastro. Ausente: o bloqueio não retém ninguém (a trava de
+          invariantes do br-ccs recusa o arquivo).
+
+  # ---------------------------------------------------------------------------
+  # Cadastro da instituição (o cliente mapeia).
+  # ---------------------------------------------------------------------------
+  - name: titulares
+    description: >-
+      Os cadastros de titular, VIVOS E APAGADOS (o apagamento é o fim do relacionamento, regra 1). Mais de um
+      cadastro por documento é esperado (o titular apagado e cadastrado de novo).
+    grain: [titularId]
+    consolidation:
+      key: [titularId]
+      whenKeyRepeats: refuse
+      columns: {documento: first, tipo: first, criadoEm: first, removidoEm: first}
+    fields:
+      - name: titularId
+        type: string
+        required: true
+        description: Identificador do cadastro na fonte (_id do holder no CRM).
+      - name: documento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: CPF/CNPJ do titular, só letras e dígitos (CNPJ alfanumérico incluído).
+      - name: tipo
+        type: string
+        required: false
+        domain: ["NATURAL_PERSON", "LEGAL_PERSON"]
+        description: Tipo do cadastro (TpPessoa F/J); ausente, o template deduz pelo tamanho do documento.
+      - name: criadoEm
+        type: string
+        required: false
+        description: >-
+          Instante de criação, RFC 3339 sem fração de segundo. Só ordena os cadastros de um documento (o mais novo
+          dá o tipo); empate no mesmo segundo cai no titularId.
+      - name: removidoEm
+        type: date
+        required: false
+        description: Dia do apagamento lógico do cadastro (deleted_at); ausente no cadastro vivo.
+
+  - name: contas
+    description: >-
+      Uma linha por conta (instrumento) por participante, viva ou não, com o titular e as datas que delimitam o
+      relacionamento. Lida de mais de uma base durante uma migração: a mesma conta nas duas é uma linha só.
+    grain: [participante, conta]
+    consolidation:
+      key: [participante, conta]
+      whenKeyRepeats: combine
+      # Uma fonte pode repetir a conta: o instrumento apagado ao lado do que o substituiu
+      # (titular apagado e cadastrado de novo). Vale o vivo e, entre apagados, o apagado por
+      # último. Dois vivos da mesma conta, que a ordem não distingue, recusam a geração.
+      withinSource:
+        prefer: {field: removidoEm, order: descending, empty: first}
+      columns:
+        agencia: first
+        titularDocumento: equal
+        titularRemovidoEm: first
+        abertura: first
+        criadaEm: first
+        encerramento: first
+        removidoEm: first
+    fields:
+      - name: participante
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: >-
+          Documento do participante dono da conta (o template usa os 8 primeiros caracteres, o CNPJ base). A
+          chave compara o valor COMO A FONTE O ESCREVE: as duas bases têm de grafá-lo igual.
+      - name: agencia
+        type: string
+        required: false
+        description: Agência como gravada. Não é chave (instrumentos sem agência existem, DR-33) e não vai ao arquivo.
+      - name: conta
+        type: string
+        required: true
+        description: Número da conta como gravado; chave junto com o participante, comparada como a fonte escreve.
+      - name: titularDocumento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: CPF/CNPJ do titular da conta. Duas bases que discordam do titular recusam a geração.
+      - name: titularRemovidoEm
+        type: date
+        required: false
+        description: Dia do apagamento do cadastro do titular desta conta; encerra o relacionamento (regra 1 (a)).
+      - name: abertura
+        type: date
+        required: false
+        description: Dia da abertura; ausente, vale criadaEm.
+      - name: criadaEm
+        type: date
+        required: false
+        description: Dia da criação do registro; início quando a abertura falta.
+      - name: encerramento
+        type: date
+        required: false
+        description: Dia do encerramento (closing_date).
+      - name: removidoEm
+        type: date
+        required: false
+        description: >-
+          Dia do apagamento lógico do instrumento (ou, numa base legada, da migração da conta para outra base);
+          encerra o relacionamento quando não há encerramento anterior.
+
+  - name: vinculos
+    description: >-
+      As outras pessoas ligadas a cada conta (cotitular, representante, responsável), uma linha por vínculo, com o
+      contexto da conta repetido. Conjunto PLANO pela chave da conta: uma fonte adicional não pende de outra linha.
+    # O papel é chave: a mesma pessoa com dois papéis na mesma conta desde o mesmo dia são duas linhas.
+    # Duas bases que grafam o papel diferente (TITULAR x PRIMARY_HOLDER) deixam o vínculo em duas linhas,
+    # o que não muda o arquivo: o template une os períodos por pessoa e participante.
+    grain: [participante, conta, documento, inicio, papel]
+    consolidation:
+      key: [participante, conta, documento, inicio, papel]
+      whenKeyRepeats: combine
+      withinSource:
+        prefer: {field: contaRemovidoEm, order: descending, empty: first}
+      columns:
+        fim: first
+        titularDocumento: first
+        titularRemovidoEm: first
+        contaAbertura: first
+        contaCriadaEm: first
+        contaEncerramento: first
+        contaRemovidoEm: first
+    fields:
+      - name: participante
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: O participante da conta, grafado como em contas.
+      - name: conta
+        type: string
+        required: true
+        description: O número da conta, grafado como em contas.
+      - name: documento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: CPF/CNPJ da pessoa ligada.
+      - name: inicio
+        type: date
+        required: true
+        description: Início do vínculo; o template o corta na abertura da conta.
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo; o template o corta no encerramento da conta.
+      - name: papel
+        type: string
+        required: true
+        description: Papel como gravado (PRIMARY_HOLDER, LEGAL_REPRESENTATIVE, RESPONSIBLE_PARTY...). Chave; não vai ao arquivo.
+      - name: titularDocumento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: Titular da conta; a pessoa ligada que é o próprio titular não gera vínculo.
+      - name: titularRemovidoEm
+        type: date
+        required: false
+        description: Apagamento do titular da conta; o vínculo morre com ele.
+      - name: contaAbertura
+        type: date
+        required: false
+        description: Abertura da conta.
+      - name: contaCriadaEm
+        type: date
+        required: false
+        description: Criação do registro da conta; início quando a abertura falta.
+      - name: contaEncerramento
+        type: date
+        required: false
+        description: Encerramento da conta.
+      - name: contaRemovidoEm
+        type: date
+        required: false
+        description: Apagamento lógico da conta (ou migração, numa base legada).
+
+knownGaps:
+  - id: uma-organizacao-por-geracao
+    description: >-
+      O Reporter lê o plugin_crm de UMA organização por geração (a do escopo da instituição). Um declarante cujo
+      conglomerado tem membros em mais de uma organização do CRM gera um ACCS001 incompleto: não adotar o catálogo
+      para ele até o motor ler várias organizações por geração (R3). Com R3, o binding de referência filtra
+      holders e aliases por organization_id in [{query: conglomerado, column: crm_organization_id}].
+  - id: chave-da-conta-como-escrita
+    description: >-
+      A consolidação compara participante e conta como cada fonte os escreve (a normalização do campo vem
+      depois). Uma conta grafada diferente nas duas bases vira duas linhas: o relacionamento sai certo pela
+      união dos períodos, mas a precedência da primeira fonte (first) não vale para ela.
+  - id: instrumento-sem-conta
+    description: >-
+      Um instrumento sem número de conta, ou dois instrumentos VIVOS com o mesmo participante e número na
+      mesma base, recusam a geração (a conta é a chave da consolidação, que roda mesmo com uma base só porque
+      o contrato declara withinSource). O template de hoje lê por instrumento e não tem essa precondição.
+  - id: busca-cifrada-envelope
+    description: >-
+      Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
+      filtro por campo cifrado neste documento, nada sai vazio em silêncio.
+  - id: apagados-de-vez
+    description: >-
+      Cadastro ou instrumento apagado de vez (hard delete) e parte relacionada removida do instrumento somem da
+      leitura: o espelho fica sem cobertura e cai na regra 7 (nenhuma emissão, alert_no_end_date).
+  - id: titular-sem-documento
+    description: >-
+      O BCB só quer o relacionamento de conta especial (popular) quando o cliente apresenta o CPF, com a data
+      de início real e o qualificador P. Este contrato exige o documento do titular (`titulares.documento`,
+      `contas.titularDocumento`) e o template nunca origina o P: uma conta cujo titular não tem documento
+      não é omitida até o CPF chegar, e a geração pode recusar. Não adotar o catálogo para quem tem
+      titular sem documento até a omissão e o P estarem no contrato.
+  - id: cnpj-alfanumerico-fora-do-xsd
+    description: >-
+      Os documentos são normalizados para letras maiúsculas e dígitos (CNPJ alfanumérico incluído), mas o
+      ACCS001.xsd do Banco Central aceita em CNPJ_CPFPessoa só `[0-9]{11}|[0-9]{14}`: um CNPJ com letra sai
+      no arquivo e o esquema o recusa. Não adotar o catálogo para quem tem titular, vinculado ou participante
+      com CNPJ alfanumérico até o BCB publicar o esquema que o admita.

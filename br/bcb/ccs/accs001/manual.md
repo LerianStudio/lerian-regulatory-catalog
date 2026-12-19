@@ -1,0 +1,189 @@
+# ACCS001 - Atualização diária de relacionamentos (arquivo)
+
+> Documento de leitura. Explica o que este regulatório é e o que a instituição precisa
+> configurar para gerá-lo. **Não repete o contrato**: campos, formatos, domínios e lacunas
+> estão em `contract.yaml`, e é ele que vale.
+
+## O que é
+
+Arquivo diário do Cadastro de Clientes do Sistema Financeiro Nacional (CCS) com que o participante
+informa ao Banco Central as **inclusões, alterações e exclusões de relacionamento** de seus clientes.
+O Catálogo de Serviços o descreve como o arquivo "destinado à IF informar a inclusão, a alteração e a
+exclusão de relacionamentos da IF" (`catalogo-v513/Vol_V_v513.txt:265-266`). O leiaute é o do item
+2.3.1 dos Leiautes de Arquivos e Mensagens (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:209-247`) e
+o esquema é o `ACCS001.xsd` do Banco Central, o de 15/5/2019 (`accs001-xsd-2019-05-15.xsd`), que é byte a
+byte o `pkg/bacenlayout/schema/v4/ACCS001.xsd` do br-ccs (`origin/develop@07a3e457`, comparados sem o
+`\r`, sha256 `4a94706d…`).
+
+O arquivo é o **delta do dia**: a diferença entre o que o BCB já aceitou (o espelho que o br-ccs
+guarda) e o que o cadastro da instituição prova hoje. Cada operação é uma pessoa (CPF/CNPJ) num
+participante, com `DtIni` e, quando houver, `DtFim` do relacionamento
+(`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:228`; `accs001-xsd-2019-05-15.xsd:40-48`).
+
+## Quem pede e o que fica fora
+
+O pedido vem do **br-ccs**, uma vez por lote aprovado, com o parâmetro `batchId`. Ele baixa o
+rascunho, confere o arquivo e o transmite. O Reporter gera; não aprova nem transmite.
+
+O documento não recebe CPF, CNPJ nem data como parâmetro: o declarante e a data de movimento vêm da
+linha do lote (`batch_header`), e todas as outras visões do br-ccs são filtradas pelo `config_id`
+dessa linha. O que continua sendo do br-ccs: decidir **enviar** o arquivo (inclusive vazio, que o BCB
+espera todo dia, `orientacao-tecnica-ccs-v1.1.10.txt:367-368`), cumprir o horário de envio e a
+data-base (`resolucao-bcb-179-2022-ccs.txt:38`, `:43-44`; `orientacao-tecnica-ccs-v1.1.10.txt:350-353`),
+compactar e transmitir, e as conferências de invariantes do arquivo gerado.
+
+As visões do br-ccs (`plugin_ccs`) têm esquema fixo da Lerian. O cliente **não as remapeia**: o
+br-ccs compara as consultas `plugin_ccs` do binding da instituição com a referência e recusa a
+diferença. O cliente mapeia só `titulares`, `contas` e `vinculos`.
+
+## O arquivo: leiaute e regras do BCB
+
+O arquivo tem o cabeçalho `BCARQ` e o corpo `CCSArqAtlzDiaria`, com uma `Repet_ACCS001_Pessoa` por
+participante (`CNPJBasePart`) e um `Grupo_ACCS001_Pessoa` por operação (`TpOpCCS`, `QualifdrOpCCS`,
+`TpPessoa`, `CNPJ_CPFPessoa`, `DtIni`, `DtFim`), seguidos de `QtdOpCCS` e `DtMovto`
+(`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:231-247`; `accs001-xsd-2019-05-15.xsd:24-48`). O
+`CNPJBasePart` é do esquema de 2019; os Leiautes de 2008 não o trazem.
+
+As regras abaixo são as que o documento **afirma**. Cada uma tem as duas âncoras: o trecho oficial e
+o ponto do `template.tpl` deste catálogo que a cumpre (ou a lacuna, dita como lacuna).
+
+| Regra | Trecho oficial | No template | Bate? |
+|---|---|---|---|
+| **Exclusão (`E`)**: o registro original estava errado e deve ser desconsiderado; a data fim é ignorada na exclusão | `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:214`, `:218` | `template.tpl:216`: `E` de um período do espelho que o cadastro não sustenta, com o `DtIni` do espelho | Sim |
+| **Erro de CPF/CNPJ ou de data início**: exclusão do registro errado e nova inclusão, nessa ordem | `…:219-220` | `template.tpl:202`, `:208`: a fase `a` (`E`/`A`) roda inteira antes da fase `i` (`I`) | Sim |
+| **Fim de vínculo é alteração (`A`)**, não exclusão; só a data fim se altera | `…:215-217` | `template.tpl:224`, `:251`, `:256`: `A` com o `DtFim` novo | Sim |
+| **Reabertura**: o relacionamento que tinha fim volta a aberto | os trechos lidos não descrevem o caso | `template.tpl:225`: `E` do período com fim e `I` do período aberto | Sem âncora própria: é o comportamento do arquivo de hoje, mantido |
+| **Qualificador**: domínio `N`, `P`, `C`, `L`, `E`, `H`; o qualificador qualifica inclusão, alteração e exclusão | `orientacao-tecnica-ccs-v1.1.10.txt:380-389`; `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:221-227` | `contract.yaml`: `espelho.qualificador` aceita `N`, `L`, `E`, `C`, `P`. O `H` fica de fora: é da carga de histórico de 2005 (`orientacao-tecnica-ccs-v1.1.10.txt:417-419`) | Sim |
+| **`P`** (conta especial/popular): só com o CPF do cliente, com o `DtIni` real da abertura | `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:221-224`; `orientacao-tecnica-ccs-v1.1.10.txt:393-403` | O template **não origina** `P`: toda inclusão sai `N` (`template.tpl:221`, `:225`) e `A`/`E` repetem o qualificador do espelho (`template.tpl:216`, `:224`, `:225`, `:251`, `:256`) | Só como repasse. A OT diz `P` "somente na inclusão" (`:393`) e, ao mesmo tempo, que o qualificador qualifica os três tipos (`:382-383`): o texto lido não diz o qualificador de `A` e `E`, e o arquivo de hoje repete o do espelho |
+| **`E`** (investidor estrangeiro, CC5): início de relacionamento com CPF/CNPJ incluído fora da data-base | `orientacao-tecnica-ccs-v1.1.10.txt:413-415` | Igual ao `P`: o template não o origina, só o repete do espelho | Só como repasse |
+| **Cotitular**: o cotitular é cliente e entra no arquivo como pessoa do relacionamento | `manual-do-ccs-jul2025.txt:325-326` (nota 13: tipos de vínculo "Titular, Co-titular e Representante, Responsável ou Procurador"); `orientacao-tecnica-ccs-v1.1.10.txt:486-489`, `:496-497`; `resolucao-bcb-179-2022-ccs.txt:5-6`, `:8-11` | `template.tpl:54-60` (a pessoa ligada que não é o titular vira linha da conta) e `:270-273` (segunda passada) | Sim. **O ACCS001 não leva tipo de vínculo**: o `Grupo_ACCS001_Pessoa` só tem operação, qualificador, tipo de pessoa, documento e datas (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:236-243`; `accs001-xsd-2019-05-15.xsd:40-48`). O `TpVinc` é dos arquivos de detalhamento (CCS0002, ACCS005, CCS0004). O código numérico do cotitular não está nos textos oficiais lidos aqui |
+| **Titular sem documento**: o relacionamento de conta especial só é informado quando o cliente apresenta o CPF | `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:221-224`; `orientacao-tecnica-ccs-v1.1.10.txt:393-403` | **Não cumprido.** `titulares.documento` e `contas.titularDocumento` são obrigatórios no contrato, e o template não omite a conta até o CPF chegar | Não. Lacuna `titular-sem-documento` (ver abaixo) |
+| **Destinatário**: `IdentdDestinatario` é `00038166` (Banco Central) | `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:170`, `:295` | O valor vem do lote (`cabecalho.destinatario`, `^[0-9]{8}$`), impresso em `template.tpl:193` | O contrato valida 8 dígitos; a conferência do valor `00038166` é do br-ccs |
+| **Nome do arquivo**: `NomArq` fixo `ACCS001` | `…:213` | `template.tpl:194` | Sim |
+| **Número de remessa**: `AAAAMMDD` mais 4 dígitos, acima do último aceito para a data; doze zeros se for o primeiro arquivo | `orientacao-tecnica-ccs-v1.1.10.txt:361-365`; `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:267-272` | `template.tpl:180-181`, `:195`: soma 1 ao último aceito se for do mesmo dia, senão `0001`; sem último aceito, parte de zeros | Sim |
+| **Codificação**: UTF-16BE | `orientacao-tecnica-ccs-v1.1.10.txt:843` | `template.tpl:1`: o marcador `reporter:output-encoding=utf-16be` | Sim |
+| **Tipo e tamanho do documento**: `F` com 11 posições, `J` com 14 | `orientacao-tecnica-ccs-v1.1.10.txt:348`; `accs001-xsd-2019-05-15.xsd:68-72` | `template.tpl:267`, `:272`: o tipo vem do cadastro e, na falta dele, do tamanho (14 é `J`) | Sim para dígitos. Letra em CNPJ: lacuna `cnpj-alfanumerico-fora-do-xsd` |
+
+### O que o template decide sozinho
+
+O delta, os períodos de cada pessoa, a precedência entre instrumento e titular apagados, a liminar
+(a pessoa fica retida nas duas pontas enquanto o bloqueio vale) e a transferência a outro
+participante são decididos no template. São regras da instituição e do br-ccs, e não trechos dos
+documentos do BCB lidos para este catálogo; por isso não estão na tabela acima.
+
+## Codificação e `\r`
+
+O template começa com `{# reporter:output-encoding=utf-16be #}`: o Reporter converte o resultado e
+grava o BOM `FE FF`. No repositório o texto está em UTF-8 sem BOM e sem `\r`. O prólogo
+`<?xml version="1.0"?>` fica sem `encoding`, como nos Leiautes
+(`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:166`).
+
+## O que o cliente configura
+
+O binding de referência (`binding.example.yaml`) lê duas fontes:
+
+| Fonte | O que é | O que fornece |
+|---|---|---|
+| `plugin_ccs` | PostgreSQL do br-ccs, visões de esquema fixo | O lote (`batch_header`), o espelho aceito (`mirror_relationship`), as transferências (`mirror_suppressed`), o retrato do conglomerado (`snapshot_conglomerate`) e o das liminares (`snapshot_injunction_document`) |
+| `plugin_crm` | MongoDB do CRM do Midaz (uma organização por geração) | Os titulares (`holders`) e os instrumentos (`aliases`), com as partes relacionadas de cada um |
+
+O CRM é lido **com os apagados**: o apagamento lógico do titular ou do instrumento é o fim do
+relacionamento. Instrumento sem participante não entra.
+
+## Modelo de dados lido pelo documento (DER)
+
+```mermaid
+erDiagram
+    BATCH_HEADER ||--o{ MIRROR_RELATIONSHIP : "config_id"
+    BATCH_HEADER ||--o{ MIRROR_SUPPRESSED : "config_id"
+    BATCH_HEADER ||--o{ SNAPSHOT_CONGLOMERATE : "config_id, movement_date"
+    BATCH_HEADER ||--o{ SNAPSHOT_INJUNCTION_DOCUMENT : "config_id, movement_date"
+    HOLDERS ||--o{ ALIASES : "holder_id = _id"
+    ALIASES ||--o{ RELATED_PARTIES : "array embutido"
+```
+
+### Visões do br-ccs (`plugin_ccs`)
+
+| Visão | Colunas lidas | Conjunto do contrato |
+|---|---|---|
+| `batch_header` | `batch_id`, `config_id`, `movement_date`, `issuer_cnpj_base`, `destinatario_cnpj_base`, `ult_num_remessa_arq` | `cabecalho` (uma linha) |
+| `mirror_relationship` | `cnpj_base_part`, `document_hash`, `document`, `person_type`, `start_date`, `end_date`, `qualifier` | `espelho` |
+| `mirror_suppressed` | `cnpj_base_part`, `document_hash`, `document`, `transfer_date` | `transferidos` |
+| `snapshot_conglomerate` | `cnpj_base_part` | `conglomerado` |
+| `snapshot_injunction_document` | `document_hash`, `document` (a linha de hash nulo, retrato vazio, fica de fora) | `liminares` |
+
+### Cadastro da instituição (`plugin_crm`, no binding de referência)
+
+| Coleção | Campo lido | Campo do contrato |
+|---|---|---|
+| `holders` | `_id`, `document`, `type`, `created_at`, `deleted_at` | `titulares.titularId`, `documento`, `tipo`, `criadoEm`, `removidoEm` |
+| `aliases` | `regulatory_fields.participant_document` | `contas.participante` (só os 8 primeiros caracteres vão ao arquivo) |
+| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, junto com o participante) |
+| `aliases` | `banking_details.branch` | `contas.agencia` (informativo: não é chave e não vai ao arquivo) |
+| `aliases` | `document` | `contas.titularDocumento` |
+| `aliases` ⨝ `holders` | `holders.deleted_at` | `contas.titularRemovidoEm` (encerra o relacionamento) |
+| `aliases` | `banking_details.opening_date`, `created_at`, `banking_details.closing_date`, `deleted_at` | `contas.abertura`, `criadaEm`, `encerramento`, `removidoEm` |
+| `aliases.related_parties[]` | `document`, `start_date`, `end_date`, `role` | `vinculos.documento`, `inicio`, `fim`, `papel` (o papel é chave e não vai ao arquivo) |
+
+Cada vínculo repete o contexto da conta (`titularDocumento`, `titularRemovidoEm`, `contaAbertura`,
+`contaCriadaEm`, `contaEncerramento`, `contaRemovidoEm`), porque `vinculos` é um conjunto plano.
+
+Uma base que não é o CRM do Midaz entra como fonte adicional (`also`) de `contas` e `vinculos`, e a
+mesma conta nas duas bases é uma linha só, unida por participante e número como cada fonte os
+grava. Esta versão do catálogo **não traz** o mapeamento de referência para outra base; ele entra em
+versão posterior.
+
+Um instrumento apagado de vez e uma parte removida do instrumento somem da leitura: o espelho fica
+sem cobertura (`apagados-de-vez`). As datas de abertura, encerramento e das partes são lidas como
+**dia civil**: um instante fora da meia-noite UTC recusa a geração em vez de mudar de dia pelo fuso
+(comentário do `binding.example.yaml`).
+
+## Diferenças para o `accs001.tpl` do br-ccs de hoje
+
+Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b…`).
+
+**Diferença aprovada: a conta sem registro de titular entra no arquivo.**
+
+- **Hoje**: o instrumento é ligado ao titular pelo `holder_id`, procurado em `holders`. O instrumento
+  cujo cadastro de titular não existe não casa com nenhum titular e fica de fora
+  (`accs001.tpl:50-52`, `:69`).
+- **Neste documento**: o titular da conta é o `document` do próprio instrumento, e todo documento de
+  conta ou de vínculo sem cadastro de titular passa pela segunda passada (`template.tpl:51-53`,
+  `:169-173`, `:270-273`).
+- **Âncora oficial**: cliente é quem "detenha a titularidade de contas ou ativos financeiros"
+  (`resolucao-bcb-179-2022-ccs.txt:6`); o CCS armazena o CPF/CNPJ do cliente e as datas de início e de
+  término do relacionamento (`:8-11`); a instituição responde pela exatidão e pela atualização diária
+  desses dados (`:36`). O texto não menciona cadastro de titular da instituição: a titularidade que
+  conta é a da conta.
+
+Outras diferenças, de mecânica, sem regra do BCB por trás:
+
+- Os documentos chegam normalizados pelo contrato (`normalize: alphanumeric`: letras maiúsculas e
+  dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
+- As datas de abertura, encerramento e das partes são dia civil (`civilDate`). Hoje o `|date` as
+  corta em silêncio.
+- A conta passa a ter chave: `[participante, conta]`. Todo instrumento precisa de número e, na mesma
+  base, só um instrumento **vivo** por participante e número; senão a geração recusa
+  (`instrumento-sem-conta`). O template de hoje lê por instrumento e não tem essa precondição.
+- A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
+  documento criados no mesmo segundo cai no `titularId`.
+- Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a
+  data de apagamento do titular lida na linha da conta.
+
+## O que o modelo não cobre hoje
+
+- **Titular sem documento** (`titular-sem-documento`). O BCB só quer o relacionamento de conta
+  especial quando o cliente apresenta o CPF, com o `DtIni` real e o qualificador `P`
+  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:221-224`; `orientacao-tecnica-ccs-v1.1.10.txt:393-403`).
+  O contrato exige o documento do titular e o template não origina o `P`. Hoje isso quer dizer: a
+  conta não é omitida até o CPF chegar, e a geração pode recusar. Não é a regra do BCB.
+- **CNPJ alfanumérico** (`cnpj-alfanumerico-fora-do-xsd`). O esquema aceita só `[0-9]{11}|[0-9]{14}`
+  em `CNPJ_CPFPessoa` (`accs001-xsd-2019-05-15.xsd:70-71`) e `[0-9]{8}` em `CNPJBasePart` (`:51-54`).
+- **Mais de uma organização do CRM** (`uma-organizacao-por-geracao`). O Reporter lê uma organização
+  por geração: um conglomerado com membros em mais de uma gera um arquivo incompleto.
+- **Chave da conta como escrita** (`chave-da-conta-como-escrita`). Uma conta grafada de modo
+  diferente nas duas bases vira duas linhas.
+- **A agência não é chave.** Esta versão usa a chave `[participante, conta]`; um instrumento sem
+  agência existe e a agência não vai ao arquivo (o ACCS001 não tem esse campo).
+- **Cadastro em modo envelope** (`busca-cifrada-envelope`): o Reporter não decifra o documento e a
+  geração falha.

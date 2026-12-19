@@ -1,0 +1,204 @@
+# Binding de referência do ACCS001 do CCS sobre o br-ccs e o CRM do Midaz.
+#
+# Fontes:
+#   plugin_ccs — PostgreSQL do br-ccs, as visões publicadas (esquema fixo da Lerian). O
+#                cliente NÃO remapeia estas consultas: o br-ccs compara o binding da
+#                assinatura com esta referência antes de gerar e recusa a diferença.
+#   plugin_crm — MongoDB do CRM do Midaz (holders e aliases). A organização é a do
+#                escopo da instituição da assinatura (uma por geração até o R3; ver
+#                knownGaps uma-organizacao-por-geracao). Com R3, holders, contas e
+#                vinculos ganham:
+#                  - {field: organization_id, operator: in,
+#                     values: [{query: conglomerado, column: crm_organization_id}]}
+#                e a consulta conglomerado seleciona crm_organization_id (coluna nova
+#                da visão snapshot_conglomerate).
+#
+# Paridade com o template de hoje (reporter-templates/accs001.tpl):
+#   - o CRM é lido COM os apagados (sem deleted_at isNull): o apagamento é o fim do
+#     relacionamento (regras 1 e 2), não um filtro;
+#   - instrumento sem participante não entra (hoje ele nunca casa com o espelho nem
+#     com o conglomerado, então não muda o arquivo);
+#   - o escopo de cada visão do br-ccs é o config_id do lote, e o dos dois retratos
+#     datados também a data de movimento, como em buildBatchRenderFilters.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.ccs.accs001
+contractVersion: 0.1.0
+
+queries:
+  # ---------------------------------------------------------------------------
+  # br-ccs
+  # ---------------------------------------------------------------------------
+  - name: cabecalho
+    description: A linha do lote; dela saem o config_id e a data de movimento que escopam o resto.
+    dataSource: plugin_ccs
+    table: batch_header
+    filters:
+      - {field: batch_id, operator: eq, values: [{parameter: batchId}]}
+    select: [batch_id, config_id, movement_date, issuer_cnpj_base, destinatario_cnpj_base, ult_num_remessa_arq]
+
+  - name: espelho
+    description: O relacionamento aceito pelo BCB, do declarante do lote.
+    dataSource: plugin_ccs
+    table: mirror_relationship
+    filters:
+      - {field: config_id, operator: in, values: [{query: cabecalho, column: config_id}]}
+    select: [cnpj_base_part, document_hash, document, person_type, start_date, end_date, qualifier]
+
+  - name: transferidos
+    description: Os relacionamentos transferidos a outro participante, do declarante do lote.
+    dataSource: plugin_ccs
+    table: mirror_suppressed
+    filters:
+      - {field: config_id, operator: in, values: [{query: cabecalho, column: config_id}]}
+    select: [cnpj_base_part, document_hash, document, transfer_date]
+
+  - name: conglomerado
+    description: O retrato do conglomerado na data de movimento do lote.
+    dataSource: plugin_ccs
+    table: snapshot_conglomerate
+    filters:
+      - {field: config_id, operator: in, values: [{query: cabecalho, column: config_id}]}
+      - {field: movement_date, operator: in, values: [{query: cabecalho, column: movement_date}]}
+    select: [cnpj_base_part]
+
+  - name: liminares
+    description: >-
+      O retrato das liminares na data de movimento. A linha de hash nulo (retrato capturado e vazio) não é
+      pessoa nenhuma e fica de fora.
+    dataSource: plugin_ccs
+    table: snapshot_injunction_document
+    filters:
+      - {field: config_id, operator: in, values: [{query: cabecalho, column: config_id}]}
+      - {field: movement_date, operator: in, values: [{query: cabecalho, column: movement_date}]}
+      - {field: document_hash, operator: notNull}
+    select: [document_hash, document]
+
+  # ---------------------------------------------------------------------------
+  # CRM do Midaz
+  # ---------------------------------------------------------------------------
+  - name: titulares
+    description: Todos os cadastros de titular da organização, vivos e apagados.
+    dataSource: plugin_crm
+    table: holders
+    select: [_id, document, type, created_at, deleted_at]
+
+  - name: contas
+    description: >-
+      Todos os instrumentos com participante, vivos e apagados, com o apagamento do cadastro do titular de cada um.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: regulatory_fields.participant_document, operator: notNull}
+    join:
+      - table: holders
+        match: {holder_id: _id}
+        columns: {titular_deleted_at: deleted_at}
+    select: [regulatory_fields.participant_document, banking_details.branch, banking_details.account, document,
+             titular_deleted_at, banking_details.opening_date, created_at, banking_details.closing_date, deleted_at]
+
+  - name: vinculos
+    description: As partes relacionadas de cada instrumento com participante, com o contexto do instrumento.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: regulatory_fields.participant_document, operator: notNull}
+    join:
+      - table: holders
+        match: {holder_id: _id}
+        columns: {titular_deleted_at: deleted_at}
+    select: [regulatory_fields.participant_document, banking_details.account, related_parties.document,
+             related_parties.start_date, related_parties.end_date, related_parties.role, document, titular_deleted_at,
+             banking_details.opening_date, created_at, banking_details.closing_date, deleted_at]
+
+datasets:
+  cabecalho:
+    from:
+      query: cabecalho
+    fields:
+      batchId: {from: query, column: batch_id}
+      configId: {from: query, column: config_id}
+      dataMovimento: {from: query, column: movement_date}
+      emissor: {from: query, column: issuer_cnpj_base}
+      destinatario: {from: query, column: destinatario_cnpj_base}
+      ultimaRemessaAceita: {from: query, column: ult_num_remessa_arq}
+
+  espelho:
+    from:
+      query: espelho
+    fields:
+      participante: {from: query, column: cnpj_base_part}
+      documentoHash: {from: query, column: document_hash}
+      documento: {from: query, column: document}
+      tipoPessoa: {from: query, column: person_type}
+      inicio: {from: query, column: start_date}
+      fim: {from: query, column: end_date}
+      qualificador: {from: query, column: qualifier}
+
+  transferidos:
+    from:
+      query: transferidos
+    fields:
+      participante: {from: query, column: cnpj_base_part}
+      documentoHash: {from: query, column: document_hash}
+      documento: {from: query, column: document}
+      dataTransferencia: {from: query, column: transfer_date}
+
+  conglomerado:
+    from:
+      query: conglomerado
+    fields:
+      participante: {from: query, column: cnpj_base_part}
+
+  liminares:
+    from:
+      query: liminares
+    fields:
+      documentoHash: {from: query, column: document_hash}
+      documento: {from: query, column: document}
+
+  titulares:
+    from:
+      query: titulares
+    fields:
+      titularId: {from: query, column: _id}
+      documento: {from: query, column: document}
+      tipo: {from: query, column: type}
+      criadoEm: {from: query, column: created_at}
+      removidoEm: {from: query, column: deleted_at}
+
+  contas:
+    from:
+      query: contas
+    fields:
+      participante: {from: query, column: regulatory_fields.participant_document}
+      agencia: {from: query, column: banking_details.branch}
+      conta: {from: query, column: banking_details.account}
+      titularDocumento: {from: query, column: document}
+      titularRemovidoEm: {from: query, column: titular_deleted_at}
+      # opening_date é texto no Midaz (AAAA-MM-DD ou RFC 3339): lido como o dia escrito; um instante fora da
+      # meia-noite UTC recusa a geração em vez de mudar de dia pelo fuso.
+      abertura: {from: query, column: banking_details.opening_date, civilDate: true}
+      criadaEm: {from: query, column: created_at}
+      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      removidoEm: {from: query, column: deleted_at}
+
+  vinculos:
+    from:
+      query: vinculos
+    fields:
+      participante: {from: query, column: regulatory_fields.participant_document}
+      conta: {from: query, column: banking_details.account}
+      documento: {from: query, column: related_parties.document}
+      inicio: {from: query, column: related_parties.start_date, civilDate: true}
+      fim: {from: query, column: related_parties.end_date, civilDate: true}
+      papel: {from: query, column: related_parties.role}
+      titularDocumento: {from: query, column: document}
+      titularRemovidoEm: {from: query, column: titular_deleted_at}
+      contaAbertura: {from: query, column: banking_details.opening_date, civilDate: true}
+      contaCriadaEm: {from: query, column: created_at}
+      contaEncerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      contaRemovidoEm: {from: query, column: deleted_at}

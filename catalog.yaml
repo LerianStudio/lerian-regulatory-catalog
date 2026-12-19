@@ -387,3 +387,19 @@ documents:
       Arquivo de resposta do participante a um pedido de detalhamento por CPF/CNPJ (CCS0001) cuja resposta não
       cabe na mensagem CCS0002: os bens, direitos e valores da pessoa consultada no período pedido, como
       titular ou como vinculada, com os vinculados de cada um.
+
+  - id: br.bcb.ccs.accs001
+    path: br/bcb/ccs/accs001
+    country: BR
+    regulator: BCB
+    document: ACCS001
+    family: ccs
+    title: ACCS001 — Atualização diária de relacionamentos (arquivo)
+    version: 0.1.0
+    status: draft
+    periodicity: daily
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Arquivo diário do CCS com as inclusões, alterações e exclusões de relacionamento de clientes por
+      participante, calculado entre o espelho aceito pelo BCB e o cadastro de contas e vínculos da instituição.
