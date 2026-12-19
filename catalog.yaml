@@ -336,3 +336,20 @@ documents:
       Origem e destino dos recursos de cada lançamento do EXTRATO: a contraparte pelo
       plugin Pix ou TED da transação, pela outra perna interna, ou a própria instituição
       na tarifa.
+
+  - id: br.bcb.ccs.ccs0002
+    path: br/bcb/ccs/ccs0002
+    country: BR
+    regulator: BCB
+    document: CCS0002
+    family: ccs
+    title: CCS0002 — Detalhamento de relacionamento por pessoa (mensagem)
+    version: 0.1.0
+    status: draft
+    periodicity: eventual
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Resposta do participante a um pedido de detalhamento por CPF/CNPJ (CCS0001): os bens, direitos e
+      valores da pessoa consultada no período pedido, como titular ou como vinculada, com os vinculados
+      de cada um, ou a situação 01 (liminar) ou 02 (relacionamento inexistente).

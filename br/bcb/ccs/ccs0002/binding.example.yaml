@@ -1,0 +1,186 @@
+# Binding de referência do CCS0002 sobre o br-ccs (plugin_ccs) e o CRM do Midaz (plugin_crm).
+#
+# É o MESMO binding do ACCS005 (br.bcb.ccs.accs005): os dois contratos declaram os mesmos conjuntos, e só
+# `contract:` muda entre os dois arquivos.
+#
+# Fontes:
+#   plugin_ccs  PostgreSQL do br-ccs, as visões que os templates de hoje já leem (nenhuma visão nova):
+#               detail_request_queried_party e detail_request_attempt (por attempt_id), detail_request_header
+#               (pelo pedido da tentativa) e detail_injunction_document (por attempt_id).
+#   plugin_crm  MongoDB do CRM do Midaz, a organização do escopo da instituição: holders e aliases
+#               (os instrumentos).
+#
+# Caminho por pessoa, o mesmo que o br-ccs percorre hoje na API do CRM (collectByPerson):
+#   documento consultado -> titulares -> instrumentos dos titulares
+#   documento consultado -> instrumentos em que ele é parte relacionada
+# e a união dos dois, uma vez cada, com TODAS as partes de cada instrumento. Sem filtro de período:
+# o período é do template (DR-22) e da decisão do br-ccs.
+#
+# Paridade com a API do CRM: sem include_deleted, instrumento e titular excluídos logicamente não entram
+# (deleted_at isNull).
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.ccs.ccs0002
+contractVersion: 0.1.0
+
+queries:
+  - name: alvo
+    description: A pessoa consultada da tentativa, gravada pelo br-ccs antes da geração, com a data de movimento.
+    dataSource: plugin_ccs
+    table: detail_request_queried_party
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, detail_request_id, consulted_document]
+    join:
+      - query: movimento
+        match: {attempt_id: attempt_id}
+        type: left
+
+  - name: movimento
+    description: A data de movimento (DtMovto) da tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_attempt
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, movement_date]
+
+  - name: cabecalho
+    description: O cabeçalho do pedido desta tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo, column: detail_request_id}]}
+    select: [request_type, period_start, period_end, num_ctrl_if, answer_nuop, num_ctrl_ccs_or, num_remessa_arq,
+             issuer_cnpj_base, destinatario_cnpj_base]
+
+  - name: liminares
+    description: O retrato de liminares desta tentativa (só bloqueios vigentes no instante do retrato).
+    dataSource: plugin_ccs
+    table: detail_injunction_document
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [document, document_hash]
+
+  - name: titulares_do_documento
+    description: Titulares cujo documento é o consultado (GET /holders?document=).
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: document, operator: in, values: [{query: alvo, column: consulted_document}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id]
+
+  - name: contas_do_titular
+    description: Instrumentos dos titulares acima (GET /instruments?holder_id=).
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: holder_id, operator: in, values: [{query: titulares_do_documento, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, holder_id]
+
+  - name: contas_da_parte
+    description: Instrumentos em que o documento consultado é parte relacionada (GET /instruments?related_party_document=).
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: related_parties.document, operator: in, values: [{query: alvo, column: consulted_document}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, holder_id]
+
+  - name: titulares_das_contas
+    description: O nome do titular de cada instrumento candidato (NomPessoa).
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}, {query: contas_da_parte, column: holder_id}]}
+    select: [_id, name]
+
+  - name: contas_dados
+    description: Os instrumentos candidatos, a união dos dois caminhos, uma vez cada, com o nome do titular.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    # Sem _id: o junte traz o _id do titular, e um nome, um valor. A conta se identifica por agência e conta.
+    select: [holder_id, account_id, document, banking_details.branch, banking_details.account,
+             banking_details.opening_date, banking_details.closing_date, regulatory_fields.account_type,
+             regulatory_fields.participant_document, created_at]
+    join:
+      # De esquerda: um titular excluído logicamente deixa a conta sem nome, e o template recusa imprimi-la.
+      - query: titulares_das_contas
+        match: {holder_id: _id}
+        type: left
+
+  - name: partes_dados
+    description: Todas as partes relacionadas dos instrumentos candidatos, com a agência e a conta do instrumento.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    select: [banking_details.branch, banking_details.account, related_parties.document, related_parties.name,
+             related_parties.role, related_parties.start_date, related_parties.end_date]
+
+datasets:
+  alvo:
+    from:
+      query: alvo
+    fields:
+      attemptId: {from: query, column: attempt_id}
+      pedido: {from: query, column: detail_request_id}
+      documentoConsultado: {from: query, column: consulted_document}
+      dataMovimento: {from: query, column: movement_date}
+
+  cabecalho:
+    from:
+      query: cabecalho
+    fields:
+      tipo: {from: query, column: request_type}
+      inicioPeriodo: {from: query, column: period_start}
+      fimPeriodo: {from: query, column: period_end}
+      numCtrlIF: {from: query, column: num_ctrl_if}
+      nuop: {from: query, column: answer_nuop}
+      numCtrlCCSOr: {from: query, column: num_ctrl_ccs_or}
+      numRemessaArq: {from: query, column: num_remessa_arq}
+      cnpjBaseEmissor: {from: query, column: issuer_cnpj_base}
+      cnpjBaseDestinatario: {from: query, column: destinatario_cnpj_base}
+
+  liminares:
+    from:
+      query: liminares
+    fields:
+      documento: {from: query, column: document}
+      hashDocumento: {from: query, column: document_hash}
+
+  contas:
+    from:
+      query: contas_dados
+    fields:
+      agencia: {from: query, column: banking_details.branch}
+      conta: {from: query, column: banking_details.account}
+      contaId: {from: query, column: account_id}
+      titularId: {from: query, column: holder_id}
+      titularDocumento: {from: query, column: document}
+      titularNome: {from: query, column: name}
+      tipoConta: {from: query, column: regulatory_fields.account_type}
+      cnpjParticipante: {from: query, column: regulatory_fields.participant_document}
+      abertura: {from: query, column: banking_details.opening_date}
+      criacao: {from: query, column: created_at}
+      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+
+  partes:
+    from:
+      query: partes_dados
+    fields:
+      agencia: {from: query, column: banking_details.branch}
+      conta: {from: query, column: banking_details.account}
+      documento: {from: query, column: related_parties.document}
+      nome: {from: query, column: related_parties.name}
+      papel: {from: query, column: related_parties.role}
+      inicio: {from: query, column: related_parties.start_date, civilDate: true}
+      fim: {from: query, column: related_parties.end_date, civilDate: true}
