@@ -7385,11 +7385,11 @@ class ReleasedVersions(unittest.TestCase):
         self.assertEqual(1, len(result.failures))
 
 
-CCS_DOCS = ("ccs0002", "ccs0004", "accs005")
+CCS_DOCS = ("ccs0002", "ccs0004", "accs005", "accs001")
 
 
 class CcsFamily(unittest.TestCase):
-    """A família ccs: o validador aceita os três documentos publicados e recusa o contrato quebrado.
+    """A família ccs: o validador aceita os quatro documentos publicados e recusa o contrato quebrado.
 
     A fixture é feita dos arquivos REAIS de `br/bcb/ccs/` e das entradas REAIS deles no
     `catalog.yaml`, copiados para uma árvore só com a família. Assim ela segue o catálogo
@@ -7406,7 +7406,7 @@ class CcsFamily(unittest.TestCase):
         self.root = self.tmp / "catalog"
 
     def build(self) -> None:
-        """A árvore só com a família: os diretórios dos três documentos e as entradas deles no índice."""
+        """A árvore só com a família: os diretórios dos quatro documentos e as entradas deles no índice."""
         shutil.rmtree(self.root, ignore_errors=True)
 
         for doc in CCS_DOCS:
@@ -7416,7 +7416,7 @@ class CcsFamily(unittest.TestCase):
         entries = [d for d in real["documents"] if d["path"] in {f"{self.FAMILY.as_posix()}/{x}" for x in CCS_DOCS}]
         self.assertEqual(
             [f"br.bcb.ccs.{x}" for x in CCS_DOCS], [d["id"] for d in entries],
-            "o catalog.yaml real deveria listar os três documentos da família ccs")
+            "o catalog.yaml real deveria listar os quatro documentos da família ccs")
 
         (self.root / "catalog.yaml").write_text(
             yaml.safe_dump({**{k: v for k, v in real.items() if k != "documents"}, "documents": entries},
@@ -7430,11 +7430,11 @@ class CcsFamily(unittest.TestCase):
         change(contract)
         path.write_text(yaml.safe_dump(contract, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
-    def test_the_three_published_documents_are_valid(self) -> None:
+    def test_the_four_published_documents_are_valid(self) -> None:
         self.build()
         code, out = _run(self.root)
-        self.assertEqual(0, code, f"os três documentos ccs deveriam validar:\n{out}")
-        self.assertIn("3 documento(s) conferido(s), nenhum problema.", out)
+        self.assertEqual(0, code, f"os quatro documentos ccs deveriam validar:\n{out}")
+        self.assertIn("4 documento(s) conferido(s), nenhum problema.", out)
         self.assertNotIn("erro:", out)
 
     def test_a_contract_without_a_required_field_attribute_is_refused(self) -> None:
