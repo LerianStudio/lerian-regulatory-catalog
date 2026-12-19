@@ -370,3 +370,20 @@ documents:
       Resposta do participante a um pedido de detalhamento por conta do CCS (CCS0003): a situação da conta
       na data de referência e as pessoas vinculadas a ela no período, com as contas candidatas nas linhas
       para o br-ccs decidir antes de enviar.
+
+  - id: br.bcb.ccs.accs005
+    path: br/bcb/ccs/accs005
+    country: BR
+    regulator: BCB
+    document: ACCS005
+    family: ccs
+    title: ACCS005 — Detalhamento de relacionamento por pessoa (arquivo)
+    version: 0.1.0
+    status: draft
+    periodicity: eventual
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Arquivo de resposta do participante a um pedido de detalhamento por CPF/CNPJ (CCS0001) cuja resposta não
+      cabe na mensagem CCS0002: os bens, direitos e valores da pessoa consultada no período pedido, como
+      titular ou como vinculada, com os vinculados de cada um.

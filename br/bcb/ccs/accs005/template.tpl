@@ -1,0 +1,196 @@
+{# reporter:output-encoding=utf-16be #}<?xml version="1.0"?>
+{%- comment %}
+ACCS005 - Detalhamento de relacionamento por CPF/CNPJ (a forma ARQUIVO da resposta por pessoa, quando o CCS0002
+não cabe no SISMSG). Leiaute: ACCS005.xsd (v4) e Catálogo v5.13 Vol. V. Portado de br-ccs
+reporter-templates/accs005.tpl para os conjuntos do contrato, os MESMOS do CCS0002 (alvo, cabecalho, liminares,
+contas, partes). As macros e as recusas são as do ccs0002 deste catálogo, linha a linha; só o envelope e a
+repetição mudam: BCARQ (NomArq, NumRemessaArq), sem NUOp nem NumCtrlIF, Repet_CCS0005_BDV e Repet_CCS0005_Vincd.
+Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 SitInfDettVincd.
+{% endcomment -%}
+{%- if not alvo or not alvo.attemptId %}{% fail "queried party not captured for this attempt" %}{% endif -%}
+{%- if not alvo.documentoConsultado %}{% fail "queried party not captured for this attempt" %}{% endif -%}
+{%- if not alvo.dataMovimento %}{% fail "movement date not captured for this attempt" %}{% endif -%}
+{%- if not cabecalho %}{% fail "detail request header not captured" %}{% endif -%}
+{%- if not cabecalho.numRemessaArq %}{% fail "file remittance number not stamped for this detail request" %}{% endif -%}
+{%- if not cabecalho.inicioPeriodo or not cabecalho.fimPeriodo %}{% fail "requested period missing for this detail request" %}{% endif -%}
+{%- comment %}Retrato de liminares: nenhuma linha = não capturado; hash sem documento legível = bloqueio que não se atravessa.{% endcomment -%}
+{%- if not liminares %}{% fail "injunction portrait not captured for this attempt" %}{% endif -%}
+{%- for i in liminares %}{% if i.hashDocumento and not i.documento %}{% fail "injunction portrait has a BLOCK with no readable document" %}{% endif %}{% endfor -%}
+{%- set cd = alvo.documentoConsultado|cut:"."|cut:"/"|cut:"-"|cut:" " -%}
+{%- set from = cabecalho.inicioPeriodo|cut:"-"|integer -%}
+{%- set ref = cabecalho.fimPeriodo|cut:"-"|integer -%}
+{%- macro digits(x) -%}{{ x|cut:"."|cut:"/"|cut:"-"|cut:" " }}{%- endmacro -%}
+{%- macro under_injunction(doc) -%}
+{%- for i in liminares %}{% if doc and i.documento == doc %}s{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro tp_bdv(c) -%}
+{%- set t = c.tipoConta|upper -%}
+{%- if t == "DEPOSIT" %}1{% elif t == "SAVINGS" %}2{% elif t == "INVESTMENT" %}3{% elif t == "OTHER_FINANCIAL_INVESTMENTS" %}4{% elif t == "NON_RESIDENT" %}5{% elif t == "PAYMENT" %}6{% endif -%}
+{%- endmacro -%}
+{%- macro tp_vinc(p) -%}
+{%- if p.papel == "PRIMARY_HOLDER" %}1{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
+{%- endmacro -%}
+{%- comment %}As partes de uma conta: as linhas de `partes` com o mesmo número de conta (a chave de `contas`; a agência pode vir grafada diferente entre fontes). Não `where`: uma conta sem número não casaria.{% endcomment -%}
+{%- macro party_hits(c, cd) -%}
+{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}s{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro party_name(c, cd) -%}
+{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.nome }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro party_tp(c, cd) -%}
+{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro party_start(c, cd) -%}
+{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.inicio }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro party_end(c, cd, ref) -%}
+{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd and p.fim and p.fim|cut:"-"|integer <= ref %}{{ p.fim }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro start_day(c) -%}
+{%- if c.abertura %}{{ c.abertura|slice:":10" }}{% else %}{{ c.criacao }}{% endif -%}
+{%- endmacro -%}
+{%- comment %}DR-22 regra 1: um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto.{% endcomment -%}
+{%- macro holder_in_period(c, from, ref) -%}
+{%- if start_day(c) and start_day(c)|cut:"-"|integer <= ref and (not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}
+{%- endmacro -%}
+{%- macro party_in_period(p, from, ref) -%}
+{%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
+{%- endmacro -%}
+{%- macro party_cd_in_period(c, cd, from, ref) -%}
+{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- macro bdv_in_period(c, hd, cd, from, ref) -%}
+{%- if cd and hd == cd %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
+{%- endmacro -%}
+{%- macro linked_count(c, hd, from, ref) -%}
+{%- for p in partes %}{% if p.conta == c.conta and p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " != hd and party_in_period(p, from, ref)|length != 0 %}s{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- comment %}As recusas de dado, só para o BDV que sai (no período). Fora do período a conta é linha para o br-ccs, não BDV.{% endcomment -%}
+{%- for c in contas %}
+{%- set hd = c.titularDocumento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
+{%- if bdv_in_period(c, hd, cd, from, ref)|length != 0 %}
+{%- if tp_bdv(c)|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif %}
+{%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}
+{%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if not c.agencia or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
+{%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
+{%- for p in partes %}{% if p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}
+{%- if not (cd and hd == cd) %}
+{%- if party_hits(c, cd)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
+{%- if party_tp(c, cd)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
+{%- endif %}
+{%- endif %}
+{%- endfor -%}
+{%- macro bdvs_in_window(cd, from, ref) -%}
+{%- for c in contas %}{{ bdv_in_period(c, digits(c.titularDocumento), cd, from, ref) }}{% endfor -%}
+{%- endmacro -%}
+<CCSDOC xmlns="http://www.bcb.gov.br/ccs/ACCS005.xsd">
+  <BCARQ>
+    <IdentdEmissor>{{ cabecalho.cnpjBaseEmissor }}</IdentdEmissor>
+    <IdentdDestinatario>{{ cabecalho.cnpjBaseDestinatario }}</IdentdDestinatario>
+    <NomArq>ACCS005</NomArq>
+    <NumRemessaArq>{{ cabecalho.numRemessaArq }}</NumRemessaArq>
+  </BCARQ>
+  <SISARQ>
+    <CCSArqInfDettRelctPessoa>
+      <CNPJBaseEntRespons>{{ cabecalho.cnpjBaseEmissor }}</CNPJBaseEntRespons>
+      <NumCtrlCCSOr>{{ cabecalho.numCtrlCCSOr }}</NumCtrlCCSOr>
+      <Repet_CCS0005_BDV>
+{%- if bdvs_in_window(cd, from, ref)|length == 0 %}
+{%- comment %}Nenhum BDV no período: a forma do emissor negativo (obs 4: 01 sob liminar; senão 02), para a geração terminar e o br-ccs ler as linhas. O ACCS005 só é pedido quando o CCS0002 não coube, então este ramo não é esperado aqui.{% endcomment %}
+        <Grupo_CCS0005_BDV>
+          <SitInfDettPessoa>{% if under_injunction(cd)|length != 0 %}01{% else %}02{% endif %}</SitInfDettPessoa>
+        </Grupo_CCS0005_BDV>
+{%- endif %}
+{%- for c in contas %}
+{%- set hd = c.titularDocumento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
+{%- if bdv_in_period(c, hd, cd, from, ref)|length != 0 %}
+        <Grupo_CCS0005_BDV>
+{%- if under_injunction(cd)|length != 0 %}
+{%- comment %}Obs 4: pessoa consultada sob liminar => SitInfDettPessoa 01 e o Grupo Participante omitido, nos dois casos.{% endcomment %}
+          <SitInfDettPessoa>01</SitInfDettPessoa>
+{%- else %}
+          <Grupo_CCS0005_Part>
+            <CNPJBasePart>{{ digits(c.cnpjParticipante)|slice:":8" }}</CNPJBasePart>
+            <TpBDV>{{ tp_bdv(c) }}</TpBDV>
+{%- if c.agencia %}
+            <AgIF>{{ c.agencia }}</AgIF>
+{%- endif %}
+{%- if c.conta %}
+{%- if tp_bdv(c) == "6" %}
+            <CtPgto>{{ c.conta|cut:"-" }}</CtPgto>
+{%- else %}
+            <CtCli>{{ c.conta|cut:"-" }}</CtCli>
+{%- endif %}
+{%- endif %}
+{%- if cd and hd == cd %}
+{%- comment %}Caso titular (obs 3): Repet_CCS0005_Vincd só quando há vinculado no período, e sem o próprio titular.{% endcomment %}
+            <TpVincBDV>1</TpVincBDV>
+            <NomPessoa>{{ c.titularNome }}</NomPessoa>
+            <DtIni>{{ start_day(c) }}</DtIni>
+{%- if c.encerramento and c.encerramento|cut:"-"|integer <= ref %}
+            <DtFim>{{ c.encerramento }}</DtFim>
+{%- endif %}
+{%- if linked_count(c, hd, from, ref)|length != 0 %}
+            <Repet_CCS0005_Vincd>
+{%- for p in partes %}
+{%- set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
+{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}
+              <Grupo_CCS0005_Vincd>
+{%- if under_injunction(pd)|length != 0 %}
+{%- comment %}Obs 5: vinculado sob liminar => SitInfDettVincd 01 e o Grupo Pessoa Vinculada omitido; o BDV fica.{% endcomment %}
+                <SitInfDettVincd>01</SitInfDettVincd>
+{%- else %}
+                <Grupo_CCS0005_PessoaVincd>
+                  <TpVinc>{{ tp_vinc(p) }}</TpVinc>
+                  <CNPJ_CPFPessoaVincd>{{ pd }}</CNPJ_CPFPessoaVincd>
+                  <NomPessoaVincd>{{ p.nome }}</NomPessoaVincd>
+                  <DtIniVinc>{{ p.inicio }}</DtIniVinc>
+{%- comment %}DR-22 regra 2: DtFimVinc só quando até ref (fim igual a ref sai); um fim depois de ref fica fora.{% endcomment %}
+{%- if p.fim and p.fim|cut:"-"|integer <= ref %}
+                  <DtFimVinc>{{ p.fim }}</DtFimVinc>
+{%- endif %}
+                </Grupo_CCS0005_PessoaVincd>
+{%- endif %}
+              </Grupo_CCS0005_Vincd>
+{%- endif %}
+{%- endfor %}
+            </Repet_CCS0005_Vincd>
+{%- endif %}
+{%- else %}
+{%- comment %}Caso vinculado (obs 2): o BDV leva o vínculo da própria pessoa consultada; o Grupo Vinculado só o titular, TpVinc 1.{% endcomment %}
+            <TpVincBDV>{{ party_tp(c, cd) }}</TpVincBDV>
+            <NomPessoa>{{ party_name(c, cd) }}</NomPessoa>
+            <DtIni>{{ party_start(c, cd) }}</DtIni>
+{%- if party_end(c, cd, ref)|length != 0 %}
+            <DtFim>{{ party_end(c, cd, ref) }}</DtFim>
+{%- endif %}
+{%- if holder_in_period(c, from, ref)|length != 0 %}
+            <Repet_CCS0005_Vincd>
+              <Grupo_CCS0005_Vincd>
+{%- if under_injunction(hd)|length != 0 %}
+                <SitInfDettVincd>01</SitInfDettVincd>
+{%- else %}
+                <Grupo_CCS0005_PessoaVincd>
+                  <TpVinc>1</TpVinc>
+                  <CNPJ_CPFPessoaVincd>{{ hd }}</CNPJ_CPFPessoaVincd>
+                  <NomPessoaVincd>{{ c.titularNome }}</NomPessoaVincd>
+                  <DtIniVinc>{{ start_day(c) }}</DtIniVinc>
+{%- if c.encerramento and c.encerramento|cut:"-"|integer <= ref %}
+                  <DtFimVinc>{{ c.encerramento }}</DtFimVinc>
+{%- endif %}
+                </Grupo_CCS0005_PessoaVincd>
+{%- endif %}
+              </Grupo_CCS0005_Vincd>
+            </Repet_CCS0005_Vincd>
+{%- endif %}
+{%- endif %}
+          </Grupo_CCS0005_Part>
+{%- endif %}
+        </Grupo_CCS0005_BDV>
+{%- endif %}
+{%- endfor %}
+      </Repet_CCS0005_BDV>
+      <DtMovto>{{ alvo.dataMovimento }}</DtMovto>
+    </CCSArqInfDettRelctPessoa>
+  </SISARQ>
+</CCSDOC>

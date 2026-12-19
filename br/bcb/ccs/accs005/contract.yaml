@@ -1,0 +1,299 @@
+# ACCS005 — Arquivo de detalhamento de relacionamento por CPF/CNPJ (a forma ARQUIVO da resposta por pessoa).
+#
+# QUEM CURA: a Lerian. Leiaute: Leiautes de Arquivos e Mensagens do CCS v1.2.5, item 2.3.5 (ACCS005, resposta
+# ao CCS0001 que não cabe no CCS0002), e o XSD ACCS005.xsd (v4); o Catálogo v5.13, Vol. V, lista o arquivo. O
+# corpo é o do CCS0002 (br.bcb.ccs.ccs0002): os DOIS contratos declaram os MESMOS conjuntos, campo a campo (a
+# seção `parameters:` em diante é idêntica nos dois arquivos), para que o binding de um sirva ao outro
+# trocando só `contract:`.
+#
+# QUEM PEDE: o br-ccs, quando a mensagem CCS0002 desta mesma tentativa passou do limite do SISMSG (30000
+# bytes, ECCS0049). Gera este documento com o mesmo attemptId; as linhas (GET .../rows) são as mesmas do
+# CCS0002 e o br-ccs pode conferi-las de novo. O arquivo não leva NUOp nem NumCtrlIF; leva NumRemessaArq.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.ccs.accs005
+  country: BR
+  regulator: BCB
+  document: ACCS005
+  family: ccs
+  title: ACCS005 — Detalhamento de relacionamento por pessoa (arquivo)
+  summary: >-
+    Arquivo de resposta do participante a um pedido de detalhamento por CPF/CNPJ (CCS0001) cuja resposta não
+    cabe na mensagem CCS0002: os bens, direitos e valores da pessoa consultada no período pedido, como
+    titular ou como vinculada, com os vinculados de cada um.
+  version: 0.1.0
+  status: draft
+  output: xml
+  timezone: America/Sao_Paulo
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  periodicity: eventual
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/ccs
+
+parameters:
+  - name: attemptId
+    type: string
+    required: true
+    pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    description: >-
+      Id da tentativa de despacho do pedido de detalhamento no br-ccs (UUID em minúsculas). O br-ccs grava
+      a linha de consulta, o retrato de liminares e a data de movimento dessa tentativa antes de gerar; o
+      documento não recebe CPF/CNPJ, agência nem conta como parâmetro.
+
+filing:
+  period: [attemptId]
+  approve: newest
+
+datasets:
+  - name: alvo
+    description: >-
+      A pessoa consultada desta tentativa e a data de movimento da resposta, como o br-ccs as gravou antes de
+      pedir a geração (visões detail_request_queried_party e detail_request_attempt, por attempt_id). É o eco
+      que o br-ccs confere ao ler as linhas.
+    grain: singleton
+    fields:
+      - name: attemptId
+        type: string
+        required: true
+        description: Id da tentativa; o br-ccs confere que é o que pediu.
+      - name: pedido
+        type: string
+        required: true
+        description: Id do pedido de detalhamento (detail_request.id).
+      - name: documentoConsultado
+        type: string
+        required: true
+        description: >-
+          CPF/CNPJ consultado, como o br-ccs o grava (11 dígitos, ou CNPJ de 14 posições, alfanumérico desde a
+          migração 000068). Dado pessoal: fica no snapshot da geração.
+      - name: dataMovimento
+        type: date
+        required: true
+        description: DtMovto da resposta, calculado pelo br-ccs no despacho desta tentativa.
+
+  - name: cabecalho
+    description: >-
+      O cabeçalho do pedido (visão detail_request_header, pelo pedido da tentativa): tipo, período, controle,
+      NUOp da resposta e CNPJs base. Um valor ausente aqui é falha do br-ccs, não do cliente.
+    grain: singleton
+    fields:
+      - name: tipo
+        type: string
+        required: true
+        domain: ["by_person"]
+        description: Só pedido por pessoa tem resposta CCS0002/ACCS005; um pedido por conta é o CCS0004.
+      - name: inicioPeriodo
+        type: date
+        required: false
+        description: DtIni do CCS0001; o template recusa sem ele (DR-22).
+      - name: fimPeriodo
+        type: date
+        required: false
+        description: DtFim do CCS0001, a data de referência de DR-22; o template recusa sem ele.
+      - name: numCtrlIF
+        type: string
+        required: false
+        description: NumCtrlIF do pedido (DR-19), carimbado pelo br-ccs; a mensagem recusa sem ele.
+      - name: nuop
+        type: string
+        required: false
+        pattern: '^[0-9A-Z]{8}[0-9]{15}$'
+        description: NUOp da resposta, cunhado pelo br-ccs (answer_nuop). Só a mensagem o usa e recusa sem ele.
+      - name: numCtrlCCSOr
+        type: string
+        required: true
+        description: NumCtrlCCS do CCS0001 que esta resposta atende.
+      - name: numRemessaArq
+        type: string
+        required: false
+        pattern: '^[0-9]{12}$'
+        description: NumRemessaArq do ACCS005; só o arquivo o usa e recusa sem ele.
+      - name: cnpjBaseEmissor
+        type: string
+        required: true
+        pattern: '^[0-9]{8}$'
+        description: CNPJ base do participante (IdentdEmissor e CNPJBaseEntRespons).
+      - name: cnpjBaseDestinatario
+        type: string
+        required: true
+        pattern: '^[0-9]{8}$'
+        description: CNPJ base do destinatário (o BCB, 00038166).
+
+  - name: liminares
+    description: >-
+      O retrato de liminares desta tentativa (visão detail_injunction_document): uma linha por documento
+      bloqueado; um retrato capturado e vazio é UMA linha sem documento nem hash, e nenhuma linha quer dizer
+      que o retrato não foi capturado (o template recusa).
+    grain: [hashDocumento]
+    # Uma base só (a do br-ccs); declarada para o validador. Um retrato vem de uma tentativa só.
+    consolidation:
+      key: [hashDocumento]
+      whenKeyRepeats: refuse
+      columns:
+        documento: equal
+    fields:
+      - name: documento
+        type: string
+        required: false
+        description: CPF/CNPJ bloqueado, legível, só dígitos; vazio na linha de retrato vazio.
+      - name: hashDocumento
+        type: string
+        required: false
+        description: HMAC do documento; presente com documento vazio é um bloqueio que o template não atravessa.
+
+  - name: contas
+    description: >-
+      As contas candidatas, SEM filtro de período: as de que a pessoa consultada é titular e aquelas em que
+      ela é parte relacionada. Uma linha por conta (agência e conta), com o titular e as datas da conta.
+      Várias fontes se unem pelo número da conta, e a agência tem de ser a mesma nas fontes: a chave não leva
+      a agência porque a conta de pagamento não tem (e uma chave sem valor recusa a consolidação).
+    grain: [conta]
+    consolidation:
+      key: [conta]
+      whenKeyRepeats: combine
+      columns:
+        agencia: equal
+        contaId: first
+        titularId: first
+        titularDocumento: equal
+        titularNome: first
+        tipoConta: first
+        cnpjParticipante: first
+        abertura: first
+        criacao: first
+        encerramento: first
+    fields:
+      - name: agencia
+        type: string
+        required: false
+        description: >-
+          Agência como a fonte a grava (AgIF). Ausente numa conta de pagamento sem agência; o template exige
+          agência para TpBDV 1, 2, 3 e 5 (obs 5).
+      - name: conta
+        type: string
+        required: false
+        description: >-
+          Número da conta como a fonte o grava; o template tira o hífen (CtCli ou CtPgto, obs 6 e 7). Duas
+          fontes têm de grafar agência e conta do mesmo jeito para que a mesma conta se una.
+      - name: contaId
+        type: string
+        required: false
+        description: >-
+          Id da conta na fonte (account_id do ledger no Midaz, o id da tabela numa fonte legada). Não vai ao
+          arquivo; com várias fontes vale o da primeira.
+      - name: titularId
+        type: string
+        required: false
+        description: Id do titular na fonte (holder_id no Midaz). Não vai ao arquivo.
+      - name: titularDocumento
+        type: string
+        required: true
+        description: >-
+          CPF/CNPJ do titular, decifrado, como gravado; o template e o br-ccs comparam só os dígitos. Duas
+          fontes com titulares diferentes para a mesma conta recusam a geração.
+      - name: titularNome
+        type: string
+        required: false
+        description: Nome do titular (NomPessoa / NomPessoaVincd); o template recusa um titular sem nome a imprimir.
+      - name: tipoConta
+        type: string
+        required: false
+        description: >-
+          Tipo de conta BACEN como gravado (DEPOSIT, SAVINGS, INVESTMENT, OTHER_FINANCIAL_INVESTMENTS,
+          NON_RESIDENT, PAYMENT, sem distinção de caixa). Sem domínio aqui: um tipo fora da lista recusa
+          apenas o BDV que o template imprime, nunca as linhas que o br-ccs lê.
+      - name: cnpjParticipante
+        type: string
+        required: false
+        description: CNPJ do participante dono da conta; o template imprime os 8 primeiros dígitos (CNPJBasePart).
+      - name: abertura
+        type: string
+        required: false
+        description: >-
+          Data de abertura como gravada: texto livre no Midaz (AAAA-MM-DD ou RFC 3339). O template e o br-ccs
+          leem o dia escrito (os 10 primeiros caracteres); ausente, o template usa `criacao`.
+      - name: criacao
+        type: date
+        required: false
+        description: Dia de criação do cadastro da conta no fuso do documento; DtIni quando não há abertura.
+      - name: encerramento
+        type: date
+        required: false
+        description: Dia de encerramento (meia-noite UTC no Midaz, civilDate). Ausente = conta aberta.
+
+  - name: partes
+    description: >-
+      As partes relacionadas de TODAS as contas candidatas, sem filtro de documento, papel ou período, num
+      conjunto plano: cada linha diz a conta (agência e conta) a que pertence, e o template as liga por
+      elas. Plano, e não filho de `contas`, porque um conjunto filho não se consolida entre fontes.
+    grain: [conta, documento, papel, inicio]
+    consolidation:
+      key: [conta, documento, papel, inicio]
+      whenKeyRepeats: combine
+      columns:
+        agencia: equal
+        nome: first
+        fim: first
+    fields:
+      - name: agencia
+        type: string
+        required: false
+        description: Agência da conta da parte, grafada como em `contas`.
+      - name: conta
+        type: string
+        required: false
+        description: Conta da parte, grafada como em `contas`.
+      - name: documento
+        type: string
+        required: true
+        description: CPF/CNPJ da parte, decifrado, como gravado (CNPJ_CPFPessoaVincd depois dos dígitos).
+      - name: nome
+        type: string
+        required: false
+        description: Nome da parte (NomPessoa ou NomPessoaVincd).
+      - name: papel
+        type: string
+        required: true
+        description: >-
+          Papel como gravado (PRIMARY_HOLDER, LEGAL_REPRESENTATIVE, RESPONSIBLE_PARTY); o template o
+          traduz em TpVinc e recusa o BDV impresso com um papel fora da lista.
+      - name: inicio
+        type: date
+        required: true
+        description: Início do vínculo (meia-noite UTC no Midaz, civilDate).
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo; ausente = vínculo aberto.
+
+knownGaps:
+  - id: uma-organizacao-por-geracao
+    description: >-
+      O Reporter lê o plugin_crm de UMA organização por geração (a do escopo da instituição). Um
+      conglomerado com várias organizações-membro exige uma geração por membro, ou o filtro
+      organization_id in [organizações da tentativa] quando o caminho regulatório o aceitar (R3); até lá o
+      br-ccs une as linhas de cada geração e decide sobre a união.
+  - id: chave-de-conta-entre-fontes
+    description: >-
+      Com mais de uma fonte, a conta se une pelo número como gravado, com a agência igual nas fontes. Uma conta
+      candidata sem número (TpBDV 4 sem CtCli/CtPgto) recusa a consolidação; duas contas da mesma fonte com o
+      mesmo número em agências diferentes também (a chave se repete na fonte); a mesma conta com agência numa
+      fonte e sem na outra recusa (equal). Grafias diferentes do número (com e sem hífen, zeros à esquerda) não
+      se unem e saem como duas contas. Com uma fonte só não há consolidação e nada disso se aplica.
+  - id: conta-sem-numero
+    description: >-
+      As partes se ligam à conta por agência e conta. Duas contas candidatas sem número (TpBDV 4, outros
+      investimentos, sem CtCli nem CtPgto) não se distinguem: as partes de uma aparecem na outra.
+  - id: busca-cifrada-envelope
+    description: >-
+      Organização do CRM em modo envelope recusa filtro por campo cifrado (document,
+      related_parties.document) com RPT de busca cifrada: as consultas por documento não rodam nela.
+  - id: dado-pessoal-no-snapshot
+    description: >-
+      O documento consultado, os documentos e nomes de titulares e partes e o retrato de liminares ficam no
+      snapshot da geração (GET .../rows), que o br-ccs lê. A retenção desse snapshot é a do Reporter, não a
+      purga do br-ccs.
