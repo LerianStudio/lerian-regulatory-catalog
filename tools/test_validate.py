@@ -7518,6 +7518,66 @@ class CcsFamily(unittest.TestCase):
                 self.assertEqual([(roots[0], schema.get("targetNamespace"))], found,
                                  f"o template de {doc} deveria abrir só com a raiz e o namespace do XSD")
 
+    @staticmethod
+    def fold_contas(consolidation: dict, rows: list[dict]) -> list[dict]:
+        """Um modelo mínimo da consolidação de UMA fonte, como o Reporter a executa.
+
+        Agrupa pela chave; em cada grupo ordena pelo `withinSource.prefer` (o campo, a ordem e onde vai a
+        linha sem valor), fica com a primeira e dobra as outras nela pela regra de cada coluna: `first`
+        mantém, `equal` recusa quando os valores diferem (reporter `pkg/reporter/dataset/consolidate_within.go`
+        e `consolidate.go`, CombineEqual). É um modelo do que o contrato declara, não o motor.
+        """
+        prefer = consolidation["withinSource"]["prefer"]
+        groups: dict[tuple, list[dict]] = {}
+        for row in rows:
+            groups.setdefault(tuple(row[k] for k in consolidation["key"]), []).append(row)
+
+        out = []
+        for group in groups.values():
+            empty_first = prefer["empty"] == "first"
+            field = prefer["field"]
+            filled = sorted((r for r in group if r[field]), key=lambda r: r[field],
+                            reverse=prefer["order"] == "descending")
+            blank = [r for r in group if not r[field]]
+            group = blank + filled if empty_first else filled + blank
+            kept = dict(group[0])
+            for other in group[1:]:
+                for column, rule in consolidation["columns"].items():
+                    if rule == "equal" and other[column] != kept[column]:
+                        raise ValueError(f"{column}: {kept[column]!r} != {other[column]!r}")
+            out.append(kept)
+        return out
+
+    def test_accs001_contas_keeps_an_account_re_registered_to_another_holder_apart(self) -> None:
+        """Uma conta apagada do titular D1 e cadastrada de novo no titular D2 sai em duas linhas, sem recusar.
+
+        O Midaz só confere unicidade entre instrumentos VIVOS, então o apagado e o vivo repartem participante e
+        conta. Se o titular não fizesse parte da chave, a dobra os juntaria, `titularDocumento: equal` veria D1
+        e D2 e a geração inteira do ACCS001 diário seria recusada para sempre. Com o titular na chave, cada
+        titular tem a sua linha, como o template do br-ccs, que lê um instrumento por vez.
+        """
+        contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
+        contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+        consolidation = contas["consolidation"]
+
+        def row(titular: str, removido: str | None, abertura: str | None) -> dict:
+            base = {name: None for name in (f["name"] for f in contas["fields"])}
+            return {**base, "participante": "12345678", "conta": "123", "titularDocumento": titular,
+                    "abertura": abertura, "criadaEm": abertura, "removidoEm": removido}
+
+        apagada = row("11111111111", "2026-03-01", "2020-01-01")
+        nova = row("22222222222", None, None)
+        folded = self.fold_contas(consolidation, [apagada, nova])
+        self.assertEqual(
+            [("11111111111", "2026-03-01"), ("22222222222", None)],
+            sorted(((r["titularDocumento"], r["removidoEm"]) for r in folded), key=lambda t: t[0]),
+            "o instrumento apagado de D1 e o vivo de D2 deveriam sair em duas linhas")
+        self.assertEqual(contas["grain"], consolidation["key"], "o grain é a chave da consolidação")
+
+        # O que a chave existe para unir continua unido: o mesmo titular, o apagado ao lado do vivo.
+        same = self.fold_contas(consolidation, [apagada, row("11111111111", None, None)])
+        self.assertEqual([None], [r["removidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
+
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
         import release
