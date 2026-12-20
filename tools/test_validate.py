@@ -8546,6 +8546,200 @@ class CcsFamily(unittest.TestCase):
         for needle in (self.EXTERNAL, self.EXTERNAL_SOURCE, "instituicao_cnpj_base", "RPT-0297", "parceiro"):
             self.assertIn(needle, manual, f"manual do ccs0004 sem '{needle}'")
 
+    # --- a conta sem titular vigente e o tipo das datas da base externa (os três mapeamentos) ---
+
+    EXTERNAL_DOCS = ("ccs0004", "ccs0002", "accs005")
+    LAST_HOLDER = "ext_titular_encerrado"
+    # As colunas de data que o mapeamento lê, e a tabela de cada uma.
+    EXTERNAL_DATE_COLUMNS = {"conta": ("data_abertura", "data_encerramento"), "vinculo": ("data_inicio", "data_fim")}
+
+    def _holder_findings(self, binding: dict) -> list[str]:
+        """O que reprova na leitura do titular: vazio quando a conta sem titular vigente sai com o último titular.
+
+        O titular vigente (`data_fim` vazio) é lido sempre. A conta que NÃO tem um vem do último titular, lido só
+        pelas contas de `ext_conta` que a leitura anterior não devolveu (`nin`): sem esse corte uma conta com o
+        titular antigo e o atual sairia duas vezes, e sem a leitura a conta encerrada junto com o titular não
+        chegaria a `contas` (o CCS0004 a responderia como inexistente). Cada leitura alimenta `contas` com o
+        mesmo mapeamento, e a pessoa de cada uma é lida.
+        """
+        found: list[str] = []
+        queries = {q["name"]: q for q in binding.get("queries") or []}
+        current, last = queries.get("ext_titular"), queries.get(self.LAST_HOLDER)
+        if current is None or last is None:
+            return [f"falta ext_titular ou {self.LAST_HOLDER}"]
+
+        def conds(query: dict, field: str, operator: str) -> list[dict]:
+            return [c for c in self._leaf_conditions(query.get("filters"))
+                    if c.get("field") == field and c.get("operator") == operator]
+
+        if len(conds(current, "data_fim", "isNull")) != 1:
+            found.append("ext_titular não lê só o titular vigente (data_fim isNull): uma conta com o titular antigo "
+                         "e o atual sairia duas vezes")
+        if conds(last, "data_fim", "isNull"):
+            found.append(f"{self.LAST_HOLDER} lê só o titular vigente, que ext_titular já lê: nenhuma conta sem "
+                         f"titular vigente chegaria a contas")
+        for field, operator, expected in (
+                ("conta_id", "in", [("query", "ext_conta", "id")]),
+                ("conta_id", "nin", [("query", "ext_titular", "conta_id")]),
+                ("tipo_vinculo", "eq", [("literal", "PRIMARY_HOLDER")]),
+                ("excluido_em", "isNull", [])):
+            found_here = conds(last, field, operator)
+            if len(found_here) != 1 or self._value_kinds(found_here[0]) != expected:
+                found.append(f"{self.LAST_HOLDER}: o filtro {field} {operator} {expected} não está como a conta "
+                             f"sem titular vigente exige")
+        for key in ("dataSource", "table", "join", "select"):
+            if last.get(key) != current.get(key):
+                found.append(f"{self.LAST_HOLDER} lê {key} diferente de ext_titular: a conta sairia com outro mapeamento")
+
+        datasets = binding.get("datasets") or {}
+        also = (datasets.get("contas") or {}).get("also") or []
+        if [a.get("from", {}).get("query") for a in also] != ["ext_titular", self.LAST_HOLDER]:
+            found.append(f"contas não lê ext_titular e {self.LAST_HOLDER}, nessa ordem, como fontes adicionais")
+        elif also[0].get("fields") != also[1].get("fields"):
+            found.append(f"contas mapeia {self.LAST_HOLDER} diferente de ext_titular")
+        if "titulares" in datasets:
+            people = queries.get("ext_pessoa_titular") or {}
+            read = [kind for c in conds(people, "id", "in") for kind in self._value_kinds(c)]
+            if sorted(read) != sorted([("query", "ext_titular", "pessoa_id"), ("query", self.LAST_HOLDER, "pessoa_id")]):
+                found.append(f"ext_pessoa_titular não lê a pessoa de ext_titular e a de {self.LAST_HOLDER}")
+        return found
+
+    def test_the_external_base_reads_the_last_holder_of_an_account_with_no_current_one(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_findings(self._person_binding(doc) if doc != "ccs0004"
+                                                           else self._external_binding()))
+
+    def test_the_external_base_holder_reading_is_caught_when_a_rule_is_broken(self) -> None:
+        """Cada quebra reprova: a conta some de `contas`, ou sai duas vezes, ou sai sem a pessoa dela."""
+        def query(binding: dict, name: str) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == name)
+
+        def drop(binding: dict, name: str, field: str, operator: str) -> None:
+            q = query(binding, name)
+            q["filters"] = [c for c in q["filters"] if not (c.get("field") == field and c.get("operator") == operator)]
+
+        def retarget(binding: dict, column: str) -> None:
+            for c in query(binding, self.LAST_HOLDER)["filters"]:
+                if c.get("operator") == "nin":
+                    c["values"] = [{"query": "ext_titular", "column": column}]
+
+        mutations = {
+            "o titular vigente lido sem o corte da data": lambda b: drop(b, "ext_titular", "data_fim", "isNull"),
+            "o último titular lido sem tirar as contas que têm vigente": lambda b: drop(
+                b, self.LAST_HOLDER, "conta_id", "nin"),
+            "o último titular tirando outra coluna": lambda b: retarget(b, "pessoa_id"),
+            "o último titular só do vigente": lambda b: query(b, self.LAST_HOLDER)["filters"].append(
+                {"field": "data_fim", "operator": "isNull"}),
+            "o último titular de qualquer papel": lambda b: drop(b, self.LAST_HOLDER, "tipo_vinculo", "eq"),
+            "o último titular de contas fora de ext_conta": lambda b: drop(b, self.LAST_HOLDER, "conta_id", "in"),
+            "o último titular sem o junte da pessoa": lambda b: query(b, self.LAST_HOLDER).update(
+                join=query(b, self.LAST_HOLDER)["join"][:1]),
+            "o último titular não alimenta contas": lambda b: b["datasets"]["contas"]["also"].pop(),
+            "o último titular mapeado em outra coluna": lambda b: b["datasets"]["contas"]["also"][1]["fields"][
+                "agencia"].update(column="conta_tipo"),
+            "a leitura do último titular sem existir": lambda b: b["queries"].remove(query(b, self.LAST_HOLDER)),
+        }
+        for doc in self.EXTERNAL_DOCS:
+            for label, mutate in mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    binding = self._person_binding(doc) if doc != "ccs0004" else self._external_binding()
+                    mutate(binding)
+                    self.assertNotEqual([], self._holder_findings(binding))
+        # só o CCS0004 tem o conjunto `titulares`: a pessoa do último titular tem de ser lida também
+        binding = self._external_binding()
+        query(binding, "ext_pessoa_titular")["filters"][0]["values"].pop()
+        self.assertNotEqual([], self._holder_findings(binding))
+
+    def _manual(self, doc: str) -> str:
+        return (self.REPO / self.FAMILY / doc / "manual.md").read_text(encoding="utf-8")
+
+    @staticmethod
+    def _section(manual: str, heading: str) -> str:
+        """O texto de um título até o próximo do mesmo nível ou de nível acima; vazio se o título não existe."""
+        level = len(heading) - len(heading.lstrip("#"))
+        found = re.search(rf"^{re.escape(heading)}\n(.*?)(?=^#{{1,{level}}} |\Z)", manual, re.S | re.M)
+        return found.group(1) if found else ""
+
+    def _holder_manual_findings(self, manual: str) -> list[str]:
+        """O manual diz a regra de dados do titular, o que a leitura faz sem titular vigente e o limite."""
+        found = []
+        der = self._section(manual, "### `vinculo`")
+        if "fica aberto até a troca do titular" not in der:
+            found.append("o DER de `vinculo` não diz que o vínculo do titular fica aberto até a troca do titular")
+        reads = self._section(manual, "### O que ele lê")
+        if self.LAST_HOLDER not in reads or "sem titular vigente" not in reads:
+            found.append(f"'O que ele lê' não diz que {self.LAST_HOLDER} lê a conta sem titular vigente")
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Conta sem titular vigente.*?(?=^- |\Z)", limits, re.S | re.M)
+        if bullet is None:
+            found.append("'O que o mapeamento não faz' não tem o limite 'Conta sem titular vigente'")
+        elif "sem fonte" not in bullet.group(0):
+            found.append("o limite da conta sem titular vigente afirma o que a situação da conta significa sem a fonte "
+                         "oficial: diga 'sem fonte' ou cite o trecho")
+        return found
+
+    def test_the_external_base_manuals_state_the_holder_rule_and_the_account_with_no_current_holder(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_manual_findings(self._manual(doc)))
+
+    def test_the_external_base_manuals_are_caught_when_the_holder_rule_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            drops = {
+                "a regra do vínculo do titular": manual.replace("fica aberto até a troca do titular", "fica como o cliente quiser"),
+                "a leitura do último titular": manual.replace(self.LAST_HOLDER, "ext_outra"),
+                "o limite da conta sem titular vigente": manual.replace("- **Conta sem titular vigente", "- **Outro limite"),
+            }
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_manual_findings(mutated))
+
+    def _date_findings(self, manual: str) -> list[str]:
+        """O DER fixa DATE nas quatro colunas de data, e a tabela 'Colunas que o mapeamento lê' diz o tipo.
+
+        O motor entrega um `TIMESTAMP` como texto `AAAA-MM-DDThh:mm:ss`, sem zona, e o template compara os dias
+        como texto: o `abertura` do contrato (padrão AAAA-MM-DD, com zona se houver hora) recusa a geração, e o
+        `|integer` da data de encerramento vira 0. Só um `DATE` chega como o dia.
+        """
+        found = []
+        reads = self._section(manual, "## Modelo de dados da Base externa padrão do CCS (DER)")
+        for table, columns in self.EXTERNAL_DATE_COLUMNS.items():
+            row = re.search(rf"^\| `{table}` \|(.*)$", reads, re.M)
+            der = self._section(manual, f"### `{table}`")
+            for column in columns:
+                if row is None or f"`{column}` (`DATE`)" not in row.group(1):
+                    found.append(f"'Colunas que o mapeamento lê' não diz que {table}.{column} é DATE")
+                described = re.search(rf"^\| `{column}` \|(.*)$", der, re.M)
+                if described is None or "`DATE`" not in described.group(1):
+                    found.append(f"o DER de `{table}` não fixa {column} como DATE")
+        if "TIMESTAMP" not in reads:
+            found.append("o DER não diz o que um TIMESTAMP faz nessas colunas")
+        return found
+
+    def test_the_external_base_manuals_fix_the_type_of_the_dates_it_reads(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._date_findings(self._manual(doc)))
+
+    def test_the_external_base_manuals_are_caught_when_a_date_has_no_type(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            for table, columns in self.EXTERNAL_DATE_COLUMNS.items():
+                for column in columns:
+                    drops = {
+                        "o tipo na tabela de colunas": manual.replace(f"`{column}` (`DATE`)", f"`{column}`"),
+                        "o tipo no DER": re.sub(rf"^(\| `{column}` \|[^\n]*?)`DATE`", r"\1data", manual, flags=re.M),
+                    }
+                    for label, mutated in drops.items():
+                        with self.subTest(doc=doc, column=column, label=label):
+                            self.assertNotEqual(manual, mutated)
+                            self.assertNotEqual([], self._date_findings(mutated))
+        manual = self._manual("ccs0004")
+        self.assertNotEqual([], self._date_findings(manual.replace("TIMESTAMP", "tipo de data")))
+
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
         import release
