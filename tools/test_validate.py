@@ -8180,6 +8180,21 @@ class CcsFamily(unittest.TestCase):
                 kinds.append(("literal", value))
         return kinds
 
+    def _account_state_findings(self, name: str, query: dict) -> list[str]:
+        """A leitura da conta pede `excluida_em` e `migrada_em` vazios, cada um como condição própria do `filters`.
+
+        É o que tira a conta lançada por engano e a migrada para o Midaz (que o Midaz já traz): sem o segundo a
+        mesma conta sairia pelas duas fontes. Dentro de um `anyOf` o filtro deixa de cortar, então só vale o
+        da raiz do `filters`.
+        """
+        found = []
+        for field in self.ACCOUNT_NOT_READ:
+            own = [c for c in query.get("filters") or [] if isinstance(c, dict) and c.get("field") == field]
+            if len(own) != 1 or own[0].get("operator") != "isNull" or own[0].get("values"):
+                found.append(f"{name}: a conta não é lida só com {field} isNull (a conta migrada ou a lançada por "
+                             f"engano entraria)")
+        return found
+
     def _external_findings(self, binding: dict) -> list[str]:
         """O que reprova no corte da base externa: vazio quando o mapeamento cumpre as duas regras.
 
@@ -8204,6 +8219,7 @@ class CcsFamily(unittest.TestCase):
         if len(contas) != 1:
             return found + [f"esperava uma só leitura da tabela conta, achei {contas}"]
         conta = contas[0]
+        found += self._account_state_findings(conta, external[conta])
 
         # (1) o corte pela raiz, e de onde a raiz vem
         cut = [c for c in self._leaf_conditions(external[conta].get("filters"))
@@ -8247,6 +8263,54 @@ class CcsFamily(unittest.TestCase):
             elif conta not in ancestors(name):
                 found.append(f"{name}: a cadeia de chaves não passa pela conta cortada")
         return found
+
+    # A conta migrada para o Midaz e a lançada por engano não são lidas da base externa: sem os dois filtros a
+    # conta migrada chegaria pelas duas fontes e a retirada por engano sairia no arquivo.
+    ACCOUNT_NOT_READ = ("excluida_em", "migrada_em")
+
+    def _external_binding_of(self, doc: str) -> dict:
+        return self._external_binding() if doc == "ccs0004" else self._person_binding(doc)
+
+    def _findings_of(self, doc: str, binding: dict) -> list[str]:
+        return self._external_findings(binding) if doc == "ccs0004" else self._person_findings(binding)
+
+    def test_the_external_base_account_reading_is_caught_when_it_stops_skipping_the_migrated_and_the_deleted(self) -> None:
+        """Cada filtro `isNull` de `ext_conta` é parte do contrato: sem um deles a conta repete ou sobra."""
+        def conta(binding: dict) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == "ext_conta")
+
+        def drop(field: str) -> Callable[[dict], None]:
+            def apply(binding: dict) -> None:
+                query = conta(binding)
+                query["filters"] = [c for c in query["filters"] if c.get("field") != field]
+            return apply
+
+        def other_operator(field: str) -> Callable[[dict], None]:
+            def apply(binding: dict) -> None:
+                for c in conta(binding)["filters"]:
+                    if c.get("field") == field:
+                        c.update(operator="eq", values=["2026-01-01"])
+            return apply
+
+        def optional(field: str) -> Callable[[dict], None]:
+            """O filtro dentro de um `anyOf`: a conta passa se qualquer um dos lados valer, e o filtro não corta."""
+            def apply(binding: dict) -> None:
+                query = conta(binding)
+                kept = [c for c in query["filters"] if c.get("field") != field]
+                query["filters"] = kept + [{"anyOf": [{"field": field, "operator": "isNull"},
+                                                      {"field": "id", "operator": "isNull"}]}]
+            return apply
+
+        for doc in self.EXTERNAL_DOCS:
+            self.assertEqual([], self._findings_of(doc, self._external_binding_of(doc)))
+            for field in self.ACCOUNT_NOT_READ:
+                for label, make in (("sem o filtro", drop), ("com outro operador", other_operator),
+                                    ("dentro de um anyOf", optional)):
+                    with self.subTest(doc=doc, field=field, label=label):
+                        binding = self._external_binding_of(doc)
+                        make(field)(binding)
+                        found = self._findings_of(doc, binding)
+                        self.assertTrue(any(field in f and "isNull" in f for f in found), found)
 
     def test_the_external_base_binding_cuts_the_account_by_the_cnpj_root_and_reads_the_rest_by_its_keys(self) -> None:
         self.assertEqual([], self._external_findings(self._external_binding()))
@@ -8362,6 +8426,7 @@ class CcsFamily(unittest.TestCase):
         if len(contas) != 1:
             return found + [f"esperava uma só leitura da tabela conta, achei {contas}"]
         conta = contas[0]
+        found += self._account_state_findings(conta, external[conta])
 
         # (1) o corte pela raiz, e de onde a raiz vem
         cut = [c for c in self._leaf_conditions(external[conta].get("filters"))
