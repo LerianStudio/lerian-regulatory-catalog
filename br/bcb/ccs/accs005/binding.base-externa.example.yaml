@@ -1,0 +1,363 @@
+# Binding de EXEMPLO do ACCS005 com a base externa do cliente ao lado do Midaz.
+#
+# É o MESMO binding do CCS0002 (br.bcb.ccs.ccs0002): os dois contratos declaram os mesmos conjuntos, e só
+# `contract:` muda entre os dois arquivos.
+#
+# Igual ao binding de referência (binding.example.yaml) para o que vem do Midaz, mais a base externa padrão
+# do CCS como fonte ADICIONAL (`also`) dos conjuntos contas e partes. A base externa é um PostgreSQL de nome
+# de configuração `ccs_base_externa`, com o modelo de quatro tabelas do manual (pessoa, conta, vinculo e
+# conta_identificacao_anterior).
+#
+# O QUE O MOTOR FAZ COM UMA FONTE ADICIONAL. Ela é lida sem o corte da instituição ("sem escopo"): quem
+# escolhe a instituição, aqui, são as condições da própria leitura. E ela só espera por leituras que só
+# fontes adicionais fazem; por isso a pessoa consultada e o cabeçalho do pedido são lidos de novo
+# (alvo_externa e cabecalho_externa), e nenhuma consulta abaixo reaproveita as do Midaz.
+#
+# O CORTE PELA INSTITUIÇÃO. A base pode ser compartilhada por mais de uma instituição do mesmo cliente.
+# Por isso ext_conta filtra a conta pela RAIZ DO CNPJ do participante (issuer_cnpj_base, 8 posições) do
+# cabeçalho do pedido que o br-ccs gravou: a raiz nunca é um valor livre do pedido, e o único parâmetro da
+# geração é o attemptId. Sem esse filtro, a conta de outra instituição entraria no arquivo.
+#
+# A PESSOA DA BASE EXTERNA SÓ POR UM VÍNCULO DE CONTA DA INSTITUIÇÃO. O pedido traz o documento da pessoa,
+# e a tabela pessoa não tem coluna de instituição: ela nunca é lida pelo documento. O documento entra só na
+# leitura do vínculo, que junta (inner) a conta e a pessoa na própria leitura e leva, nela, o corte pela
+# raiz do CNPJ (conta_instituicao) além do documento (pessoa_documento). Daí a conta é lida pelo id desses
+# vínculos, e o resto (o titular vigente e as demais pessoas) só pelas contas já cortadas. Nenhuma leitura
+# usa o documento ou o número do pedido sem o corte, e a tabela conta_identificacao_anterior não é lida.
+#
+# OS DOIS CAMINHOS DA PESSOA, como no Midaz: a pessoa consultada é o titular vigente de uma conta
+# (ext_vinculo_titular) ou parte de uma conta (ext_vinculo_parte). A união é uma só conta, uma vez cada,
+# porque ext_conta a lê pelo id.
+#
+# SEM CONTA DUPLICADA. A conta migrada para o Midaz (migrada_em preenchida) e a conta lançada por engano
+# (excluida_em preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do
+# contrato une pelo número da conta, com a agência igual nas fontes; sem esse filtro, uma conta nos dois
+# cadastros sairia pelas duas fontes.
+#
+# O pedido não traz número de conta: a conta é achada só pelo id do vínculo da pessoa. numero_conta é
+# NUMERIC e chega como texto de dígitos; o Midaz pode gravar o número com hífen, e duas grafias do mesmo
+# número não se unem (chave-de-conta-entre-fontes, no contrato).
+#
+# UM PARCEIRO NÃO GERA POR ESTE MAPEAMENTO: a geração tem leitura sem corte, e o motor recusa a credencial
+# de parceiro (RPT-0297) quando o plano a tem. Quem gera é a credencial do próprio cliente.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.ccs.accs005
+contractVersion: 0.1.0
+
+queries:
+  - name: alvo
+    description: A pessoa consultada da tentativa, gravada pelo br-ccs antes da geração, com a data de movimento.
+    dataSource: plugin_ccs
+    table: detail_request_queried_party
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, detail_request_id, consulted_document]
+    join:
+      - query: movimento
+        match: {attempt_id: attempt_id}
+        type: left
+
+  - name: movimento
+    description: A data de movimento (DtMovto) da tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_attempt
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, movement_date]
+
+  - name: cabecalho
+    description: O cabeçalho do pedido desta tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo, column: detail_request_id}]}
+    select: [request_type, period_start, period_end, num_ctrl_if, answer_nuop, num_ctrl_ccs_or, num_remessa_arq,
+             issuer_cnpj_base, destinatario_cnpj_base]
+
+  - name: liminares
+    description: O retrato de liminares desta tentativa (só bloqueios vigentes no instante do retrato).
+    dataSource: plugin_ccs
+    table: detail_injunction_document
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [document, document_hash]
+
+  - name: titulares_do_documento
+    description: Titulares cujo documento é o consultado (GET /holders?document=).
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: document, operator: in, values: [{query: alvo, column: consulted_document}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id]
+
+  - name: contas_do_titular
+    description: Instrumentos dos titulares acima (GET /instruments?holder_id=).
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: holder_id, operator: in, values: [{query: titulares_do_documento, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, holder_id]
+
+  - name: contas_da_parte
+    description: Instrumentos em que o documento consultado é parte relacionada (GET /instruments?related_party_document=).
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: related_parties.document, operator: in, values: [{query: alvo, column: consulted_document}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, holder_id]
+
+  - name: titulares_das_contas
+    description: O nome do titular de cada instrumento candidato (NomPessoa).
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}, {query: contas_da_parte, column: holder_id}]}
+    select: [_id, name]
+
+  - name: contas_dados
+    description: Os instrumentos candidatos, a união dos dois caminhos, uma vez cada, com o nome do titular.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    # Sem _id: o junte traz o _id do titular, e um nome, um valor. A conta se identifica por agência e conta.
+    select: [holder_id, account_id, document, banking_details.branch, banking_details.account,
+             banking_details.opening_date, banking_details.closing_date, regulatory_fields.account_type,
+             regulatory_fields.participant_document, created_at]
+    join:
+      # De esquerda: um titular excluído logicamente deixa a conta sem nome, e o template recusa imprimi-la.
+      - query: titulares_das_contas
+        match: {holder_id: _id}
+        type: left
+
+  - name: partes_dados
+    description: Todas as partes relacionadas dos instrumentos candidatos, com a agência e a conta do instrumento.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    select: [banking_details.branch, banking_details.account, related_parties.document, related_parties.name,
+             related_parties.role, related_parties.start_date, related_parties.end_date]
+
+  # ---- a base externa: só fontes adicionais leem as consultas abaixo ----
+
+  - name: alvo_externa
+    description: >-
+      A pessoa consultada da tentativa, lida de novo para a base externa. Traz o `detail_request_id` e o
+      documento, e é cortada só pelo attemptId: a leitura não tem o corte da instituição.
+    dataSource: plugin_ccs
+    table: detail_request_queried_party
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [detail_request_id, consulted_document]
+
+  - name: cabecalho_externa
+    description: >-
+      O cabeçalho do pedido da tentativa, lido de novo para a base externa: dele vem a raiz do CNPJ do
+      participante (issuer_cnpj_base) que corta a instituição. É lido pelo pedido da tentativa, nunca por um
+      valor livre.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo_externa, column: detail_request_id}]}
+    select: [issuer_cnpj_base]
+
+  - name: ext_vinculo_titular
+    description: >-
+      Os vínculos de titular vigente da pessoa consultada, em contas da instituição. É a única leitura que
+      recebe o documento do pedido, e o recebe junto com o corte pela raiz do CNPJ, pelo junte da conta, na
+      mesma leitura: a pessoa nunca é lida sem a conta da instituição.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_instituicao, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: pessoa_documento, operator: in, values: [{query: alvo_externa, column: consulted_document}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: isNull}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_instituicao: instituicao_cnpj_base}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: inner
+        columns: {pessoa_documento: documento}
+    select: [conta_id]
+
+  - name: ext_vinculo_parte
+    description: >-
+      Os vínculos da pessoa consultada como parte (representante, responsável) em contas da instituição, com o
+      mesmo corte da leitura acima.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_instituicao, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: pessoa_documento, operator: in, values: [{query: alvo_externa, column: consulted_document}]}
+      - {field: tipo_vinculo, operator: nin, values: [PRIMARY_HOLDER]}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_instituicao: instituicao_cnpj_base}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: inner
+        columns: {pessoa_documento: documento}
+    select: [conta_id]
+
+  - name: ext_conta
+    description: >-
+      As contas da base externa de que a pessoa consultada é titular ou parte E da instituição da consulta (a
+      raiz do CNPJ), em qualquer agência; sem a conta lançada por engano e sem a migrada para o Midaz. Uma
+      conta com a pessoa nos dois vínculos sai uma vez.
+    dataSource: ccs_base_externa
+    table: conta
+    filters:
+      - {field: id, operator: in, values: [{query: ext_vinculo_titular, column: conta_id}, {query: ext_vinculo_parte, column: conta_id}]}
+      - {field: instituicao_cnpj_base, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: excluida_em, operator: isNull}
+      - {field: migrada_em, operator: isNull}
+    select: [id]
+
+  - name: ext_titular
+    description: >-
+      O titular vigente de cada conta acima, com os dados da conta e da pessoa. Lido só pelas contas de
+      ext_conta.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: isNull}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta, conta_tipo: tipo_conta,
+                  conta_instituicao: instituicao_cnpj_base, conta_abertura: data_abertura,
+                  conta_encerramento: data_encerramento}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento, pessoa_nome: nome}
+    select: [conta_id, pessoa_id]
+
+  - name: ext_partes
+    description: >-
+      As demais pessoas vinculadas às contas de ext_conta (representantes e responsáveis), uma linha por
+      vínculo, com a agência e o número da conta. O titular vigente vem por ext_titular. Lido só pelas contas
+      de ext_conta.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}]}
+      - {field: tipo_vinculo, operator: nin, values: [PRIMARY_HOLDER]}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento, pessoa_nome: nome}
+    select: [id, conta_id, tipo_vinculo, data_inicio, data_fim]
+
+datasets:
+  alvo:
+    from:
+      query: alvo
+    fields:
+      attemptId: {from: query, column: attempt_id}
+      pedido: {from: query, column: detail_request_id}
+      documentoConsultado: {from: query, column: consulted_document}
+      dataMovimento: {from: query, column: movement_date}
+
+  cabecalho:
+    from:
+      query: cabecalho
+    fields:
+      tipo: {from: query, column: request_type}
+      inicioPeriodo: {from: query, column: period_start}
+      fimPeriodo: {from: query, column: period_end}
+      numCtrlIF: {from: query, column: num_ctrl_if}
+      nuop: {from: query, column: answer_nuop}
+      numCtrlCCSOr: {from: query, column: num_ctrl_ccs_or}
+      numRemessaArq: {from: query, column: num_remessa_arq}
+      cnpjBaseEmissor: {from: query, column: issuer_cnpj_base}
+      cnpjBaseDestinatario: {from: query, column: destinatario_cnpj_base}
+
+  liminares:
+    from:
+      query: liminares
+    fields:
+      documento: {from: query, column: document}
+      hashDocumento: {from: query, column: document_hash}
+
+  contas:
+    from:
+      query: contas_dados
+    fields:
+      agencia: {from: query, column: banking_details.branch}
+      conta: {from: query, column: banking_details.account}
+      contaId: {from: query, column: account_id}
+      titularId: {from: query, column: holder_id}
+      titularDocumento: {from: query, column: document}
+      titularNome: {from: query, column: name}
+      tipoConta: {from: query, column: regulatory_fields.account_type}
+      cnpjParticipante: {from: query, column: regulatory_fields.participant_document}
+      abertura: {from: query, column: banking_details.opening_date}
+      criacao: {from: query, column: created_at}
+      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+    also:
+      - from:
+          query: ext_titular
+        fields:
+          agencia: {from: query, column: conta_agencia}
+          conta: {from: query, column: conta_numero}
+          contaId: {from: query, column: conta_id}
+          titularId: {from: query, column: pessoa_id}
+          titularDocumento: {from: query, column: pessoa_documento}
+          titularNome: {from: query, column: pessoa_nome}
+          tipoConta: {from: query, column: conta_tipo}
+          cnpjParticipante: {from: query, column: conta_instituicao}
+          abertura: {from: query, column: conta_abertura}
+          criacao: {from: query, column: conta_abertura}
+          encerramento: {from: query, column: conta_encerramento}
+
+  partes:
+    from:
+      query: partes_dados
+    fields:
+      agencia: {from: query, column: banking_details.branch}
+      conta: {from: query, column: banking_details.account}
+      documento: {from: query, column: related_parties.document}
+      nome: {from: query, column: related_parties.name}
+      papel: {from: query, column: related_parties.role}
+      inicio: {from: query, column: related_parties.start_date, civilDate: true}
+      fim: {from: query, column: related_parties.end_date, civilDate: true}
+    also:
+      - from:
+          query: ext_partes
+        fields:
+          agencia: {from: query, column: conta_agencia}
+          conta: {from: query, column: conta_numero}
+          documento: {from: query, column: pessoa_documento}
+          nome: {from: query, column: pessoa_nome}
+          papel: {from: query, column: tipo_vinculo}
+          inicio: {from: query, column: data_inicio}
+          fim: {from: query, column: data_fim}
