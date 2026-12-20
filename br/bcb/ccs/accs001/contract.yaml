@@ -38,7 +38,12 @@ metadata:
   version: 0.1.0
   status: draft
   output: xml
-  timezone: America/Sao_Paulo
+  # UTC, e não o fuso do BCB, por paridade com o template de hoje do br-ccs: ele formata os instantes do Mongo
+  # (apagamento e criação de titular, conta e instrumento) com `|date`, que escreve o dia UTC. O motor corta um
+  # instante que alimenta um campo `date` neste fuso; um instante entre 00:00 e 03:00 UTC cairia no dia anterior
+  # em America/Sao_Paulo. As datas de abertura, encerramento e das partes são `civilDate` e não dependem dele; as
+  # do br-ccs (SQL DATE) chegam como dia. Nenhum outro campo lê o fuso (sem instantSequence).
+  timezone: UTC
   appliesTo:
     institutionTypes: [IP, SCD, SCFI]
   periodicity: daily

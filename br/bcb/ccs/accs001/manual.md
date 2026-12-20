@@ -172,6 +172,16 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
   chave é `[participante, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
   mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
   não some do arquivo.
+- **Não há diferença de dia nos instantes do CRM.** O apagamento do titular, da conta e do
+  instrumento e a criação da conta (`titulares.removidoEm`, `contas.criadaEm`, `removidoEm` e
+  `titularRemovidoEm`, `vinculos.contaCriadaEm`, `contaRemovidoEm` e `titularRemovidoEm`) chegam do
+  Mongo como instante. O template de hoje os formata com `|date`, que escreve o dia UTC
+  (`accs001.tpl:48`, `:52`, `:55-57`, sobre `created_at` e `deleted_at`). O motor corta o instante que
+  alimenta um campo `date` no `metadata.timezone` do contrato, e por isso o contrato declara `UTC`
+  (e não `America/Sao_Paulo`): um instante entre 00:00 e 03:00 UTC sai no mesmo dia que sai hoje, e
+  não no anterior. As datas de abertura, encerramento e das partes são `civilDate` e não dependem
+  do fuso. Nenhum outro campo do documento lê o fuso. Teste:
+  `test_accs001_instants_render_the_same_day_as_the_template_of_today`.
 - A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
   documento criados no mesmo segundo cai no `titularId`.
 - Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a
