@@ -694,6 +694,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
             f"'{binding.get('contract')}', não para este contrato"
         )
 
+    _check_contract_version(doc_dir, contract, binding, label)
+
     multiple = multiple_parameters(contract)
 
     check_binding_queries(doc_dir, binding)
@@ -892,6 +894,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                 continue
 
             valid = {"query", "constant", "parameter", "manual", "rowSet"}
+            declared_field = next((f for f in fields_of(by_name.get(dataset, {}))
+                                   if isinstance(f, dict) and f.get("name") == field), None)
 
             if not isinstance(spec, dict):
                 fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é {spec!r}; a origem de um campo é um "
@@ -904,6 +908,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
             # válido — assim nenhuma linha fica sem origem em silêncio, que é
             # justamente como um regulatório sai a que faltam contas obrigatórias.
             cases = spec.get("byRowClass")
+            _check_source_keys(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec, "byRowClass")
             if isinstance(cases, list):
                 if not cases:
                     fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass está vazio")
@@ -912,6 +917,11 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                         fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] é {case!r}; "
                              f"um caso é um mapa com `when` e `from`")
                         continue
+                    case_where = f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}]"
+                    _check_source_keys(case_where, case, "when")
+                    _check_when_blank(case_where, case, declared_field, f"{dataset}.{field}")
+                    if "values" not in case:
+                        _check_constant_has_value(case_where, case)
                     if not case.get("when"):
                         fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] sem `when`")
                     if not (isinstance(case.get("from"), str) and case.get("from") in valid):
@@ -960,6 +970,9 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                     f"{how!r}; use query, constant, parameter, manual, rowSet ou byRowClass"
                 )
 
+            _check_when_blank(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec, declared_field,
+                              f"{dataset}.{field}")
+
             # Mesma conferência do caso de classe acima: a origem existe nos dois caminhos.
             if how == "parameter":
                 _check_field_parameter(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}",
@@ -981,6 +994,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                 lists.setdefault(dataset, []).append(field)
                 _check_list(doc_dir, contract, dataset, field, spec, entry)
                 continue
+
+            _check_constant_has_value(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec)
 
             # Um campo `manual` sem valor e com `pendingReason` é o que o CLIENTE
             # preenche uma vez no mapeamento — o que a fonte não tem (o ambiente de
@@ -1004,6 +1019,96 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                  f"nada diz qual valor de uma vai com qual da outra")
 
     _verdict_on_pending(doc_dir, generatable, declared_incomplete, overrides, pending, client_fills)
+
+
+# O que uma origem de valor pode carregar (sourceKeys do motor, load-datasets.go). O campo ainda
+# aceita `byRowClass`, e o caso de classe `when`; o motor recusa qualquer outra chave, e aceitá-la
+# aqui era um binding que passava no CI e parava na instalação.
+SOURCE_KEYS = {"from", "column", "query", "value", "values", "parameter", "pendingReason", "civilDate",
+               "whenBlank"}
+
+
+def _check_source_keys(where: str, spec: dict, extra: str) -> None:
+    """Uma origem só carrega as chaves que o motor lê (readField e readRowClasses: RefuseUnknownKeys)."""
+    allowed = SOURCE_KEYS | {extra}
+    for key in sorted((str(k) for k in spec if k not in allowed), key=str):
+        fail(f"{where} declara '{key}', que a origem de um campo não tem; ela declara {', '.join(sorted(allowed))}")
+
+
+def _check_when_blank(where: str, spec: dict, declared: dict | None = None, target: str = "") -> None:
+    """O `whenBlank` de uma origem, com as regras que o motor aplica ao carregar o binding.
+
+    Espelha readWhenBlank e requireWhatABlankMarkerNeeds: o marcador é o texto escrito no lugar do
+    valor que a consulta deixa vazio, então escrito ele tem de ser um texto que diga algo (o motor
+    apara), só vale num valor lido de consulta, e não ao lado de `pendingReason`, que diz que o
+    vazio abre uma lacuna para a pessoa preencher. Um nulo (`whenBlank:` sem valor) o motor lê
+    como não escrito. É o mesmo leitor do campo e do caso de byRowClass.
+
+    O marcador é escrito na linha como foi digitado, então o campo do contrato o confere como confere
+    qualquer valor escrito no mapeamento (refuseBlankMarkersTheFieldRefuses): o motor o recusa ao salvar o
+    mapeamento, e não na primeira geração que encontra um vazio.
+    """
+    marker = spec.get("whenBlank")
+    if marker is None:
+        return
+
+    if isinstance(marker, (dict, list)):
+        fail(f"{where}.whenBlank é {marker!r}; é um texto")
+        return
+    if str(marker).strip() == "":
+        fail(f"{where}.whenBlank está vazio, então não escreve nada no lugar do vazio e não avisa; "
+             f"escreva o texto que o representa")
+        return
+
+    how = spec.get("from")
+    if isinstance(how, str) and how != "query":
+        fail(f"{where}.whenBlank está num campo que vem de {how!r}; só um valor lido de consulta pode vir vazio "
+             f"para uma linha")
+    reason = spec.get("pendingReason")
+    if reason is not None and not isinstance(reason, (dict, list)) and str(reason) != "":
+        fail(f"{where}.whenBlank está ao lado de pendingReason; um vazio não abre uma lacuna para a pessoa e é "
+             f"escrito como valor ao mesmo tempo, fique com um")
+
+    # Só o texto digitado: um marcador que o YAML lê como número ou booleano o motor lê pelo texto escrito,
+    # que a leitura de aqui já não tem.
+    if isinstance(marker, str) and declared is not None:
+        refusal = _constant_refusal(declared, marker)
+        if refusal is not None:
+            fail(f"{where}.whenBlank escreve '{marker}', que o campo '{target}' recusa: {refusal}")
+
+
+def _check_constant_has_value(where: str, spec: dict) -> None:
+    """Uma constante tem valor: sem ele não escreve nada e não avisa (requireWhatTheOriginNeeds).
+
+    O motor lê `value` como texto, e o ausente, o nulo e o `""` são o mesmo vazio dele; um texto só
+    de espaços ele aceita, e aqui também. A lista de valores (`values`) tem a conferência própria.
+    """
+    if spec.get("from") != "constant":
+        return
+    value = spec.get("value")
+    if value is None or value == "":
+        fail(f"{where} é uma constante sem valor, então não escreveria nada e não avisaria")
+
+
+def _check_contract_version(doc_dir: Path, contract: dict, binding: dict, label: str) -> None:
+    """O binding de referência diz a versão do contrato que ele mapeia, e é a que o contrato publica.
+
+    O motor lê `contractVersion` como texto opcional e só o guarda no plano. O exemplo do catálogo é o
+    que o cliente copia: numa versão que o contrato já deixou ele ensina um mapeamento que ninguém
+    conferiu contra o contrato de hoje. Quem sobe a versão do contrato sobe a do binding.
+    """
+    where = f"{doc_dir.relative_to(ROOT)}: {label}"
+    written = binding.get("contractVersion")
+    version = contract.get("metadata", {}).get("version") if isinstance(contract.get("metadata"), dict) else None
+
+    if written is None:
+        fail(f"{where} não declara contractVersion; diga contra que versão do contrato o exemplo foi escrito "
+             f"({version})")
+    elif isinstance(written, (dict, list)):
+        fail(f"{where}: contractVersion é {written!r}; é a versão do contrato, escrita como texto")
+    elif str(written) != str(version):
+        fail(f"{where}: contractVersion '{written}' difere da versão do contrato '{version}'; o binding de "
+             f"referência acompanha a versão do contrato que ele mapeia")
 
 
 def _check_empty_set(doc_dir: Path, dataset: str, entry: dict, declared: dict) -> None:
@@ -1669,6 +1774,15 @@ def _check_computes(doc_dir: Path, qname: str, query: dict) -> None:
 def _check_case_answer(where: str, name: str, which: str, answer: object) -> None:
     if not isinstance(answer, dict) or len(answer) != 1 or not set(answer) <= {"column", "negate", "constant"}:
         fail(f"{where}: {which} de '{name}' responde com exatamente um de column, negate ou constant")
+        return
+
+    # O motor lê a resposta como texto e recusa a vazia (readCaseResult): a coluna, o negate ou a
+    # constante em branco escreveria nada num valor que o case existe para decidir.
+    (written,) = answer.values()
+    if isinstance(written, (dict, list)):
+        fail(f"{where}: {which} de '{name}' responde com {written!r}; a resposta é um texto")
+    elif written is None or written == "":
+        fail(f"{where}: {which} de '{name}' responde com um valor vazio; diga a coluna ou o valor")
 
 
 def _check_source_version(doc_dir: Path, qname: str, query: dict) -> None:

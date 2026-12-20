@@ -420,6 +420,16 @@ def mapped_mark(bundle: dict) -> dict:
     return bundle
 
 
+def _saldos_codigo(bundle: dict) -> dict:
+    """A origem do campo `saldos.codigo` do binding de PLANO: uma leitura de consulta."""
+    return bundle[PLANO]["binding"]["datasets"]["saldos"]["fields"]["codigo"]
+
+
+def _classe_valor(bundle: dict, index: int) -> dict:
+    """O caso `index` de byRowClass do campo `linhas.valor` de FECHADO (0 lê a consulta, 1 é manual)."""
+    return bundle[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][index]
+
+
 class Mutation:
     """Uma quebra deliberada e a reprovação que ela deve provocar.
 
@@ -6013,6 +6023,155 @@ MUTATIONS: list[Mutation] = [
         lambda b: _with_twins(b, lambda t: t[ORIGINAL]["binding"]["datasets"]["Op"]["fields"]["Mod"].update(column="outra")),
         "o mapeamento dos conjuntos do binding de referência difere",
     ),
+
+    # ----------------------------------- origem de um campo: as regras da carga do motor
+    Mutation(
+        "binding-whenblank-vazio",
+        "um marcador de nada é o vazio que ele existe para trocar",
+        lambda b: _saldos_codigo(b).update({"whenBlank": ""}),
+        "saldos.codigo.whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-so-espacos",
+        "o motor apara o marcador: um texto só de espaços também é nada",
+        lambda b: _saldos_codigo(b).update({"whenBlank": "   "}),
+        "saldos.codigo.whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-e-mapa",
+        "o marcador é um texto, e um mapa não é",
+        lambda b: _saldos_codigo(b).update({"whenBlank": {"a": 1}}),
+        "saldos.codigo.whenBlank é {'a': 1}; é um texto",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-em-constante",
+        "uma constante nunca é vazia, e o marcador não mudaria nada num binding que parece mudar",
+        lambda b: _saldos_codigo(b).update({"from": "constant", "value": "X", "whenBlank": "-"}),
+        "saldos.codigo.whenBlank está num campo que vem de 'constant'",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-que-o-campo-recusa",
+        "o marcador é escrito na linha como digitado: o tipo do campo o recusa ao salvar o mapeamento",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"]["fields"]["valor"].update({"whenBlank": "-"}),
+        "saldos.valor.whenBlank escreve '-', que o campo 'saldos.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-que-o-campo-recusa",
+        "o caminho gêmeo: o marcador do caso de byRowClass também é conferido pelo campo (decimal)",
+        lambda b: _classe_valor(b, 0).update({"whenBlank": "-"}),
+        "linhas.valor.byRowClass[0].whenBlank escreve '-', que o campo 'linhas.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-ao-lado-de-pendingreason",
+        "um vazio não abre uma lacuna para a pessoa e é escrito como valor ao mesmo tempo",
+        lambda b: _saldos_codigo(b).update({"whenBlank": "-", "pendingReason": "a entidade informa"}),
+        "saldos.codigo.whenBlank está ao lado de pendingReason",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-vazio",
+        "o caminho gêmeo do campo: o caso de byRowClass lê a origem pela mesma regra",
+        lambda b: _classe_valor(b, 0).update({"whenBlank": ""}),
+        "linhas.valor.byRowClass[0].whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-em-manual",
+        "o caminho gêmeo: só um valor lido de consulta pode vir vazio",
+        lambda b: _classe_valor(b, 1).update({"whenBlank": "-"}),
+        "linhas.valor.byRowClass[1].whenBlank está num campo que vem de 'manual'",
+        engine=True,
+    ),
+    Mutation(
+        "binding-campo-chave-desconhecida",
+        "uma chave que o motor não lê é uma regra que o autor crê aplicada",
+        lambda b: _saldos_codigo(b).update({"quandoVazio": "-"}),
+        "saldos.codigo declara 'quandoVazio', que a origem de um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-chave-desconhecida",
+        "o caso de byRowClass recusa a chave desconhecida como o campo",
+        lambda b: _classe_valor(b, 0).update({"quandoVazio": "-"}),
+        "linhas.valor.byRowClass[0] declara 'quandoVazio', que a origem de um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "binding-constante-sem-valor",
+        "uma constante sem valor não escreve nada e não avisa",
+        lambda b: _saldos_codigo(b).update({"from": "constant", "value": ""}),
+        "saldos.codigo é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-constante-sem-chave-value",
+        "sem a chave value é o mesmo vazio: o motor lê o ausente como texto vazio",
+        lambda b: _saldos_codigo(b).update({"from": "constant"}),
+        "saldos.codigo é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-constante-sem-valor",
+        "o caminho gêmeo da constante: o caso de byRowClass não a deixa vazia",
+        lambda b: _classe_valor(b, 1).update({"from": "constant", "value": ""}),
+        "linhas.valor.byRowClass[1] é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-resposta-de-case-constante-vazia",
+        "a resposta {constant: ''} de um case escreve vazio no lugar de um valor decidido",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["compute"][0]["case"]["when"].update(
+            {"+": {"constant": ""}}),
+        "when '+' de 'valor_no_razao' responde com um valor vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-resposta-de-case-coluna-vazia",
+        "o motor recusa a resposta vazia seja qual for a chave: coluna e negate também",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["compute"][0]["case"]["when"].update(
+            {"-": {"negate": ""}}),
+        "when '-' de 'valor_no_razao' responde com um valor vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-resposta-de-case-e-mapa",
+        "a resposta é um texto: um mapa dentro dela o motor recusa",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["compute"][0]["case"]["when"].update(
+            {"+": {"constant": {"a": 1}}}),
+        "when '+' de 'valor_no_razao' responde com {'a': 1}",
+        engine=True,
+    ),
+
+    # ------------------------------------ binding de referência x versão do contrato
+    Mutation(
+        "binding-contractversion-diverge",
+        "o binding de referência fica numa versão que o contrato já deixou",
+        lambda b: b[PLANO]["binding"].update({"contractVersion": "0.9.0"}),
+        "contractVersion '0.9.0' difere da versão do contrato '1.0.0'",
+        engine=False,
+        catalog_only="o motor só guarda o contractVersion do binding no plano; quem o compara com o contrato é a curadoria",
+    ),
+    Mutation(
+        "binding-contractversion-ausente",
+        "sem o contractVersion ninguém sabe contra que versão o exemplo foi escrito",
+        lambda b: b[PLANO]["binding"].pop("contractVersion"),
+        "não declara contractVersion",
+        engine=False,
+        catalog_only="o motor lê o contractVersion como opcional; o exemplo do catálogo o declara para o cliente saber a versão",
+    ),
+    Mutation(
+        "binding-contractversion-e-mapa",
+        "a versão é um texto, e um mapa não é",
+        lambda b: b[PLANO]["binding"].update({"contractVersion": {"a": 1}}),
+        "contractVersion é {'a': 1}; é a versão do contrato, escrita como texto",
+        engine=True,
+    ),
 ]
 
 
@@ -6027,6 +6186,8 @@ _NOT_CONTRACT_KEYS = {
     "table", "source", "filters", "select", "groupBy", "lookup", "of", "as", "on",
     "accumulate", "rowKey", "compute", "case", "otherwise", "at", "calendar", "operator",
     "values", "parameter", "anyOf", "allOf", "sourceVersion", "digest", "civilDate",
+    # o marcador do vazio de uma origem e a versão do contrato que o binding de referência mapeia
+    "whenBlank", "contractVersion",
     # a gramática de binding das Fases 1–2: total corrido, medida, derivada, partição e estreitamento
     "running", "along", "span", "opening", "apply", "partition", "narrowBy", "fn", "also",
     # o texto livre que saiu da gramática: lido só para ser recusado
@@ -6272,6 +6433,26 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(with_family(broken=True)))
         self.assertEqual(code, 1, f"o contrato de quatro níveis deveria ser conferido:\n{out}")
         self.assertIn(f"{familia}", out)
+
+    def test_a_when_blank_marker_on_a_query_value_is_valid(self) -> None:
+        """O `whenBlank` de um valor lido de consulta valida, no campo e no caso de byRowClass, e o nulo é "não escrito".
+
+        Sem isso, uma conferência apertada demais reprovaria o marcador que o motor aceita, e a suíte só veria as recusas.
+        """
+        def marked(bundle: dict) -> dict:
+            # O marcador é um valor que o campo aceita: o pattern de dez dígitos e o decimal de duas casas.
+            _saldos_codigo(bundle).update({"whenBlank": "0000000000"})
+            _classe_valor(bundle, 0).update({"whenBlank": "0.00"})
+            return bundle
+
+        def written_as_null(bundle: dict) -> dict:
+            _saldos_codigo(bundle).update({"whenBlank": None})
+            return bundle
+
+        for name, apply in {"escrito": marked, "nulo": written_as_null}.items():
+            with self.subTest(whenBlank=name):
+                code, out = _run(self._write(apply(fixtures.bundle())))
+                self.assertEqual(code, 0, f"whenBlank {name} deveria validar:\n{out}")
 
     def test_a_comparison_in_every_removal_mode_is_valid(self) -> None:
         """Ausência (sem `removedWhen`), explícito (a fixture) e nunca (sem `removed`) validam.
@@ -7041,11 +7222,15 @@ class ReleasedVersions(unittest.TestCase):
         return root
 
     def version(self, root: Path, value: str) -> None:
-        """Troca a versão do PLANO no contrato e no índice, que a guarda de índice exige iguais."""
+        """Troca a versão do PLANO no contrato, no binding de referência e no índice, que a conferência exige iguais."""
         contract = root / PLANO / "contract.yaml"
         data = yaml.safe_load(contract.read_text(encoding="utf-8"))
         data["metadata"]["version"] = value
         contract.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        binding = root / PLANO / "binding.example.yaml"
+        mapped = yaml.safe_load(binding.read_text(encoding="utf-8"))
+        mapped["contractVersion"] = value
+        binding.write_text(yaml.safe_dump(mapped, allow_unicode=True, sort_keys=False), encoding="utf-8")
         index = yaml.safe_load((root / "catalog.yaml").read_text(encoding="utf-8"))
         for entry in index["documents"]:
             if entry.get("path") == PLANO:
