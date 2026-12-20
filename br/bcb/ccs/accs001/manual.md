@@ -172,20 +172,41 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
   chave é `[participante, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
   mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
   não some do arquivo.
-- **Não há diferença de dia nos instantes do CRM.** O apagamento do titular, da conta e do
-  instrumento e a criação da conta (`titulares.removidoEm`, `contas.criadaEm`, `removidoEm` e
-  `titularRemovidoEm`, `vinculos.contaCriadaEm`, `contaRemovidoEm` e `titularRemovidoEm`) chegam do
-  Mongo como instante. O template de hoje os formata com `|date`, que escreve o dia UTC
-  (`accs001.tpl:48`, `:52`, `:55-57`, sobre `created_at` e `deleted_at`). O motor corta o instante que
-  alimenta um campo `date` no `metadata.timezone` do contrato, e por isso o contrato declara `UTC`
-  (e não `America/Sao_Paulo`): um instante entre 00:00 e 03:00 UTC sai no mesmo dia que sai hoje, e
-  não no anterior. As datas de abertura, encerramento e das partes são `civilDate` e não dependem
-  do fuso. Nenhum outro campo do documento lê o fuso. Teste:
-  `test_accs001_instants_render_the_same_day_as_the_template_of_today`.
+- **O dia dos instantes do CRM é o mesmo de hoje (dia UTC), por exceção temporária.** Ver a seção
+  "Dia UTC dos instantes" abaixo. Teste: `test_the_instants_render_the_utc_day_the_template_of_today_writes`.
 - A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
   documento criados no mesmo segundo cai no `titularId`.
 - Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a
   data de apagamento do titular lida na linha da conta.
+
+## Dia UTC dos instantes (exceção temporária)
+
+- **O que sai.** Os instantes do CRM do Midaz chegam do Mongo como instante RFC 3339: o apagamento do
+  titular, da conta e do instrumento (`titulares.removidoEm`, `contas.removidoEm`,
+  `contas.titularRemovidoEm`, `vinculos.contaRemovidoEm`, `vinculos.titularRemovidoEm`) e a criação da
+  conta (`contas.criadaEm`, `vinculos.contaCriadaEm`). A criação é o `DtIni` quando não há abertura, e a
+  exclusão é o `DtFim` quando não há encerramento. O contrato declara `metadata.timezone: UTC`, e o
+  motor corta o instante nesse fuso: sai o **dia UTC**, o mesmo que o `|date` do template de hoje do
+  br-ccs escreve (`accs001.tpl:48`, `:52`, `:55-57`). O arquivo sai igual, byte a byte, ao de hoje.
+- **É uma exceção temporária, aceita por paridade com o arquivo atual, e não o cumprimento de uma
+  regra.**
+- **Fuso: sem fonte.** Nenhum texto oficial lido diz em qual fuso se conta o dia de um instante. A
+  Resolução BCB 179/2022 define a data-base como "a data em que ocorrer o evento objeto da informação a
+  ser prestada" (`resolucao-bcb-179-2022-ccs.txt:40`), sem dizer o fuso.
+- **Dois fusos no mesmo arquivo.** O resto do fluxo de envio do br-ccs (grade de submissão, data de
+  movimento, numeração da remessa) conta o dia de Brasília (America/Sao_Paulo). Só o dia destes
+  instantes é UTC.
+- **Efeito.** O evento entre 21h e 24h de Brasília (00:00 a 03:00 UTC do dia seguinte) sai com o dia
+  seguinte. Um evento às 23h de Brasília, que é 02:00 UTC do dia seguinte, sai com o dia seguinte; um
+  evento até as 20h59 de Brasília cai no mesmo dia nos dois fusos. Uma conta sem abertura criada às
+  22h30 de 01/03/2026 em Brasília (01:30 UTC de 02/03) sai com `DtIni` 2026-03-02; uma exclusão no mesmo
+  horário sai com `DtFim` 2026-03-02.
+- **Se o fuso for trocado.** Passar `metadata.timezone` para `America/Sao_Paulo` faz esses eventos
+  saírem com o dia de Brasília, o que altera arquivos já gerados e aceitos: versão **major**, com a
+  explicação do que muda para quem já adotou (`CONTRIBUTING.md` do catálogo, seção Versionar). Os testes
+  de dia de `tools/test_validate.py`
+  (`test_the_instants_render_the_utc_day_the_template_of_today_writes`) reprovam até que sejam
+  atualizados de propósito.
 
 ## O que o modelo não cobre hoje
 

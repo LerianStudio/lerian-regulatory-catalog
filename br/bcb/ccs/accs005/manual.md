@@ -121,6 +121,32 @@ O que a instituição faz com o arquivo gerado (compactar em `.zip` com um únic
 enviá-lo) é do br-ccs e do canal de envio, não deste documento
 (`orientacao-tecnica-ccs-v1.1.10.txt:846-849`).
 
+## Dia UTC dos instantes (exceção temporária)
+
+- **O que sai.** A criação do cadastro da conta (`created_at` do Midaz, `contas.criacao`) chega do Mongo
+  como instante RFC 3339 e é o `DtIni` da conta quando não há abertura. Este documento não lê instante
+  de exclusão. O contrato declara `metadata.timezone: UTC`, e o motor corta o instante nesse fuso: sai o
+  **dia UTC**, o mesmo que o `|date` do template de hoje do br-ccs escreve (`accs005.tpl:88`). O
+  arquivo sai igual, byte a byte, ao de hoje.
+- **É uma exceção temporária, aceita por paridade com o arquivo atual, e não o cumprimento de uma
+  regra.**
+- **Fuso: sem fonte.** Nenhum texto oficial lido diz em qual fuso se conta o dia de um instante. A
+  Resolução BCB 179/2022 define a data-base como "a data em que ocorrer o evento objeto da informação a
+  ser prestada" (`resolucao-bcb-179-2022-ccs.txt:40`), sem dizer o fuso.
+- **Dois fusos no mesmo arquivo.** O resto do fluxo de envio do br-ccs (grade de submissão, data de
+  movimento, numeração da remessa) conta o dia de Brasília (America/Sao_Paulo). Só o dia destes
+  instantes é UTC.
+- **Efeito.** O evento entre 21h e 24h de Brasília (00:00 a 03:00 UTC do dia seguinte) sai com o dia
+  seguinte. Um evento às 23h de Brasília, que é 02:00 UTC do dia seguinte, sai com o dia seguinte; um
+  evento até as 20h59 de Brasília cai no mesmo dia nos dois fusos. Uma conta sem abertura criada às
+  22h30 de 01/03/2026 em Brasília (01:30 UTC de 02/03) sai com `DtIni` 2026-03-02.
+- **Se o fuso for trocado.** Passar `metadata.timezone` para `America/Sao_Paulo` faz esses eventos
+  saírem com o dia de Brasília, o que altera arquivos já gerados e aceitos: versão **major**, com a
+  explicação do que muda para quem já adotou (`CONTRIBUTING.md` do catálogo, seção Versionar). Os testes
+  de dia de `tools/test_validate.py`
+  (`test_the_instants_render_the_utc_day_the_template_of_today_writes`) reprovam até que sejam
+  atualizados de propósito.
+
 ## O que o cliente configura
 
 O binding de referência (`binding.example.yaml`) lê duas fontes:

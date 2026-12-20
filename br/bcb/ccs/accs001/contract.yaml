@@ -38,11 +38,16 @@ metadata:
   version: 0.1.0
   status: draft
   output: xml
-  # UTC, e não o fuso do BCB, por paridade com o template de hoje do br-ccs: ele formata os instantes do Mongo
-  # (apagamento e criação de titular, conta e instrumento) com `|date`, que escreve o dia UTC. O motor corta um
-  # instante que alimenta um campo `date` neste fuso; um instante entre 00:00 e 03:00 UTC cairia no dia anterior
-  # em America/Sao_Paulo. As datas de abertura, encerramento e das partes são `civilDate` e não dependem dele; as
-  # do br-ccs (SQL DATE) chegam como dia. Nenhum outro campo lê o fuso (sem instantSequence).
+  # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
+  # cumprimento de uma regra. O template de hoje formata os instantes do Mongo (apagamento e criação de titular,
+  # conta e instrumento) com `|date`, que escreve o dia UTC, e este documento sai igual, byte a byte. Nenhum
+  # texto oficial lido diz em qual fuso se conta o dia de um instante (a Resolução BCB 179/2022 define a data-
+  # base como a data em que ocorrer o evento, sem fuso): o fuso é sem fonte. O resto do fluxo de envio (grade de
+  # submissão, data de movimento, numeração de remessa) usa o dia de Brasília (America/Sao_Paulo), e este
+  # documento fica com dois fusos. Efeito: o evento entre 21h e 24h de Brasília (00:00 a 03:00 UTC) sai com o
+  # dia seguinte. Trocar para America/Sao_Paulo muda o arquivo desses eventos (major) e reprova os testes de dia
+  # de tools/test_validate.py. As datas de abertura, encerramento e das partes são `civilDate` e não dependem
+  # dele; as do br-ccs (SQL DATE) chegam como dia. Nenhum outro campo lê o fuso (sem instantSequence).
   timezone: UTC
   appliesTo:
     institutionTypes: [IP, SCD, SCFI]

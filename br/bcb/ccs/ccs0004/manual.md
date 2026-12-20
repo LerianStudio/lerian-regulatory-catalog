@@ -217,5 +217,30 @@ cenários de recusa não geram arquivo. Esses cenários são a referência do co
   e "aberta depois do período" viraram `SitCt` 2.
 - A data de encerramento e as datas das partes são dias civis; a abertura continua texto, como o
   template de hoje lê. A criação do instrumento (`created_at` do Midaz) chega como instante e vale o
-  **dia UTC**, o mesmo que o `|date` do template de hoje escreve: o contrato declara o fuso `UTC`,
-  como o do ACCS001, para o motor não a recuar um dia entre 00:00 e 03:00 UTC.
+  **dia UTC**, o mesmo que o `|date` do template de hoje escreve; ver a seção "Dia UTC dos instantes".
+
+## Dia UTC dos instantes (exceção temporária)
+
+- **O que sai.** A criação do instrumento (`created_at` do Midaz, `contas.criadoEm`) chega do Mongo como
+  instante RFC 3339 e é o `DtIniVinc` do titular quando a abertura não foi informada. Este documento não
+  lê instante de exclusão. O contrato declara `metadata.timezone: UTC`, e o motor corta o instante nesse
+  fuso: sai o **dia UTC**, o mesmo que o `|date` do template de hoje do br-ccs escreve
+  (`ccs0004.tpl:75`). O arquivo sai igual, byte a byte, ao de hoje.
+- **É uma exceção temporária, aceita por paridade com o arquivo atual, e não o cumprimento de uma
+  regra.**
+- **Fuso: sem fonte.** Nenhum texto oficial lido diz em qual fuso se conta o dia de um instante. A
+  Resolução BCB 179/2022 define a data-base como "a data em que ocorrer o evento objeto da informação a
+  ser prestada" (`resolucao-bcb-179-2022-ccs.txt:40`), sem dizer o fuso.
+- **Dois fusos no mesmo arquivo.** O resto do fluxo de envio do br-ccs (grade de submissão, data de
+  movimento, numeração da remessa) conta o dia de Brasília (America/Sao_Paulo). Só o dia destes
+  instantes é UTC.
+- **Efeito.** O evento entre 21h e 24h de Brasília (00:00 a 03:00 UTC do dia seguinte) sai com o dia
+  seguinte. Um evento às 23h de Brasília, que é 02:00 UTC do dia seguinte, sai com o dia seguinte; um
+  evento até as 20h59 de Brasília cai no mesmo dia nos dois fusos. Um instrumento sem abertura criado às
+  22h30 de 01/03/2026 em Brasília (01:30 UTC de 02/03) sai com `DtIniVinc` 2026-03-02.
+- **Se o fuso for trocado.** Passar `metadata.timezone` para `America/Sao_Paulo` faz esses eventos
+  saírem com o dia de Brasília, o que altera arquivos já gerados e aceitos: versão **major**, com a
+  explicação do que muda para quem já adotou (`CONTRIBUTING.md` do catálogo, seção Versionar). Os testes
+  de dia de `tools/test_validate.py`
+  (`test_the_instants_render_the_utc_day_the_template_of_today_writes`) reprovam até que sejam
+  atualizados de propósito.

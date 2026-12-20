@@ -7767,43 +7767,134 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
         self.assertEqual([None], [r["contaRemovidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
 
-    def test_accs001_instants_render_the_same_day_as_the_template_of_today(self) -> None:
-        """Os instantes do CRM saem no MESMO dia que o `|date` do template de hoje: o dia UTC.
+    # --- o dia dos instantes: UTC por paridade com o arquivo de hoje, exceção temporária ---
 
-        O motor corta um instante RFC 3339 que alimenta um campo `date` no fuso do documento
-        (`metadata.timezone`); só o `civilDate` lê o dia UTC, e recusa o instante que não é meia-noite UTC.
-        O template de hoje formata os instantes do Mongo com `|date`, isto é, o dia UTC. Um instante entre
-        00:00 e 03:00 UTC cai no dia anterior em America/Sao_Paulo: o fim do relacionamento, ou o início
-        do seguinte, mudaria de dia no arquivo. Como todo campo `date` lido de instante sem `civilDate` é
-        desta lista, o fuso do documento é UTC e os cinco campos coincidem com o template de hoje.
-        """
-        from datetime import datetime, timezone
-        from zoneinfo import ZoneInfo
+    # Os campos `date` que o motor lê de um INSTANTE (sem `civilDate`) na base do CRM, por documento, e o que
+    # cada um é: a criação do cadastro ou a exclusão dele.
+    CRM_INSTANTS = {
+        "accs001": {
+            ("titulares", "removidoEm"): "exclusão", ("contas", "criadaEm"): "criação",
+            ("contas", "removidoEm"): "exclusão", ("contas", "titularRemovidoEm"): "exclusão",
+            ("vinculos", "titularRemovidoEm"): "exclusão", ("vinculos", "contaCriadaEm"): "criação",
+            ("vinculos", "contaRemovidoEm"): "exclusão",
+        },
+        "accs005": {("contas", "criacao"): "criação"},
+        "ccs0002": {("contas", "criacao"): "criação"},
+        "ccs0004": {("contas", "criadoEm"): "criação"},
+    }
 
-        base = self.REPO / self.FAMILY / "accs001"
+    # (instante, dia que o `|date` do template de hoje escreve, dia em America/Sao_Paulo). Os três primeiros
+    # caem entre 00:00 e 03:00 UTC (21h a 24h de Brasília) e separam os dois fusos; os dois últimos caem no
+    # mesmo dia nos dois e não provam nada, só marcam a borda.
+    DAY_PROBES = (
+        ("2026-03-02T00:00:00Z", "2026-03-02", "2026-03-01"),
+        ("2026-03-02T01:30:00Z", "2026-03-02", "2026-03-01"),
+        ("2026-03-02T02:59:59Z", "2026-03-02", "2026-03-01"),
+        ("2026-03-02T03:00:00Z", "2026-03-02", "2026-03-02"),
+        ("2026-03-02T23:30:00Z", "2026-03-02", "2026-03-02"),
+    )
+
+    def _crm_instants(self, doc: str) -> set:
+        """Os campos `date` lidos de um instante da base do CRM no binding de referência de `doc`."""
+        base = self.REPO / self.FAMILY / doc
         contract = yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8"))
         binding = yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8"))
         sources = {q["name"]: q["dataSource"] for q in binding["queries"]}
-        instants = set()
+        found = set()
         for ds in contract["datasets"]:
-            mapped = binding["datasets"][ds["name"]]["fields"]
+            mapped = binding["datasets"][ds["name"]]
             for f in ds["fields"]:
-                src = mapped.get(f["name"], {})
+                src = mapped["fields"].get(f["name"], {})
                 if (f["type"] == "date" and src.get("from") == "query" and not src.get("civilDate")
-                        and sources[binding["datasets"][ds["name"]]["from"]["query"]] == "plugin_crm"):
-                    instants.add((ds["name"], f["name"]))
-        self.assertEqual(
-            {("titulares", "removidoEm"), ("contas", "criadaEm"), ("contas", "removidoEm"),
-             ("contas", "titularRemovidoEm"), ("vinculos", "titularRemovidoEm"), ("vinculos", "contaCriadaEm"),
-             ("vinculos", "contaRemovidoEm")}, instants,
-            "os campos `date` do CRM lidos de um instante, sem civilDate, mudaram: confira o dia de cada um")
+                        and sources[mapped["from"]["query"]] == "plugin_crm"):
+                    found.add((ds["name"], f["name"]))
+        return found
 
-        zone = ZoneInfo(contract["metadata"]["timezone"])
-        for text in ("2026-03-02T01:30:00Z", "2026-03-02T02:59:59Z", "2026-03-02T03:00:00Z", "2026-03-02T23:59:59Z"):
-            instant = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            self.assertEqual(
-                instant.astimezone(timezone.utc).date(), instant.astimezone(zone).date(),
-                f"{text}: o dia no fuso do documento difere do dia UTC que o `|date` de hoje escreve")
+    def test_the_crm_instants_read_as_a_day_are_the_ones_the_day_rule_covers(self) -> None:
+        """Cada documento lê como dia só os instantes conhecidos; um campo novo exige conferir o dia dele."""
+        for doc, expected in self.CRM_INSTANTS.items():
+            with self.subTest(doc=doc):
+                self.assertEqual(
+                    set(expected), self._crm_instants(doc),
+                    "os campos `date` do CRM lidos de um instrumento, sem civilDate, mudaram: confira o dia de cada um")
+
+    def test_the_instants_render_the_utc_day_the_template_of_today_writes(self) -> None:
+        """Um instante entre 00:00 e 03:00 UTC sai no dia UTC, o mesmo que o `|date` do template de hoje escreve.
+
+        O motor corta um instante RFC 3339 que alimenta um campo `date` no `metadata.timezone` do contrato
+        (`instant.In(location).Date()`). Os quatro documentos declaram `UTC` por paridade, uma exceção
+        temporária. A prova usa instantes de exclusão e de criação entre 00:00 e 03:00 UTC, que em
+        America/Sao_Paulo cairiam no dia anterior, e compara com o dia escrito à mão, não recalculado:
+        o contrato que voltasse a America/Sao_Paulo reprovaria aqui. Os instantes de 03:00 e das 23:30 UTC
+        caem no mesmo dia nos dois fusos e ficam como controle.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        saopaulo = ZoneInfo("America/Sao_Paulo")
+        for doc, fields in self.CRM_INSTANTS.items():
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            zone = ZoneInfo(contract["metadata"]["timezone"])
+            for text, utc_day, saopaulo_day in self.DAY_PROBES:
+                instant = datetime.fromisoformat(text.replace("Z", "+00:00"))
+                self.assertEqual(
+                    saopaulo_day, str(instant.astimezone(saopaulo).date()),
+                    f"{text}: o dia de Brasília da sonda mudou; a sonda perdeu o poder de separar os fusos")
+                for dataset, field in sorted(fields):
+                    with self.subTest(doc=doc, field=f"{dataset}.{field}", instant=text):
+                        self.assertEqual(
+                            utc_day, str(instant.astimezone(zone).date()),
+                            f"{doc}: {dataset}.{field} em {text} deveria sair no dia UTC {utc_day}, "
+                            f"o que o `|date` do template de hoje escreve")
+        discriminating = [p for p in self.DAY_PROBES if p[1] != p[2]]
+        self.assertGreaterEqual(len(discriminating), 2, "as sondas precisam separar os dois fusos")
+        kinds = {kind for fields in self.CRM_INSTANTS.values() for kind in fields.values()}
+        self.assertEqual({"criação", "exclusão"}, kinds, "a prova precisa de instante de criação e de exclusão")
+
+    def test_the_utc_day_is_declared_as_a_temporary_exception_with_no_official_source(self) -> None:
+        """Contrato e manual dos quatro documentos dizem a verdade inteira sobre o dia UTC.
+
+        O dia UTC é exceção temporária, aceita por paridade com o arquivo de hoje; o fuso do dia de um
+        instante não tem fonte oficial; o resto do fluxo de envio conta o dia de Brasília; e o efeito é o
+        evento entre 21h e 24h de Brasília sair com o dia seguinte. Nenhuma frase cita o UTC de outra
+        mensagem do CCS como precedente.
+        """
+        base = self.REPO / self.FAMILY
+        ids = {d: d.upper() for d in CCS_DOCS}
+        for doc in CCS_DOCS:
+            contract_text = (base / doc / "contract.yaml").read_text(encoding="utf-8")
+            manual_text = (base / doc / "manual.md").read_text(encoding="utf-8")
+
+            lines = contract_text.splitlines()
+            at = next(i for i, line in enumerate(lines) if re.match(r"\s+timezone: UTC\s*$", line))
+            first = at
+            while first > 0 and lines[first - 1].lstrip().startswith("#"):
+                first -= 1
+            contract_passage = " ".join(line.lstrip("# ").strip() for line in lines[first:at])
+
+            heading = re.search(r"^(#+) .*[Dd]ia UTC.*$", manual_text, re.MULTILINE)
+            self.assertIsNotNone(heading, f"{doc}/manual.md: falta a seção do dia UTC dos instantes")
+            rest = manual_text[heading.end():]
+            following = re.search(rf"^#{{1,{len(heading.group(1))}}} ", rest, re.MULTILINE)
+            manual_passage = re.sub(r"\s+", " ", rest[:following.start()] if following else rest)
+
+            for name, passage in (("contract.yaml", contract_passage), ("manual.md", manual_passage)):
+                with self.subTest(doc=doc, file=name):
+                    for needle in ("exceção temporária", "sem fonte", "America/Sao_Paulo", "21h", "dia seguinte",
+                                   "Brasília", "paridade"):
+                        self.assertTrue(needle in passage, f"{doc}/{name}: falta '{needle}' na declaração do dia UTC")
+            with self.subTest(doc=doc, file="manual.md", what="o que muda se o fuso for trocado"):
+                self.assertTrue("major" in manual_passage and "CONTRIBUTING.md" in manual_passage,
+                                f"{doc}/manual.md: falta o que muda se o fuso for trocado")
+
+            for name, text in (("contract.yaml", contract_text), ("manual.md", manual_text)):
+                for line in text.splitlines():
+                    if re.search(r"UTC|fuso", line):
+                        others = [i for d, i in ids.items() if d != doc and re.search(i, line, re.IGNORECASE)]
+                        with self.subTest(doc=doc, file=name, what="sem precedente de outra mensagem"):
+                            self.assertEqual(
+                                [], others, f"{doc}/{name}: a linha cita o UTC de outra mensagem como precedente: "
+                                            f"{line.strip()}")
 
     # --- o par ccs0002 x accs005 é conferido como gêmeos ---
 
@@ -7900,7 +7991,7 @@ class CcsFamily(unittest.TestCase):
         """`created_at` do CRM é `date` nos três documentos, no mesmo dia: o dia UTC do template de hoje.
 
         O campo (`criacao` no CCS0002 e no ACCS005, `criadoEm` no CCS0004) lê o mesmo instante RFC 3339,
-        sem `civilDate`; o motor o corta no `metadata.timezone`, que é UTC como no ACCS001, e o template
+        sem `civilDate`; o motor o corta no `metadata.timezone`, que é UTC por paridade, e o template
         de hoje escreve o dia UTC (`reporter-templates/ccs0002.tpl:84`, `ccs0004.tpl:75`).
         """
         base = self.REPO / self.FAMILY
