@@ -162,9 +162,13 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
   dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
 - As datas de abertura, encerramento e das partes são dia civil (`civilDate`). Hoje o `|date` as
   corta em silêncio.
-- A conta passa a ter chave: `[participante, conta]`. Todo instrumento precisa de número e, na mesma
-  base, só um instrumento **vivo** por participante e número; senão a geração recusa
-  (`instrumento-sem-conta`). O template de hoje lê por instrumento e não tem essa precondição.
+- A conta passa a ter chave: `[participante, conta, titularDocumento]`. Todo instrumento precisa de
+  número e, na mesma base, só um instrumento **vivo** do mesmo titular por participante e número; senão
+  a geração recusa (`instrumento-sem-conta`). O template de hoje lê por instrumento e não tem essa precondição.
+- O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre instrumentos
+  vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
+  cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
+  consolidação os juntaria e recusaria a geração diária de vez.
 - A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
   documento criados no mesmo segundo cai no `titularId`.
 - Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a
@@ -181,9 +185,15 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
   em `CNPJ_CPFPessoa` (`accs001-xsd-2019-05-15.xsd:70-71`) e `[0-9]{8}` em `CNPJBasePart` (`:51-54`).
 - **Mais de uma organização do CRM** (`uma-organizacao-por-geracao`). O Reporter lê uma organização
   por geração: um conglomerado com membros em mais de uma gera um arquivo incompleto.
-- **Chave da conta como escrita** (`chave-da-conta-como-escrita`). Uma conta grafada de modo
-  diferente nas duas bases vira duas linhas.
-- **A agência não é chave.** Esta versão usa a chave `[participante, conta]`; um instrumento sem
+- **Chave da conta como escrita** (`chave-da-conta-como-escrita`). Uma conta, ou o documento do
+  titular, grafado de modo diferente nas duas bases vira duas linhas.
+- **Instrumento recriado sem arquivo aceito no meio** (`instrumento-recriado-sem-arquivo-no-meio`).
+  O mesmo titular apaga e recadastra o instrumento da conta, e os dois eventos caem antes do próximo
+  arquivo aceito (queda, dia perdido, recuperação em lote). Os dois instrumentos viram uma linha, a do
+  novo: o arquivo não traz o `DtFim` do período antigo nem o `DtIni` do novo, e o espelho segue com o
+  período antigo em aberto. O template de hoje emitiria os dois. Com um arquivo aceito entre os dois
+  eventos o resultado é o certo, e apagado e recriado no mesmo dia nenhum dos templates emite nada.
+- **A agência não é chave.** Esta versão usa a chave `[participante, conta, titularDocumento]`; um instrumento sem
   agência existe e a agência não vai ao arquivo (o ACCS001 não tem esse campo).
 - **Cadastro em modo envelope** (`busca-cifrada-envelope`): o Reporter não decifra o documento e a
   geração falha.

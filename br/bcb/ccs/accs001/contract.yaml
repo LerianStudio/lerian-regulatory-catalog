@@ -248,20 +248,24 @@ datasets:
 
   - name: contas
     description: >-
-      Uma linha por conta (instrumento) por participante, viva ou não, com o titular e as datas que delimitam o
-      relacionamento. Lida de mais de uma base durante uma migração: a mesma conta nas duas é uma linha só.
-    grain: [participante, conta]
+      Uma linha por conta (instrumento) por participante e titular, viva ou não, com as datas que delimitam o
+      relacionamento. Lida de mais de uma base durante uma migração: a mesma conta do mesmo titular nas duas é
+      uma linha só.
+    grain: [participante, conta, titularDocumento]
     consolidation:
-      key: [participante, conta]
+      # O titular é chave porque o Midaz só confere a unicidade da conta entre instrumentos VIVOS: o apagado do
+      # titular D1 e o vivo de D2 repartem participante e conta. Sem o titular na chave a dobra os juntaria,
+      # a coluna do titular veria D1 e D2 e a geração diária inteira seria recusada, para sempre. Com ele,
+      # cada titular tem a sua linha, como no template do br-ccs, que lê um instrumento por vez.
+      key: [participante, conta, titularDocumento]
       whenKeyRepeats: combine
-      # Uma fonte pode repetir a conta: o instrumento apagado ao lado do que o substituiu
-      # (titular apagado e cadastrado de novo). Vale o vivo e, entre apagados, o apagado por
-      # último. Dois vivos da mesma conta, que a ordem não distingue, recusam a geração.
+      # Uma fonte pode repetir a conta do mesmo titular: o instrumento apagado ao lado do que o substituiu
+      # (apagado e cadastrado de novo). Vale o vivo e, entre apagados, o apagado por último. Dois vivos do
+      # mesmo titular e da mesma conta, que a ordem não distingue, recusam a geração.
       withinSource:
         prefer: {field: removidoEm, order: descending, empty: first}
       columns:
         agencia: first
-        titularDocumento: equal
         titularRemovidoEm: first
         abertura: first
         criadaEm: first
@@ -282,12 +286,14 @@ datasets:
       - name: conta
         type: string
         required: true
-        description: Número da conta como gravado; chave junto com o participante, comparada como a fonte escreve.
+        description: Número da conta como gravado; chave junto com o participante e o titular, comparada como a fonte escreve.
       - name: titularDocumento
         type: string
         required: true
         normalize: alphanumeric
-        description: CPF/CNPJ do titular da conta. Duas bases que discordam do titular recusam a geração.
+        description: >-
+          CPF/CNPJ do titular da conta. Chave, junto com o participante e a conta, comparado COMO A FONTE O
+          ESCREVE: a mesma conta com titulares diferentes são duas linhas, e cada uma gera o seu relacionamento.
       - name: titularRemovidoEm
         type: date
         required: false
@@ -394,14 +400,27 @@ knownGaps:
       holders e aliases por organization_id in [{query: conglomerado, column: crm_organization_id}].
   - id: chave-da-conta-como-escrita
     description: >-
-      A consolidação compara participante e conta como cada fonte os escreve (a normalização do campo vem
-      depois). Uma conta grafada diferente nas duas bases vira duas linhas: o relacionamento sai certo pela
-      união dos períodos, mas a precedência da primeira fonte (first) não vale para ela.
+      A consolidação compara participante, conta e titular como cada fonte os escreve (a normalização do campo vem
+      depois). Uma conta, ou o documento do titular, grafado diferente nas duas bases vira duas linhas: o
+      relacionamento sai certo pela união dos períodos, mas a precedência da primeira fonte (first) não vale
+      para ela.
   - id: instrumento-sem-conta
     description: >-
-      Um instrumento sem número de conta, ou dois instrumentos VIVOS com o mesmo participante e número na
-      mesma base, recusam a geração (a conta é a chave da consolidação, que roda mesmo com uma base só porque
-      o contrato declara withinSource). O template de hoje lê por instrumento e não tem essa precondição.
+      Um instrumento sem número de conta, ou dois instrumentos VIVOS do mesmo titular com o mesmo participante e
+      número na mesma base, recusam a geração (a conta é a chave da consolidação, que roda mesmo com uma base
+      só porque o contrato declara withinSource). O template de hoje lê por instrumento e não tem essa
+      precondição.
+  - id: instrumento-recriado-sem-arquivo-no-meio
+    description: >-
+      O mesmo titular apaga o instrumento de uma conta e o cadastra de novo (mesmo participante e número), e
+      o apagamento e o novo cadastro caem antes do próximo arquivo que o BCB aceita (uma queda, um dia
+      perdido, uma recuperação em lote). A consolidação junta os dois numa linha só, a do instrumento novo, e
+      o apagado não deixa rastro: o arquivo não traz o `DtFim` do período antigo nem o `DtIni` do novo, e o
+      espelho (o que o BCB já aceitou) segue com o período antigo em aberto. O template do br-ccs, que lê um instrumento por vez,
+      emitiria o fim do antigo e o início do novo. Com um arquivo aceito entre o apagamento e o novo cadastro,
+      o arquivo sai certo; apagado e recriado no mesmo dia, nenhum dos dois templates emite nada (o período
+      segue contínuo). Conta recriada por OUTRO titular não entra aqui: o titular é chave, e cada um tem a
+      sua linha.
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
