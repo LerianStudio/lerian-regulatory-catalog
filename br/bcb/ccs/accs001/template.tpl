@@ -177,7 +177,7 @@ crossed on the readable document, never on document_hash. An empty document neve
 {%- macro conglomerate_part_list() -%}|{% for cg in conglomerado %}{{ cg.participante }}|{% endfor %}{%- endmacro -%}
 {%- set mirror_parts = mirror_part_list () -%}
 {%- set conglomerate_parts = conglomerate_part_list () -%}
-{%- set ult = cabecalho.ultimaRemessaAceita|default:"000000000000" -%}
+{%- set ult = cabecalho.ultimaRemessaAceita -%}
 {%- if ult|slice:":8" == dia %}{% set seq4 = ult|slice:"8:"|integer|add:1 %}{% else %}{% set seq4 = 1 %}{% endif -%}
 {%- for c in contas %}
 {%- set pk = c.participante|slice:":8" %}
