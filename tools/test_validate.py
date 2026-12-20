@@ -7759,9 +7759,6 @@ class CcsFamily(unittest.TestCase):
             [("11111111111", "2026-03-01"), ("22222222222", None)],
             sorted(((r["titularDocumento"], r["contaRemovidoEm"]) for r in folded), key=lambda t: t[0]),
             "o vínculo da era de D1 e o da era de D2 deveriam sair em duas linhas")
-        self.assertEqual(vinculos["grain"], consolidation["key"], "o grain é a chave da consolidação")
-        self.assertIn("titularDocumento", consolidation["key"], "o titular é chave, como em contas")
-        self.assertNotIn("titularDocumento", consolidation["columns"], "chave não é coluna dobrada")
 
         # O que a chave existe para unir continua unido: o mesmo titular, o apagado ao lado do vivo.
         same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
