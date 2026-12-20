@@ -101,9 +101,16 @@ seleciona; sem uma delas, a geração falha na leitura:
 
 | Tabela | Colunas que o mapeamento lê |
 |---|---|
-| `conta` | `id`, `instituicao_cnpj_base`, `numero_conta`, `agencia`, `tipo_conta`, `data_abertura`, `data_encerramento`, `excluida_em`, `migrada_em` |
-| `vinculo` | `id`, `conta_id`, `pessoa_id`, `tipo_vinculo`, `data_inicio`, `data_fim`, `excluido_em` |
+| `conta` | `id`, `instituicao_cnpj_base`, `numero_conta`, `agencia`, `tipo_conta`, `data_abertura` (`DATE`), `data_encerramento` (`DATE`), `excluida_em`, `migrada_em` |
+| `vinculo` | `id`, `conta_id`, `pessoa_id`, `tipo_vinculo`, `data_inicio` (`DATE`), `data_fim` (`DATE`), `excluido_em` |
 | `pessoa` | `id`, `documento`, `nome` |
+
+As quatro colunas de data (`data_abertura`, `data_encerramento`, `data_inicio` e `data_fim`) são `DATE`.
+Um `TIMESTAMP` chega ao Reporter como texto com hora e sem zona (`AAAA-MM-DDThh:mm:ss`), e o motor recusa
+a geração (`RPT-0138`): o contrato quer o dia escrito `AAAA-MM-DD`. O `civilDate` não conserta isso, porque
+ele lê um instante com zona à meia-noite UTC (o que o Midaz grava), e o texto sem zona de um `TIMESTAMP`
+passa por ele como veio. É assim que as datas do br-ccs (`DATE`) chegam, como o dia e sem `civilDate`:
+crie as quatro colunas como `DATE`.
 
 ### `pessoa`
 
@@ -128,8 +135,8 @@ Uma linha por conta.
 | `agencia` | Agência (`NUMERIC`); pode ser vazia, como na conta de pagamento |
 | `numero_conta` | Número da conta (`NUMERIC`) |
 | `natureza_conta` | Natureza especial da conta, quando houver, por exemplo `ESPECIAL`; vazia na conta comum |
-| `data_abertura` | Data de abertura da conta |
-| `data_encerramento` | Data de encerramento; vazia na conta aberta |
+| `data_abertura` | Data de abertura da conta (`DATE`) |
+| `data_encerramento` | Data de encerramento (`DATE`); vazia na conta aberta |
 | `excluida_em` | Data em que a conta foi lançada por engano e retirada; preenchida, a conta não entra na leitura |
 | `migrada_em` | Data em que a conta passou para o Midaz; preenchida, a conta deixa de ser lida desta base |
 | `midaz_conta_id` | Identificador da conta no Midaz, quando migrada |
@@ -144,11 +151,15 @@ Uma linha por relação entre uma pessoa e uma conta, com a vigência dela.
 | `conta_id` | Conta do vínculo (`conta.id`) |
 | `pessoa_id` | Pessoa do vínculo (`pessoa.id`) |
 | `tipo_vinculo` | Papel da pessoa na conta, por exemplo `PRIMARY_HOLDER` (titular), `LEGAL_REPRESENTATIVE` (representante legal), `RESPONSIBLE_PARTY` (responsável) |
-| `data_inicio` | Início do vínculo |
-| `data_fim` | Fim do vínculo; vazio no vínculo aberto |
+| `data_inicio` | Início do vínculo (`DATE`) |
+| `data_fim` | Fim do vínculo (`DATE`); vazio no vínculo aberto |
 | `excluido_em` | Data em que o vínculo foi lançado por engano e retirado; preenchida, o vínculo não entra na leitura |
 
-O titular vigente de uma conta é o vínculo `PRIMARY_HOLDER` com `data_fim` vazio. Na leitura, os
+O titular vigente de uma conta é o vínculo `PRIMARY_HOLDER` com `data_fim` vazio, e **o vínculo do
+titular fica aberto até a troca do titular**: ao trocar o titular, o vínculo antigo recebe `data_fim` e
+o novo entra aberto; encerrar a conta não encerra o vínculo do titular. É uma regra de dados deste
+modelo, para que a conta nunca fique sem titular vigente. O vínculo de titular com `data_fim` e sem
+sucessor é lido, mas é o limite descrito em "O que o mapeamento não faz". Na leitura, os
 vínculos trazem junto, por junção na fonte, as colunas da conta e da pessoa (`conta` por `conta_id`
 e `pessoa` por `pessoa_id`), para que os filtros valham sobre elas.
 
@@ -211,10 +222,13 @@ leitura da base externa só acontece depois da anterior:
    `issuer_cnpj_base`), em qualquer agência. Não entram a conta lançada por engano (`excluida_em`
    preenchida) nem a migrada para o Midaz (`migrada_em` preenchida). A conta em que a pessoa tem os dois
    vínculos sai uma vez.
-4. `ext_titular` e `ext_partes` leem `vinculo` só pelas contas de `ext_conta` (`conta_id`). O titular
-   vigente alimenta `contas`; os demais vínculos (representantes e responsáveis), **de todas as pessoas
-   da conta e não só da consultada**, alimentam `partes`. Os dados da conta e da pessoa chegam por junte
-   na mesma leitura do vínculo.
+4. `ext_titular`, `ext_titular_encerrado` e `ext_partes` leem `vinculo` só pelas contas de `ext_conta`
+   (`conta_id`). O titular vigente alimenta `contas`. A conta **sem titular vigente** (por exemplo, a
+   alcançada só pelo vínculo de uma parte) vem de `ext_titular_encerrado`: o vínculo `PRIMARY_HOLDER` das
+   contas de `ext_conta` que `ext_titular` não devolveu (`nin`), o que também não duplica a conta que tem o
+   titular antigo e o atual; ela também alimenta `contas`. Os demais vínculos (representantes e
+   responsáveis), **de todas as pessoas da conta e não só da consultada**, alimentam `partes`. Os dados da
+   conta e da pessoa chegam por junte na mesma leitura do vínculo.
 
 Toda consulta lista as colunas que lê (`select`). O número da conta sai de `numero_conta` e a agência de
 `agencia`, como texto.
@@ -260,8 +274,8 @@ A conta migrada para o Midaz (`migrada_em` preenchida) é lida só do Midaz, e a
 `migrada_em` evita que ela chegue pelas duas. O número da base externa é um texto de dígitos e o Midaz pode
 gravá-lo com hífen; duas grafias do mesmo número não se unem e saem como duas contas (ver
 `chave-de-conta-entre-fontes` no contrato). Duas contas da base externa com o mesmo número em agências
-diferentes, ou dois titulares vigentes na mesma conta, repetem a chave na mesma fonte e recusam a geração
-(a mesma lacuna).
+diferentes, ou dois titulares vigentes na mesma conta (ou dois encerrados numa conta sem titular
+vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
 
 ### O que o mapeamento não faz
 
@@ -276,6 +290,14 @@ diferentes, ou dois titulares vigentes na mesma conta, repetem a chave na mesma 
 - **Não acha a pessoa pelo vínculo de titular encerrado.** Só o titular vigente (`PRIMARY_HOLDER` sem
   `data_fim`) é lido como titular, e o vínculo de titular encerrado não entra como parte: quem foi titular
   e deixou de ser não acha a conta por esse vínculo (a "Troca de titular" acima).
+- **Conta sem titular vigente.** `ext_titular` lê só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`); a
+  conta que não tem um (por exemplo, a alcançada só pelo vínculo de uma parte) sai pelo titular encerrado
+  (`ext_titular_encerrado`), como o Midaz mantém o titular no instrumento. Sem essa leitura a conta sairia
+  de `contas`, e `ext_partes` emitiria as partes dela sem a conta. O período do titular segue o da conta
+  (da abertura ao encerramento), não o `data_fim` do vínculo. Dois ou mais titulares encerrados numa conta
+  sem titular vigente recusam a geração: a leitura não escolhe um por data (guarde o vínculo do titular
+  aberto, como diz o DER). O que o fim do vínculo de um titular muda na resposta é **sem fonte**: o
+  Catálogo de Mensagens v5.13 descreve `DtFimVinc` só como a data de término do vínculo.
 - **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
   `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa o arquivo (papel de parte sem mapa).
 - **Não tem a data de criação do cadastro da conta.** `criacao` sai da data de abertura da conta; sem
