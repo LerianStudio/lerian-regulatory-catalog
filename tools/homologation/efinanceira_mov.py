@@ -57,15 +57,49 @@ HOLDER_TYPES = ("NATURAL_PERSON", "LEGAL_PERSON")
 ACCOUNT_TYPES = ("DEPOSIT", "SAVINGS", "INVESTMENT", "OTHER_FINANCIAL_INVESTMENTS", "NON_RESIDENT", "PAYMENT")
 # Kinds Midaz writes at the call, never backdated: a pending transaction refuses
 # transactionDate (0122), the state changes and v2 take none, and a close has no date.
-UNDATED = ("hold", "commit", "cancel", "revert", "fee", "collect")
+UNDATED = ("hold", "commit", "cancel", "revert", "fee", "collect", "direct")
 # Kinds Ledger.post_one posts, once translated to its keys; all dated but the hold.
 POSTED_BY_LEDGER = {"hold": {"pending": True, "now": True}, "noted": {"annotation": True},
                     "block": {}, "unblock": {}, "transfer": {}}
 TZ = ZoneInfo("America/Sao_Paulo")
 
+# FC7 do CADOC 6209: a metadata das rotas do Midaz, escrita exatamente assim, com o
+# zero à esquerda. Toda rota de transação leva as três chaves; toda rota de operação
+# leva o papel.
+FC7_ROUTE_VALUES = {
+    "cadoc6209Produto": ("01", "02", "03", "04", "06", "09", "10", "fora"),
+    "cadoc6209Operacao": ("01", "02", "03", "04", "05", "06", "07", "08", "10", "fora"),
+    "cadoc6209Emprestimo": ("bruto", "liquido", "fora"),
+}
+FC7_PAPEIS = ("principal", "retencao", "tarifa", "fora")
+# Uma criação v2 leva um TTL curto (1 h). No Midaz v4.7.0 uma criação que morreu no meio segura a chave por
+# X-TTL mais o prazo do pedido (e ao menos 24 h): com 24 h ou mais, uma chave presa não deixaria lançar no 4T.
+# O guarda de verdade é o estado, salvo logo após a resposta, mais a adoção por metadata.homologacao.
+V2_TTL = {"X-TTL": "3600"}
+
 
 def today():
     return datetime.datetime.now(TZ).date().isoformat()
+
+
+def now_utc():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def sp_date(instant):
+    """The São Paulo date of an ISO instant Midaz wrote (a fraction of any length), or None."""
+    if not instant or not isinstance(instant, str):
+        return None
+    # Go writes RFC3339Nano (trailing zeros dropped): pad or trim the fraction to exactly 6 digits,
+    # the only width every Python 3.9+ fromisoformat accepts besides 3.
+    text = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], instant.strip().replace("Z", "+00:00"))
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=datetime.timezone.utc)
+        return moment.astimezone(TZ).date().isoformat()
+    except (ValueError, OverflowError):
+        return None
 
 
 def digits(document):
@@ -99,7 +133,25 @@ def check_scenario(sc):
             # Midaz deletes a holder only with no live account (CRM-0021).
             h.fail("titular %s: substituído (replacedBy), não tem conta" % hd["key"])
 
+    v2 = sc.get("transactionApi") == "v2"
+    if sc.get("postBy"):
+        try:
+            cutoff = datetime.datetime.fromisoformat(sc["postBy"])
+        except (TypeError, ValueError):
+            h.fail("postBy %r não é um instante AAAA-MM-DDTHH:MM:SS+HH:MM" % (sc["postBy"],))
+        if cutoff.tzinfo is None:
+            h.fail("postBy %r precisa do fuso (por exemplo -03:00)" % sc["postBy"])
+        if sc.get("transactionApi") != "v2":
+            h.fail("postBy só vale num cenário v2")
+    if sc.get("transactionApi") not in (None, "v2"):
+        h.fail("transactionApi %r; o cenário declara \"v2\" ou nada (v1)" % sc.get("transactionApi"))
+
     aliases = {a["alias"] for a in sc.get("accounts") or []}
+    for a in sc.get("accounts") or []:
+        if "papel" in a and a["papel"] not in FC7_PAPEIS:
+            h.fail("conta %s: papel %r; o FC7 aceita %s" % (a["alias"], a["papel"], ", ".join(FC7_PAPEIS)))
+        if v2 and "papel" not in a:
+            h.fail("conta %s: um cenário v2 declara o papel (cadoc6209Papel) de toda conta" % a["alias"])
     for a in sc.get("accounts") or []:
         if "holder" not in a:
             continue
@@ -149,6 +201,7 @@ def check_scenario(sc):
         for k in ("debit", "credit", "feeAccount"):
             if p[k] not in aliases:
                 h.fail("pacote %s: %s %s não é uma conta do cenário" % (p["key"], k, p[k]))
+        check_route("pacote %s" % p["key"], p.get("route"), required=v2)
         packages[p["key"]] = p
 
     seen = set()
@@ -156,6 +209,34 @@ def check_scenario(sc):
         kind = t.get("kind", "transfer")
         if kind not in UNDATED and kind not in POSTED_BY_LEDGER:
             h.fail("lançamento %s: kind %s desconhecido" % (t["key"], kind))
+        if v2 and kind in POSTED_BY_LEDGER and kind != "hold":
+            h.fail("lançamento %s: %s só existe na API v1; um cenário v2 usa direct, hold, fee, commit, cancel e revert"
+                   % (t["key"], kind))
+        if kind == "direct" and not v2:
+            h.fail("lançamento %s: direct é da API v2; declare \"transactionApi\": \"v2\"" % t["key"])
+        if kind in ("direct", "hold", "fee") and v2:
+            # Toda criação v2 leva o subType e metadata.canal desde o começo; um
+            # lançamento que não é do canal (o aporte) diz isso com noCanal.
+            if t.get("noCanal"):
+                if t.get("subType") or t.get("canal"):
+                    h.fail("lançamento %s: noCanal e subType/canal juntos" % t["key"])
+            else:
+                for k in ("subType", "canal"):
+                    if not t.get(k):
+                        h.fail("lançamento %s: uma criação v2 leva '%s' (ou noCanal, se não é do canal)" % (t["key"], k))
+        if kind in ("direct", "hold"):
+            check_route("lançamento %s" % t["key"], t.get("route"), required=v2)
+        elif t.get("route"):
+            h.fail("lançamento %s: route só vale em direct e hold (o fee usa a rota do pacote)" % t["key"])
+        if t.get("notBefore"):
+            if kind not in ("commit", "cancel", "revert"):
+                h.fail("lançamento %s: notBefore só vale em commit, cancel e revert" % t["key"])
+            if not v2:
+                h.fail("lançamento %s: notBefore só vale num cenário v2" % t["key"])
+            try:
+                datetime.date.fromisoformat(t["notBefore"])
+            except (TypeError, ValueError):
+                h.fail("lançamento %s: notBefore %r não é uma data AAAA-MM-DD" % (t["key"], t["notBefore"]))
         if kind in UNDATED and t.get("date"):
             h.fail("lançamento %s: o Midaz não retrodata %s; tire a data (o dia da chamada fica no estado como runDate)"
                    % (t["key"], kind))
@@ -192,6 +273,19 @@ def check_scenario(sc):
             h.fail("delete: o titular %s ainda tem conta não apagada: %s" % (key, ", ".join(sorted(alive))))
 
 
+def check_route(label, route, required):
+    """The FC7 metadata of a transaction route: the three keys, each a value the table lists."""
+    if route is None:
+        if required:
+            h.fail("%s: um cenário v2 declara a rota de transação (route) com as três chaves do FC7" % label)
+        return
+    if not isinstance(route, dict) or set(route) - set(FC7_ROUTE_VALUES) - {"name"}:
+        h.fail("%s: route %r; leva só %s e, se quiser, name" % (label, route, ", ".join(FC7_ROUTE_VALUES)))
+    for key, values in FC7_ROUTE_VALUES.items():
+        if route.get(key) not in values:
+            h.fail("%s: %s %r; o FC7 aceita %s" % (label, key, route.get(key), ", ".join(values)))
+
+
 def adopt_state(lg, state, create):
     """Keep only the CRM state written against this organization and ledger.
 
@@ -215,6 +309,11 @@ def adopt_state(lg, state, create):
     state["organization"] = lg.org
 
 
+def route_metadata(route):
+    """The metadata a route entry sends: its FC7 keys, without the `name` that only titles it."""
+    return {k: v for k, v in (route or {}).items() if k != "name"}
+
+
 class Crm:
     def __init__(self, lg):
         self.lg, self.midaz, self.sc, self.state = lg, lg.midaz, lg.sc, lg.state
@@ -228,12 +327,25 @@ class Crm:
     def lp2(self):
         return "%s/ledgers/%s" % (self.op, self.lg.ledger)
 
+    @property
+    def v2(self):
+        """A scenario that posts holds and their follow-ups through the v2 API."""
+        return self.sc.get("transactionApi") == "v2"
+
     def deleted(self, kind, key):
         """The state's record of a deleted account (by alias) or holder (by key), or None."""
         return ((self.state.get("deleted") or {}).get(kind) or {}).get(key)
 
-    def run_date(self, entry):
-        entry["runDate"] = today()
+    def run_date(self, entry, created_at=None):
+        """The day of an entry. `created_at` is the instant Midaz gives for it (an adopted or
+        read-again entry): its São Paulo date is the day, so a January run that only reads what
+        December created does not move it to January. After the cutoff the state's runDate is
+        never set (the {runDay} tokens stay with the run that posted)."""
+        at = sp_date(created_at)
+        if self.past_cutoff():
+            entry["runDate"] = at or today()
+            return
+        entry["runDate"] = at or today()
         self.state.setdefault("runDate", entry["runDate"])
         if self.state["runDate"] != entry["runDate"]:
             print("atenção      %s rodou em %s, e o estado registra %s: {runDay} vale %s"
@@ -440,10 +552,30 @@ class Crm:
             if found:
                 cache[title] = found[0]["id"]
             else:
-                _, created = self.midaz.call("POST", self.lg.lp + "/transaction-routes",
-                                             {"title": title, "operationRoutes": legs})
+                body = {"title": title, "operationRoutes": legs}
+                metadata = route_metadata(p.get("route"))
+                if metadata:
+                    body["metadata"] = metadata
+                _, created = self.midaz.call("POST", self.lg.lp + "/transaction-routes", body)
                 cache[title] = created["id"]
+        # Found by title or kept in the state: read back against the scenario, as the entries' routes are.
+        self.lg.check_route_metadata("transaction-routes", cache[title], route_metadata(p.get("route")))
         return cache[title]
+
+    def check_package(self, p, package):
+        """A package adopted by its label is compared with the scenario: payer and fee-account
+        routes, the credit account and the flat amount. An edited scenario never goes on under an old package."""
+        fee = next(iter((package.get("fees") or {}).values()), None) or {}
+        calc = ((fee.get("calculationModel") or {}).get("calculations") or [{}])[0]
+        want = {"routeFrom": self.lg.routes[self.lg.leg_route(p["debit"])],
+                "routeTo": self.lg.routes[self.lg.leg_route(p["feeAccount"])],
+                "creditAccount": p["feeAccount"]}
+        diff = ["%s=%r (cenário %r)" % (k, fee.get(k), v) for k, v in want.items() if fee.get(k) != v]
+        if "value" not in calc or Decimal(str(calc["value"])) != Decimal(p["amount"]):
+            diff.append("valor=%r (cenário %r)" % (calc.get("value"), p["amount"]))
+        if diff:
+            h.fail("o pacote %s (%s) achado pelo rótulo difere do cenário: %s; use outro rótulo ou ajuste o pacote"
+                   % (p["label"], package.get("id"), ", ".join(diff)))
 
     def ensure_packages(self):
         done = self.state.setdefault("packages", {})
@@ -453,6 +585,7 @@ class Crm:
                      if x.get("feeGroupLabel") == p["label"]]
             if found:
                 package = found[0]
+                self.check_package(p, package)
             else:
                 fee = {"feeLabel": p["label"], "priority": 1, "referenceAmount": "originalAmount",
                        "isDeductibleFrom": False, "deferrable": bool(p.get("deferrable")),
@@ -472,9 +605,16 @@ class Crm:
     # -- transactions --------------------------------------------------------------
 
     def post_transactions(self):
+        self.late = []
+        self._post_transactions()
+        if self.late:
+            h.fail("passou do limite de lançamento (%s): ficam sem terminar %s. Só a confirmação com notBefore "
+                   "é lançada depois do limite" % (self.sc.get("postBy"), ", ".join(self.late)))
+
+    def _post_transactions(self):
         for t in self.sc.get("transactions") or []:
             kind = t.get("kind", "transfer")
-            if kind in POSTED_BY_LEDGER:
+            if kind in POSTED_BY_LEDGER and not (self.v2 and kind == "hold"):
                 plain = dict(t, **POSTED_BY_LEDGER[kind])
                 if kind not in ("block", "unblock"):
                     plain.pop("kind", None)
@@ -486,34 +626,334 @@ class Crm:
             else:
                 self.post_undated(t, kind)
 
+    def not_due(self, t):
+        """The day before which an entry is left for a later run (`notBefore`), or None."""
+        day = t.get("notBefore")
+        return day if day and today() < day else None
+
+    def past_cutoff(self):
+        """True once the scenario's `postBy` instant has passed."""
+        cutoff = self.sc.get("postBy")
+        return bool(cutoff) and now_utc() > datetime.datetime.fromisoformat(cutoff)
+
+    def check_post_by(self, t):
+        """After `postBy` only an entry with a `notBefore` (the January commit) is posted: a
+        December entry left unfinished is not posted into the next quarter by a late rerun.
+        It is skipped and named, so an entry skipped for lateness does not block the January commit; the
+        run fails at the end (post_transactions) once the dated entries were posted.
+        Returns True when the entry is skipped."""
+        if t.get("notBefore") or not self.past_cutoff():
+            return False
+        cutoff = self.sc.get("postBy")
+        self.late.append(t["key"])
+        print("ATENÇÃO      %s passou do limite de lançamento (%s) e não é lançado agora" % (t["key"], cutoff),
+              file=h.sys.stderr)
+        return True
+
+    def tag(self, t):
+        prefix = self.sc.get("homologacaoPrefix")
+        return "%s-%s" % (prefix, t["key"]) if prefix else t["key"]
+
+    def v2_obtain(self, t, kind, route_id, idem, entry, may_post=None):
+        """The v2 transaction of an entry, created at most once. The id is saved right after the
+        create answers, before any check. An entry that already holds an id is only read (the
+        idempotency key lives 1 h (X-TTL), so a repeat of the POST later would post again).
+        An entry with no id looks first for a transaction of the ledger that carries its
+        metadata.homologacao and has no parent (a crash between the answer and the save).
+        `may_post` is asked only right before a new POST, so the lookup and the adoption still
+        happen after the cutoff; when it answers False nothing is sent and (None, tag) comes back."""
+        tag = self.tag(t)
+        if entry.get("id"):
+            _, answer = self.midaz.call("GET", "%s/transactions/%s" % (self.lp2, entry["id"]))
+            return answer, tag
+        found = [x for x in self.midaz.items(self.lg.tx_list_path())
+                 if (x.get("metadata") or {}).get("homologacao") == tag and not x.get("parentTransactionId")]
+        if len(found) > 1:
+            h.fail("%s: o ledger já tem %d lançamentos com metadata.homologacao %s; não lanço outro, "
+                   "confira qual vale e registre o id no estado" % (t["key"], len(found), tag))
+        if found:
+            entry["id"], entry["homologacao"] = found[0]["id"], tag
+            h.save_state(self.state)
+            print("adotado      %s  %s (achado pela marca %s)" % (t["key"], found[0]["id"], tag))
+            _, answer = self.midaz.call("GET", "%s/transactions/%s" % (self.lp2, entry["id"]))
+            return answer, tag
+        if may_post is not None and not may_post():
+            return None, tag
+        answer, tag = self.v2_create(t, kind, route_id, idem)
+        entry["id"], entry["homologacao"] = answer["id"], tag
+        h.save_state(self.state)
+        return answer, tag
+
+    def v2_create(self, t, kind, route_id, idem):
+        """A v2 create (direct, hold or fee), dated by the call: the caller's legs, the
+        subType and metadata.canal of the entry, the 1 h (X-TTL) idempotency TTL."""
+        key = t["key"]
+        leg = lambda alias: {"alias": alias, "amount": t["amount"], "organizationId": self.lg.org,
+                             "ledgerId": self.lg.ledger,
+                             "operationRouteId": self.lg.routes[self.lg.leg_route(alias)]}
+        tag = self.tag(t)
+        metadata = {"homologacao": tag}
+        if t.get("canal"):
+            metadata["canal"] = t["canal"]
+        body = {"description": t["description"], "asset": "BRL", "amount": t["amount"], "routeId": route_id,
+                "metadata": metadata, "debits": [leg(t["debit"])], "credits": [leg(t["credit"])]}
+        if t.get("subType"):
+            body["subType"] = t["subType"]
+        path = "/v2/transactions/" + ("hold" if kind == "hold" else "direct")
+        _, answer = self.midaz.call("POST", path, body, idempotency=idem, headers=V2_TTL)
+        return answer, tag
+
+    def check_fee(self, t, answer, entry=None):
+        """The fee the engine charged. Two proofs. When Midaz recorded its fee list (fees.recorded
+        true, items present) the list is checked: one item for the package's amount, charged, and
+        metadata.feeApplied. When it did not (TRANSACTION_FEE_ITEMS_ENABLED off, the default; the
+        list answers recorded false and no items) the fee is proven by the transaction itself, see
+        check_fee_legs. packageAppliedID alone is also written for a zero fee. The proof is kept in
+        entry["feeProof"] ("items" or "legs"), entry["feeListRecorded"] and entry["feeListAvailable"].
+        A list answer with available false is an unread list: it is retried, never taken as "not recorded"."""
+        package = next(p for p in self.sc["packages"] if p["key"] == t["package"])
+        fees = answer.get("fees") or {}
+        items = fees.get("items") or []
+        not_recorded = False
+        for _ in range(5):
+            if items:
+                break
+            status, listed = self.midaz.call("GET", "%s/transactions/%s/fees" % (self.lp2, answer["id"]), ok=(200, 404))
+            listed = listed or {}
+            items = (listed.get("items") or []) if status == 200 else []
+            if items:
+                break
+            # available false: the read did not finish in time, so recorded false means nothing; retry.
+            if status == 200 and listed.get("recorded") is False and listed.get("available") is True:
+                not_recorded = True
+                break
+            h.time.sleep(2)
+        if not_recorded and not items:
+            self.check_fee_legs(t, answer, package)
+            if entry is not None:
+                entry["feeProof"], entry["feeListRecorded"] = "legs", False
+                entry["feeListAvailable"] = True
+            print("tarifa       %s  tarifa provada pelas pernas: lista de tarifas não gravada (recorded false, "
+                  "available true); o padrão do Midaz é TRANSACTION_FEE_ITEMS_ENABLED desligado" % t["key"])
+            return
+        charged = [i for i in items if i.get("outcome") == "charged"]
+        ok = (len(items) == 1 and len(charged) == 1
+              and Decimal(str(charged[0].get("amount"))) == Decimal(package["amount"])
+              and (answer.get("metadata") or {}).get("feeApplied") == "true")
+        if not ok:
+            h.fail("%s: a tarifa não é a esperada (%s em 1 item charged, feeApplied true); o Midaz respondeu %s, feeApplied %s"
+                   % (t["key"], package["amount"],
+                      json.dumps([{k: i.get(k) for k in ("amount", "outcome", "feeKey")} for i in items]),
+                      (answer.get("metadata") or {}).get("feeApplied")))
+        if entry is not None:
+            entry["feeProof"], entry["feeListRecorded"], entry["feeListAvailable"] = "items", True, True
+
+    def check_fee_legs(self, t, answer, package):
+        """The fee proven by the transaction, for a Midaz that keeps no fee list. The transaction is
+        read again until its operation rows are complete and stable (2 principal rows and 2 fee rows,
+        written asynchronously), then: feeApplied true and this package's id, feesSkipped false, the
+        amount is principal plus fee, exactly one payer fee leg (debit of the package's debit account,
+        the package amount, the payer's operation route) and exactly one revenue fee leg (credit of
+        the fee account, the package amount, the revenue operation route, metadata.source the payer)."""
+        tx, complete = read_stable(self, answer["id"], 4)
+        if not complete:
+            h.fail("%s: li %d linha(s) de operação da transação %s e não estabilizaram; rode setup de novo para reler"
+                   % (t["key"], len(tx.get("operations") or []), answer["id"]))
+        fee = Decimal(str(package["amount"]))
+        payer, revenue = package["debit"], package["feeAccount"]
+        route_from = self.lg.routes[self.lg.leg_route(payer)]
+        route_to = self.lg.routes[self.lg.leg_route(revenue)]
+
+        def value(o):
+            amount = o.get("amount")
+            raw = amount.get("value") if isinstance(amount, dict) else amount
+            try:
+                return Decimal(str(raw)) if raw is not None else None
+            except Exception:
+                return None
+
+        def alias(o):
+            return o.get("accountAlias") or o.get("alias")
+
+        def side(o):
+            return str(o.get("direction") or "").lower()
+
+        meta = tx.get("metadata") or {}
+        problems = []
+        if meta.get("feeApplied") != "true":
+            problems.append("feeApplied %r" % meta.get("feeApplied"))
+        if meta.get("packageAppliedID") != self.state["packages"][t["package"]]["id"]:
+            problems.append("packageAppliedID %r" % meta.get("packageAppliedID"))
+        if tx.get("feesSkipped"):
+            problems.append("feesSkipped true")
+        try:
+            total = Decimal(str(tx.get("amount")))
+        except Exception:
+            total = None
+        if total != Decimal(str(t["amount"])) + fee:
+            problems.append("valor %s, esperava %s" % (tx.get("amount"), Decimal(str(t["amount"])) + fee))
+        legs = [o for o in tx.get("operations") or [] if (o.get("metadata") or {}).get("feeLeg") == "true"]
+        for name, direction, account, route in (("pagador", "debit", payer, route_from), ("receita", "credit", revenue, route_to)):
+            mine = [o for o in legs if side(o) == direction]
+            if len(mine) != 1:
+                problems.append("%d perna(s) de tarifa do %s (%s), esperava 1" % (len(mine), name, direction))
+                continue
+            o = mine[0]
+            if alias(o) != account:
+                problems.append("perna do %s na conta %s, esperava %s" % (name, alias(o), account))
+            if value(o) is None:
+                problems.append("perna do %s sem valor" % name)
+            elif value(o) != fee:
+                problems.append("perna do %s com valor %s, esperava %s" % (name, o.get("amount"), fee))
+            if o.get("routeId") != route:
+                problems.append("perna do %s com rota %s, esperava %s" % (name, o.get("routeId"), route))
+            if direction == "credit" and (o.get("metadata") or {}).get("source") != payer:
+                problems.append("perna da receita com metadata.source %r, esperava %s"
+                                % ((o.get("metadata") or {}).get("source"), payer))
+        if problems:
+            h.fail("%s: a tarifa não é a esperada pelas pernas (a lista de tarifas não foi gravada pelo Midaz): %s"
+                   % (t["key"], "; ".join(problems)))
+
+    def record_create(self, t, entry, answer, tag):
+        """What the create answered, in the state: the id, the status, and the subType and
+        the channel Midaz stored. A scenario v2 that asked for them and did not get them back fails."""
+        entry["id"] = answer["id"]
+        entry["homologacao"] = tag
+        entry["status"] = (answer.get("status") or {}).get("code")
+        entry["subType"] = answer.get("subType")
+        entry["metadataCanal"] = (answer.get("metadata") or {}).get("canal")
+        if not self.v2:
+            return
+        if t.get("subType") and entry["subType"] != t["subType"].strip().lower():
+            h.fail("%s: pedi subType %r e o Midaz respondeu %r" % (t["key"], t["subType"], entry["subType"]))
+        if t.get("canal") and entry["metadataCanal"] != t["canal"]:
+            h.fail("%s: pedi metadata.canal %r e o Midaz respondeu %r" % (t["key"], t["canal"], entry["metadataCanal"]))
+
+    def v2_follow_up(self, key, kind, origin, entry, may_post=None):
+        """A commit, cancel or revert through v2, and the id it leaves. These routes ignore
+        the idempotency header, so a repeat is guarded by what Midaz says about the origin:
+        a commit or cancel already applied is not sent again, and a revert already made is adopted.
+        `may_post` is asked only before a new POST (never before an adoption): when it answers
+        False nothing is sent and None comes back."""
+        base = "%s/transactions/%s" % (self.lp2, origin)
+        self.adopted_at = None
+        if kind == "revert":
+            status, reversal = self.midaz.call("GET", base + "/reversal", ok=(200, 404))
+            if status == 404:
+                # Midaz v4.6.0 has no reversal read: the child is the transaction whose parent is the origin.
+                child = next((x for x in self.midaz.items(self.lg.tx_list_path())
+                              if x.get("parentTransactionId") == origin), None)
+                reversal = {"reverted": bool(child), "reversalTransactionId": child and child["id"]}
+            if reversal.get("reverted"):
+                # Adopted: read it, so its state entry is as complete as one the POST made.
+                _, answer = self.midaz.call("GET", "%s/transactions/%s" % (self.lp2, reversal["reversalTransactionId"]))
+                self.adopted_at = answer.get("createdAt")
+            else:
+                if may_post is not None and not may_post():
+                    return None
+                _, answer = self.midaz.call("POST", base + "/revert")
+            entry["parent"] = origin
+            entry["status"] = (answer.get("status") or {}).get("code")
+            entry["subType"] = answer.get("subType")
+            entry["metadataCanal"] = (answer.get("metadata") or {}).get("canal")
+            return answer["id"]
+        _, current = self.midaz.call("GET", base)
+        code = (current.get("status") or {}).get("code")
+        target = {"commit": "APPROVED", "cancel": "CANCELED"}[kind]
+        if code == target:
+            entry["status"] = code
+            self.adopted_at = current.get("updatedAt")
+            return origin
+        if code != "PENDING":
+            h.fail("%s: %s de %s, que está %s e não PENDING" % (key, kind, origin, code))
+        if may_post is not None and not may_post():
+            return None
+        _, answer = self.midaz.call("POST", "%s/%s" % (base, kind))
+        entry["status"] = (answer.get("status") or {}).get("code") or target
+        return origin
+
     def post_undated(self, t, kind):
         done = self.state.setdefault("transactions", {})
         key = t["key"]
         if (done.get(key) or {}).get("finished"):
             return
+        # A v2 entry is checked against the cutoff only right before a new POST (the lookup, the adoption
+        # and the reads of an entry that has its id come first); every other kind is checked here.
+        deferred = self.v2 and kind in ("direct", "hold", "fee", "commit", "cancel", "revert")
+        if not deferred and self.check_post_by(t):
+            return
+        due = self.not_due(t)
+        if due:
+            print("adiado       %s  %s de %s só a partir de %s (hoje é %s); rode setup de novo nesse dia"
+                  % (key, kind, t["of"], due, today()))
+            return
         entry = done.setdefault(key, {})
         idem = "%s-%s" % (self.slug, key)
+        may_post = (lambda: not self.check_post_by(t)) if self.v2 else None
+        created_at = None
 
         if kind in ("commit", "cancel", "revert"):
             origin = (done.get(t["of"]) or {}).get("id")
             if not origin:
+                if self.v2 and self.check_post_by(t):  # after the cutoff: named late, the run goes on
+                    if not entry:
+                        done.pop(key, None)
+                    return
+                if self.v2 and t["of"] in self.late:  # the origin is late itself: the January commit waits too
+                    self.late.append(key)
+                    print("ATENÇÃO      %s depende de %s, que passou do limite de lançamento" % (key, t["of"]),
+                          file=h.sys.stderr)
+                    if not entry:
+                        done.pop(key, None)
+                    return
                 h.fail("%s: %s de %s, que ainda não foi lançado" % (key, kind, t["of"]))
-            _, answer = self.midaz.call("POST", "%s/transactions/%s/%s" % (self.lg.lp, origin, kind), idempotency=idem)
-            # A commit or a cancel changes the hold itself; a revert is a new transaction.
-            entry["id"] = answer["id"] if kind == "revert" else origin
+            if self.v2:
+                followed = self.v2_follow_up(key, kind, origin, entry, may_post=may_post)
+                if followed is None:
+                    if not entry:
+                        done.pop(key, None)
+                    return
+                entry["id"] = followed
+                created_at = self.adopted_at
+            else:
+                _, answer = self.midaz.call("POST", "%s/transactions/%s/%s" % (self.lg.lp, origin, kind), idempotency=idem)
+                # A commit or a cancel changes the hold itself; a revert is a new transaction.
+                entry["id"] = answer["id"] if kind == "revert" else origin
+        elif kind in ("direct", "hold"):
+            route = t.get("route")
+            route_id = self.lg.transaction_route(self.lg.leg_route(t["debit"]), self.lg.leg_route(t["credit"]), route)
+            answer, tag = self.v2_obtain(t, kind, route_id, idem, entry, may_post=may_post)
+            if answer is None:
+                if not entry:
+                    done.pop(key, None)
+                return
+            created_at = answer.get("createdAt")
+            self.record_create(t, entry, answer, tag)
         elif kind == "fee":
             p = self.state["packages"][t["package"]]
-            leg = lambda alias: {"alias": alias, "amount": t["amount"], "organizationId": self.lg.org,
-                                 "ledgerId": self.lg.ledger,
-                                 "operationRouteId": self.lg.routes[self.lg.leg_route(alias)]}
-            _, answer = self.midaz.call("POST", "/v2/transactions/direct", {
-                "description": t["description"], "asset": "BRL", "amount": t["amount"], "routeId": p["route"],
-                "metadata": {"homologacao": key}, "debits": [leg(t["debit"])], "credits": [leg(t["credit"])]},
-                idempotency=idem)
+            if self.v2:
+                answer, tag = self.v2_obtain(t, kind, p["route"], idem, entry, may_post=may_post)
+                if answer is None:
+                    if not entry:
+                        done.pop(key, None)
+                    return
+                created_at = answer.get("createdAt")
+            else:
+                leg = lambda alias: {"alias": alias, "amount": t["amount"], "organizationId": self.lg.org,
+                                     "ledgerId": self.lg.ledger,
+                                     "operationRouteId": self.lg.routes[self.lg.leg_route(alias)]}
+                _, answer = self.midaz.call("POST", "/v2/transactions/direct", {
+                    "description": t["description"], "asset": "BRL", "amount": t["amount"], "routeId": p["route"],
+                    "metadata": {"homologacao": key}, "debits": [leg(t["debit"])], "credits": [leg(t["credit"])]},
+                    idempotency=idem)
+                tag = key
             if (answer.get("metadata") or {}).get("packageAppliedID") != p["id"]:
                 h.fail("%s: o Midaz não aplicou o pacote %s (respondeu %s)"
                        % (key, t["package"], (answer.get("metadata") or {})))
-            entry["id"] = answer["id"]
+            self.record_create(t, entry, answer, tag)
+            if self.v2:
+                h.save_state(self.state)
+                self.check_fee(t, answer, entry)
         elif kind == "collect":
             body = {"accountAlias": t["account"]}
             if t.get("maxAmount"):
@@ -524,7 +964,7 @@ class Crm:
             entry["id"] = answer["transactionId"]
             entry["collected"] = answer.get("collected")
 
-        self.run_date(entry)
+        self.run_date(entry, created_at)
         entry["finished"] = True
         h.save_state(self.state)
         print("lançamento   %s  %s %s  (no dia %s)" % (key, kind, entry["id"], entry["runDate"]))
@@ -641,6 +1081,251 @@ class Crm:
         return out
 
 
+def record_version(lg):
+    """The Midaz version into the state, what the posting table was read against.
+    state["midazVersions"] gains one {runAt, reported, declared, fingerprint} entry per UTC day and per
+    different evidence, and never loses one; state["midazVersion"] holds the latest. `reported` is what
+    GET /version answers ("dev" on a compose build); the fingerprint is what proves the version then."""
+    evidence = getattr(lg, "version_evidence", None)
+    if evidence is None:
+        try:
+            status, answer = lg.midaz.call("GET", "/version", ok=(200, 404))
+        except ValueError:
+            return
+        if status != 200 or not isinstance(answer, dict):
+            return
+        evidence = {"reported": answer.get("version") or answer, "declared": lg.sc.get("midazVersion"), "fingerprint": None}
+    lg.state["midazVersion"] = evidence  # the latest, kept for readers of the old key
+    versions = lg.state.setdefault("midazVersions", [])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    entry = {"runAt": stamp, "reported": evidence["reported"], "declared": evidence["declared"],
+             "fingerprint": evidence["fingerprint"]}
+    last = versions[-1] if versions else None
+    same = last is not None and all(last.get(k) == entry[k] for k in ("reported", "declared", "fingerprint"))
+    if not same or str(last.get("runAt", ""))[:10] != stamp[:10]:
+        versions.append(entry)  # an earlier entry is never dropped: the December evidence survives the January run
+    h.save_state(lg.state)
+    print("versão       %s (declarada %s, prova %s)" % (evidence["reported"], evidence["declared"], evidence["fingerprint"]))
+
+
+def record_ids(lg):
+    """The ids a v2 scenario needs later: both organization and ledger, and the mode they run."""
+    lg.state["organization"], lg.state["ledger"] = lg.org, lg.ledger
+    lg.state["validateRoutes"] = lg.sc.get("validateRoutes", True)
+    lg.state["organizationName"] = lg.sc["organization"]["legalName"]
+    lg.state["ledgerName"] = lg.sc["ledger"]
+    h.save_state(lg.state)
+
+
+def read_transaction(crm, tx_id, want_operations=True, attempts=15):
+    """A transaction through v2, read again while its operations (written asynchronously) are missing."""
+    for attempt in range(attempts):
+        _, tx = crm.midaz.call("GET", "%s/transactions/%s" % (crm.lp2, tx_id))
+        if tx.get("operations") or not want_operations:
+            return tx
+        h.time.sleep(2)
+    return tx
+
+
+def header(crm, name):
+    """A header of the last answer, whatever the case the server wrote it in."""
+    for k, v in (getattr(crm.midaz, "last_headers", None) or {}).items():
+        if k.lower() == name.lower():
+            return v
+    return None
+
+
+def read_stable(crm, tx_id, minimum, attempts=15, status=None):
+    """A transaction read until its operation rows stop growing: Midaz writes them
+    asynchronously, so a read right after a posting can show only the first rows. Done when
+    two reads 2 s apart give the same count, it reaches `minimum`, the answer did not come from
+    a cache (X-Cache-Hit) and, when `status` is given, the transaction shows it.
+    Returns (tx, complete)."""
+    tx, last = None, -1
+    for _ in range(attempts):
+        _, tx = crm.midaz.call("GET", "%s/transactions/%s" % (crm.lp2, tx_id))
+        count = len(tx.get("operations") or [])
+        cached = str(header(crm, "X-Cache-Hit")).lower() == "true"
+        current = (tx.get("status") or {}).get("code")
+        if count and count == last and count >= minimum and not cached and (status is None or current == status):
+            return tx, True
+        last = count
+        h.time.sleep(2)
+    return tx, False
+
+
+def follow_up(sc, recorded, t):
+    """The commit or cancel entry of a hold that already ran: its kind, or None while the hold is open."""
+    for x in sc.get("transactions") or []:
+        if x.get("of") == t["key"] and x.get("kind") in ("commit", "cancel") and (recorded.get(x["key"]) or {}).get("finished"):
+            return x["kind"]
+    return None
+
+
+def expected_posting(sc, t, by_key, recorded):
+    """What the D3 matrix says one transaction shows now: (operation rows, status). The rows of a
+    hold grow with its commit or cancel (the layout depends on validateRoutes):
+    noRoutes hold 1, commit 3, cancel 2; validateRoutes hold 2, commit 4, cancel 4;
+    a fee and a revert 4 (two principal legs, two fee legs); a direct 2."""
+    routes = sc.get("validateRoutes", True)
+    kind = t.get("kind", "transfer")
+    if kind in ("fee", "revert"):
+        return 4, "APPROVED"
+    if kind == "hold":
+        done = follow_up(sc, recorded, t)
+        if done == "commit":
+            return (4 if routes else 3), "APPROVED"
+        if done == "cancel":
+            return (4 if routes else 2), "CANCELED"
+        return (2 if routes else 1), "PENDING"
+    return 2, "APPROVED"
+
+
+def show_postings(lg):
+    """Read every transaction setup recorded back through the API and print it: the status,
+    the subType and channel, and one row per operation (type, side, account, route), so the
+    posting table (prova.md D3) can be compared by eye. A fee leg is labelled by its account:
+    the package's fee account is the revenue, the other is the payer (the reversal keeps the
+    feeLeg mark but swaps the sides)."""
+    crm = Crm(lg)
+    # Outside setup (`ledger`) the routes are not rebuilt: the state kept their ids.
+    names = {v: k for k, v in (lg.routes or lg.state.get("operationRoutes") or {}).items()}
+    fee_accounts = {p["feeAccount"] for p in lg.sc.get("packages") or []}
+    recorded = lg.state.get("transactions") or {}
+    by_key = {t["key"]: t for t in lg.sc.get("transactions") or []}
+    print("\nlançamentos lidos pela API (v2)")
+    for t in lg.sc.get("transactions") or []:
+        entry = recorded.get(t["key"]) or {}
+        if not entry.get("id"):
+            print("%-5s não lançado ainda" % t["key"])
+            continue
+        want_rows, want_status = expected_posting(lg.sc, by_key.get(t["of"], t) if t.get("kind") in ("commit", "cancel") else t,
+                                                  by_key, recorded)
+        minimum = want_rows
+        tx, complete = read_stable(crm, entry["id"], minimum, status=want_status)
+        cache_hit = header(crm, "X-Cache-Hit")
+        print("%-5s %s  status %s  subType %s  canal %s  criada %s  atualizada %s  X-Cache-Hit %s  (%s%s)"
+              % (t["key"], tx.get("id"), (tx.get("status") or {}).get("code"), tx.get("subType"),
+                 (tx.get("metadata") or {}).get("canal"), tx.get("createdAt"), tx.get("updatedAt"), cache_hit,
+                 t.get("kind", "transfer"),
+                 ", pai " + str(tx.get("parentTransactionId")) if tx.get("parentTransactionId") else ""))
+        ops = tx.get("operations") or []
+        if not complete:
+            print("      OPERAÇÕES INCOMPLETAS: li %d linha(s), esperava ao menos %d e estáveis; "
+                  "rode o comando ledger para reler antes de comparar com o D3" % (len(ops), minimum))
+        if not ops:
+            print("      sem operações lidas")
+        for o in ops:
+            fee = (o.get("metadata") or {}).get("feeLeg") == "true"
+            label = "  TARIFA " + ("receita" if o.get("accountAlias") in fee_accounts else "pagador") if fee else ""
+            status = o.get("status")
+            status = status.get("code") if isinstance(status, dict) else status
+            print("      %-8s %-6s %-22s %12s  rota %s%s  criada %s  status %s%s"
+                  % (o.get("type"), o.get("direction"), o.get("accountAlias"),
+                     o.get("amount") if not isinstance(o.get("amount"), dict) else (o.get("amount") or {}).get("value"),
+                     o.get("routeId"), (" (%s)" % names[o["routeId"]]) if o.get("routeId") in names else "",
+                     o.get("createdAt"), status, label))
+        diffs = []
+        if (tx.get("status") or {}).get("code") != want_status:
+            diffs.append("status %s, o D3 espera %s" % ((tx.get("status") or {}).get("code"), want_status))
+        if len(ops) != want_rows:
+            diffs.append("%d linha(s) de operação, o D3 espera %d" % (len(ops), want_rows))
+        if str(cache_hit).lower() == "true":
+            diffs.append("a leitura veio do cache (X-Cache-Hit true)")
+        origin = by_key.get(t.get("of")) if t.get("kind") == "revert" else t
+        if (origin or {}).get("kind") == "fee":
+            package = next((p for p in lg.sc.get("packages") or [] if p["key"] == origin.get("package")), None)
+            routes = lg.routes or lg.state.get("operationRoutes") or {}
+            if package and routes:
+                route_from = routes.get(lg.leg_route(package["debit"]))
+                route_to = routes.get(lg.leg_route(package["feeAccount"]))
+                fee_legs = [o for o in ops if (o.get("metadata") or {}).get("feeLeg") == "true"]
+                if len(fee_legs) != 2:
+                    diffs.append("%d perna(s) de tarifa, o D3 espera 2" % len(fee_legs))
+                for o in fee_legs:
+                    want = route_to if o.get("accountAlias") in fee_accounts else route_from
+                    if o.get("routeId") != want:
+                        diffs.append("perna de tarifa de %s com rota %s, o D3 espera %s" % (o.get("accountAlias"), o.get("routeId"), want))
+        for d in diffs:
+            print("      DIFERENÇA %s: %s" % (t["key"], d))
+        if t.get("kind") == "fee":
+            status, fees = crm.midaz.call("GET", "%s/transactions/%s/fees" % (crm.lp2, entry["id"]), ok=(200, 404))
+            for item in ((fees or {}).get("items") or []) if status == 200 else []:
+                print("      tarifa   %s  %s  %s  pacote %s" % (item.get("feeKey"), item.get("amount"),
+                                                                item.get("outcome"), item.get("packageId")))
+    print("")
+
+
+# -- PATCH of the channel (D16) ------------------------------------------------------
+
+def patch_steps(canal, flip):
+    """The bodies of the metadata PATCH tests, in order: (step, tx role, api, body, expected channel,
+    whether `homologacao` must be present after). The channel is a value, or None for none."""
+    return [
+        ("alvo-troca", "target", "v2", {"metadata": {"canal": flip}}, flip, True),
+        ("alvo-volta", "target", "v2", {"metadata": {"canal": canal}}, canal, True),
+        ("sonda-escreve", "probe", "v2", {"metadata": {"canal": canal, "homologacao": "{tag}"}}, canal, True),
+        ("sonda-so-descricao", "probe", "v2", {"description": "6209 V2 PATCH so descricao"}, canal, True),
+        ("sonda-metadata-nulo", "probe", "v1", {"metadata": None}, None, False),
+        ("sonda-reescreve", "probe", "v2", {"metadata": {"canal": canal, "homologacao": "{tag}"}}, canal, True),
+        ("sonda-canal-nulo", "probe", "v2", {"metadata": {"canal": None, "homologacao": "{tag}"}}, None, True),
+    ]
+
+
+def canal_patch(lg):
+    """The PATCH tests of metadata.canal (D16), after setup: write the channel on a V2
+    transaction (flip it and put it back), then three bodies on a probe outside the gabaritos
+    (only the description; `"metadata": null` on /v1; the channel key sent as null), reading the
+    transaction after each. Each result goes to the state, and a rerun resumes at the first step
+    not recorded, so an interruption never leaves the flipped channel behind."""
+    cfg = lg.sc.get("canalPatch")
+    if not cfg:
+        h.fail("o cenário não declara canalPatch (target, probe, canal, flip)")
+    crm = Crm(lg)
+    recorded = lg.state.setdefault("transactions", {})
+    ids = {}
+    for role in ("target", "probe"):
+        entry = recorded.get(cfg[role]) or {}
+        if not entry.get("id"):
+            h.fail("canalPatch: o lançamento %s (%s) ainda não foi lançado; rode setup antes" % (cfg[role], role))
+        ids[role] = entry
+    done = lg.state.setdefault("patchTests", [])
+    finished = {r["step"] for r in done}
+    tag = ids["probe"].get("homologacao") or cfg["probe"]
+    for step, role, api, body, want, want_tag in patch_steps(cfg["canal"], cfg["flip"]):
+        if step in finished:
+            continue
+        entry = ids[role]
+        body = json.loads(json.dumps(body).replace("{tag}", tag))
+        path = "/%s/organizations/%s/ledgers/%s/transactions/%s" % (api, lg.org, lg.ledger, entry["id"])
+        status, _ = crm.midaz.call("PATCH", path, body, ok=(200, 400, 422))
+        if role == "target" and status != 200:
+            # Not recorded: a rerun sends it again, and the target is never left on the flipped channel.
+            h.fail("canal-patch: %s no alvo %s respondeu %d; rode canal-patch de novo (o passo não foi registrado)"
+                   % (step, cfg[role], status))
+        tx = read_transaction(crm, entry["id"], want_operations=False)
+        cache_hit = (getattr(crm.midaz, "last_headers", None) or {}).get("X-Cache-Hit")
+        metadata = tx.get("metadata") or {}
+        row = {"step": step, "transaction": cfg[role], "api": api, "body": body, "httpStatus": status,
+               "metadataAfter": metadata, "subTypeAfter": tx.get("subType"), "descriptionAfter": tx.get("description"),
+               "expectedCanal": want, "canalAfter": metadata.get("canal"), "readXCacheHit": cache_hit,
+               "expectedHomologacao": want_tag, "homologacaoAfter": "homologacao" in metadata,
+               "match": status == 200 and metadata.get("canal") == want
+               and ("homologacao" in metadata) == want_tag}
+        done.append(row)
+        h.save_state(lg.state)
+        print("patch        %-20s %s %s -> %d  canal %s (esperado %s)  %s"
+              % (step, api, cfg[role], status, metadata.get("canal"), want, "ok" if row["match"] else "DIFERENÇA"))
+        print("             metadata depois: %s  subType: %s  X-Cache-Hit: %s"
+              % (json.dumps(metadata, sort_keys=True), tx.get("subType"), cache_hit))
+    final = read_transaction(crm, ids["target"]["id"], want_operations=False)
+    have = (final.get("metadata") or {}).get("canal")
+    if have != cfg["canal"]:
+        h.fail("canal-patch: %s termina com metadata.canal %r e o gabarito espera %r; rode canal-patch de novo"
+               % (cfg["target"], have, cfg["canal"]))
+
+
 def setup(lg):
     """Build the scenario: ledger pieces, CRM, packages, entries, closes; then read it back."""
     crm = Crm(lg)
@@ -656,15 +1341,20 @@ def setup(lg):
     lg.ensure_overdraft()
     lg.ensure_operation_routes()
     crm.ensure_packages()
+    if crm.v2:
+        record_version(lg)
+        record_ids(lg)
     crm.post_transactions()
     crm.close_accounts()
     crm.delete_entries()
     crm.check_holders()
     crm.check_holder_accounts()
     h.save_state(lg.state)
+    if crm.v2:
+        show_postings(lg)
 
 
-def verify(lg):
+def verify(lg, show=False):
     """For `ledger` and `reports`: refuse a setup that did not finish; read the CRM back."""
     crm = Crm(lg)
     missing = crm.missing()
@@ -672,6 +1362,8 @@ def verify(lg):
         h.fail("o setup não terminou: %s; rode setup antes" % ", ".join(missing[:8]))
     crm.check_holders()
     crm.check_holder_accounts()
+    if show and crm.v2:
+        show_postings(lg)
 
 
 def run_dates(state):

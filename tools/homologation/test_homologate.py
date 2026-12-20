@@ -13,10 +13,13 @@ Reporter are needed.
 from __future__ import annotations
 
 import contextlib
+import datetime
+from decimal import Decimal
 import csv
 import io
 import json
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
@@ -683,6 +686,7 @@ class MovOpFinSetup(unittest.TestCase):
     """efinanceira_mov against a fake Midaz: what it creates, and that a re-run creates nothing."""
 
     def setUp(self):
+        self.real_save_state = homologate.save_state
         patcher = mock.patch.object(homologate, "save_state")
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -2003,6 +2007,1148 @@ class ExpectedFailure(unittest.TestCase):
         self.assertIn("a falha não diz", efinanceira_mov.generation_problems(other, self.GEN, 1)[0])
         done = {"status": "Done", "counts": {"kept": 1}}
         self.assertIn("espera Failed", efinanceira_mov.generation_problems(done, self.GEN, 1)[0])
+
+
+class FakeV2Midaz(FakeMidaz):
+    """The v2 transaction surface the CADOC 6209 scenario calls: create (direct, hold), commit,
+    cancel, revert, the reversal read, the transaction read and PATCH, and the transaction routes."""
+
+    PACKAGE_ROUTE = "tr-pacote"
+
+    def __init__(self):
+        super().__init__()
+        self.txs, self.tx_routes, self.headers, self.patches = {}, {}, [], []
+        self.version = "v4.7.0"
+        self.fees_unavailable = 0  # the next N fee-list reads answer available false (deadline passed)
+        self.fee_list = True  # False: TRANSACTION_FEE_ITEMS_ENABLED off, the fee list is never recorded
+
+    def call(self, method, path, body=None, idempotency=None, ok=(200, 201), headers=None):
+        if method == "POST":
+            self.headers.append((path, dict(headers or {}), idempotency))
+        if method == "PATCH":
+            self.patches.append((path, body))
+        return super().call(method, path, body, idempotency, ok, headers)
+
+    def posted(self, suffix):
+        return [p for p in self.posts if p.endswith(suffix)]
+
+    def make(self, body, status, parent=None):
+        tx = {"id": self.new_id("tx"), "status": {"code": status}, "subType": (body.get("subType") or "").strip().lower() or None,
+              "metadata": dict(body.get("metadata") or {}), "description": body.get("description"),
+              "amount": body.get("amount"), "operations": [{"type": "DEBIT", "direction": "debit", "accountAlias": "@v2-ana",
+                                                            "amount": body.get("amount"), "routeId": "or-1"},
+                                                           {"type": "CREDIT", "direction": "credit", "accountAlias": "@external/BRL",
+                                                            "amount": body.get("amount"), "routeId": "or-2"}]}
+        if parent:
+            tx["parentTransactionId"] = parent
+        if body.get("routeId") == self.PACKAGE_ROUTE:
+            tx["metadata"]["packageAppliedID"] = "pkg-1"
+            tx["metadata"]["feeApplied"] = "true"
+            tx["fees"] = {"items": [{"feeKey": "tarifa", "amount": "2.00", "outcome": "charged", "packageId": "pkg-1"}]}
+            if not self.fee_list:
+                tx["fees"] = {"recorded": False, "available": True, "items": []}
+                tx["feesSkipped"] = False
+                # Midaz v4.7.0 shape: operation amount is {value}, the total is an integer-style string.
+                tx["amount"] = str(Decimal(body["amount"]) + 2)
+                for o in tx["operations"]:
+                    o["amount"] = {"value": str(Decimal(body["amount"]).normalize())}
+                fee_amount = {"value": "2"}
+            else:
+                fee_amount = "2.00"
+            tx["operations"] += [
+                {"type": "DEBIT", "direction": "debit", "accountAlias": "@v2-ana", "amount": fee_amount, "routeId": "or-0-@v2-ana",
+                 "metadata": {"feeLeg": "true"}},
+                {"type": "CREDIT", "direction": "credit", "accountAlias": "@v2-receita", "amount": fee_amount,
+                 "routeId": "or-2-@v2-receita", "metadata": {"feeLeg": "true", "source": "@v2-ana"}}]
+        self.txs[tx["id"]] = tx
+        return tx
+
+    def answer(self, method, path, body):
+        route = path.partition("?")[0]
+        if route == "/version":
+            return 200, {"version": self.version}
+        if route == "/v2/transactions/direct" and method == "POST":
+            return 201, self.make(body, "CREATED")
+        if route == "/v2/transactions/hold" and method == "POST":
+            return 201, self.make(body, "PENDING")
+        if route.startswith(V1 + "/transaction-routes/") and method == "GET":
+            return 200, self.tx_routes[route.rsplit("/", 1)[1]]
+        if route == V1 + "/transactions" and method == "GET":
+            return 200, {"items": list(self.txs.values())}
+        if route == V1 + "/transaction-routes":
+            if method == "GET":
+                return 200, {"items": list(self.tx_routes.values())}
+            created = dict(body, id=self.new_id("tr"))
+            self.tx_routes[created["id"]] = created
+            return 201, created
+        if route.startswith(V2 + "/transactions/"):
+            parts = route[len(V2 + "/transactions/"):].split("/")
+            tx = self.txs[parts[0]]
+            if len(parts) == 1 and method == "GET":
+                # The create answers CREATED; the stored row of a direct is APPROVED.
+                return 200, dict(tx, status={"code": "APPROVED"}) if tx["status"]["code"] == "CREATED" else tx
+            if len(parts) == 1 and method == "PATCH":
+                return self.patch(tx, body, v1=False)
+            if parts[1] == "fees" and method == "GET":
+                if self.fees_unavailable > 0:
+                    self.fees_unavailable -= 1
+                    return 200, {"recorded": False, "available": False, "items": []}
+                return 200, tx.get("fees") or {"recorded": False, "available": True, "items": []}
+            if parts[1] == "reversal":
+                child = next((t for t in self.txs.values() if t.get("parentTransactionId") == tx["id"]), None)
+                return 200, {"reverted": bool(child), "reversalTransactionId": child and child["id"]}
+            if parts[1] in ("commit", "cancel") and method == "POST":
+                tx["status"] = {"code": "APPROVED" if parts[1] == "commit" else "CANCELED"}
+                # validateRoutes layout: a hold has 2 rows, its commit or cancel adds 2.
+                tx["operations"] = tx["operations"][:2] + [
+                    {"type": "ON_HOLD" if parts[1] == "commit" else "RELEASE", "direction": "debit",
+                     "accountAlias": "@v2-ana", "amount": tx["amount"], "routeId": "or-1"},
+                    {"type": "CREDIT", "direction": "credit", "accountAlias": "@external/BRL" if parts[1] == "commit" else "@v2-ana",
+                     "amount": tx["amount"], "routeId": "or-2"}]
+                return 201, tx
+            if parts[1] == "revert" and method == "POST":
+                child = self.make({"metadata": tx["metadata"], "subType": tx["subType"], "amount": tx["amount"]},
+                                  "APPROVED", parent=tx["id"])
+                child["operations"] = list(tx["operations"])
+                return 201, child
+        if route.startswith(V1 + "/transactions/") and method == "PATCH":
+            return self.patch(self.txs[route.rsplit("/", 1)[1]], body, v1=True)
+        if route.startswith(V1 + "/transactions/") and method == "GET":
+            return 200, self.txs[route.rsplit("/", 1)[1]]
+        return super().answer(method, path, body)
+
+    def patch(self, tx, body, v1):
+        """Midaz's merge patch: no metadata key leaves it; null clears it on v1 and leaves it on v2;
+        a key sent as null is deleted."""
+        if body.get("description"):
+            tx["description"] = body["description"]
+        if "metadata" in body:
+            if body["metadata"] is None:
+                if v1:
+                    tx["metadata"] = {k: v for k, v in tx["metadata"].items() if k == "packageAppliedID"}
+            else:
+                merged = dict(tx["metadata"], **body["metadata"])
+                tx["metadata"] = {k: v for k, v in merged.items() if v is not None}
+        return 200, tx
+
+
+def v2_scenario(**over):
+    legs = {"debit": "@v2-ana", "credit": "@external/BRL"}
+    route = lambda product, name=None: dict({"cadoc6209Produto": product, "cadoc6209Operacao": "fora",
+                                             "cadoc6209Emprestimo": "fora"}, **({"name": name} if name else {}))
+    canal = {"subType": "App ", "canal": "app"}
+    sc = {
+        "organization": {"legalName": "Org V2", "legalDocument": "62090410000128"},
+        "ledger": "v2", "transactionApi": "v2", "homologacaoPrefix": "6209-V2-VR",
+        "holders": [], "canalPatch": {"target": "M1", "probe": "F", "canal": "app", "flip": "k51-patch-teste"},
+        "accounts": [{"alias": "@v2-ana", "type": "deposit", "code": "4111000005", "name": "Ana", "papel": "principal"},
+                     {"alias": "@external/BRL", "type": "external", "code": "4993000003", "name": "Ext", "papel": "principal"},
+                     {"alias": "@v2-receita", "type": "revenue", "code": "7179900003", "name": "Rec", "papel": "tarifa"}],
+        "packages": [{"key": "tarifa-pix", "label": "tarifa", "debit": "@v2-ana", "credit": "@external/BRL",
+                      "feeAccount": "@v2-receita", "amount": "2.00", "route": route("09")}],
+        "transactions": [
+            dict(key="F", kind="direct", amount="100.00", description="aporte", debit="@external/BRL", credit="@v2-ana",
+                 route=route("fora", "aporte"), **canal),
+            dict(key="M1", kind="fee", amount="10.00", description="pix", package="tarifa-pix", **dict(legs, **canal)),
+            dict(key="M2", kind="fee", amount="3.00", description="pix 2", package="tarifa-pix", **dict(legs, **canal)),
+            dict(key="M2r", kind="revert", of="M2"),
+            dict(key="M3", kind="hold", amount="5.00", description="ted", route=route("03", "ted"), **dict(legs, **canal)),
+            dict(key="M3c", kind="commit", of="M3"),
+            dict(key="M4", kind="hold", amount="4.00", description="ted 2", route=route("03", "ted"), **dict(legs, **canal)),
+            dict(key="M4x", kind="cancel", of="M4"),
+            dict(key="M5", kind="hold", amount="1.00", description="pix 3", route=route("09", "pix"), **dict(legs, **canal)),
+            dict(key="M5c", kind="commit", of="M5", notBefore="2027-01-04"),
+        ],
+    }
+    sc.update(over)
+    return sc
+
+
+class Cadoc6209V2(unittest.TestCase):
+    """The V2 live scenario (K5.1): what the setup sends, that a rerun sends nothing twice, and the PATCH tests."""
+
+    def setUp(self):
+        self.real_save_state = homologate.save_state
+        patcher = mock.patch.object(homologate, "save_state")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.out = io.StringIO()
+        redirect = contextlib.redirect_stdout(self.out)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+        sleeper = mock.patch.object(homologate.time, "sleep")
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
+        self.midaz = FakeV2Midaz()
+        self.state = {"packages": {"tarifa-pix": {"id": "pkg-1", "route": FakeV2Midaz.PACKAGE_ROUTE, "ledger": LEDGER}}}
+
+    def day(self, iso):
+        patcher = mock.patch.object(efinanceira_mov, "today", return_value=iso)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_posting(self, sc=None, state=None):
+        sc = sc or v2_scenario()
+        lg = homologate.Ledger(self.midaz, sc, self.state if state is None else state)
+        lg.org, lg.ledger = ORG, LEDGER
+        lg.routes = {a["alias"]: "or-%s-%s" % (i, a["alias"]) for i, a in enumerate(sc["accounts"])}
+        efinanceira_mov.Crm(lg).post_transactions()
+        return lg
+
+    def entry(self, key):
+        return self.state["transactions"][key]
+
+    def test_the_example_scenarios_pass_the_check(self):
+        for name in ("rotas", "sem-rotas"):
+            sc = json.loads((HERE / "scenario" / ("cadoc6209-v2-%s.json" % name)).read_text(encoding="utf-8"))
+            efinanceira_mov.check_scenario(sc)
+            self.assertEqual(sc["validateRoutes"], name == "rotas")
+            self.assertTrue(homologate.cnpj_check(sc["organization"]["legalDocument"]))
+
+    def test_the_two_scenarios_are_two_organizations(self):
+        docs = [json.loads((HERE / "scenario" / ("cadoc6209-v2-%s.json" % n)).read_text(encoding="utf-8")) for n in ("rotas", "sem-rotas")]
+        for key in ("legalName", "legalDocument"):
+            self.assertNotEqual(docs[0]["organization"][key], docs[1]["organization"][key])
+        self.assertNotEqual(docs[0]["ledger"], docs[1]["ledger"])
+
+    def test_cnpj_check_digits(self):
+        self.assertTrue(homologate.cnpj_check("62090410000128"))
+        self.assertFalse(homologate.cnpj_check("62090410000129"))
+        self.assertFalse(homologate.cnpj_check("11111111111111"))
+        self.assertFalse(homologate.cnpj_check("6209041000012"))
+
+    def test_every_v2_create_sends_subtype_canal_and_the_ttl(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        creates = [(p, b) for p, b in self.midaz.bodies if p.startswith("/v2/transactions/")]
+        self.assertEqual(len(creates), 6)  # F, M1, M2, M3, M4, M5
+        for (path, body), key in zip(creates, ("F", "M1", "M2", "M3", "M4", "M5")):
+            self.assertEqual(body["subType"], "App ", key)  # Midaz trims and lower-cases it
+            self.assertEqual(body["metadata"]["canal"], "app", key)
+            self.assertNotIn("transactionDate", body)
+            self.assertEqual(body["metadata"]["homologacao"], "6209-V2-VR-" + key)
+        self.assertTrue(all(h.get("X-TTL") == "3600" for p, h, i in self.midaz.headers if p.startswith("/v2/transactions/")))
+        for key in ("M1", "M3", "M5"):
+            self.assertEqual(self.entry(key)["subType"], "app")
+            self.assertEqual(self.entry(key)["metadataCanal"], "app")
+
+    def test_a_create_whose_answer_lacks_the_channel_fails(self):
+        self.day("2026-12-19")
+        original = self.midaz.make
+        self.midaz.make = lambda body, status, parent=None: dict(original(body, status, parent), subType=None)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            self.run_posting()
+        self.assertIn("subType", err.getvalue())
+
+    def test_holds_and_their_follow_ups_go_through_v2(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        self.assertEqual(len(self.midaz.posted("/hold")), 3)
+        self.assertEqual(len(self.midaz.posted("/commit")), 1)
+        self.assertEqual(len(self.midaz.posted("/cancel")), 1)
+        self.assertEqual(len(self.midaz.posted("/revert")), 1)
+        self.assertFalse([p for p in self.midaz.posts if p.startswith("/v1/") and "/transactions/" in p])
+        self.assertEqual(self.midaz.txs[self.entry("M3")["id"]]["status"]["code"], "APPROVED")
+        self.assertEqual(self.midaz.txs[self.entry("M4")["id"]]["status"]["code"], "CANCELED")
+        self.assertEqual(self.entry("M2r")["parent"], self.entry("M2")["id"])
+
+    def test_the_commit_of_the_last_hold_waits_for_its_day(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        self.assertEqual(self.midaz.txs[self.entry("M5")["id"]]["status"]["code"], "PENDING")
+        self.assertNotIn("M5c", self.state["transactions"], "a commit not due is not recorded half done")
+        self.assertEqual(len(self.midaz.posted("/commit")), 1, "only M3 committed")
+        self.assertIn("adiado", self.out.getvalue())
+        self.assertIn("2027-01-04", self.out.getvalue())
+
+    def test_the_day_before_is_still_too_early_and_the_day_itself_commits_once(self):
+        self.day("2027-01-03")
+        self.run_posting()
+        self.assertEqual(len(self.midaz.posted("/commit")), 1)
+        self.day("2027-01-04")
+        self.run_posting()
+        self.assertEqual(len(self.midaz.posted("/commit")), 2)
+        self.assertEqual(self.midaz.txs[self.entry("M5")["id"]]["status"]["code"], "APPROVED")
+        self.assertTrue(self.entry("M5c")["finished"])
+        self.assertEqual(self.entry("M5c")["id"], self.entry("M5")["id"])
+        self.assertEqual(len(self.midaz.posted("/hold")), 3, "the January run held nothing again")
+        self.assertEqual(len(self.midaz.txs), 7)
+
+    def test_a_rerun_posts_nothing_twice(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        first = list(self.midaz.posts)
+        self.run_posting()
+        self.assertEqual(self.midaz.posts, first)
+
+    def test_a_lost_finished_mark_does_not_commit_cancel_or_revert_again(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        first = list(self.midaz.posts)
+        for key in ("M3c", "M4x", "M2r"):
+            del self.state["transactions"][key]["finished"]
+        self.run_posting()
+        self.assertEqual(self.midaz.posts, first)
+        self.assertEqual(self.entry("M2r")["id"], next(t["id"] for t in self.midaz.txs.values() if t.get("parentTransactionId")))
+
+    def test_the_fee_goes_by_the_package_route_and_the_route_metadata_is_sent(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        fee = next(b for p, b in self.midaz.bodies if b.get("metadata", {}).get("homologacao") == "6209-V2-VR-M1")
+        self.assertEqual(fee["routeId"], FakeV2Midaz.PACKAGE_ROUTE)
+        by_title = {r["title"]: r for r in self.midaz.tx_routes.values()}
+        ted = next(r for t, r in by_title.items() if t.startswith("ted:"))
+        self.assertEqual(ted["metadata"], {"cadoc6209Produto": "03", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"})
+        pix = next(r for t, r in by_title.items() if t.startswith("pix:"))
+        aporte = next(r for t, r in by_title.items() if t.startswith("aporte:"))
+        self.assertEqual(pix["metadata"]["cadoc6209Produto"], "09")
+        self.assertEqual(aporte["metadata"]["cadoc6209Produto"], "fora")
+        self.assertEqual(len({ted["id"], pix["id"], aporte["id"]}), 3)
+
+    def test_the_package_route_carries_its_metadata_and_an_operation_route_its_papel(self):
+        class Routes(FakeV2Midaz):
+            made = {}
+
+            def answer(self, method, path, body):
+                if path.endswith("/operation-routes") and method == "GET":
+                    return 200, {"items": list(self.made.values())}
+                if path.endswith("/operation-routes"):
+                    self.made[body["title"]] = dict(body, id=self.new_id("or"))
+                    return 201, self.made[body["title"]]
+                if "/operation-routes/" in path and method == "GET":
+                    return 200, next(r for r in self.made.values() if r["id"] == path.rsplit("/", 1)[1])
+                return super().answer(method, path, body)
+        midaz = Routes()
+        sc = v2_scenario()
+        lg = homologate.Ledger(midaz, sc, self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        lg.ensure_operation_routes()
+        papeis = {b["title"].split()[1]: b["metadata"]["cadoc6209Papel"]
+                  for p, b in midaz.bodies if p.endswith("/operation-routes")}
+        self.assertEqual(papeis, {"@v2-ana": "principal", "@external/BRL": "principal", "@v2-receita": "tarifa"})
+        self.assertEqual(set(self.state["operationRoutes"]), {"@v2-ana", "@external/BRL", "@v2-receita"})
+        efinanceira_mov.Crm(lg).state["transactionRoutes"] = {}
+        route = efinanceira_mov.Crm(lg).package_route(sc["packages"][0])
+        self.assertEqual(midaz.tx_routes[route]["metadata"]["cadoc6209Produto"], "09")
+        self.assertEqual(len(midaz.tx_routes[route]["operationRoutes"]), 3)
+
+    def refused(self, sc):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            efinanceira_mov.check_scenario(sc)
+        return err.getvalue()
+
+    def test_a_v2_create_without_subtype_or_canal_is_refused(self):
+        for key in ("subType", "canal"):
+            sc = v2_scenario()
+            del sc["transactions"][1][key]
+            self.assertIn(key, self.refused(sc))
+
+    def test_fc7_values_are_checked_with_their_leading_zero(self):
+        sc = v2_scenario()
+        sc["transactions"][4]["route"]["cadoc6209Produto"] = "3"
+        self.assertIn("cadoc6209Produto", self.refused(sc))
+        sc = v2_scenario()
+        sc["accounts"][0]["papel"] = "cliente"
+        self.assertIn("papel", self.refused(sc))
+        sc = v2_scenario()
+        del sc["transactions"][0]["route"]
+        self.assertIn("route", self.refused(sc))
+
+    def test_not_before_is_a_date_on_a_follow_up_only(self):
+        sc = v2_scenario()
+        sc["transactions"][-1]["notBefore"] = "04/01/2027"
+        self.assertIn("notBefore", self.refused(sc))
+        sc = v2_scenario()
+        sc["transactions"][0]["notBefore"] = "2027-01-04"
+        self.assertIn("notBefore", self.refused(sc))
+
+    def test_a_commit_not_due_yet_is_not_a_missing_transaction(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        self.assertEqual(homologate.setup_missing(lg, self.state), [])
+        self.day("2027-01-04")
+        self.assertEqual(homologate.setup_missing(lg, self.state), ["M5c"])
+
+    def test_the_postings_are_printed_with_the_fee_legs(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        self.out.seek(0); self.out.truncate(0)
+        efinanceira_mov.show_postings(lg)
+        text = self.out.getvalue()
+        self.assertIn("status APPROVED", text)
+        self.assertIn("TARIFA pagador", text)
+        self.assertIn("TARIFA receita", text)
+        self.assertIn("or-2-@v2-receita", text)
+
+    def test_the_version_and_the_ids_go_to_the_state(self):
+        lg = homologate.Ledger(self.midaz, v2_scenario(), self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        efinanceira_mov.record_version(lg)
+        efinanceira_mov.record_ids(lg)
+        self.assertEqual(self.state["midazVersion"]["reported"], "v4.7.0")
+        self.assertEqual((self.state["organization"], self.state["ledger"]), (ORG, LEDGER))
+        self.assertIs(self.state["validateRoutes"], True)
+
+    def patch_run(self):
+        lg = homologate.Ledger(self.midaz, v2_scenario(), self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        efinanceira_mov.canal_patch(lg)
+
+    def test_the_patch_tests_run_apart_from_setup_and_record_each_read(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        self.assertEqual(self.midaz.patches, [], "setup patched a transaction")
+        self.patch_run()
+        rows = {r["step"]: r for r in self.state["patchTests"]}
+        self.assertEqual(list(rows), ["alvo-troca", "alvo-volta", "sonda-escreve", "sonda-so-descricao",
+                                      "sonda-metadata-nulo", "sonda-reescreve", "sonda-canal-nulo"])
+        self.assertEqual(rows["alvo-troca"]["canalAfter"], "k51-patch-teste")
+        self.assertEqual(rows["alvo-volta"]["canalAfter"], "app")
+        self.assertEqual(rows["sonda-so-descricao"]["canalAfter"], "app")
+        self.assertNotIn("canal", rows["sonda-metadata-nulo"]["metadataAfter"])
+        self.assertTrue(rows["sonda-metadata-nulo"]["api"] == "v1" and rows["sonda-metadata-nulo"]["body"] == {"metadata": None})
+        self.assertEqual(rows["sonda-reescreve"]["canalAfter"], "app", "the channel is written again before the null key")
+        self.assertNotIn("canal", rows["sonda-canal-nulo"]["metadataAfter"])
+        self.assertEqual(rows["sonda-canal-nulo"]["metadataAfter"]["homologacao"], "6209-V2-VR-F")
+        self.assertTrue(all(r["match"] for r in rows.values()))
+        self.assertEqual(self.midaz.patches[4][0], V1 + "/transactions/" + self.entry("F")["id"])
+
+    def test_the_patch_tests_resume_and_never_repeat(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        calls = {"n": 0}
+        real = self.midaz.patch
+        def flaky(tx, body, v1):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("the ledger restarted")
+            return real(tx, body, v1)
+        self.midaz.patch = flaky
+        with self.assertRaises(RuntimeError):
+            self.patch_run()
+        self.assertEqual([r["step"] for r in self.state["patchTests"]], ["alvo-troca"])
+        self.assertEqual(self.midaz.txs[self.entry("M1")["id"]]["metadata"]["canal"], "k51-patch-teste")
+        self.midaz.patch = real
+        self.patch_run()
+        self.assertEqual(len(self.state["patchTests"]), 7)
+        self.assertEqual(self.midaz.txs[self.entry("M1")["id"]]["metadata"]["canal"], "app")
+        before = len(self.midaz.patches)
+        self.patch_run()
+        self.assertEqual(len(self.midaz.patches), before)
+
+
+class Cadoc6209V2Guards(Cadoc6209V2):
+    """What keeps a rerun, a lost state or a wrong target from posting twice or in the wrong place."""
+
+    def refuses(self, call, *args):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            call(*args)
+        return err.getvalue()
+
+    def test_a_v2_scenario_refuses_any_midaz_but_its_own(self):
+        sc = v2_scenario(midaz="http://localhost:3002")
+        homologate.v2_target_guard(sc, "http://localhost:3002/")
+        self.assertIn("localhost:3002", self.refuses(homologate.v2_target_guard, sc, homologate.DEFAULT_MIDAZ))
+        self.assertIn("\"midaz\"", self.refuses(homologate.v2_target_guard, v2_scenario(), "http://localhost:3002"))
+        homologate.v2_target_guard({"ledger": "x"}, homologate.DEFAULT_MIDAZ)  # v1 scenarios are not bound
+
+    def test_the_version_gate_refuses_another_version_unless_allowed(self):
+        sc = v2_scenario(midazVersion="v4.7.0")
+        homologate.v2_version_guard(self.midaz, sc, False)
+        self.assertIn("v4.6.0", self.refuses(homologate.v2_version_guard, self.midaz, v2_scenario(midazVersion="v4.6.0"), False))
+        homologate.v2_version_guard(self.midaz, v2_scenario(midazVersion="v4.6.0"), True)
+
+    def test_a_dev_build_is_judged_by_the_tracer_flow_not_by_its_version_text(self):
+        self.midaz.version = "dev"
+        sc = v2_scenario(midazVersion="v4.7.0")
+        self.assertEqual(homologate.v2_version_guard(self.midaz, sc, False), "dev")
+        lg = homologate.Ledger(self.midaz, sc, self.state)
+        lg.settings = {"accounting": {"validateRoutes": True}, "tracer": {"flow": "reserve"}}
+        evidence = homologate.v2_version_fingerprint(lg, sc, "dev", False)
+        self.assertEqual(evidence, {"reported": "dev", "declared": "v4.7.0", "fingerprint": "tracer.flow=reserve"})
+        efinanceira_mov.record_version(lg)
+        self.assertEqual(self.state["midazVersion"], evidence)
+        # A ledger rolled back to v4.6.0 has no tracer.flow: it does not pass.
+        old = homologate.Ledger(self.midaz, sc, {})
+        old.settings = {"accounting": {"validateRoutes": True}}
+        self.assertIn("tracer.flow", self.refuses(homologate.v2_version_fingerprint, old, sc, "dev", False))
+        homologate.v2_version_fingerprint(old, sc, "dev", True)
+
+    def test_expected_posting_follows_the_mode_and_the_follow_up(self):
+        for routes, want in ((False, {"open": (1, "PENDING"), "commit": (3, "APPROVED"), "cancel": (2, "CANCELED")}),
+                             (True, {"open": (2, "PENDING"), "commit": (4, "APPROVED"), "cancel": (4, "CANCELED")})):
+            sc = v2_scenario(validateRoutes=routes)
+            by_key = {t["key"]: t for t in sc["transactions"]}
+            for hold, commit, cancel in (("M5", "M5c", None), ("M3", "M3c", None), ("M4", None, "M4x")):
+                step = commit or cancel
+                self.assertEqual(efinanceira_mov.expected_posting(sc, by_key[hold], by_key, {}), want["open"], (routes, hold))
+                got = efinanceira_mov.expected_posting(sc, by_key[hold], by_key, {step: {"finished": True}})
+                self.assertEqual(got, want["commit" if commit else "cancel"], (routes, hold))
+            # before M5c runs the hold is open; once it ran, it is committed
+            self.assertEqual(efinanceira_mov.expected_posting(sc, by_key["M5"], by_key, {"M5c": {}}), want["open"])
+
+    def test_read_stable_reads_again_while_the_answer_is_cached(self):
+        tx = {"id": "t1", "status": {"code": "APPROVED"}, "operations": [{}, {}]}
+        reads = []
+
+        class Fake:
+            last_headers = {}
+
+            def call(inner, method, path, *a, **k):
+                reads.append(path)
+                inner.last_headers = {"X-Cache-Hit": "true" if len(reads) <= 3 else "false"}
+                return 200, tx
+
+        crm = mock.Mock(midaz=Fake(), lp2="/lp2")
+        got, complete = efinanceira_mov.read_stable(crm, "t1", 2, status="APPROVED")
+        self.assertTrue(complete)
+        self.assertEqual(len(reads), 4)  # 3 cached reads, then a clean one that agrees with the last count
+
+    def test_the_version_evidence_is_kept_per_run(self):
+        lg = homologate.Ledger(self.midaz, v2_scenario(), self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        times = [datetime.datetime(2026, 12, 19, 10, 0, tzinfo=datetime.timezone.utc),
+                 datetime.datetime(2026, 12, 19, 11, 0, tzinfo=datetime.timezone.utc),
+                 datetime.datetime(2027, 1, 4, 10, 0, tzinfo=datetime.timezone.utc)]
+        for moment in times:
+            with mock.patch.object(efinanceira_mov.datetime, "datetime", wraps=datetime.datetime) as fake:
+                fake.now.return_value = moment
+                efinanceira_mov.record_version(lg)
+        runs = self.state["midazVersions"]
+        self.assertEqual([r["runAt"][:10] for r in runs], ["2026-12-19", "2027-01-04"])
+        self.assertEqual(self.state["midazVersion"]["reported"], "v4.7.0")
+        self.state["midazVersion"] = None
+        self.assertEqual(len(self.state["midazVersions"]), 2)
+
+    def test_the_funding_has_no_channel_and_the_patch_flip_is_no_real_channel(self):
+        base = pathlib.Path(__file__).parent / "scenario"
+        for name in ("rotas", "sem-rotas", "ensaio-rotas", "ensaio-sem-rotas"):
+            sc = json.loads((base / ("cadoc6209-v2-%s.json" % name)).read_text())
+            funding = next(t for t in sc["transactions"] if t["key"] == "F")
+            self.assertTrue(funding.get("noCanal"))
+            self.assertNotIn("canal", funding)
+            self.assertNotIn(sc["canalPatch"]["flip"], ("internet", "app", "01", "03"))
+
+    def test_the_printout_names_every_difference_from_the_d3_matrix(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        tx = self.midaz.txs[self.entry("M1")["id"]]
+        for o in tx["operations"]:
+            if (o.get("metadata") or {}).get("feeLeg") == "true":
+                o["routeId"] = "or-errada"
+        tx["status"] = {"code": "PENDING"}
+        self.out.seek(0); self.out.truncate(0)
+        efinanceira_mov.show_postings(lg)
+        text = self.out.getvalue()
+        self.assertIn("DIFERENÇA M1: status PENDING, o D3 espera APPROVED", text)
+        self.assertIn("DIFERENÇA M1: perna de tarifa de @v2-receita com rota or-errada", text)
+
+    def test_an_organization_with_the_name_but_another_cnpj_is_not_adopted(self):
+        sc = v2_scenario()
+        lg = homologate.Ledger(self.midaz, sc, {})
+        lg.midaz = mock.Mock()
+        lg.midaz.items.return_value = [{"id": "o-1", "legalName": "Org V2", "legalDocument": "11111111000111"}]
+        self.assertIn("CNPJ", self.refuses(lg.ensure_organization, True))
+
+    def test_the_state_is_written_whole_or_not_at_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = homologate.STATE_PATH
+            homologate.STATE_PATH = os.path.join(d, "x.state.json")
+            real = self.real_save_state
+            try:
+                real({"a": 1})
+                self.assertEqual(json.load(open(homologate.STATE_PATH)), {"a": 1})
+                self.assertEqual(os.listdir(d), ["x.state.json"])
+            finally:
+                homologate.STATE_PATH = old
+
+    def test_a_state_with_postings_is_never_cleared(self):
+        text = self.refuses(homologate.v2_state_loss_guard, {"transactions": {"F": {"id": "tx-1", "finished": True}}})
+        self.assertIn("F", text)
+        homologate.v2_state_loss_guard({"transactions": {}})
+        homologate.v2_state_loss_guard({})
+
+    def test_a_lost_state_on_a_ledger_that_has_the_postings_is_refused(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        guard = lambda state: homologate.v2_existing_postings_guard(lg, state, v2_scenario())
+        self.assertIn("perdido", self.refuses(guard, {}))
+        self.assertNotIn("outro prefixo", self.refuses(guard, {}))
+        guard({"transactions": {"F": {"id": "tx-1"}}})  # a state with postings is not scanned
+        other = homologate.Ledger(FakeV2Midaz(), v2_scenario(), {})
+        other.org, other.ledger = ORG, LEDGER
+        homologate.v2_existing_postings_guard(other, {}, v2_scenario())  # an empty ledger passes
+
+    def test_after_the_cut_off_only_the_dated_commit_is_posted(self):
+        self.day("2026-12-19")
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        late = datetime.datetime(2027, 1, 1, 0, 0, 1, tzinfo=datetime.timezone.utc)
+        early = datetime.datetime(2026, 12, 31, 23, 0, tzinfo=datetime.timezone.utc)
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=early):
+            self.run_posting(sc)
+        self.day("2027-01-04")
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=late):
+            self.run_posting(sc)
+        self.assertTrue(self.entry("M5c")["finished"])
+        # an unfinished December entry is refused, and named
+        del self.state["transactions"]["M4x"]["finished"]
+        del self.state["transactions"]["M5c"]
+        self.midaz.txs[self.entry("M4")["id"]]["status"] = {"code": "PENDING"}
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=late):
+            text = self.refuses(self.run_posting, sc)
+        self.assertIn("M4x", text)
+        self.assertEqual(self.midaz.txs[self.entry("M4")["id"]]["status"]["code"], "PENDING")
+        # the unfinished December entry does not block the dated commit
+        self.assertTrue(self.entry("M5c")["finished"])
+        self.assertEqual(self.midaz.txs[self.entry("M5")["id"]]["status"]["code"], "APPROVED")
+
+    def late_rerun(self, sc, unfinish):
+        """Run in December, forget `finished` of the given keys, rerun after the cut-off: the posts it sends."""
+        self.day("2026-12-19")
+        early = datetime.datetime(2026, 12, 31, 23, 0, tzinfo=datetime.timezone.utc)
+        late = datetime.datetime(2027, 1, 1, 0, 0, 1, tzinfo=datetime.timezone.utc)
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=early):
+            self.run_posting(sc)
+        for key in unfinish:
+            del self.state["transactions"][key]["finished"]
+        before = list(self.midaz.posts)
+        self.day("2027-01-04")
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=late):
+            lg = self.run_posting(sc)
+        return lg, self.midaz.posts[len(before):]
+
+    def test_after_the_cut_off_an_entry_that_has_its_id_is_finished_by_reads_only(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        _, sent = self.late_rerun(sc, ("F", "M1", "M3"))
+        for key in ("F", "M1", "M3"):
+            self.assertTrue(self.entry(key)["finished"], key)
+        self.assertEqual([p for p in sent if not p.endswith("/commit")], [])  # only the dated M5c commit is sent
+
+    def test_after_the_cut_off_a_commit_or_cancel_already_applied_is_recorded_not_posted(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        _, sent = self.late_rerun(sc, ("M3c", "M4x"))
+        self.assertTrue(self.entry("M3c")["finished"])
+        self.assertTrue(self.entry("M4x")["finished"])
+        self.assertEqual(self.entry("M3c")["id"], self.entry("M3")["id"])
+        # the only commit sent is the dated one (M5c); the applied M3c and M4x sent nothing
+        self.assertEqual([p for p in sent if p.endswith("/commit")], [p for p in sent if self.entry("M5")["id"] in p])
+        self.assertEqual(len([p for p in sent if p.endswith("/commit")]), 1)
+        self.assertEqual([p for p in sent if p.endswith("/cancel")], [])
+
+    LATE = datetime.datetime(2027, 1, 1, 0, 0, 1, tzinfo=datetime.timezone.utc)
+
+    def posted_in_december_and_january(self, sc):
+        """Run in December, then in January (the dated commit goes out): the base of a late rerun."""
+        self.day("2026-12-19")
+        early = datetime.datetime(2026, 12, 31, 23, 0, tzinfo=datetime.timezone.utc)
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=early):
+            self.run_posting(sc)
+        self.day("2027-01-04")
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=self.LATE):
+            self.run_posting(sc)
+
+    def late_run(self, sc):
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=self.LATE):
+            return self.run_posting(sc)
+
+    def test_after_the_cut_off_a_create_whose_id_was_never_saved_is_adopted_with_no_post(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        self.posted_in_december_and_january(sc)
+        posts = list(self.midaz.posts)
+        lost = self.entry("M3")["id"]
+        for key in ("M3", "M3c"):
+            self.state["transactions"].pop(key)
+        self.late_run(sc)
+        self.assertEqual(self.midaz.posts, posts)
+        self.assertEqual(self.entry("M3")["id"], lost)
+        self.assertTrue(self.entry("M3")["finished"])
+        self.assertTrue(self.entry("M3c")["finished"])
+        self.assertIn("adotado", self.out.getvalue())
+
+    def test_after_the_cut_off_a_create_that_is_not_in_midaz_is_named_late_and_not_posted(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        self.posted_in_december_and_january(sc)
+        posts = list(self.midaz.posts)
+        gone = self.entry("M3")["id"]
+        del self.midaz.txs[gone]
+        for key in ("M3", "M3c"):
+            self.state["transactions"].pop(key)
+        text = self.refuses(self.late_run, sc)
+        self.assertEqual(self.midaz.posts, posts)
+        self.assertIn("M3", text)
+        self.assertNotIn("que ainda não foi lançado", text)  # M3c is named late too, the run does not stop on it
+
+    def test_after_the_cut_off_a_follow_up_whose_origin_has_no_id_is_named_late(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        self.posted_in_december_and_january(sc)
+        del self.midaz.txs[self.entry("M4")["id"]]
+        for key in ("M4", "M4x"):
+            self.state["transactions"].pop(key)
+        text = self.refuses(self.late_run, sc)
+        self.assertIn("M4x", text)
+        self.assertNotIn("que ainda não foi lançado", text)
+
+    def test_before_the_cut_off_a_follow_up_whose_origin_has_no_id_stops_the_run(self):
+        self.day("2026-12-19")
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        sc["transactions"] = [t for t in sc["transactions"] if t["key"] != "M3"]
+        early = datetime.datetime(2026, 12, 31, 23, 0, tzinfo=datetime.timezone.utc)
+        with mock.patch.object(efinanceira_mov, "now_utc", return_value=early):
+            self.assertIn("que ainda não foi lançado", self.refuses(self.run_posting, sc))
+
+    def test_an_entry_finished_by_reads_after_the_cut_off_keeps_the_day_midaz_created_it(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        self.posted_in_december_and_january(sc)
+        december = self.state["runDate"]
+        self.assertEqual(december, "2026-12-19")
+        self.midaz.txs[self.entry("M3")["id"]]["createdAt"] = "2027-01-01T01:00:00.123456789Z"  # 22:00 of 31/12 in São Paulo
+        del self.state["transactions"]["M3"]["finished"]
+        del self.state["transactions"]["M3"]["runDate"]
+        self.late_run(sc)
+        self.assertEqual(self.entry("M3")["runDate"], "2026-12-31")
+        self.assertEqual(self.state["runDate"], december)
+        # without createdAt in the answer, a late finish still leaves the state's runDate alone
+        self.state.pop("runDate")
+        del self.state["transactions"]["F"]["finished"]
+        self.late_run(sc)
+        self.assertNotIn("runDate", self.state)
+
+    def test_sp_date_reads_any_fraction_length_and_survives_a_zero_time(self):
+        for frac in ("", ".1", ".12", ".1234", ".12345", ".123456789"):
+            self.assertEqual(efinanceira_mov.sp_date("2027-01-01T01:00:00%sZ" % frac), "2026-12-31", frac)
+        self.assertIsNone(efinanceira_mov.sp_date("0001-01-01T00:00:00Z"))
+
+    def test_a_late_finish_with_a_five_digit_fraction_keeps_the_december_day(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        self.posted_in_december_and_january(sc)
+        self.midaz.txs[self.entry("M3")["id"]]["createdAt"] = "2027-01-01T01:00:00.12345Z"
+        del self.state["transactions"]["M3"]["finished"]
+        del self.state["transactions"]["M3"]["runDate"]
+        self.late_run(sc)
+        self.assertEqual(self.entry("M3")["runDate"], "2026-12-31")
+
+    def test_after_the_cut_off_a_revert_already_made_is_adopted_and_one_not_made_is_not_posted(self):
+        sc = v2_scenario(postBy="2026-12-31T21:00:00-03:00")
+        _, sent = self.late_rerun(sc, ("M2r",))
+        self.assertTrue(self.entry("M2r")["finished"])
+        self.assertEqual([p for p in sent if p.endswith("/revert")], [])
+        self.assertEqual(self.entry("M2r")["parent"], self.entry("M2")["id"])
+        # now the reversal is gone: nothing is sent, and M2r is named late
+        self.state["transactions"]["M2r"].pop("finished")
+        child = next(i for i, t in self.midaz.txs.items() if t.get("parentTransactionId") == self.entry("M2")["id"])
+        del self.midaz.txs[child]
+        before = list(self.midaz.posts)
+        text = self.refuses(self.late_run, sc)
+        self.assertEqual(self.midaz.posts, before)
+        self.assertIn("M2r", text)
+        self.assertNotIn("finished", self.entry("M2r"))
+
+    def test_the_ledger_report_without_routes_nets_a_canceled_hold_to_zero(self):
+        sc = v2_scenario(validateRoutes=False)
+        for t in sc["transactions"]:
+            t["amount"] = {"M3": "1000.00", "M4": "500.00", "M5": "80.00"}.get(t["key"], t.get("amount"))
+        state = {"transactions": {k: {"id": "tx-" + k, "finished": True} for k in ("M3", "M3c", "M4", "M4x")}}
+        state["transactions"]["M5"] = {"id": "tx-M5"}
+        op = lambda typ, direction, value, tx: {"type": typ, "direction": direction, "amount": {"value": value},
+                                               "routeCode": "R", "transactionId": tx, "status": {"code": "APPROVED"}}
+        ops = [op("ON_HOLD", "debit", "1000.00", "tx-M3"), op("DEBIT", "debit", "1000.00", "tx-M3"),
+               op("CREDIT", "credit", "1000.00", "tx-M3"),
+               op("ON_HOLD", "debit", "500.00", "tx-M4"), op("RELEASE", "credit", "500.00", "tx-M4"),
+               op("ON_HOLD", "debit", "80.00", "tx-M5")]
+        lg = mock.Mock(sc=sc, state=state)
+        with mock.patch.object(homologate, "operations", return_value=ops):
+            homologate.report_ledger(lg)
+        text = self.out.getvalue()
+        self.assertIn("a soma esperada é menos a soma dessas retenções: -1080.00", text)
+        self.assertIn("soma créd-déb de todas as rubricas: -1080.00", text)
+        self.assertIn("sem as linhas ON_HOLD e RELEASE: 0.00 (deve ser zero)", text)
+        self.assertNotIn("DIFERENÇA", text)
+
+    def test_a_third_version_read_of_the_day_with_another_fingerprint_adds_an_entry(self):
+        lg = homologate.Ledger(self.midaz, v2_scenario(), self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        moments = [datetime.datetime(2026, 12, 19, h, 0, tzinfo=datetime.timezone.utc) for h in (10, 11, 12)]
+        evidence = [{"reported": "dev", "declared": "v4.7.0", "fingerprint": "tracer.flow=reserve"}] * 2 + [
+            {"reported": "dev", "declared": "v4.7.0", "fingerprint": "tracer.flow=other"}]
+        for moment, item in zip(moments, evidence):
+            lg.version_evidence = item
+            with mock.patch.object(efinanceira_mov.datetime, "datetime", wraps=datetime.datetime) as fake:
+                fake.now.return_value = moment
+                efinanceira_mov.record_version(lg)
+        runs = self.state["midazVersions"]
+        self.assertEqual([r["fingerprint"] for r in runs], ["tracer.flow=reserve", "tracer.flow=other"])
+        self.assertEqual(self.state["midazVersion"]["fingerprint"], "tracer.flow=other")
+
+    def fee_legs(self, key="M1"):
+        tx = self.midaz.txs[self.entry(key)["id"]]
+        return tx, [o for o in tx["operations"] if (o.get("metadata") or {}).get("feeLeg") == "true"]
+
+    def test_flag_off_the_fee_is_proven_by_the_legs(self):
+        self.day("2026-12-19")
+        self.midaz.fee_list = False
+        self.run_posting()
+        for key in ("M1", "M2"):
+            self.assertTrue(self.entry(key)["finished"])
+            self.assertEqual(self.entry(key)["feeProof"], "legs")
+            self.assertIs(self.entry(key)["feeListRecorded"], False)
+        self.assertIn("tarifa provada pelas pernas", self.out.getvalue())
+        self.assertTrue(self.entry("M2r")["finished"])  # the revert needs no fee list
+
+    def test_flag_off_an_unavailable_fee_list_is_retried_before_the_legs_proof(self):
+        self.day("2026-12-19")
+        self.midaz.fee_list = False
+        self.midaz.fees_unavailable = 1
+        self.run_posting()
+        self.assertEqual(self.entry("M1")["feeProof"], "legs")
+        self.assertIs(self.entry("M1")["feeListAvailable"], True)
+        self.assertEqual(self.midaz.fees_unavailable, 0)
+
+    def test_flag_off_a_fee_leg_without_value_fails_cleanly(self):
+        self.day("2026-12-19")
+        self.midaz.fee_list = False
+        original = self.midaz.make
+
+        def novalue(body, status, parent=None):
+            tx = original(body, status, parent)
+            for o in tx["operations"]:
+                if (o.get("metadata") or {}).get("feeLeg") == "true":
+                    o["amount"] = None
+            return tx
+        self.midaz.make = novalue
+        self.assertIn("sem valor", self.refuses(self.run_posting))
+
+    def test_flag_on_the_fee_is_proven_by_the_items(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        self.assertEqual(self.entry("M1")["feeProof"], "items")
+        self.assertIs(self.entry("M1")["feeListRecorded"], True)
+
+    def test_flag_off_a_wrong_revenue_route_fails(self):
+        self.day("2026-12-19")
+        self.midaz.fee_list = False
+        original = self.midaz.make
+
+        def wrong(body, status, parent=None):
+            tx = original(body, status, parent)
+            for o in tx["operations"]:
+                if (o.get("metadata") or {}).get("feeLeg") == "true" and o["direction"] == "credit":
+                    o["routeId"] = "or-outra"
+            return tx
+        self.midaz.make = wrong
+        self.assertIn("rota or-outra", self.refuses(self.run_posting))
+        self.assertNotIn("finished", self.entry("M1"))
+
+    def test_flag_off_a_missing_payer_fee_leg_fails(self):
+        self.day("2026-12-19")
+        self.midaz.fee_list = False
+        original = self.midaz.make
+
+        def missing(body, status, parent=None):
+            tx = original(body, status, parent)
+            tx["operations"] = [o for o in tx["operations"]
+                                if not ((o.get("metadata") or {}).get("feeLeg") == "true" and o["direction"] == "debit")]
+            tx["operations"].append({"type": "DEBIT", "direction": "debit", "accountAlias": "@v2-ana", "amount": "0.01",
+                                     "routeId": "or-1"})
+            return tx
+        self.midaz.make = missing
+        self.assertIn("perna(s) de tarifa do pagador", self.refuses(self.run_posting))
+        self.assertNotIn("finished", self.entry("M1"))
+
+    def test_flag_off_the_rerun_of_an_entry_with_an_id_finishes_by_reads(self):
+        self.day("2026-12-19")
+        self.midaz.fee_list = False
+        original = self.midaz.make
+
+        def wrong(body, status, parent=None):
+            tx = original(body, status, parent)
+            for o in tx["operations"]:
+                if (o.get("metadata") or {}).get("feeLeg") == "true" and o["direction"] == "credit":
+                    o["routeId"] = "or-outra"
+            return tx
+        self.midaz.make = wrong
+        self.refuses(self.run_posting)
+        self.assertTrue(self.entry("M1").get("id"))
+        self.assertNotIn("finished", self.entry("M1"))
+        posts = list(self.midaz.posts)
+        _, legs = self.fee_legs()
+        for o in legs:
+            if o["direction"] == "credit":
+                o["routeId"] = "or-2-@v2-receita"
+        self.midaz.make = original
+        self.run_posting()
+        self.assertEqual([p for p in self.midaz.posts[:len(posts)]], posts)
+        self.assertEqual(len([b for p, b in self.midaz.bodies if p == "/v2/transactions/direct"
+                              and b["metadata"]["homologacao"] == "6209-V2-VR-M1"]), 1)
+        self.assertTrue(self.entry("M1")["finished"])
+        self.assertEqual(self.entry("M1")["feeProof"], "legs")
+
+    def test_a_failed_check_never_posts_again_even_after_the_idempotency_window(self):
+        self.day("2026-12-19")
+        original = self.midaz.make
+
+        def zero(body, status, parent=None):
+            tx = original(body, status, parent)
+            if tx.get("fees"):
+                tx["fees"] = {"items": [{"amount": "0.00", "outcome": "exempt"}]}
+            return tx
+        self.midaz.make = zero
+        self.refuses(self.run_posting)
+        posts = len(self.midaz.posted("/v2/transactions/direct"))
+        self.day("2026-12-27")  # eight days later: Midaz would post a repeated key again
+        self.refuses(self.run_posting)
+        self.assertEqual(len(self.midaz.posted("/v2/transactions/direct")), posts, "the rerun sent a second POST")
+        self.midaz.make = original
+        for tx in self.midaz.txs.values():
+            if tx.get("fees"):
+                tx["fees"] = {"items": [{"feeKey": "tarifa", "amount": "2.00", "outcome": "charged", "packageId": "pkg-1"}]}
+        self.run_posting()
+        sent = [b["metadata"]["homologacao"] for p, b in self.midaz.bodies if p == "/v2/transactions/direct"]
+        self.assertEqual(sent.count("6209-V2-VR-M1"), 1)
+        self.assertTrue(self.entry("M1")["finished"])
+
+    def test_a_create_whose_id_was_never_saved_is_adopted_by_its_tag(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        posts = list(self.midaz.posts)
+        lost = self.entry("M3")["id"]
+        self.state["transactions"].pop("M3")
+        self.state["transactions"].pop("M3c")
+        self.run_posting()
+        self.assertEqual(self.midaz.posts, posts, "nothing was posted again")
+        self.assertEqual(self.entry("M3")["id"], lost)
+        self.assertTrue(self.entry("M3")["finished"])
+        self.assertIn("adotado", self.out.getvalue())
+
+    def test_two_transactions_with_the_same_tag_are_refused(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        twin = dict(self.midaz.txs[self.entry("M3")["id"]], id="tx-twin")
+        self.midaz.txs["tx-twin"] = twin
+        self.state["transactions"].pop("M3")
+        self.assertIn("2 lançamentos", self.refuses(self.run_posting))
+
+    def test_an_adopted_revert_is_recorded_like_a_made_one(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        made = dict(self.entry("M2r"))
+        self.state["transactions"]["M2r"] = {}
+        self.run_posting()
+        for k in ("parent", "status", "subType", "metadataCanal", "id"):
+            self.assertEqual(self.entry("M2r").get(k), made.get(k), k)
+
+    def test_a_package_found_by_label_must_match_the_scenario(self):
+        class Pkgs(FakeV2Midaz):
+            def answer(self, method, path, body):
+                if "/packages" in path and method == "GET":
+                    return 200, {"items": [{"id": "pkg-9", "feeGroupLabel": "tarifa", "fees": {"tarifa": {
+                        "routeFrom": "or-0-@v2-ana", "routeTo": "or-2-@v2-receita", "creditAccount": "@v2-receita",
+                        "calculationModel": {"calculations": [{"type": "flat", "value": self.value}]}}}}]}
+                return super().answer(method, path, body)
+        for value, passes in (("2.00", True), ("5.00", False)):
+            midaz = Pkgs()
+            midaz.value = value
+            sc = v2_scenario()
+            lg = homologate.Ledger(midaz, sc, {})
+            lg.org, lg.ledger = ORG, LEDGER
+            lg.routes = {a["alias"]: "or-%s-%s" % (i, a["alias"]) for i, a in enumerate(sc["accounts"])}
+            crm = efinanceira_mov.Crm(lg)
+            crm.state["operationRoutes"] = lg.routes
+            if passes:
+                crm.check_package(sc["packages"][0], midaz.answer("GET", "/packages", None)[1]["items"][0])
+            else:
+                self.assertIn("difere", self.refuses(crm.check_package, sc["packages"][0],
+                                                     midaz.answer("GET", "/packages", None)[1]["items"][0]))
+
+    def test_the_state_is_copied_out_with_an_index_of_both_organizations(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as dest:
+            for name, org in (("a", "org-a"), ("b", "org-b")):
+                path = pathlib.Path(tmp) / ("cenario-%s.state.json" % name)
+                path.write_text(json.dumps({"organization": org, "ledger": "led-" + name, "validateRoutes": name == "a"}))
+                with mock.patch.object(homologate, "STATE_PATH", str(path)), \
+                        mock.patch.dict(os.environ, {homologate.STATE_COPY_ENV: dest}):
+                    homologate.copy_state_out()
+            index = json.loads((pathlib.Path(dest) / "index.json").read_text())
+            self.assertEqual({v["organization"] for v in index.values()}, {"org-a", "org-b"})
+            self.assertTrue((pathlib.Path(dest) / "cenario-a.state.json").exists())
+
+    def test_the_fee_must_be_one_charged_item_of_the_package_amount(self):
+        self.day("2026-12-19")
+        original = self.midaz.make
+
+        def zero(body, status, parent=None):
+            tx = original(body, status, parent)
+            if tx.get("fees"):
+                tx["fees"] = {"items": [{"amount": "0.00", "outcome": "exempt"}]}
+            return tx
+        self.midaz.make = zero
+        self.assertIn("tarifa", self.refuses(self.run_posting))
+        self.assertFalse(self.state["transactions"]["M1"].get("finished"))
+        self.assertTrue(self.state["transactions"]["M1"].get("id"), "the id is kept for the rerun")
+
+    def test_a_refused_target_patch_is_not_recorded_and_the_channel_is_checked_at_the_end(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        real = self.midaz.patch
+        self.midaz.patch = lambda tx, body, v1: (422, tx)
+        self.assertIn("alvo-troca", self.refuses(self.patch_run))
+        self.assertEqual(self.state.get("patchTests", []), [])
+        self.midaz.patch = real
+        self.patch_run()
+        self.assertEqual(len(self.state["patchTests"]), 7)
+        self.state["patchTests"] = [r for r in self.state["patchTests"] if r["step"] != "alvo-volta"]
+        self.midaz.txs[self.entry("M1")["id"]]["metadata"]["canal"] = "k51-patch-teste"
+        self.midaz.patch = lambda tx, body, v1: (200, tx)  # accepted, applied nowhere
+        self.assertIn("termina com metadata.canal", self.refuses(self.patch_run))
+
+    def test_the_posting_printout_waits_for_the_rows_and_says_when_they_do_not_come(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        tx = self.midaz.txs[self.entry("M1")["id"]]
+        full = list(tx["operations"])
+        tx["operations"] = full[:1]
+        self.out.seek(0); self.out.truncate(0)
+        efinanceira_mov.show_postings(lg)
+        self.assertIn("OPERAÇÕES INCOMPLETAS", self.out.getvalue())
+        tx["operations"] = full
+        self.out.seek(0); self.out.truncate(0)
+        efinanceira_mov.show_postings(lg)
+        self.assertNotIn("OPERAÇÕES INCOMPLETAS", self.out.getvalue())
+
+    def test_a_fee_leg_is_labelled_by_its_account(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        reversal = self.midaz.txs[self.entry("M2r")["id"]]
+        reversal["operations"] = [
+            {"type": "DEBIT", "direction": "debit", "accountAlias": "@v2-receita", "amount": "2.00", "routeId": "or-receita",
+             "metadata": {"feeLeg": "true"}}] * 4
+        self.out.seek(0); self.out.truncate(0)
+        efinanceira_mov.show_postings(lg)
+        self.assertNotIn("TARIFA pagador", self.out.getvalue().split("M2r")[1].split("M3")[0])
+        self.assertIn("TARIFA receita", self.out.getvalue())
+
+    def test_a_route_whose_metadata_differs_from_the_scenario_is_refused(self):
+        self.day("2026-12-19")
+        lg = self.run_posting()
+        route = next(r for r in self.midaz.tx_routes.values() if r["title"].startswith("ted:"))
+        route["metadata"]["cadoc6209Produto"] = "09"
+        lg2 = homologate.Ledger(self.midaz, v2_scenario(), self.state)
+        lg2.org, lg2.ledger, lg2.routes = ORG, LEDGER, lg.routes
+        m3 = next(t for t in v2_scenario()["transactions"] if t["key"] == "M3")
+        text = self.refuses(lg2.transaction_route, lg2.leg_route("@v2-ana"), lg2.leg_route("@external/BRL"), m3["route"])
+        self.assertIn("cadoc6209Produto", text)
+
+    def test_the_reversal_is_found_by_its_parent_when_the_read_does_not_exist(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        first = list(self.midaz.posts)
+        real = self.midaz.answer
+        self.midaz.answer = lambda m, p, b: (404, None) if p.endswith("/reversal") else real(m, p, b)
+        del self.state["transactions"]["M2r"]["finished"]
+        self.run_posting()
+        self.assertEqual(self.midaz.posts, first)
+
+
+class TimeoutOnWrites(unittest.TestCase):
+    def run_timeout(self, method, path, headers=None):
+        import socket
+        calls = []
+
+        class Answer:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"ok": true}'
+
+        def urlopen(request, timeout=None):
+            calls.append(request.full_url)
+            if len(calls) == 1:
+                raise socket.timeout("timed out")
+            return Answer()
+
+        midaz = homologate.Midaz("http://midaz.invalid")
+        err = io.StringIO()
+        with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), mock.patch.object(homologate.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stderr(err):
+            try:
+                midaz.call(method, path, {} if method != "GET" else None, headers=headers)
+            except SystemExit:
+                pass
+        return len(calls)
+
+    def test_a_create_without_a_key_is_not_sent_again_after_a_timeout(self):
+        self.assertEqual(self.run_timeout("POST", "/v1/organizations"), 1)
+        self.assertEqual(self.run_timeout("POST", "/v2/organizations/o/ledgers/l/packages"), 1)
+
+    def test_a_dropped_connection_is_treated_like_a_timeout_on_a_write_without_a_key(self):
+        import http.client
+        calls = []
+
+        def urlopen(request, timeout=None):
+            calls.append(1)
+            raise http.client.RemoteDisconnected("closed")
+
+        for method, path, expected in (("POST", "/v2/organizations/o/ledgers/l/packages", 1),
+                                       ("GET", "/v1/organizations", 2)):
+            del calls[:]
+            with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), \
+                    mock.patch.object(homologate.urllib.request, "urlopen", urlopen), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                homologate.Midaz("http://midaz.invalid").call(method, path, {} if method == "POST" else None)
+            self.assertEqual(len(calls), expected, method)
+
+    def test_a_safe_call_is_sent_again_after_a_timeout(self):
+        self.assertEqual(self.run_timeout("GET", "/v1/organizations"), 2)
+        self.assertEqual(self.run_timeout("PATCH", "/v1/organizations/o"), 2)
+        self.assertEqual(self.run_timeout("POST", "/v2/organizations/o/ledgers/l/transactions/t/revert"), 2)
+
+    def test_a_create_with_a_key_is_sent_again_after_a_timeout(self):
+        import socket
+        calls = []
+
+        class Answer:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{}'
+
+        def urlopen(request, timeout=None):
+            calls.append(1)
+            if len(calls) == 1:
+                raise socket.timeout("timed out")
+            return Answer()
+
+        with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), mock.patch.object(homologate.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stderr(io.StringIO()):
+            homologate.Midaz("http://midaz.invalid").call("POST", "/v2/transactions/direct", {}, idempotency="k")
+        self.assertEqual(len(calls), 2)
+
+
+class TimeoutRetry(unittest.TestCase):
+    def test_a_read_timeout_is_sent_again(self):
+        import socket
+        calls = []
+
+        class Answer:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"ok": true}'
+
+        def urlopen(request, timeout=None):
+            calls.append(request.full_url)
+            if len(calls) == 1:
+                raise socket.timeout("timed out")
+            return Answer()
+
+        midaz = homologate.Midaz("http://midaz.invalid")
+        with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), mock.patch.object(homologate.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(midaz.get("/v1/organizations")[1], {"ok": True})
+        self.assertEqual(len(calls), 2)
 
 
 class LedgerRoutes(unittest.TestCase):
