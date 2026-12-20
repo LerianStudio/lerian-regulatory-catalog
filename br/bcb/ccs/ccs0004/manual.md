@@ -89,11 +89,9 @@ O br-ccs precisa publicar a visão `detail_scope_lookup` com as colunas que o bi
 `cnpj_base_part`, `period_start`, `period_end`, `movement_date`). A conta ali é dado pessoal em
 claro, com as mesmas concessões da visão da pessoa consultada.
 
-Um segundo binding, `binding.legado.example.yaml`, mostra a mesma resposta sobre uma **base legada**
-(PostgreSQL do cliente, fonte `legado`). A linha de consulta, o cabeçalho e as liminares continuam
-no br-ccs. Midaz e legado **na mesma geração** (`also`) é o desenho do contrato, mas o Reporter de
-hoje recusa uma fonte adicional encadeada (RPT-0143): até a mudança no motor, cada geração lê uma
-fonte só.
+Esta versão traz só o `binding.example.yaml`, sobre o Midaz. O mapeamento da **base externa** volta como
+`binding.base-externa.example.yaml` quando o motor do Reporter aceitar Midaz e a base externa na mesma
+geração (`also`, hoje recusado com RPT-0143).
 
 ## Modelo de dados da Base externa padrão do CCS (DER)
 
@@ -101,14 +99,7 @@ A instituição que mantém o cadastro de contas e vínculos numa base própria,
 alimentar o CCS0004 por uma **Base externa padrão**, com o modelo abaixo: quatro tabelas, ligadas por
 `conta_id` e `pessoa_id`. É o mesmo modelo descrito no manual do CCS0002.
 
-Esta versão do catálogo **não traz o mapeamento de referência** desse modelo para o CCS0004. O que o
-`binding.legado.example.yaml` lê são três **visões** que a instituição publica sobre a base dela:
-
-| Visão | Colunas |
-|---|---|
-| `ccs_contas` | `conta_id`, `conta` (número como gravado, colado ou com o dígito separado), `agencia`, `titular_id`, `titular_documento`, `data_abertura`, `data_encerramento` (DATE), `tipo_conta` (o vocabulário do Midaz) e `cnpj_participante` |
-| `ccs_titulares` | `titular_id`, `documento`, `nome` |
-| `ccs_partes` | `conta_id`, `parte_id`, `documento`, `nome`, `papel` (`PRIMARY_HOLDER`, `RESPONSIBLE_PARTY`, `LEGAL_REPRESENTATIVE`), `data_inicio`, `data_fim` (DATE) |
+Esta versão do catálogo **não traz o mapeamento de referência** desse modelo para o CCS0004.
 
 O modelo abaixo descreve só as tabelas e colunas, na forma em que foram exercitadas com dados de
 teste fictícios. Nada foi verificado contra um PostgreSQL real. Colunas numéricas (`NUMERIC`) chegam
@@ -202,7 +193,6 @@ cenários de recusa não geram arquivo. Esses cenários são a referência do co
 | Cenário | Resultado |
 |---|---|
 | Ativa | `SitCt` 1, titular e partes do período |
-| Ativa, binding legado | `SitCt` 1, igual à de Midaz |
 | Ativa sem período (data corrente) | `SitCt` 1; referência = data de movimento; vínculo que terminou na véspera sai, o que termina na referência sai com `DtFimVinc` |
 | Ativa sem abertura informada, agência `" 1 "` | `SitCt` 1; `DtIniVinc` é o dia UTC da criação do instrumento |
 | Ativa com liminar parcial | `SitCt` 1; o cotitular bloqueado é omitido |
@@ -225,5 +215,7 @@ cenários de recusa não geram arquivo. Esses cenários são a referência do co
   `fonte` e `instrumentoId`, e uma `fonte` que prepara várias bases.
 - "Conta consultada não capturada" virou o campo `agencia` obrigatório do alvo; "nenhum instrumento"
   e "aberta depois do período" viraram `SitCt` 2.
-- A data de encerramento e as datas das partes são dias civis; a abertura e a criação continuam
-  texto, como o template de hoje lê.
+- A data de encerramento e as datas das partes são dias civis; a abertura continua texto, como o
+  template de hoje lê. A criação do instrumento (`created_at` do Midaz) chega como instante e vale o
+  **dia UTC**, o mesmo que o `|date` do template de hoje escreve: o contrato declara o fuso `UTC`,
+  como o do ACCS001, para o motor não a recuar um dia entre 00:00 e 03:00 UTC.
