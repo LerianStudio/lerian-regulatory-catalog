@@ -3945,11 +3945,12 @@ def _selected_columns(name: str, queries: dict[str, dict]) -> set[str] | None:
 
 
 def _check_additional_source_fields(doc_dir: Path, binding: dict) -> None:
-    """Cada fonte adicional (`also`) mapeia os campos que o mapeamento do próprio conjunto mapeia, e nenhum a mais.
+    """Cada fonte adicional (`also`) não mapeia campo que o mapeamento do próprio conjunto não mapeia.
 
     Espelha `noFieldBeyond` do motor: um campo que só a fonte adicional preenche teria o valor de uma base e
     nada com que uni-lo. O exemplo é o que o cliente copia, então um campo a mais reprova aqui e não só na
-    instalação.
+    instalação. A conferência é só dessa direção: um campo que a fonte adicional deixa de mapear não reprova
+    aqui.
     """
     datasets = binding.get("datasets")
     for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
@@ -3960,7 +3961,7 @@ def _check_additional_source_fields(doc_dir: Path, binding: dict) -> None:
             fields = source.get("fields")
             for field in sorted(set(fields) - primary_names if isinstance(fields, dict) else ()):
                 fail(f"{doc_dir.relative_to(ROOT)}: o `also[{position}]` do conjunto '{name}' mapeia '{field}', "
-                     f"que o mapeamento do conjunto não mapeia; cada fonte mapeia os mesmos campos")
+                     f"que o mapeamento do conjunto não mapeia; uma fonte adicional não mapeia campo a mais")
 
 
 def _paired(doc_dir: Path, name: str, what: str, value: object, own: str) -> set:

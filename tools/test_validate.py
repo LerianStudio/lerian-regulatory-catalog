@@ -8573,7 +8573,11 @@ class CcsFamily(unittest.TestCase):
                     self.assertNotEqual([], self._person_findings(binding))
 
     def test_the_person_external_bindings_only_differ_by_the_contract(self) -> None:
-        """O ACCS005 é o CCS0002 em arquivo: o mapeamento da base externa é o mesmo, e só o `contract:` muda."""
+        """O ACCS005 é o CCS0002 em arquivo: o mapeamento da base externa é o mesmo, e só o `contract:` muda.
+
+        Não repete a conferência de `tools/gemeos.py` nas consultas e nos conjuntos (os testes do par de gêmeos a
+        fixam): o que só este teste prende é o que `gemeos.py` não lê, como `apiVersion` e `kind` do arquivo.
+        """
         twin, original = (self._person_binding(d) for d in ("accs005", "ccs0002"))
         self.assertEqual("br.bcb.ccs.accs005", twin.pop("contract"))
         self.assertEqual("br.bcb.ccs.ccs0002", original.pop("contract"))
@@ -8614,7 +8618,7 @@ class CcsFamily(unittest.TestCase):
         self.assertIn("'ext_nao_existe', que não está declarada em queries", out)
 
     def test_an_additional_source_mapping_a_field_the_set_does_not_map_is_refused(self) -> None:
-        """O motor recusa (cada fonte mapeia os mesmos campos): o exemplo que o cliente copia não pode ensinar o contrário."""
+        """O motor recusa (uma fonte adicional não mapeia campo a mais): o exemplo que o cliente copia não pode ensinar o contrário."""
         def beyond(binding: dict) -> None:
             binding["datasets"]["titulares"]["also"][0]["fields"]["campoDeMais"] = {"from": "constant", "value": "x"}
 
