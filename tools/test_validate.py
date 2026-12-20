@@ -8783,6 +8783,34 @@ class CcsFamily(unittest.TestCase):
                     self.assertNotEqual(manual, mutated)
                     self.assertNotEqual([], self._holder_manual_findings(mutated))
 
+    def _root_limit_findings(self, manual: str) -> list[str]:
+        """O manual diz que a consulta por pessoa só traz as contas da raiz do emissor do pedido.
+
+        O CCS0004 corta pela raiz do participante nomeado (`cnpj_base_part`); o CCS0002 e o ACCS005 cortam pela
+        do emissor (`issuer_cnpj_base`). Numa base de várias raízes a pessoa com conta em outra raiz sai sem ela, e
+        nada no arquivo avisa. O limite diz isso e não afirma o que o BACEN pede.
+        """
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Só as contas da raiz do emissor.*?(?=^- |\Z)", limits, re.S | re.M)
+        if bullet is None:
+            return ["'O que o mapeamento não faz' não tem o limite 'Só as contas da raiz do emissor'"]
+        text = bullet.group(0)
+        return [f"o limite da raiz do emissor não cita {needle}" for needle in
+                ("issuer_cnpj_base", "cnpj_base_part", "outra raiz", "nada avisa") if needle not in text]
+
+    def test_the_person_manuals_say_that_only_the_accounts_of_the_issuer_root_are_read(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._root_limit_findings(self._manual(doc)))
+
+    def test_the_person_manuals_are_caught_when_the_issuer_root_limit_is_dropped(self) -> None:
+        for doc in self.PERSON_DOCS:
+            manual = self._manual(doc)
+            mutated = manual.replace("- **Só as contas da raiz do emissor", "- **Outro limite")
+            with self.subTest(doc=doc):
+                self.assertNotEqual(manual, mutated)
+                self.assertNotEqual([], self._root_limit_findings(mutated))
+
     def _date_findings(self, manual: str) -> list[str]:
         """O DER fixa DATE nas quatro colunas de data, e a tabela 'Colunas que o mapeamento lê' diz o tipo.
 

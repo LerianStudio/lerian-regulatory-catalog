@@ -377,6 +377,12 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   da tentativa, porque o motor não deixa uma leitura cortada pela instituição alimentar uma leitura sem
   escopo. O `attemptId` é o da tentativa que o br-ccs gravou; o motor não impede quem gera de pedir um
   `attemptId` de outra instituição.
+- **Só as contas da raiz do emissor.** A consulta por pessoa lê só as contas cuja `instituicao_cnpj_base` é a
+  raiz do CNPJ do emissor do pedido (`issuer_cnpj_base`). O CCS0004 corta de outro jeito: pela raiz do
+  participante que a consulta nomeia (`cnpj_base_part`). Numa base compartilhada por várias raízes do mesmo
+  cliente, a conta que a pessoa tem em outra raiz não entra, e nada avisa que ficou de fora: nem a leitura
+  nem o arquivo trazem esse aviso. Se a resposta deve cobrir as outras raízes é decisão do cliente com o
+  br-ccs, fora deste mapeamento, e este manual não afirma regra do BACEN sobre isso (**sem fonte**).
 - **Um parceiro não gera por este mapeamento.** O plano tem leitura sem corte, e o motor recusa a
   credencial de parceiro com `RPT-0297`. Gera a credencial do próprio cliente ou a de serviço.
 - **Não acha a pessoa pelo vínculo de titular encerrado.** Só o titular vigente (`PRIMARY_HOLDER` sem
