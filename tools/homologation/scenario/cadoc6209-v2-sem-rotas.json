@@ -1,0 +1,211 @@
+{
+ "_about": "Teste V2 do CADOC 6209 (K5.1), organização Sem Rotas: cinco movimentos pela API v2 do Midaz, datados pela chamada (o v2 não retrodata), em 4T2026. Sem validação de rotas (validateRoutes desligado). F: aporte (produto fora, sem subType e sem canal de propósito, porque produto fora é filtrado antes do caso do canal; alvo do PATCH da sonda). M1: Pix 1.000,00 com tarifa de 2,00 do motor. M2: Pix 300,00 com tarifa, estornado (M2r). M3: TED 1.000,00 retida e confirmada. M4: TED 500,00 retida e cancelada. M5: Pix 80,00 retido agora e confirmado só a partir de 04/01/2027 (K5.1b: rode setup de novo nesse dia ou depois; antes dele a confirmação é adiada e o setup diz isso). Cada movimento M1..M5 leva subType e metadata.canal. Rodar sempre com MIDAZ_URL=http://localhost:3002. Todos os dados são sintéticos.",
+ "organization": {
+  "legalName": "Homologacao 6209 V2 Sem Rotas Ltda",
+  "doingBusinessAs": "Homologacao 6209 V2 Sem Rotas",
+  "legalDocument": "62090420000163",
+  "address": {
+   "line1": "Av. Paulista 1000",
+   "zipCode": "01310100",
+   "city": "Sao Paulo",
+   "state": "SP",
+   "country": "BR"
+  }
+ },
+ "checkCnpj": true,
+ "ledger": "v2-6209-sem-rotas",
+ "validateRoutes": false,
+ "transactionApi": "v2",
+ "midaz": "http://localhost:3002",
+ "midazVersion": "v4.7.0",
+ "postBy": "2026-12-31T21:00:00-03:00",
+ "homologacaoPrefix": "6209-V2-NR",
+ "accountTypes": [
+  {
+   "keyValue": "deposit",
+   "name": "Deposito",
+   "defaultDirection": "credit"
+  },
+  {
+   "keyValue": "revenue",
+   "name": "Receita",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "ana",
+   "type": "NATURAL_PERSON",
+   "document": "62090420154",
+   "name": "Ana V2 Homologacao",
+   "birthDate": "1990-05-20",
+   "address": {
+    "line1": "Rua Augusta 50",
+    "zipCode": "01305000",
+    "city": "Sao Paulo",
+    "state": "SP",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@external/BRL",
+   "type": "external",
+   "code": "4993000003",
+   "name": "Externa BRL",
+   "papel": "principal"
+  },
+  {
+   "alias": "@v2-ana",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Ana V2 conta",
+   "holder": "ana",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209001",
+    "type": "TRAN",
+    "openingDate": "2026-01-02"
+   }
+  },
+  {
+   "alias": "@v2-receita-tarifas",
+   "type": "revenue",
+   "code": "7179900003",
+   "name": "Receita de tarifas",
+   "papel": "tarifa"
+  }
+ ],
+ "packages": [
+  {
+   "key": "tarifa-pix",
+   "label": "6209-v2-pix-sem-rotas",
+   "debit": "@v2-ana",
+   "credit": "@external/BRL",
+   "feeAccount": "@v2-receita-tarifas",
+   "amount": "2.00",
+   "route": {
+    "cadoc6209Produto": "09",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "key": "F",
+   "kind": "direct",
+   "amount": "10000.00",
+   "description": "Aporte de teste 6209 V2",
+   "debit": "@external/BRL",
+   "credit": "@v2-ana",
+   "route": {
+    "name": "aporte",
+    "cadoc6209Produto": "fora",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "noCanal": true
+  },
+  {
+   "key": "M1",
+   "kind": "fee",
+   "amount": "1000.00",
+   "description": "Pix 1.000,00 com tarifa",
+   "debit": "@v2-ana",
+   "credit": "@external/BRL",
+   "package": "tarifa-pix",
+   "subType": "app",
+   "canal": "app"
+  },
+  {
+   "key": "M2",
+   "kind": "fee",
+   "amount": "300.00",
+   "description": "Pix 300,00 com tarifa, estornado",
+   "debit": "@v2-ana",
+   "credit": "@external/BRL",
+   "package": "tarifa-pix",
+   "subType": "app",
+   "canal": "app"
+  },
+  {
+   "key": "M2r",
+   "kind": "revert",
+   "of": "M2"
+  },
+  {
+   "key": "M3",
+   "kind": "hold",
+   "amount": "1000.00",
+   "description": "TED 1.000,00 retida",
+   "debit": "@v2-ana",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "ted",
+    "cadoc6209Produto": "03",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "subType": "app",
+   "canal": "app"
+  },
+  {
+   "key": "M3c",
+   "kind": "commit",
+   "of": "M3"
+  },
+  {
+   "key": "M4",
+   "kind": "hold",
+   "amount": "500.00",
+   "description": "TED 500,00 retida",
+   "debit": "@v2-ana",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "ted",
+    "cadoc6209Produto": "03",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "subType": "app",
+   "canal": "app"
+  },
+  {
+   "key": "M4x",
+   "kind": "cancel",
+   "of": "M4"
+  },
+  {
+   "key": "M5",
+   "kind": "hold",
+   "amount": "80.00",
+   "description": "Pix 80,00 retido em dezembro, confirmado em janeiro",
+   "debit": "@v2-ana",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "pix",
+    "cadoc6209Produto": "09",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "subType": "app",
+   "canal": "app"
+  },
+  {
+   "key": "M5c",
+   "kind": "commit",
+   "of": "M5",
+   "notBefore": "2027-01-04"
+  }
+ ],
+ "canalPatch": {
+  "target": "M1",
+  "probe": "F",
+  "canal": "app",
+  "flip": "k51-patch-teste"
+ }
+}

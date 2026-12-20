@@ -29,11 +29,13 @@ import argparse
 import atexit
 import calendar
 import datetime
+import http.client
 import json
 import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -70,6 +72,22 @@ def cosif_check(code):
     digit = sum(int(d) * w for d, w in zip(code[:9], COSIF_WEIGHTS)) % 10
 
     return digit == int(code[9])
+
+
+def cnpj_check(document):
+    """Whether a 14-digit numeric CNPJ carries valid check digits (módulo 11)."""
+    if len(document) != 14 or not document.isdigit() or len(set(document)) == 1:
+        return False
+
+    def digit(base):
+        weights = [(i % 8) + 2 for i in range(len(base))][::-1]
+        rest = sum(int(d) * w for d, w in zip(base, weights)) % 11
+
+        return "0" if rest < 2 else str(11 - rest)
+
+    first = digit(document[:12])
+
+    return document[12] == first and document[13] == digit(document[:12] + first)
 
 
 def midaz_header():
@@ -119,19 +137,62 @@ class Midaz:
     # connection is refused, or a gateway answers 502/503/504, for a minute or two.
     # Nothing was applied, so the same request is sent again; a write carries its
     # X-Idempotency key, which makes a replay of an applied one return the first answer.
+    # A read timeout is different: the server may have applied the request. Only a call
+    # that is safe to repeat is sent again after one; any other write fails, and the rerun
+    # finds what was created by its name.
     TRANSIENT = (502, 503, 504)
     RETRY_DELAYS = (2, 5, 10, 15, 20, 30, 30, 30, 30, 30, 30)
+    FOLLOW_UP = re.compile(r"/transactions/[^/?]+/(commit|cancel|revert)$")
+
+    @classmethod
+    def retry_budget(cls):
+        """The longest the retries of one request can take, in seconds (every attempt may wait the full timeout)."""
+        return sum(cls.RETRY_DELAYS) + 60 * (len(cls.RETRY_DELAYS) + 1)
+
+    @classmethod
+    def keyed_safely(cls, request):
+        """A write with an idempotency key is safe to resend only while Midaz still keeps its
+        replay: the X-TTL it asks for must outlast the whole retry budget (Midaz keeps a
+        completed key for 300 s when no X-TTL is sent, and a resend after that applies it again)."""
+        if not request.has_header("X-idempotency"):
+            return False
+        try:
+            return int(request.get_header("X-ttl")) > cls.retry_budget()
+        except (TypeError, ValueError):
+            return False
+
+    @classmethod
+    def repeatable(cls, request):
+        """Whether the request can be sent again after a read timeout: a read, a PATCH (a
+        merge), a write whose X-Idempotency key outlives the retries (see keyed_safely), and
+        the v2 commit, cancel and revert (Midaz answers read-only or refuses a repeat of one
+        already applied)."""
+        return (request.get_method() in ("GET", "HEAD", "PATCH")
+                or cls.keyed_safely(request)
+                or bool(cls.FOLLOW_UP.search(request.selector.partition("?")[0])))
 
     def send(self, request):
         for delay in self.RETRY_DELAYS + (None,):
             try:
                 with urllib.request.urlopen(request, timeout=60) as response:
+                    self.last_headers = dict(getattr(response, "headers", None) or {})
                     return response.status, response.read()
             except urllib.error.HTTPError as err:
                 if err.code not in self.TRANSIENT or delay is None:
+                    self.last_headers = dict(getattr(err, "headers", None) or {})
                     return err.code, err.read()
                 reason = "HTTP %d" % err.code
-            except (urllib.error.URLError, ConnectionError) as err:
+            except (urllib.error.URLError, ConnectionError, socket.timeout) as err:
+                # A timeout, or a connection dropped after the request was sent (RemoteDisconnected,
+                # reset, broken pipe), leaves it unknown whether Midaz applied the write. A refused
+                # connection is different: nothing arrived.
+                gone = (socket.timeout, ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected)
+                reason_of = getattr(err, "reason", None)
+                timed_out = isinstance(err, gone) or isinstance(reason_of, gone)
+                if timed_out and not self.repeatable(request):
+                    fail("%s %s: o Midaz não respondeu (timeout de 60 s ou conexão cortada) e o pedido pode ter sido aplicado; "
+                         "não repito uma escrita sem chave de idempotência. Rode de novo: a busca por nome acha o que foi criado"
+                         % (request.get_method(), request.full_url))
                 if delay is None:
                     fail("%s %s: o Midaz não respondeu (%s)" % (request.get_method(), request.full_url, err))
                 reason = str(getattr(err, "reason", err))
@@ -181,9 +242,23 @@ class Ledger:
     def lp(self):
         return "/v1/organizations/%s/ledgers/%s" % (self.org, self.ledger)
 
+    def tx_list_path(self):
+        """The transaction listing with an explicit window: Midaz's default is the last month, so after
+        about a month a lost state would no longer find the postings of 4T2026."""
+        end = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2)).strftime("%Y-%m-%d")
+        return "%s/transactions?start_date=%s&end_date=%s" % (self.lp, self.sc.get("listFrom", "2026-10-01"), end)
+
     def ensure_organization(self, create=True):
         wanted = self.sc["organization"]
+        # A scenario that feeds a regulatory filing asks for a CNPJ with valid check
+        # digits (`checkCnpj`); Midaz stores any string, so only this catches a typo.
+        if self.sc.get("checkCnpj") and not cnpj_check(wanted["legalDocument"]):
+            fail("organização %s: o CNPJ %s não tem dígitos verificadores válidos" % (wanted["legalName"], wanted["legalDocument"]))
         found = [o for o in self.midaz.items("/v1/organizations") if o.get("legalName") == wanted["legalName"]]
+
+        if found and self.sc.get("transactionApi") == "v2" and found[0].get("legalDocument") != wanted["legalDocument"]:
+            fail("a organização '%s' já existe com o CNPJ %s, e o cenário declara %s; não a adoto"
+                 % (wanted["legalName"], found[0].get("legalDocument"), wanted["legalDocument"]))
 
         if found:
             self.org = found[0]["id"]
@@ -221,6 +296,7 @@ class Ledger:
             self.midaz.call("PATCH", self.lp + "/settings",
                             {"accounting": {"validateRoutes": routes, "validateAccountType": True}})
         _, settings = self.midaz.get(self.lp + "/settings")
+        self.settings = settings or {}
         accounting = (settings or {}).get("accounting") or {}
 
         if bool(accounting.get("validateRoutes")) != routes or not accounting.get("validateAccountType"):
@@ -264,6 +340,8 @@ class Ledger:
                 _, created = self.midaz.call("POST", self.lp + "/accounts", {
                     "name": a["name"], "assetCode": "BRL", "type": a["type"], "alias": a["alias"]})
                 self.accounts[a["alias"]] = created
+            if self.accounts.get(a["alias"]):
+                self.state.setdefault("accounts", {})[a["alias"]] = self.accounts[a["alias"]]["id"]
 
         print("contas       %d" % len(self.sc["accounts"]))
 
@@ -353,18 +431,43 @@ class Ledger:
                     # it (0492). Use and repayment land on the same rubric.
                     od_rubric = {"code": od["rubric"], "description": od["description"]}
                     entries["overdraft"] = {"debit": od_rubric, "credit": od_rubric}
-                _, created = self.midaz.call("POST", self.lp + "/operation-routes", {
+                body = {
                     "title": title,
                     "description": description,
                     "operationType": "bidirectional",
                     "account": rule,
                     "accountingEntries": entries,
-                })
+                }
+                if a.get("papel"):
+                    # FC7 do CADOC 6209: o papel da conta na operação.
+                    body["metadata"] = {"cadoc6209Papel": a["papel"]}
+                _, created = self.midaz.call("POST", self.lp + "/operation-routes", body)
                 existing[title] = created["id"]
 
+            if a.get("papel"):
+                self.check_route_metadata("operation-routes", existing[title], {"cadoc6209Papel": a["papel"]})
             self.routes[key] = existing[title]
+            # Kept in the state: the route ids are what a later read compares the operations to.
+            self.state.setdefault("operationRoutes", {})[key] = existing[title]
 
         print("rotas op.    %d" % len(planned))
+
+    def check_route_metadata(self, kind, route_id, expected):
+        """A route found by title (or kept in the state) is read back and compared with the
+        FC7 metadata the scenario declares: an edited scenario never goes on under old metadata."""
+        seen = self.__dict__.setdefault("_routes_checked", set())
+        # Keyed by the expected metadata too: two entries may reach one route (found by title)
+        # with different FC7 metadata, and the second must be checked, not skipped.
+        memo = (kind, route_id, json.dumps(expected, sort_keys=True))
+        if not expected or memo in seen:
+            return
+        _, got = self.midaz.get("%s/%s/%s" % (self.lp, kind, route_id))
+        have = (got or {}).get("metadata") or {}
+        diff = {k: "%r (cenário %r)" % (have.get(k), v) for k, v in expected.items() if have.get(k) != v}
+        if diff:
+            fail("a rota %s %s tem metadata diferente do cenário: %s; use outro título ou ajuste a rota (PATCH)"
+                 % (kind, route_id, ", ".join("%s=%s" % kv for kv in sorted(diff.items()))))
+        seen.add(memo)
 
     def leg_route(self, alias):
         for a in self.sc["accounts"]:
@@ -373,12 +476,17 @@ class Ledger:
 
         fail("lançamento numa conta que o cenário não declara: %s" % alias)
 
-    def transaction_route(self, debit_key, credit_key):
+    def transaction_route(self, debit_key, credit_key, route=None):
         # The operation routes' ids are in the title: an operation route replaced
         # (a cheque-especial rubric changed, say) makes a new transaction route,
         # instead of the old one going on pointing at the old rubric.
+        # `route` is the FC7 metadata of the route, and its `name` (title only) tells
+        # apart two routes of the same pair of accounts with other metadata.
         debit_route, credit_route = self.routes[debit_key], self.routes[credit_key]
         title = "%s -> %s [%s %s]" % (debit_key, credit_key, debit_route[-8:], credit_route[-8:])
+        if (route or {}).get("name"):
+            title = "%s: %s" % (route["name"], title)
+        metadata = {k: v for k, v in (route or {}).items() if k != "name"}
         cache = self.state.setdefault("transactionRoutes", {})
 
         if title not in cache:
@@ -387,11 +495,13 @@ class Ledger:
             if found:
                 cache[title] = found[0]["id"]
             else:
-                _, created = self.midaz.call("POST", self.lp + "/transaction-routes", {
-                    "title": title,
-                    "operationRoutes": [debit_route, credit_route],
-                })
+                body = {"title": title, "operationRoutes": [debit_route, credit_route]}
+                if metadata:
+                    body["metadata"] = metadata
+                _, created = self.midaz.call("POST", self.lp + "/transaction-routes", body)
                 cache[title] = created["id"]
+
+        self.check_route_metadata("transaction-routes", cache[title], metadata)
 
         return cache[title]
 
@@ -601,7 +711,27 @@ def report_ledger(lg):
 
     total = sum(r["net"] for r in by_code.values())
     print("\nsoma créd-déb de todas as rubricas: %s (zero = partidas dobradas fecham)" % total)
+    if lg.sc.get("transactionApi") == "v2" and lg.sc.get("validateRoutes") is False:
+        recorded = lg.state.get("transactions") or {}
 
+        def canceled(t):
+            return any(x.get("of") == t["key"] and x.get("kind") == "cancel" and (recorded.get(x["key"]) or {}).get("finished")
+                       for x in lg.sc.get("transactions") or [])
+        # A canceled hold writes RELEASE/credit, which offsets its ON_HOLD/debit; a committed or open hold keeps the ON_HOLD debit.
+        held = sum((Decimal(str(t.get("amount") or "0")) for t in lg.sc.get("transactions") or []
+                    if t.get("kind") == "hold" and (recorded.get(t["key"]) or {}).get("id") and not canceled(t)),
+                   Decimal(0))
+        print("nota: sem validateRoutes a retenção cancelada se anula (o RELEASE de crédito cobre o ON_HOLD de débito); "
+              "a confirmada e a aberta deixam a linha ON_HOLD de débito sem contrapartida; "
+              "a soma esperada é menos a soma dessas retenções: %s" % -held)
+        plain = sum((r for r in ((Decimal(str((o.get("amount") or {}).get("value") or "0"))
+                                  * (1 if o.get("direction") == "credit" else -1))
+                                 for o in ops if o.get("type") not in ("ON_HOLD", "RELEASE"))), Decimal(0))
+        print("soma créd-déb sem as linhas ON_HOLD e RELEASE: %s (deve ser zero)" % plain)
+        if plain != 0:
+            print("DIFERENÇA    a soma sem ON_HOLD e RELEASE é %s, e não zero" % plain)
+        if total != -held:
+            print("DIFERENÇA    a soma de todas as rubricas é %s, e o esperado é %s" % (total, -held))
     return ops
 
 
@@ -2025,6 +2155,11 @@ def setup_missing(lg, state):
     missing = []
     for t in lg.sc["transactions"]:
         entry = recorded.get(t["key"]) or {}
+        if t.get("notBefore"):
+            # A commit left for a later day (efinanceira_mov, `notBefore`) is not missing yet.
+            import efinanceira_mov
+            if efinanceira_mov.today() < t["notBefore"] and not entry.get("finished"):
+                continue
         if not entry.get("finished") or not entry.get("id"):
             missing.append(t["key"])
             continue
@@ -2054,6 +2189,100 @@ def state_belongs_to(lg, state):
     return True
 
 
+def v2_target_guard(scenario, midaz_url):
+    """A v2 scenario names the Midaz it is meant for and refuses any other: the default
+    is the shared sandbox, and one forgotten MIDAZ_URL must never build there."""
+    if scenario.get("transactionApi") != "v2":
+        return
+    wanted = scenario.get("midaz")
+    if not wanted:
+        fail("o cenário v2 declara o Midaz alvo na chave \"midaz\" (por exemplo http://localhost:3002)")
+    if midaz_url.rstrip("/") != wanted.rstrip("/"):
+        fail("o cenário é para o Midaz %s e a chamada aponta para %s; use --midaz ou MIDAZ_URL" % (wanted, midaz_url))
+
+
+DEV_VERSIONS = ("dev", "(devel)", "devel", "unknown")
+
+
+def v2_reported_version(midaz):
+    try:
+        status, answer = midaz.call("GET", "/version", ok=(200, 404))
+    except ValueError:
+        status, answer = 0, None
+    return (answer.get("version") if isinstance(answer, dict) else None) if status == 200 else None
+
+
+def v2_version_guard(midaz, scenario, allow):
+    """A v2 scenario that names a Midaz version refuses any other, unless `allow`.
+    A compose build answers "dev" (the image gets no VERSION build arg): that is not a mismatch,
+    it is no evidence, and v2_version_fingerprint judges it once the ledger exists.
+    Returns the version the Midaz reported (None when nothing was checked)."""
+    wanted = scenario.get("midazVersion")
+    if scenario.get("transactionApi") != "v2" or not wanted:
+        return None
+    found = v2_reported_version(midaz)
+    if allow:
+        return found
+    if found and str(found).strip().lower() in DEV_VERSIONS:
+        return found
+    if not found or str(found).lstrip("v") != wanted.lstrip("v"):
+        fail("o cenário é para o Midaz %s e ele responde %s; passe --allow-midaz-version só se for de propósito"
+             % (wanted, found or "sem versão"))
+    return found
+
+
+def v2_version_fingerprint(lg, scenario, reported, allow):
+    """The version evidence the state keeps: {reported, declared, fingerprint}.
+    A build that reports "dev" must show what v4.7.0 and later have: GET .../settings answers tracer.flow
+    (added in v4.7.0). The fingerprint proves "v4.7.0 or later", not "only v4.7.0". Without it the run
+    stops, so a ledger rolled back to v4.6.0 does not pass."""
+    wanted = scenario.get("midazVersion")
+    if scenario.get("transactionApi") != "v2" or not wanted:
+        return None
+    settings = getattr(lg, "settings", None) or {}
+    tracer = settings.get("tracer")
+    fingerprint = "tracer.flow=%s" % tracer["flow"] if isinstance(tracer, dict) and tracer.get("flow") else None
+    dev = reported is None or str(reported).strip().lower() in DEV_VERSIONS
+    if dev and not allow and not fingerprint:
+        fail("o Midaz responde %s em /version e as configurações do ledger não trazem tracer.flow, que a %s e as seguintes têm; "
+             "não é possível provar a versão. Passe --allow-midaz-version só se for de propósito" % (reported or "sem versão", wanted))
+    evidence = {"reported": reported, "declared": wanted, "fingerprint": fingerprint}
+    lg.version_evidence = evidence
+    return evidence
+
+
+def v2_state_loss_guard(state):
+    """The ledger found is not the one the state records, and the state holds postings:
+    clearing it would post everything again once the 1 h (X-TTL) idempotency window is gone."""
+    done = [k for k, t in (state.get("transactions") or {}).items() if t.get("id") or t.get("finished")]
+    if done:
+        fail("o ledger encontrado não é o do estado, e o estado registra %d lançamento(s) (%s); "
+             "não apago o estado nem lanço de novo. Restaure o estado e o Midaz da cópia de segurança"
+             % (len(done), ", ".join(done[:6])))
+
+
+def v2_existing_postings_guard(lg, state, scenario):
+    """A state with no posting but a ledger that already has this scenario's: the state was lost.
+    One exception: the first create alone (a crash between its answer and the first save), which
+    the run adopts by its metadata.homologacao tag."""
+    prefix = scenario.get("homologacaoPrefix")
+    if scenario.get("transactionApi") != "v2" or not prefix:
+        return
+    if any(t.get("id") for t in (state.get("transactions") or {}).values()):
+        return
+    first = next((t["key"] for t in scenario.get("transactions") or []
+                  if t.get("kind") in ("direct", "hold", "fee")), None)
+    found = [(t.get("id"), str((t.get("metadata") or {}).get("homologacao", "")))
+             for t in lg.midaz.items(lg.tx_list_path())
+             if str((t.get("metadata") or {}).get("homologacao", "")).startswith(prefix)]
+    if len(found) == 1 and found[0][1] == "%s-%s" % (prefix, first):
+        return
+    if found:
+        fail("o estado não registra lançamentos, mas o ledger já tem %d com metadata.homologacao %s*; "
+             "o estado foi perdido. Restaure-o da cópia de segurança (um prefixo novo não adianta: a chave de idempotência dura 1 h (X-TTL); "
+             "depois de uma hora, repetir com o corpo mudado lançaria tudo outra vez neste ledger)" % (len(found), prefix))
+
+
 STATE_PATH = None
 
 
@@ -2063,8 +2292,60 @@ ROOT_STATE = None
 def save_state(state):
     # A scenario of several ledgers keeps one state per ledger inside a root one;
     # whichever part is saved, the file holds the root.
-    with open(STATE_PATH, "w") as fh:
+    tmp = STATE_PATH + ".tmp"
+    with open(tmp, "w") as fh:
         json.dump(ROOT_STATE if ROOT_STATE is not None else state, fh, indent=2, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, STATE_PATH)
+    copy_state_out()
+
+
+STATE_COPY_ENV = "HOMOLOGATION_STATE_COPY_DIR"
+INDEX_KEYS = ("organization", "organizationName", "ledger", "ledgerName", "validateRoutes", "midazVersion")
+
+
+# Set by main() for a v2 scenario: its postings cannot be redone, so a state copy that
+# cannot be written stops the run instead of printing a warning.
+STATE_COPY_REQUIRED = False
+
+
+def write_atomic(path, text):
+    """Write text next to `path` under a temporary name, then replace `path` in one step."""
+    tmp = pathlib.Path(str(path) + ".tmp")
+    with open(tmp, "w") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def copy_state_out():
+    """With HOMOLOGATION_STATE_COPY_DIR set, keep a copy of the state file there after every save,
+    and an index.json with the organization and ledger ids of every state file in the directory
+    (a v2 scenario has one file per organization; the gitignored ones are lost by `git clean -fdx`).
+    Both are written atomically. A copy that cannot be written fails a v2 run and only warns otherwise."""
+    target = os.environ.get(STATE_COPY_ENV)
+    if not target or not STATE_PATH:
+        return
+    try:
+        folder = pathlib.Path(target).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(STATE_PATH) as fh:
+            write_atomic(folder / os.path.basename(STATE_PATH), fh.read())
+        index = {}
+        for path in sorted(folder.glob("*.state.json")):
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            index[path.name] = {k: data.get(k) for k in INDEX_KEYS}
+        write_atomic(folder / "index.json", json.dumps(index, indent=2, sort_keys=True))
+    except OSError as err:
+        if STATE_COPY_REQUIRED:
+            fail("não consegui gravar a cópia do estado em %s (%s); o estado de um cenário v2 precisa de cópia "
+                 "fora do checkout, então a execução para aqui" % (target, err))
+        print("aviso: não copiei o estado para %s (%s)" % (target, err), file=sys.stderr)
 
 
 class Books:
@@ -2278,12 +2559,14 @@ class Books:
 
 
 def main():
-    global STATE_PATH
+    global STATE_PATH, STATE_COPY_REQUIRED
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["setup", "ledger", "reports"])
+    parser.add_argument("command", choices=["setup", "ledger", "reports", "canal-patch"])
     parser.add_argument("scenario")
     parser.add_argument("--midaz", default=DEFAULT_MIDAZ)
+    parser.add_argument("--allow-midaz-version", action="store_true",
+                        help="um cenário v2 com midazVersion roda em outra versão de propósito")
     parser.add_argument("--reporter", default=DEFAULT_REPORTER)
     parser.add_argument("--expected", help="gabarito (padrão: expected/<cenário>.json)")
     parser.add_argument("--bindings", help="raiz de um catálogo cujos binding.example.yaml são aplicados às assinaturas antes de gerar")
@@ -2298,6 +2581,13 @@ def main():
     with open(args.scenario) as fh:
         scenario = json.load(fh)
 
+    v2_target_guard(scenario, args.midaz)
+
+    if scenario.get("transactionApi") == "v2" and args.command in ("setup", "canal-patch") and not os.environ.get(STATE_COPY_ENV):
+        fail("um cenário v2 grava lançamentos que não se refazem depois de 31/12: defina %s (por exemplo ~/.claude/projects/"
+             "-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo/state; nos ensaios, .../v2-vivo/ensaio-state) para o estado ter cópia fora do checkout" % STATE_COPY_ENV)
+
+    STATE_COPY_REQUIRED = scenario.get("transactionApi") == "v2"
     STATE_PATH = os.path.splitext(args.scenario)[0] + ".state.json"
     state = json.load(open(STATE_PATH)) if os.path.exists(STATE_PATH) else {}
 
@@ -2318,11 +2608,13 @@ def main():
         crm.check_roots(args)
 
     lg = Ledger(Midaz(args.midaz, midaz_header()), scenario, state)
+    reported_version = v2_version_guard(lg.midaz, scenario, args.allow_midaz_version)
     # Only setup builds. reports and ledger read what setup built, and finding
     # nothing is a refusal: creating an empty organization there judged a file
     # generated from no data at all.
     lg.ensure_organization(create=args.command == "setup")
     lg.ensure_ledger(create=args.command == "setup")
+    v2_version_fingerprint(lg, scenario, reported_version, args.allow_midaz_version)
 
     # The state is one ledger's: a scenario moved to a new ledger posts everything
     # again there, instead of skipping what it posted in the old one. A state
@@ -2331,7 +2623,11 @@ def main():
     if state.get("ledger", lg.ledger) != lg.ledger or not state_belongs_to(lg, state):
         if args.command != "setup":
             fail("o ledger encontrado não tem os lançamentos que o setup registrou (o Midaz foi recriado?); rode setup antes")
+        if scenario.get("transactionApi") == "v2":
+            v2_state_loss_guard(state)
         state.clear()
+    if args.command == "setup":
+        v2_existing_postings_guard(lg, state, scenario)
     state["ledger"] = lg.ledger
     if crm:
         crm.adopt_state(lg, state, create=args.command == "setup")
@@ -2342,7 +2638,15 @@ def main():
             fail("o setup não terminou neste ledger: %d lançamento(s) do cenário sem registro ou fora do Midaz (%s); "
                  "rode setup antes" % (len(missing), ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else "")))
         if crm:
-            crm.verify(lg)
+            crm.verify(lg, show=args.command == "ledger")
+
+    if args.command == "canal-patch":
+        # Not part of setup: it writes metadata on transactions setup posted, to prove how a
+        # later PATCH treats the channel (D16). Resumable; each result goes to the state.
+        if not crm:
+            fail("canal-patch é de um cenário com holders (efinanceira_mov)")
+        crm.canal_patch(lg)
+        return
 
     if args.command == "setup" and crm:
         crm.setup(lg)
