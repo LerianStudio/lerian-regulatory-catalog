@@ -7578,6 +7578,40 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [apagada, row("11111111111", None, None)])
         self.assertEqual([None], [r["removidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
 
+    def test_accs001_vinculos_keeps_the_bond_of_each_holder_era_apart(self) -> None:
+        """O vínculo da era do titular D1 sobrevive ao instrumento vivo de D2 na mesma conta.
+
+        O Midaz só confere unicidade entre instrumentos VIVOS: o instrumento apagado de D1 e o vivo de D2
+        repartem participante e conta, e a mesma parte ligada, com o mesmo papel e início, consta nos dois.
+        Sem o titular na chave de `vinculos`, a dobra junta as duas linhas e fica com a do vivo: o vínculo da
+        era D1 (que o template de hoje, lendo um instrumento por vez, emite com o fim do apagamento) some do
+        arquivo em silêncio. A chave espelha a de `contas`.
+        """
+        contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
+        vinculos = next(d for d in contract["datasets"] if d["name"] == "vinculos")
+        consolidation = vinculos["consolidation"]
+
+        def row(titular: str, conta_removido: str | None) -> dict:
+            base = {name: None for name in (f["name"] for f in vinculos["fields"])}
+            return {**base, "participante": "12345678", "conta": "123", "documento": "33333333333",
+                    "inicio": "2021-01-01", "papel": "LEGAL_REPRESENTATIVE", "titularDocumento": titular,
+                    "contaRemovidoEm": conta_removido}
+
+        era_d1 = row("11111111111", "2026-03-01")
+        era_d2 = row("22222222222", None)
+        folded = self.fold_contas(consolidation, [era_d1, era_d2])
+        self.assertEqual(
+            [("11111111111", "2026-03-01"), ("22222222222", None)],
+            sorted(((r["titularDocumento"], r["contaRemovidoEm"]) for r in folded), key=lambda t: t[0]),
+            "o vínculo da era de D1 e o da era de D2 deveriam sair em duas linhas")
+        self.assertEqual(vinculos["grain"], consolidation["key"], "o grain é a chave da consolidação")
+        self.assertIn("titularDocumento", consolidation["key"], "o titular é chave, como em contas")
+        self.assertNotIn("titularDocumento", consolidation["columns"], "chave não é coluna dobrada")
+
+        # O que a chave existe para unir continua unido: o mesmo titular, o apagado ao lado do vivo.
+        same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
+        self.assertEqual([None], [r["contaRemovidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
+
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
         import release
