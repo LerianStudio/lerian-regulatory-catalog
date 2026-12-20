@@ -32,7 +32,12 @@ metadata:
   version: 0.1.0
   status: draft
   output: xml
-  timezone: America/Sao_Paulo
+  # UTC, e não o fuso do BCB, por paridade com o template de hoje do br-ccs: ele formata o `created_at` do
+  # Mongo (criação do cadastro da conta) com `|date`, que escreve o dia UTC. O motor corta um instante que
+  # alimenta um campo `date` neste fuso; um instante entre 00:00 e 03:00 UTC cairia no dia anterior em
+  # America/Sao_Paulo. Só `criacao` é instante sem `civilDate`; as datas do br-ccs (SQL DATE) chegam como dia,
+  # abertura e encerramento são texto ou `civilDate`, e nenhum campo usa `instantSequence`.
+  timezone: UTC
   appliesTo:
     institutionTypes: [IP, SCD, SCFI]
   periodicity: eventual
@@ -120,13 +125,15 @@ datasets:
       - name: cnpjBaseEmissor
         type: string
         required: true
-        pattern: '^[0-9]{8}$'
-        description: CNPJ base do participante (IdentdEmissor e CNPJBaseEntRespons).
+        pattern: '^[0-9A-Z]{8}$'
+        description: >-
+          CNPJ base do participante (IdentdEmissor e CNPJBaseEntRespons). `[0-9A-Z]{8}`, como o XSD v5.13 tipa
+          ISPB e CNPJBase (`schema/CCS0002.xsd:491`, `:562`): o CNPJ alfanumérico da RFB.
       - name: cnpjBaseDestinatario
         type: string
         required: true
-        pattern: '^[0-9]{8}$'
-        description: CNPJ base do destinatário (o BCB, 00038166).
+        pattern: '^[0-9A-Z]{8}$'
+        description: CNPJ base do destinatário (o BCB, 00038166); IdentdDestinatario é ISPB, `[0-9A-Z]{8}` (`schema/CCS0002.xsd:491`).
 
   - name: liminares
     description: >-
@@ -224,7 +231,9 @@ datasets:
       - name: criacao
         type: date
         required: false
-        description: Dia de criação do cadastro da conta no fuso do documento; DtIni quando não há abertura.
+        description: >-
+          Dia UTC da criação do cadastro da conta (`created_at` do Midaz, instante RFC 3339, lido no fuso UTC do
+          documento); DtIni quando não há abertura.
       - name: encerramento
         type: date
         required: false
