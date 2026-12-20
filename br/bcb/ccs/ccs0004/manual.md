@@ -89,21 +89,28 @@ O br-ccs precisa publicar a visão `detail_scope_lookup` com as colunas que o bi
 `cnpj_base_part`, `period_start`, `period_end`, `movement_date`). A conta ali é dado pessoal em
 claro, com as mesmas concessões da visão da pessoa consultada.
 
-Esta versão traz só o `binding.example.yaml`, sobre o Midaz. O mapeamento da **base externa** volta como
-`binding.base-externa.example.yaml` quando o motor do Reporter aceitar Midaz e a base externa na mesma
-geração (`also`, hoje recusado com RPT-0143).
+O `binding.example.yaml` lê só o Midaz. Quem mantém também um cadastro próprio de contas, fora do Midaz,
+usa o `binding.base-externa.example.yaml` no lugar dele: é o mesmo mapeamento, com a base externa como
+fonte **adicional** (`also`) dos conjuntos `contas`, `titulares` e `partes`. A seção "Base externa com o
+Midaz" abaixo diz o que ele lê, o que configurar e o que ele não faz.
 
 ## Modelo de dados da Base externa padrão do CCS (DER)
 
 A instituição que mantém o cadastro de contas e vínculos numa base própria, fora do Midaz, pode
 alimentar o CCS0004 por uma **Base externa padrão**, com o modelo abaixo: quatro tabelas, ligadas por
-`conta_id` e `pessoa_id`. É o mesmo modelo descrito no manual do CCS0002.
-
-Esta versão do catálogo **não traz o mapeamento de referência** desse modelo para o CCS0004.
+`conta_id` e `pessoa_id`. É o mesmo modelo descrito no manual do CCS0002. O mapeamento de referência
+dele para o CCS0004 é o `binding.base-externa.example.yaml`.
 
 O modelo abaixo descreve só as tabelas e colunas, na forma em que foram exercitadas com dados de
 teste fictícios. Nada foi verificado contra um PostgreSQL real. Colunas numéricas (`NUMERIC`) chegam
-ao Reporter como **texto**.
+ao Reporter como **texto**. O mapeamento da base externa exige, em cada tabela, as colunas que ele
+seleciona; sem uma delas, a geração falha na leitura:
+
+| Tabela | Colunas que o mapeamento lê |
+|---|---|
+| `conta` | `id`, `instituicao_cnpj_base`, `numero_conta`, `agencia`, `tipo_conta`, `data_abertura`, `data_encerramento`, `excluida_em`, `migrada_em` |
+| `vinculo` | `id`, `conta_id`, `pessoa_id`, `tipo_vinculo`, `data_inicio`, `data_fim`, `excluido_em` |
+| `pessoa` | `id`, `documento`, `nome` |
 
 ### `pessoa`
 
@@ -163,13 +170,15 @@ Uma linha por identificação que a conta teve antes da atual.
 | `agencia` | Agência naquela época (`NUMERIC`) |
 | `numero_conta` | Número da conta naquela época (`NUMERIC`) |
 
-É a tabela que serve à busca por conta: o pedido pelo número antigo acha a conta.
+É a tabela que serviria à busca por conta pelo número antigo. O `binding.base-externa.example.yaml` **não
+a lê**: ela não tem coluna de instituição, e a única forma de chegar a ela seria pelo número do pedido,
+sem o corte da instituição (ver "O que o mapeamento não faz").
 
 ### O que o modelo não cobre hoje
 
 - **Número da época.** `contas` tem um número só, e o contrato não tem o conjunto das identificações
-  anteriores: o pedido por um número antigo, em conta migrada para o Midaz, responde `SitCt` 2
-  (inexistente), e o certo é achar a conta.
+  anteriores: o pedido por um número antigo responde `SitCt` 2 (inexistente), e o certo é achar a conta.
+  A base externa só acha a conta pelo número atual (`conta.numero_conta`).
 - **Troca de titular.** O contrato não tem `titularInicio` nem um papel de titular anterior: o início
   do titular sai como a abertura da conta, o que erra a data quando o titular mudou depois da abertura.
 - **Titular sem documento.** `contas.titularDocumento` é obrigatório: uma linha sem ele recusa o
@@ -183,6 +192,85 @@ Uma linha por identificação que a conta teve antes da atual.
 Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os vínculos com as
 **datas reais**, inclusive os já encerrados. Com a data da migração no lugar da abertura real, o
 `DtIniVinc` sai errado.
+
+## Base externa com o Midaz (`binding.base-externa.example.yaml`)
+
+### O que o cliente configura
+
+- Uma fonte de dados PostgreSQL de **nome de configuração `ccs_base_externa`**, com o modelo de quatro
+  tabelas acima (as colunas da tabela "Colunas que o mapeamento lê"). Cada instituição do mesmo cliente
+  pode usar a mesma base: o corte por instituição é do filtro descrito abaixo.
+- As fontes `plugin_ccs` e `plugin_crm`, como no binding de referência.
+- A credencial **do próprio cliente** para gerar (ver "O que o mapeamento não faz").
+
+### O que ele lê
+
+O Midaz é lido como no binding de referência. A base externa entra como segunda fonte (`also`) dos
+conjuntos `contas`, `titulares` e `partes`, e o contrato une as duas pela chave `fonte` + id (`midaz` e
+`base-externa`), sem fundir fontes. Cada leitura da base externa só acontece depois da anterior:
+
+1. `alvo_externa` lê de novo a linha de consulta da tentativa (`plugin_ccs`, só pelo `attemptId`):
+   o número da conta (`account_glued`) e a **raiz do CNPJ** (`cnpj_base_part`, 8 posições).
+2. `ext_conta` lê `conta` pelo número **e** pela raiz: `numero_conta` em `account_glued` e
+   `instituicao_cnpj_base` em `cnpj_base_part`, em qualquer agência. Não entram a conta lançada por
+   engano (`excluida_em` preenchida) nem a migrada para o Midaz (`migrada_em` preenchida).
+3. `ext_titular` e `ext_partes` leem `vinculo` só pelas contas de `ext_conta` (`conta_id`), e
+   `ext_pessoa_titular` lê `pessoa` só pelos `pessoa_id` de `ext_titular`. O titular vigente é o vínculo
+   `PRIMARY_HOLDER` sem `data_fim`; as demais pessoas são os outros vínculos. Os dados da conta e da
+   pessoa chegam por junte na mesma leitura do vínculo.
+
+Toda consulta lista as colunas que lê (`select`). A busca usa só a grafia colada do número
+(`account_glued`): `numero_conta` é `NUMERIC`, e um texto que não é número (a grafia com hífen) numa
+lista `IN` de coluna `NUMERIC` pode fazer o PostgreSQL recusar o comando inteiro.
+
+### O corte pela instituição
+
+A base pode ser compartilhada por mais de uma instituição do mesmo cliente, e duas delas podem ter uma
+conta de mesmo número. O que separa as duas é o filtro `instituicao_cnpj_base` em `ext_conta`: a raiz vem
+da linha de consulta da tentativa (`cnpj_base_part`, a do participante que o CCS0003 nomeou ou, num
+pedido que não nomeia nenhum, a do emissor), e nunca de um valor livre do pedido. O único parâmetro da
+geração é o `attemptId`.
+
+As tabelas sem coluna de instituição (`pessoa`, `vinculo` e `conta_identificacao_anterior`) só são lidas
+por chaves que vêm, em cadeia, da conta já cortada: `vinculo` por `conta_id` de `ext_conta`, `pessoa`
+por `pessoa_id` do vínculo lido. Nenhuma é lida pelo documento nem pelo número do pedido.
+
+Exemplo, duas instituições na mesma base, com a conta `12345` nas duas:
+
+| `conta.id` | `instituicao_cnpj_base` | `numero_conta` | `agencia` |
+|---|---|---|---|
+| `c-a` | `11111111` | `12345` | `1` |
+| `c-b` | `22222222` | `12345` | `7` |
+
+- Pedido da instituição `11111111` pela conta `12345`: `ext_conta` devolve só `c-a`; o vínculo e a
+  pessoa lidos são os de `c-a`, e nada de `c-b` entra nas linhas.
+- Sem o filtro pela raiz, `ext_conta` devolveria `c-a` e `c-b`, e a conta da outra instituição entraria
+  nas linhas e no arquivo. O teste `test_the_external_base_binding_is_caught_without_the_cnpj_root_filter`
+  de `tools/test_validate.py` reprova esse mapeamento.
+
+### Conta nos dois cadastros
+
+A conta migrada para o Midaz (`migrada_em` preenchida) é lida só do Midaz, e a lançada por engano
+(`excluida_em`) não é lida de lugar nenhum. A consolidação do contrato une pela chave `fonte` +
+`instrumentoId` e nunca funde fontes: uma conta que saísse das duas bases sairia duas vezes, e o
+template recusa ("mais de um instrumento na agência"). É por isso que o filtro `migrada_em` faz parte do
+mapeamento. Dois vínculos `PRIMARY_HOLDER` abertos na mesma conta repetem a chave e recusam a geração.
+
+### O que o mapeamento não faz
+
+- **Não corta por instituição sozinho.** O Reporter não aplica o corte da instituição às fontes
+  adicionais: elas são lidas "sem escopo". O corte é só o filtro pela raiz do CNPJ de `ext_conta`. A
+  raiz vem de uma leitura da linha de consulta cortada apenas pelo `attemptId`, porque o motor não deixa
+  uma leitura cortada pela instituição alimentar uma leitura sem escopo. O `attemptId` é o da tentativa
+  que o br-ccs gravou; o motor não impede quem gera de pedir um `attemptId` de outra instituição.
+- **Um parceiro não gera por este mapeamento.** O plano tem leitura sem corte, e o motor recusa a
+  credencial de parceiro com `RPT-0297`. Gera a credencial do próprio cliente ou a de serviço.
+- **Não acha a conta pelo número antigo** (`conta_identificacao_anterior` não é lida), e o contrato não
+  tem o conjunto das identificações anteriores.
+- **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
+  `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa a geração (papel de parte sem mapa).
+- **Não lê a agência como filtro**: as linhas levam a conta de todas as agências, e o template escolhe a
+  consultada, como no binding de referência.
 
 ## Cenários exercitados
 

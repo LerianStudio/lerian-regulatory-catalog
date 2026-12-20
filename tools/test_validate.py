@@ -8081,12 +8081,187 @@ class CcsFamily(unittest.TestCase):
         template = (self.REPO / self.FAMILY / "ccs0004" / "template.tpl").read_text(encoding="utf-8")
         self.assertNotIn("criadoEm|date", template)
 
-    def test_a_family_document_has_no_binding_besides_the_example(self) -> None:
-        """Um binding fora do escopo (a base externa) só volta quando o motor o aceitar."""
+    # Os bindings que cada documento da família publica. O de referência é o do Midaz; um segundo mapeamento
+    # entra aqui só com o corte da instituição provado (`test_the_external_base_binding_...`).
+    CCS_BINDINGS = {
+        "ccs0002": ["binding.example.yaml"],
+        "ccs0004": ["binding.base-externa.example.yaml", "binding.example.yaml"],
+        "accs005": ["binding.example.yaml"],
+        "accs001": ["binding.example.yaml"],
+    }
+
+    def test_a_family_document_publishes_only_the_bindings_listed_for_it(self) -> None:
+        """Um binding fora desta lista é um mapeamento que ninguém conferiu: entra aqui, com o seu teste."""
         base = self.REPO / self.FAMILY
+        self.assertEqual(set(CCS_DOCS), set(self.CCS_BINDINGS))
         for doc in CCS_DOCS:
             with self.subTest(doc=doc):
-                self.assertEqual(["binding.example.yaml"], sorted(p.name for p in (base / doc).glob("binding*")))
+                self.assertEqual(self.CCS_BINDINGS[doc], sorted(p.name for p in (base / doc).glob("binding*")))
+
+    # --- o CCS0004 sobre a base externa do cliente: o corte pela raiz do CNPJ da instituição ---
+
+    EXTERNAL = "binding.base-externa.example.yaml"
+    EXTERNAL_SOURCE = "ccs_base_externa"
+    # As colunas pelas quais uma tabela da base externa se acha: valor delas vem sempre da conta já cortada.
+    EXTERNAL_KEYS = ("id", "conta_id", "pessoa_id", "documento", "numero_conta")
+
+    def _external_binding(self) -> dict:
+        path = self.REPO / self.FAMILY / "ccs0004" / self.EXTERNAL
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _leaf_conditions(conditions: object) -> Iterator[dict]:
+        """As condições folha de um `filters`, dentro de `anyOf`/`allOf` também."""
+        for condition in conditions or []:
+            if not isinstance(condition, dict):
+                continue
+            nested = condition.get("anyOf") or condition.get("allOf")
+            if nested is not None:
+                yield from CcsFamily._leaf_conditions(nested)
+            else:
+                yield condition
+
+    @staticmethod
+    def _value_kinds(condition: dict) -> list:
+        """De onde vêm os valores de uma condição: ('query', consulta, coluna), ('parameter', nome) ou ('literal', valor)."""
+        kinds = []
+        for value in condition.get("values") or []:
+            if isinstance(value, dict) and "query" in value:
+                kinds.append(("query", value["query"], value.get("column")))
+            elif isinstance(value, dict) and "parameter" in value:
+                kinds.append(("parameter", value["parameter"]))
+            else:
+                kinds.append(("literal", value))
+        return kinds
+
+    def _external_findings(self, binding: dict) -> list[str]:
+        """O que reprova no corte da base externa: vazio quando o mapeamento cumpre as duas regras.
+
+        (1) A conta lida da base é cortada pela raiz do CNPJ da instituição, e a raiz vem de uma leitura da
+        linha da tentativa que o br-ccs gravou (cortada só pelo `attemptId`), nunca de um valor livre.
+        (2) Uma tabela da base sem coluna de instituição (pessoa, vínculo, identificação anterior) só é lida
+        por chaves que vêm, em cadeia, da conta já cortada: nem o documento nem o número do pedido a alcançam.
+        E toda consulta fixa lista as colunas que lê (`select`).
+        """
+        found: list[str] = []
+        queries = {q["name"]: q for q in binding.get("queries") or []}
+        external = {n: q for n, q in queries.items() if q.get("dataSource") == self.EXTERNAL_SOURCE}
+        if not external:
+            return [f"nenhuma consulta lê a fonte {self.EXTERNAL_SOURCE}"]
+
+        for name, query in external.items():
+            select = query.get("select")
+            if not isinstance(select, list) or not select or "*" in select:
+                found.append(f"{name}: a consulta não lista as colunas que lê")
+
+        contas = [n for n, q in external.items() if q.get("table") == "conta"]
+        if len(contas) != 1:
+            return found + [f"esperava uma só leitura da tabela conta, achei {contas}"]
+        conta = contas[0]
+
+        # (1) o corte pela raiz, e de onde a raiz vem
+        cut = [c for c in self._leaf_conditions(external[conta].get("filters"))
+               if c.get("field") == "instituicao_cnpj_base"]
+        sources = [kind for c in cut if c.get("operator") in ("eq", "in") for kind in self._value_kinds(c)]
+        if len(cut) != 1 or len(sources) != 1 or sources[0][0] != "query" or sources[0][2] != "cnpj_base_part":
+            found.append(f"{conta}: a conta não é cortada pela raiz do CNPJ (cnpj_base_part) de uma consulta")
+        else:
+            origin = queries.get(sources[0][1], {})
+            attempt = [c for c in self._leaf_conditions(origin.get("filters")) if c.get("field") == "attempt_id"]
+            if (origin.get("dataSource") != "plugin_ccs" or origin.get("table") != "detail_scope_lookup"
+                    or [self._value_kinds(c) for c in attempt] != [[("parameter", "attemptId")]]):
+                found.append(f"{conta}: a raiz do CNPJ não vem da linha da tentativa (detail_scope_lookup por attemptId)")
+
+        # (2) o resto da base só pelas chaves da conta cortada
+        def ancestors(name: str, seen: frozenset = frozenset()) -> set[str]:
+            out = set()
+            for cond in self._leaf_conditions(queries[name].get("filters")):
+                for kind in self._value_kinds(cond):
+                    if kind[0] == "query" and kind[1] in external and kind[1] not in seen:
+                        out |= {kind[1]} | ancestors(kind[1], seen | {name})
+            return out
+
+        for name, query in external.items():
+            if name == conta:
+                continue
+            keyed = False
+            for cond in self._leaf_conditions(query.get("filters")):
+                kinds = self._value_kinds(cond)
+                if any(k[0] == "parameter" for k in kinds):
+                    found.append(f"{name}: filtra {cond.get('field')} por parâmetro do pedido")
+                if any(k[0] == "query" and k[1] not in external for k in kinds):
+                    found.append(f"{name}: filtra {cond.get('field')} por valor de uma consulta que não é da base externa")
+                if cond.get("field") in self.EXTERNAL_KEYS:
+                    if not kinds or any(k[0] != "query" for k in kinds):
+                        found.append(f"{name}: a chave {cond.get('field')} só pode vir de uma consulta da base externa")
+                    elif cond.get("operator") == "in":
+                        keyed = True
+            if not keyed:
+                found.append(f"{name}: nenhuma chave (in) vinda de uma consulta da base externa")
+            elif conta not in ancestors(name):
+                found.append(f"{name}: a cadeia de chaves não passa pela conta cortada")
+        return found
+
+    def test_the_external_base_binding_cuts_the_account_by_the_cnpj_root_and_reads_the_rest_by_its_keys(self) -> None:
+        self.assertEqual([], self._external_findings(self._external_binding()))
+
+    def test_the_external_base_binding_is_caught_without_the_cnpj_root_filter(self) -> None:
+        """Sem o filtro pela raiz do CNPJ a conta de outra instituição, de mesmo número, entra no arquivo."""
+        binding = self._external_binding()
+        conta = next(q for q in binding["queries"] if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "conta")
+        conta["filters"] = [c for c in conta["filters"] if c.get("field") != "instituicao_cnpj_base"]
+        self.assertTrue(any("raiz do CNPJ" in f for f in self._external_findings(binding)))
+
+    def test_the_external_base_binding_is_caught_when_the_root_is_not_from_the_attempt_row(self) -> None:
+        binding = self._external_binding()
+        conta = next(q for q in binding["queries"] if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "conta")
+        for c in conta["filters"]:
+            if c.get("field") == "instituicao_cnpj_base":
+                c["values"] = [{"parameter": "attemptId"}]
+        self.assertTrue(any("raiz do CNPJ" in f for f in self._external_findings(binding)))
+
+        binding = self._external_binding()
+        conta = next(q for q in binding["queries"] if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "conta")
+        for c in conta["filters"]:
+            if c.get("field") == "instituicao_cnpj_base":
+                c["values"] = ["12345678"]
+        self.assertTrue(any("raiz do CNPJ" in f for f in self._external_findings(binding)))
+
+    def test_the_external_base_binding_is_caught_when_a_table_without_institution_is_read_by_the_request(self) -> None:
+        """Pessoa, vínculo e identificação anterior não têm coluna de instituição: só a chave da conta cortada as alcança."""
+        mutations = {
+            "vínculo pelo número da conta do pedido": lambda q: q["filters"].append(
+                {"field": "conta_id", "operator": "in", "values": [{"query": "alvo_externa", "column": "account_glued"}]}),
+            "vínculo por parâmetro": lambda q: q["filters"].append(
+                {"field": "pessoa_id", "operator": "in", "values": [{"parameter": "attemptId"}]}),
+            "vínculo por literal": lambda q: q["filters"].append(
+                {"field": "conta_id", "operator": "in", "values": ["1"]}),
+            "vínculo sem chave": lambda q: q.update(
+                filters=[c for c in q["filters"] if c.get("field") != "conta_id"]),
+            "vínculo sem select": lambda q: q.pop("select"),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label):
+                binding = self._external_binding()
+                vinculo = next(q for q in binding["queries"]
+                               if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "vinculo")
+                mutate(vinculo)
+                self.assertNotEqual([], self._external_findings(binding))
+
+    def test_the_external_base_binding_is_caught_when_the_previous_identification_is_read_by_the_request_number(self) -> None:
+        binding = self._external_binding()
+        binding["queries"].append({
+            "name": "ext_numero_antigo", "dataSource": self.EXTERNAL_SOURCE, "table": "conta_identificacao_anterior",
+            "filters": [{"field": "numero_conta", "operator": "in",
+                         "values": [{"query": "alvo_externa", "column": "account_glued"}]}],
+            "select": ["conta_id"]})
+        self.assertNotEqual([], self._external_findings(binding))
+
+    def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
+        """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
+        manual = (self.REPO / self.FAMILY / "ccs0004" / "manual.md").read_text(encoding="utf-8")
+        for needle in (self.EXTERNAL, self.EXTERNAL_SOURCE, "instituicao_cnpj_base", "RPT-0297", "parceiro"):
+            self.assertIn(needle, manual, f"manual do ccs0004 sem '{needle}'")
 
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
