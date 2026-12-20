@@ -7650,6 +7650,79 @@ class CcsFamily(unittest.TestCase):
                 instant.astimezone(timezone.utc).date(), instant.astimezone(zone).date(),
                 f"{text}: o dia no fuso do documento difere do dia UTC que o `|date` de hoje escreve")
 
+    # --- T1.8: padrão CNPJ do XSD, created_at harmonizado, nenhum binding fora do exemplo ---
+
+    @staticmethod
+    def _xsd_pattern(xsd: Path, type_name: str) -> str:
+        """O `xs:pattern` do `xs:simpleType` nomeado, lido do XSD oficial (ISO-8859-1)."""
+        text = xsd.read_bytes().decode("latin-1")
+        block = re.search(
+            rf"<xs:simpleType name=['\"]{type_name}['\"]>(.*?)</xs:simpleType>", text, re.DOTALL)
+        assert block, f"{xsd}: sem simpleType {type_name}"
+        found = re.findall(r"<xs:pattern value=['\"]([^'\"]+)['\"]", block.group(1))
+        assert len(found) == 1, f"{xsd}: {type_name} tem {len(found)} patterns"
+        return found[0]
+
+    @staticmethod
+    def _contract_field(contract: dict, dataset: str, field: str) -> dict:
+        ds = next(d for d in contract["datasets"] if d["name"] == dataset)
+        return next(f for f in ds["fields"] if f["name"] == field)
+
+    def test_the_cnpj_base_patterns_follow_the_xsd_of_each_document(self) -> None:
+        """O contrato tipa o CNPJ base como o XSD oficial do PRÓPRIO documento.
+
+        CCS0002 v5.13 e CCS0004 tipam ISPB e CNPJBase como `[0-9A-Z]{8}`
+        (`ccs0002/schema/CCS0002.xsd:491`, `:562`; `ccs0004/schema/CCS0004.xsd:392`, `:450`); o ACCS005
+        v4.04 tipa CNPJBase como `[0-9]{8}` (`accs005/schema/ACCS005.xsd:94`) e fica assim.
+        """
+        base = self.REPO / self.FAMILY
+        cases = {
+            "ccs0002": ("schema/CCS0002.xsd", [("cabecalho", "cnpjBaseEmissor", "ISPB"),
+                                               ("cabecalho", "cnpjBaseEmissor", "CNPJBase"),
+                                               ("cabecalho", "cnpjBaseDestinatario", "ISPB")]),
+            "ccs0004": ("schema/CCS0004.xsd", [("cabecalho", "emissor", "ISPB"),
+                                               ("cabecalho", "emissor", "CNPJBase"),
+                                               ("cabecalho", "destinatario", "ISPB"),
+                                               ("alvo", "cnpjBasePart", "CNPJBase")]),
+            "accs005": ("schema/ACCS005.xsd", [("cabecalho", "cnpjBaseEmissor", "CNPJBase"),
+                                               ("cabecalho", "cnpjBaseDestinatario", "CNPJBase")]),
+        }
+        for doc, (xsd, fields) in cases.items():
+            contract = yaml.safe_load((base / doc / "contract.yaml").read_text(encoding="utf-8"))
+            for dataset, field, xsd_type in fields:
+                with self.subTest(doc=doc, field=f"{dataset}.{field}", xsd_type=xsd_type):
+                    expected = f"^{self._xsd_pattern(base / doc / xsd, xsd_type)}$"
+                    self.assertEqual(expected, self._contract_field(contract, dataset, field)["pattern"])
+
+    def test_the_created_at_of_the_midaz_has_the_same_typing_in_the_twins(self) -> None:
+        """`created_at` do CRM é `date` nos três documentos, no mesmo dia: o dia UTC do template de hoje.
+
+        O campo (`criacao` no CCS0002 e no ACCS005, `criadoEm` no CCS0004) lê o mesmo instante RFC 3339,
+        sem `civilDate`; o motor o corta no `metadata.timezone`, que é UTC como no ACCS001, e o template
+        de hoje escreve o dia UTC (`reporter-templates/ccs0002.tpl:84`, `ccs0004.tpl:75`).
+        """
+        base = self.REPO / self.FAMILY
+        for doc, field in (("ccs0002", "criacao"), ("accs005", "criacao"), ("ccs0004", "criadoEm")):
+            with self.subTest(doc=doc):
+                contract = yaml.safe_load((base / doc / "contract.yaml").read_text(encoding="utf-8"))
+                binding = yaml.safe_load((base / doc / "binding.example.yaml").read_text(encoding="utf-8"))
+                self.assertEqual("date", self._contract_field(contract, "contas", field)["type"])
+                self.assertEqual("UTC", contract["metadata"]["timezone"])
+                mapped = binding["datasets"]["contas"]["fields"][field]
+                self.assertEqual({"from": "query", "column": "created_at"}, mapped)
+
+    def test_the_ccs0004_template_reads_the_created_at_as_the_day(self) -> None:
+        """O `criadoEm` já chega como dia: o template não o reformata com `|date`."""
+        template = (self.REPO / self.FAMILY / "ccs0004" / "template.tpl").read_text(encoding="utf-8")
+        self.assertNotIn("criadoEm|date", template)
+
+    def test_a_family_document_has_no_binding_besides_the_example(self) -> None:
+        """Um binding fora do escopo (a base externa) só volta quando o motor o aceitar."""
+        base = self.REPO / self.FAMILY
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual(["binding.example.yaml"], sorted(p.name for p in (base / doc).glob("binding*")))
+
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
         import release
