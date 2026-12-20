@@ -7632,40 +7632,10 @@ class CcsFamily(unittest.TestCase):
         self.assertIn("4 documento(s) conferido(s), nenhum problema.", out)
         self.assertNotIn("erro:", out)
 
-    def test_a_contract_without_a_required_field_attribute_is_refused(self) -> None:
-        """Tirar o `type` do primeiro campo de um contrato reprova, nomeando o conjunto e o campo.
-
-        O outro documento da família continua limpo: a recusa é do contrato quebrado, não da família.
-        """
-        for doc in CCS_DOCS:
-            with self.subTest(doc=doc):
-                self.build()
-                other = next(x for x in CCS_DOCS if x != doc)
-                broken: dict = {}
-
-                def drop_type(contract: dict) -> None:
-                    ds = contract["datasets"][0]
-                    broken["where"] = f"{ds['name']}.{ds['fields'][0]['name']}"
-                    del ds["fields"][0]["type"]
-
-                self.mutate(doc, drop_type)
-                code, out = _run(self.root)
-                self.assertEqual(1, code, f"o contrato sem `type` deveria reprovar:\n{out}")
-                self.assertNotIn("Traceback", out, f"estourou em vez de reprovar:\n{out}")
-                self.assertIn(
-                    f"erro: br/bcb/ccs/{doc}: {broken['where']} type é None; o tipo de um campo é uma palavra", out)
-                self.assertIn("1 problema(s).", out)
-                self.assertNotIn(f"erro: br/bcb/ccs/{other}", out)
-
-    def test_a_contract_without_its_title_diverges_from_the_index(self) -> None:
-        """O índice espelha o contrato: tirar o título do contrato reprova a entrada do catalog.yaml."""
-        self.build()
-        self.mutate("ccs0002", lambda contract: contract["metadata"].pop("title"))
-        code, out = _run(self.root)
-        self.assertEqual(1, code, out)
-        self.assertIn("erro: catalog.yaml: 'br.bcb.ccs.ccs0002'.title", out)
-        self.assertIn("diverge do contrato (None)", out)
-        self.assertNotIn("br.bcb.ccs.ccs0004'", out)
+    # Os casos negativos de um contrato quebrado (campo sem `type`, título que diverge do índice) saíram
+    # daqui: cada um cai no mesmo ramo que uma mutação genérica já cobre — `required_text` em
+    # `tipo-de-campo-e-lista` e o laço de `mirrored` de `check_index` em `indice-divergente`.
+    # O que é da família fica: os quatro documentos validam e os gêmeos CCS se conferem (abaixo).
 
     def test_each_document_ships_its_official_xsd_byte_for_byte(self) -> None:
         """O XSD de `schema/` é o do BCB, sem um byte alterado, e é XML bem formado."""
