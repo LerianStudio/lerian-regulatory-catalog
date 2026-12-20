@@ -225,7 +225,9 @@ cenários de recusa não geram arquivo. Esses cenários são a referência do co
   instante RFC 3339 e é o `DtIniVinc` do titular quando a abertura não foi informada. Este documento não
   lê instante de exclusão. O contrato declara `metadata.timezone: UTC`, e o motor corta o instante nesse
   fuso: sai o **dia UTC**, o mesmo que o `|date` do template de hoje do br-ccs escreve
-  (`ccs0004.tpl:75`). O arquivo sai igual, byte a byte, ao de hoje.
+  (`ccs0004.tpl:75`). O arquivo sai igual, byte a byte, ao de hoje. O dia do arquivo de hoje é o do fuso
+  do processo do worker do Reporter, UTC quando o pod não define TZ, que é o padrão: a comparação byte a
+  byte só vale depois de conferir esse fuso.
 - **É uma exceção temporária, aceita por paridade com o arquivo atual, e não o cumprimento de uma
   regra.**
 - **Fuso: sem fonte.** Nenhum texto oficial lido diz em qual fuso se conta o dia de um instante. A
