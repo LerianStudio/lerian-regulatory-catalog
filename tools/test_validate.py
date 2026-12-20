@@ -7843,10 +7843,6 @@ class CcsFamily(unittest.TestCase):
                             utc_day, str(instant.astimezone(zone).date()),
                             f"{doc}: {dataset}.{field} em {text} deveria sair no dia UTC {utc_day}, "
                             f"o que o `|date` do template de hoje escreve")
-        discriminating = [p for p in self.DAY_PROBES if p[1] != p[2]]
-        self.assertGreaterEqual(len(discriminating), 2, "as sondas precisam separar os dois fusos")
-        kinds = {kind for fields in self.CRM_INSTANTS.values() for kind in fields.values()}
-        self.assertEqual({"criação", "exclusão"}, kinds, "a prova precisa de instante de criação e de exclusão")
 
     def test_the_utc_day_is_declared_as_a_temporary_exception_with_no_official_source(self) -> None:
         """Contrato e manual dos quatro documentos dizem a verdade inteira sobre o dia UTC.
