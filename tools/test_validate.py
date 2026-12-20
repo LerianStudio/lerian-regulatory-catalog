@@ -7612,6 +7612,44 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
         self.assertEqual([None], [r["contaRemovidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
 
+    def test_accs001_instants_render_the_same_day_as_the_template_of_today(self) -> None:
+        """Os instantes do CRM saem no MESMO dia que o `|date` do template de hoje: o dia UTC.
+
+        O motor corta um instante RFC 3339 que alimenta um campo `date` no fuso do documento
+        (`metadata.timezone`); só o `civilDate` lê o dia UTC, e recusa o instante que não é meia-noite UTC.
+        O template de hoje formata os instantes do Mongo com `|date`, isto é, o dia UTC. Um instante entre
+        00:00 e 03:00 UTC cai no dia anterior em America/Sao_Paulo: o fim do relacionamento, ou o início
+        do seguinte, mudaria de dia no arquivo. Como todo campo `date` lido de instante sem `civilDate` é
+        desta lista, o fuso do documento é UTC e os cinco campos coincidem com o template de hoje.
+        """
+        from datetime import datetime, timezone
+        from zoneinfo import ZoneInfo
+
+        base = self.REPO / self.FAMILY / "accs001"
+        contract = yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8"))
+        binding = yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8"))
+        sources = {q["name"]: q["dataSource"] for q in binding["queries"]}
+        instants = set()
+        for ds in contract["datasets"]:
+            mapped = binding["datasets"][ds["name"]]["fields"]
+            for f in ds["fields"]:
+                src = mapped.get(f["name"], {})
+                if (f["type"] == "date" and src.get("from") == "query" and not src.get("civilDate")
+                        and sources[binding["datasets"][ds["name"]]["from"]["query"]] == "plugin_crm"):
+                    instants.add((ds["name"], f["name"]))
+        self.assertEqual(
+            {("titulares", "removidoEm"), ("contas", "criadaEm"), ("contas", "removidoEm"),
+             ("contas", "titularRemovidoEm"), ("vinculos", "titularRemovidoEm"), ("vinculos", "contaCriadaEm"),
+             ("vinculos", "contaRemovidoEm")}, instants,
+            "os campos `date` do CRM lidos de um instante, sem civilDate, mudaram: confira o dia de cada um")
+
+        zone = ZoneInfo(contract["metadata"]["timezone"])
+        for text in ("2026-03-02T01:30:00Z", "2026-03-02T02:59:59Z", "2026-03-02T03:00:00Z", "2026-03-02T23:59:59Z"):
+            instant = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            self.assertEqual(
+                instant.astimezone(timezone.utc).date(), instant.astimezone(zone).date(),
+                f"{text}: o dia no fuso do documento difere do dia UTC que o `|date` de hoje escreve")
+
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
         import release
