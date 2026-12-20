@@ -242,5 +242,5 @@ cenários de recusa não geram arquivo. Esses cenários são a referência do co
   saírem com o dia de Brasília, o que altera arquivos já gerados e aceitos: versão **major**, com a
   explicação do que muda para quem já adotou (`CONTRIBUTING.md` do catálogo, seção Versionar). Os testes
   de dia de `tools/test_validate.py`
-  (`test_the_instants_render_the_utc_day_the_template_of_today_writes`) reprovam até que sejam
+  (`test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day`) reprovam até que sejam
   atualizados de propósito.

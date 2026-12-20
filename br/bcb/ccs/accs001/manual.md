@@ -173,7 +173,7 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
   mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
   não some do arquivo.
 - **O dia dos instantes do CRM é o mesmo de hoje (dia UTC), por exceção temporária.** Ver a seção
-  "Dia UTC dos instantes" abaixo. Teste: `test_the_instants_render_the_utc_day_the_template_of_today_writes`.
+  "Dia UTC dos instantes" abaixo. Teste: `test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day`.
 - A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
   documento criados no mesmo segundo cai no `titularId`.
 - Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a
@@ -205,7 +205,7 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
   saírem com o dia de Brasília, o que altera arquivos já gerados e aceitos: versão **major**, com a
   explicação do que muda para quem já adotou (`CONTRIBUTING.md` do catálogo, seção Versionar). Os testes
   de dia de `tools/test_validate.py`
-  (`test_the_instants_render_the_utc_day_the_template_of_today_writes`) reprovam até que sejam
+  (`test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day`) reprovam até que sejam
   atualizados de propósito.
 
 ## O que o modelo não cobre hoje
