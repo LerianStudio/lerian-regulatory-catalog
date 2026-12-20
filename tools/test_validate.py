@@ -7815,15 +7815,15 @@ class CcsFamily(unittest.TestCase):
                     set(expected), self._crm_instants(doc),
                     "os campos `date` do CRM lidos de um instrumento, sem civilDate, mudaram: confira o dia de cada um")
 
-    def test_the_instants_render_the_utc_day_the_template_of_today_writes(self) -> None:
-        """Um instante entre 00:00 e 03:00 UTC sai no dia UTC, o mesmo que o `|date` do template de hoje escreve.
+    def test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day(self) -> None:
+        """O fuso que cada contrato declara corta um instante entre 00:00 e 03:00 UTC no dia UTC.
 
-        O motor corta um instante RFC 3339 que alimenta um campo `date` no `metadata.timezone` do contrato
-        (`instant.In(location).Date()`). Os quatro documentos declaram `UTC` por paridade, uma exceção
-        temporária. A prova usa instantes de exclusão e de criação entre 00:00 e 03:00 UTC, que em
-        America/Sao_Paulo cairiam no dia anterior, e compara com o dia escrito à mão, não recalculado:
-        o contrato que voltasse a America/Sao_Paulo reprovaria aqui. Os instantes de 03:00 e das 23:30 UTC
-        caem no mesmo dia nos dois fusos e ficam como controle.
+        O teste não gera arquivo, nem pelo motor nem pelo template: ele fixa o `metadata.timezone` de cada
+        um dos quatro documentos. O motor corta um instante RFC 3339 que alimenta um campo `date` nesse fuso
+        (`instant.In(location).Date()`), e o dia UTC é uma exceção temporária. As sondas ficam entre 00:00 e
+        03:00 UTC, que em America/Sao_Paulo cairiam no dia anterior, e o dia esperado é escrito à mão, não
+        recalculado: o contrato que voltasse a America/Sao_Paulo reprovaria aqui. As sondas das 03:00 e das
+        23:30 UTC caem no mesmo dia nos dois fusos e ficam como controle.
         """
         from datetime import datetime
         from zoneinfo import ZoneInfo
