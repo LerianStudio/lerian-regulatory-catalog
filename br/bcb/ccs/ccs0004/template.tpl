@@ -70,7 +70,7 @@ DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a ref
 {%- if p.papel == "PRIMARY_HOLDER" %}1{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
 {%- endmacro -%}
 {%- macro start_day(a) -%}
-{%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm|date:"2006-01-02" }}{% endif -%}
+{%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm }}{% endif -%}
 {%- endmacro -%}
 {%- macro tp_pessoa(d) -%}
 {%- if d|length == 11 %}F{% elif d|length == 14 %}J{% endif -%}
