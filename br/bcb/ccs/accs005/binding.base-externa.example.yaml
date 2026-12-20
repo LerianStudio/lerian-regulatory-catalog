@@ -34,6 +34,15 @@
 # contrato une pelo número da conta, com a agência igual nas fontes; sem esse filtro, uma conta nos dois
 # cadastros sairia pelas duas fontes.
 #
+# O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
+# porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem
+# sucessor), vem de ext_titular_encerrado: o vínculo de titular das contas de ext_conta que ext_titular não
+# devolveu (nin). As duas leituras nunca devolvem a mesma conta, e as duas alimentam contas pelo mesmo
+# mapeamento. Sem a segunda, a conta alcançada por ext_vinculo_parte não chegaria a contas, enquanto
+# ext_partes ainda emitiria as partes dela. Uma conta sem titular vigente e com mais de um titular encerrado
+# repete a chave na mesma fonte e recusa a geração: a leitura não escolhe um deles por data. A pessoa que só
+# tem vínculo de titular encerrado continua sem ser achada como titular (ext_vinculo_titular lê o vigente).
+#
 # O pedido não traz número de conta: a conta é achada só pelo id do vínculo da pessoa. numero_conta é
 # NUMERIC e chega como texto de dígitos; o Midaz pode gravar o número com hífen, e duas grafias do mesmo
 # número não se unem (chave-de-conta-entre-fontes, no contrato).
@@ -255,6 +264,31 @@ queries:
         columns: {pessoa_documento: documento, pessoa_nome: nome}
     select: [conta_id, pessoa_id]
 
+  - name: ext_titular_encerrado
+    description: >-
+      O titular da conta que não tem titular vigente (a conta encerrada junto com o vínculo do titular, ou o
+      titular que saiu sem sucessor), com os dados da conta e da pessoa. Lido só pelas contas de ext_conta que
+      ext_titular não devolveu: uma conta com o titular antigo e o atual sai só pelo atual.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}]}
+      - {field: conta_id, operator: nin, values: [{query: ext_titular, column: conta_id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta, conta_tipo: tipo_conta,
+                  conta_instituicao: instituicao_cnpj_base, conta_abertura: data_abertura,
+                  conta_encerramento: data_encerramento}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento, pessoa_nome: nome}
+    select: [conta_id, pessoa_id]
+
   - name: ext_partes
     description: >-
       As demais pessoas vinculadas às contas de ext_conta (representantes e responsáveis), uma linha por
@@ -326,6 +360,20 @@ datasets:
     also:
       - from:
           query: ext_titular
+        fields:
+          agencia: {from: query, column: conta_agencia}
+          conta: {from: query, column: conta_numero}
+          contaId: {from: query, column: conta_id}
+          titularId: {from: query, column: pessoa_id}
+          titularDocumento: {from: query, column: pessoa_documento}
+          titularNome: {from: query, column: pessoa_nome}
+          tipoConta: {from: query, column: conta_tipo}
+          cnpjParticipante: {from: query, column: conta_instituicao}
+          abertura: {from: query, column: conta_abertura}
+          criacao: {from: query, column: conta_abertura}
+          encerramento: {from: query, column: conta_encerramento}
+      - from:
+          query: ext_titular_encerrado
         fields:
           agencia: {from: query, column: conta_agencia}
           conta: {from: query, column: conta_numero}
