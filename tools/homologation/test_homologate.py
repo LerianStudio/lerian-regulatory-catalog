@@ -2058,6 +2058,7 @@ class FakeV2Midaz(FakeMidaz):
             tx["metadata"]["packageAppliedID"] = "pkg-1"
             tx["metadata"]["feeApplied"] = "true"
             tx["fees"] = {"items": [{"feeKey": "tarifa", "amount": "2.00", "outcome": "charged", "packageId": "pkg-1"}]}
+            tx["amount"] = str(Decimal(body["amount"]) + 2)  # the total a fee answers, as Midaz does
             if not self.fee_list:
                 tx["fees"] = {"recorded": False, "available": True, "items": []}
                 tx["feesSkipped"] = False
@@ -2081,6 +2082,13 @@ class FakeV2Midaz(FakeMidaz):
                                     {"type": "ON_HOLD", "direction": "credit", "accountAlias": alias, "amount": amount, "routeId": route_id}]
             else:
                 tx["operations"] = [{"type": "ON_HOLD", "direction": "debit", "accountAlias": alias, "amount": amount, "routeId": route_id}]
+        if body.get("debits"):
+            # The v2 answer carries the submitted accounts as the debit and credit lists; a fee adds its two legs to them.
+            tx["debit"] = [l["alias"] for l in body["debits"]]
+            tx["credit"] = [l["alias"] for l in body["credits"]]
+            if body.get("routeId") == self.PACKAGE_ROUTE:
+                tx["debit"].append("@v2-ana")
+                tx["credit"].append("@v2-receita")
         if status == "PENDING":
             self.hold_rows[tx["id"]] = len(tx["operations"])
         self.txs[tx["id"]] = tx
@@ -3217,6 +3225,154 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
                 self.assertIn("difere do cenário", text, (forget_id, change))
                 self.assertEqual([p for p in self.midaz.posts if p.startswith("/v2/")], posts,
                                  "no transaction is posted when a recovered entry differs")
+
+    def edited_run(self, key, forget_id, edit, fee_list=True, layout="routes"):
+        """A first run, then the entry `key` unfinished and the scenario edited by `edit(entry)`.
+        Returns the refusal text; nothing new may be posted."""
+        self.midaz = FakeV2Midaz()
+        self.midaz.fee_list, self.midaz.hold_layout = fee_list, layout
+        self.state = {"packages": {"tarifa-pix": {"id": "pkg-1", "route": FakeV2Midaz.PACKAGE_ROUTE, "ledger": LEDGER}}}
+        self.day("2026-12-19")
+        self.run_posting()
+        state = json.loads(json.dumps(self.state))
+        del state["transactions"][key]["finished"]
+        if forget_id:
+            del state["transactions"][key]["id"]
+        sc = v2_scenario()
+        edit(next(t for t in sc["transactions"] if t["key"] == key))
+        posts = [p for p in self.midaz.posts if "/transactions/" in p and "/transaction-routes" not in p]
+        text = self.refuses(self.run_posting, sc, state)
+        self.assertEqual([p for p in self.midaz.posts if "/transactions/" in p and "/transaction-routes" not in p], posts)
+        return text
+
+    def test_a_recovered_transaction_is_compared_account_by_account_side(self):
+        for forget_id in (False, True):
+            swap = lambda t: t.update(debit=t["credit"], credit=t["debit"])
+            for key in ("F", "M3"):
+                self.assertIn("difere do cenário", self.edited_run(key, forget_id, swap), (key, forget_id))
+            # A fee whose credit was edited to the fee account: its revenue leg must not satisfy it.
+            for fee_list in (True, False):
+                text = self.edited_run("M1", forget_id, lambda t: t.update(credit="@v2-receita"), fee_list)
+                self.assertIn("difere do cenário", text, (forget_id, fee_list))
+
+    def recovered(self, sc, key, answer):
+        """check_recovered on an answer with no operation rows yet: the refusal text, or "" when it passes."""
+        lg = homologate.Ledger(self.midaz, sc, self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        t = next(x for x in sc["transactions"] if x["key"] == key)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                efinanceira_mov.Crm(lg).check_recovered(t, t["kind"], answer)
+            except SystemExit:
+                pass
+        return err.getvalue()
+
+    def test_a_recovered_fee_without_rows_compares_its_lists_as_multisets(self):
+        live = {"id": "tx-1", "status": {"code": "APPROVED"}, "amount": "12.00",
+                "debit": ["@v2-ana", "@v2-ana"], "credit": ["@external/BRL", "@v2-receita"]}
+        nothing = dict(live, amount="10.00", debit=["@v2-ana"], credit=["@external/BRL"])
+        self.assertEqual(self.recovered(v2_scenario(), "M1", live), "")
+        self.assertEqual(self.recovered(v2_scenario(), "M1", nothing), "")  # a fee that charged nothing
+        # The fee account edited into the credit: the fee leg is not a second credit of the scenario's.
+        edited = v2_scenario()
+        next(t for t in edited["transactions"] if t["key"] == "M1")["credit"] = "@v2-receita"
+        self.assertIn("difere do cenário", self.recovered(edited, "M1", live))
+        # The amount edited to exactly the old total: the fee is in the lists, so the total is principal plus fee.
+        edited = v2_scenario()
+        next(t for t in edited["transactions"] if t["key"] == "M1")["amount"] = "12.00"
+        self.assertIn("difere do cenário", self.recovered(edited, "M1", live))
+        # A second payer leg missing, or a leg on another account.
+        self.assertIn("difere do cenário", self.recovered(v2_scenario(), "M1", dict(live, debit=["@v2-ana", "@external/BRL"])))
+        self.assertIn("difere do cenário", self.recovered(v2_scenario(), "M1", dict(live, credit=["@external/BRL", "@external/BRL"])))
+
+    def test_a_recovered_pending_hold_in_the_real_answer_shape_refuses_a_credit_edit(self):
+        live = {"id": "tx-5", "status": {"code": "PENDING"}, "amount": "100.00", "debit": ["@v2-ana"], "credit": ["@external/BRL"],
+                "operations": [{"type": "ON_HOLD", "direction": "debit", "accountAlias": "@v2-ana", "amount": "100.00"}]}
+        t = next(x for x in v2_scenario()["transactions"] if x["key"] == "M5")
+        live["amount"] = t["amount"]
+        live["debit"], live["credit"] = [t["debit"]], [t["credit"]]
+        live["operations"][0]["accountAlias"] = t["debit"]
+        self.assertEqual(self.recovered(v2_scenario(), "M5", live), "")
+        edited = v2_scenario()
+        next(x for x in edited["transactions"] if x["key"] == "M5")["credit"] = "@v2-receita"
+        self.assertIn("difere do cenário", self.recovered(edited, "M5", live))
+
+    def test_a_recovered_pending_hold_checks_its_destination_in_both_layouts(self):
+        for layout in ("routes", "plain", "both"):
+            for forget_id in (False, True):
+                text = self.edited_run("M5", forget_id, lambda t: t.update(credit="@v2-receita"), layout=layout)
+                self.assertIn("difere do cenário", text, (layout, forget_id))
+
+    def test_a_recovered_fee_checks_its_principal_on_both_fee_proof_paths(self):
+        for fee_list in (True, False):
+            for forget_id in (False, True):
+                text = self.edited_run("M1", forget_id, lambda t: t.update(amount="9.00"), fee_list)
+                self.assertIn("difere do cenário", text, (fee_list, forget_id))
+
+    def test_a_recovered_transaction_must_be_of_the_kind_the_entry_says(self):
+        for forget_id in (False, True):
+            # A direct posted, the entry edited to a hold; a hold posted, the entry edited to a direct.
+            text = self.edited_run("F", forget_id, lambda t: t.update(kind="hold"))
+            self.assertIn("não é uma retenção", text)
+            for layout in ("routes", "plain"):
+                text = self.edited_run("M5", forget_id, lambda t: t.update(kind="direct"), layout=layout)
+                self.assertIn("é uma retenção", text)
+            text = self.edited_run("M4", forget_id, lambda t: t.update(kind="direct"))
+            self.assertIn("é uma retenção", text)
+
+    def test_every_real_posting_shape_is_taken_up_again_unchanged(self):
+        """The strict check accepts what Midaz shows for each real posting, in both layouts, with and
+        without the fee list: an unfinished entry, by id or by tag, is adopted and nothing is posted."""
+        for layout in ("routes", "plain"):
+            for fee_list in (True, False):
+                for forget_id in (False, True):
+                    for key in ("F", "M1", "M3", "M4", "M5"):
+                        with self.subTest(layout=layout, fee_list=fee_list, forget_id=forget_id, key=key):
+                            self.midaz = FakeV2Midaz()
+                            self.midaz.fee_list, self.midaz.hold_layout = fee_list, layout
+                            self.state = {"packages": {"tarifa-pix": {"id": "pkg-1", "route": FakeV2Midaz.PACKAGE_ROUTE, "ledger": LEDGER}}}
+                            self.day("2026-12-19")
+                            self.run_posting()
+                            state = json.loads(json.dumps(self.state))
+                            del state["transactions"][key]["finished"]
+                            if forget_id:
+                                del state["transactions"][key]["id"]
+                            posts = list(self.midaz.posts)
+                            self.run_posting(state=state)
+                            self.assertEqual(self.midaz.posts, posts)
+                            self.assertTrue(state["transactions"][key]["finished"])
+
+    def test_the_january_rerun_posts_only_the_commit_of_the_held_m5(self):
+        for layout in ("routes", "plain"):
+            for fee_list in (True, False):
+                with self.subTest(layout=layout, fee_list=fee_list):
+                    self.midaz = FakeV2Midaz()
+                    self.midaz.fee_list, self.midaz.hold_layout = fee_list, layout
+                    self.state = {"packages": {"tarifa-pix": {"id": "pkg-1", "route": FakeV2Midaz.PACKAGE_ROUTE, "ledger": LEDGER}}}
+                    self.day("2026-12-19")
+                    self.run_posting()
+                    state = json.loads(json.dumps(self.state))
+                    self.assertNotIn("M5c", state["transactions"])
+                    self.assertTrue(all(e.get("finished") for e in state["transactions"].values()))
+                    posts = list(self.midaz.posts)
+                    # The real January run: past postBy, so the cutoff path (check_post_by, may_post, run_date)
+                    # is taken; the finished entries are not read again, and only M5c is posted.
+                    january = datetime.datetime(2027, 1, 4, 12, 0, tzinfo=datetime.timezone.utc)
+                    with mock.patch.object(efinanceira_mov, "today", return_value="2027-01-04"), \
+                            mock.patch.object(efinanceira_mov, "now_utc", return_value=january), \
+                            mock.patch.object(efinanceira_mov.Crm, "check_recovered", side_effect=AssertionError("re-read")):
+                        out = io.StringIO()
+                        with contextlib.redirect_stdout(out):
+                            self.run_posting(sc=v2_scenario(postBy="2026-12-31T21:00:00-03:00"), state=state)
+                    self.assertEqual(self.midaz.posts[len(posts):],
+                                     [V2 + "/transactions/%s/commit" % state["transactions"]["M5"]["id"]])
+                    # Only the cutoff path of run_date holds these: the January entry is dated by the January run,
+                    # the state's runDate stays December's, and no "runs on another day" warning is printed.
+                    self.assertEqual(state["transactions"]["M5c"]["runDate"], "2027-01-04")
+                    self.assertEqual(state["runDate"], "2026-12-19")
+                    self.assertNotIn("atenção", out.getvalue())
+                    self.assertTrue(state["transactions"]["M5c"]["finished"])
 
     def test_an_interrupted_hold_is_taken_up_again_in_both_ledger_layouts(self):
         for layout in ("routes", "plain"):

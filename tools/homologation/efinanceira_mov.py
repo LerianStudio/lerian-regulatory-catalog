@@ -694,26 +694,92 @@ class Crm:
     def check_recovered(self, t, kind, answer):
         """A transaction picked up again (its id in the state, or its metadata.homologacao tag) is compared
         with the entry before it is taken as the entry's: an edited scenario never goes on under an old
-        posting. The amount (a fee's is principal plus fee, checked by check_fee) and, when the operation
-        rows are already there, both accounts (a hold: its debit account)."""
+        posting. It runs only for an entry not finished yet, so a finished entry is never re-read by it.
+        What is compared: the kind (a hold shows an ON_HOLD row or a PENDING/CANCELED status, any other
+        kind shows neither), the amount (a fee's is the principal, or principal plus the package fee), and
+        the accounts by side: the debit and credit lists the v2 transaction carries (each must equal, as
+        a multiset, the entry's accounts on that side, with the package's payer and fee account added for
+        a charged fee) and the principal rows (never a feeLeg row). The rows of a hold sit on its debit account until the commit adds the credit row."""
         problems = []
-        if kind != "fee" and answer.get("amount") is not None:
+        status = (answer.get("status") or {}).get("code") if isinstance(answer.get("status"), dict) else answer.get("status")
+        rows = [o for o in answer.get("operations") or [] if isinstance(o, dict)]
+        alias = lambda o: o.get("accountAlias") or o.get("alias")
+        row_type = lambda o: str(o.get("type") or "").upper()
+        held = any(row_type(o) == "ON_HOLD" for o in rows)
+        # Kind. A hold with no evidence of one is a direct (or a fee) posted under the same tag or id.
+        if kind == "hold" and not (held or status in ("PENDING", "CANCELED")):
+            problems.append("o lançamento não é uma retenção (estado %s, sem linha ON_HOLD), o cenário diz hold" % status)
+        elif kind != "hold" and (held or status in ("PENDING", "CANCELED")):
+            problems.append("o lançamento é uma retenção (estado %s%s), o cenário diz %s"
+                            % (status, ", linha ON_HOLD" if held else "", kind))
+        # The lists the v2 transaction carries (the v2 answer names them debit and credit; source and destination,
+        # the v1 names, are read only as a fallback): the submitted accounts, with the two legs of a fee added.
+        lists = {side: next((x for x in (answer.get(a) for a in names) if isinstance(x, list) and x), None)
+                 for side, names in (("debit", ("debit", "source")), ("credit", ("credit", "destination")))}
+        # A fee shows its legs in the lists: the payer on the debit side, the fee account on the credit side,
+        # both read from the package. Lists with only the submitted accounts are a fee that charged nothing.
+        fee_lists, fee_charged = None, None
+        if kind == "fee":
+            package = next(p for p in self.sc["packages"] if p["key"] == t["package"])
+            fee_lists = {"debit": ([t.get("debit")], [t.get("debit"), package["debit"]]),
+                         "credit": ([t.get("credit")], [t.get("credit"), package["feeAccount"]])}
+            shapes = [sorted(map(str, lists[side])) if lists[side] else None for side in ("debit", "credit")]
+            if all(shapes):
+                fee_charged = shapes == [sorted(map(str, fee_lists[s][1])) for s in ("debit", "credit")]
+        # Amount. A fee's is the principal plus the package fee, or the principal alone when the lists show
+        # that the fee charged nothing; with no lists to tell, either.
+        if answer.get("amount") is not None:
             try:
-                same = Decimal(str(answer["amount"])) == Decimal(t["amount"])
+                allowed = [Decimal(t["amount"])]
+                if kind == "fee":
+                    total = Decimal(t["amount"]) + Decimal(str(package["amount"]))
+                    allowed = [total] if fee_charged else allowed if fee_charged is False else allowed + [total]
+                same = Decimal(str(answer["amount"])) in allowed
             except Exception:
                 same = False
             if not same:
                 problems.append("valor %s, o cenário diz %s" % (answer["amount"], t["amount"]))
-        aliases = {o.get("accountAlias") or o.get("alias") for o in answer.get("operations") or []}
-        aliases.discard(None)
-        if aliases:
-            # A hold has rows on its debit account only (DEBIT plus ON_HOLD credit, or one ON_HOLD debit),
-            # also after a cancel: the credit account shows up only when the hold is committed.
-            status = (answer.get("status") or {}).get("code") if isinstance(answer.get("status"), dict) else answer.get("status")
-            both = kind != "hold" or status == "APPROVED"
-            for side in (("debit", "credit") if both else ("debit",)):
-                if t.get(side) not in aliases:
-                    problems.append("a conta %s (%s) não está nas operações (%s)" % (t.get(side), side, ", ".join(sorted(aliases))))
+        # The principal rows: a fee leg belongs to the fee, not to the scenario's two accounts.
+        principal = [o for o in rows if alias(o) and (o.get("metadata") or {}).get("feeLeg") != "true"]
+        approved = status == "APPROVED"
+        wrong = lambda side, found: problems.append("a conta %s (%s) não é a das operações (%s)"
+                                                    % (t.get(side), side, ", ".join(sorted(found))))
+        if kind == "hold":
+            # DEBIT, ON_HOLD and RELEASE rows are on the debit account; the CREDIT row is the destination
+            # once committed (after a cancel it is the refund on the debit account, not compared).
+            on_debit = {alias(o) for o in principal if row_type(o) != "CREDIT"}
+            if on_debit and on_debit != {t.get("debit")}:
+                wrong("debit", on_debit)
+            if approved and principal:
+                paid = {alias(o) for o in principal if row_type(o) == "CREDIT"}
+                if paid != {t.get("credit")}:
+                    wrong("credit", paid)
+        elif principal:
+            for side in ("debit", "credit"):
+                found = {alias(o) for o in principal if str(o.get("direction") or row_type(o)).lower() == side}
+                if found != {t.get(side)}:
+                    wrong(side, found)
+            # Each principal row carries the scenario's amount (a fee's total is principal plus fee, its rows are not).
+            for o in principal:
+                raw = o.get("amount")
+                raw = raw.get("value") if isinstance(raw, dict) else raw
+                try:
+                    same = raw is None or Decimal(str(raw)) == Decimal(t["amount"])
+                except Exception:
+                    same = False
+                if not same:
+                    problems.append("a linha %s da conta %s tem valor %s, o cenário diz %s"
+                                    % (row_type(o), alias(o), raw, t["amount"]))
+                    break
+        # The lists, also before any operation row exists: compared as multisets with what the entry (and, for
+        # a fee, its package) submits, so a swapped or edited leg cannot hide behind another one.
+        for side in ("debit", "credit"):
+            listed = lists[side]
+            if listed:
+                wanted = fee_lists[side] if kind == "fee" else ([t.get(side)],)
+                if sorted(map(str, listed)) not in [sorted(map(str, w)) for w in wanted]:
+                    problems.append("as contas %s (%s) não são as da lista do lançamento (%s)"
+                                    % (" + ".join(map(str, wanted[-1])), side, ", ".join(map(str, listed))))
         if problems:
             h.fail("%s: o lançamento %s achado no estado ou pela marca difere do cenário: %s; "
                    "o cenário foi editado depois do lançamento" % (t["key"], answer.get("id"), "; ".join(problems)))
