@@ -8033,6 +8033,23 @@ class CcsFamily(unittest.TestCase):
                 self.assertNotIn("Traceback", out, out)
                 self.assertIn("binding.base-externa.example.yaml só existe num dos dois", out)
 
+    def test_the_ccs_twin_pair_names_an_unreadable_external_binding_as_unreadable_and_not_as_missing(self) -> None:
+        """O mapeamento que existe e não se lê (YAML malformado, sem `datasets`) não é o que 'só existe num dos dois'."""
+        unreadable = {
+            "YAML malformado": "datasets: [unclosed\n",
+            "sem datasets": "apiVersion: reporter.lerian.io/v1alpha1\nkind: DocumentBinding\n",
+        }
+        for label, text in unreadable.items():
+            for broken in ("accs005", "ccs0002"):
+                with self.subTest(label=label, broken=broken):
+                    self.build()
+                    (self.root / self.FAMILY / broken / self.EXTERNAL).write_text(text, encoding="utf-8")
+                    code, out = _run(self.root)
+                    self.assertEqual(1, code, out)
+                    self.assertNotIn("Traceback", out, out)
+                    self.assertNotIn("só existe num dos dois", out)
+                    self.assertIn(f"o {self.EXTERNAL} do br.bcb.ccs.{broken} existe, mas não é um mapeamento legível", out)
+
     def test_the_ccs_twin_pair_is_green_on_a_copy_and_red_when_one_external_mapping_diverges(self) -> None:
         """A conferência dos gêmeos vale também para o mapeamento da base externa, pela mesma regra de diferença."""
         self.build()

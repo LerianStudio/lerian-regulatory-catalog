@@ -168,28 +168,41 @@ def _template_problems(pair: Pair, original: str, twin: str) -> list[str]:
     return problems
 
 
-def _load_binding(path: Path) -> dict | None:
-    """O binding de exemplo como mapa, ou `None` se falta, não é YAML ou não tem `datasets`: é de check_binding_example."""
+def _load_binding(path: Path) -> tuple[dict | None, bool]:
+    """O binding de exemplo como mapa e se o arquivo existe: `(None, True)` é um arquivo que não se lê.
+
+    Não se lê o que não é YAML ou não tem `datasets`: a recusa é de check_binding_example. Quem chama
+    distingue isso do arquivo que falta, porque a mensagem de um e de outro não é a mesma.
+    """
+    if not path.exists():
+        return None, False
     try:
         binding = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
-        return None
-    return binding if isinstance(binding, dict) and isinstance(binding.get("datasets"), dict) else None
+        return None, True
+    ok = isinstance(binding, dict) and isinstance(binding.get("datasets"), dict)
+    return (binding if ok else None), True
 
 
 def _binding_problems(pair: Pair, dirs: dict) -> list[str]:
     """As consultas e o mapeamento dos bindings de exemplo do gêmeo são os do original.
 
     O de referência e cada um de `other_bindings`. No par do SCR a base não tem consulta e TipoAcao nunca é
-    mapeado: o motor os traz da comparação. Um `other_bindings` que só um dos dois tem deixa o outro sem o seu.
+    mapeado: o motor os traz da comparação. Um `other_bindings` que só um dos dois tem deixa o outro sem o seu;
+    um que existe e não se lê é dito como ilegível, não como ausente.
     """
     problems = []
     for name in ("binding.example.yaml", *pair.other_bindings):
         what = "do binding de referência" if name == "binding.example.yaml" else f"do {name}"
-        twin, original = (_load_binding(dirs[k] / name) for k in (pair.twin, pair.original))
-        if name != "binding.example.yaml" and (twin is None) != (original is None):
-            problems.append(f"{pair.twin}: o {name} só existe num dos dois ({pair.original} e {pair.twin}); {pair.why}")
-            continue
+        loaded = {k: _load_binding(dirs[k] / name) for k in (pair.twin, pair.original)}
+        twin, original = loaded[pair.twin][0], loaded[pair.original][0]
+        if name != "binding.example.yaml":
+            if loaded[pair.twin][1] != loaded[pair.original][1]:
+                problems.append(f"{pair.twin}: o {name} só existe num dos dois ({pair.original} e {pair.twin}); {pair.why}")
+            for doc, (binding, exists) in loaded.items():
+                if exists and binding is None:
+                    problems.append(f"{pair.twin}: o {name} do {doc} existe, mas não é um mapeamento legível (YAML "
+                                    f"malformado ou sem datasets); o par não o compara")
         if twin is None or original is None:
             continue  # a falta do arquivo e o YAML malformado são de check_binding_example
 
