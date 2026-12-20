@@ -676,6 +676,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     if not isinstance(binding, dict):
         fail(f"{doc_dir.relative_to(ROOT)}: {label} não é um mapa YAML na raiz")
         return
+    _when_blank_as_written(example, binding)
     if not isinstance(binding, dict):
         fail(f"{doc_dir.relative_to(ROOT)}: binding.example não é um mapeamento")
         return
@@ -1047,6 +1048,9 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
     O marcador é escrito na linha como foi digitado, então o campo do contrato o confere como confere
     qualquer valor escrito no mapeamento (refuseBlankMarkersTheFieldRefuses e Populator.CheckMarker): o
     motor o recusa ao salvar o mapeamento, e não na primeira geração que encontra um vazio.
+
+    Um marcador escrito como número ou booleano (`whenBlank: 0`) o motor lê pelo texto escrito, e é esse
+    texto que se confere (ver _when_blank_as_written).
     """
     marker = spec.get("whenBlank")
     if marker is None:
@@ -1069,17 +1073,18 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
         fail(f"{where}.whenBlank está ao lado de pendingReason; um vazio não abre uma lacuna para a pessoa e é "
              f"escrito como valor ao mesmo tempo, fique com um")
 
-    # Só o texto digitado: um marcador que o YAML lê como número ou booleano o motor lê pelo texto escrito,
-    # que a leitura de aqui já não tem.
-    if isinstance(marker, str) and declared is not None:
+    # O texto escrito no YAML: _when_blank_as_written troca o número ou o booleano que o YAML leu (`true`,
+    # `0`, `0.50`) pelo texto como foi digitado, que é o que o motor lê. Sem o nó (um alias), o escalar lido.
+    text = marker if isinstance(marker, str) else _scalar_text(marker)
+    if text is not None and declared is not None:
         # Como Populator.CheckMarker: o marcador passa pelo `normalize` e pelas conferências do campo, e num
         # campo obrigatório não pode sobrar nada (um "-" sob `normalize: digits` deixaria a posição vazia).
         # O dígito verificador e o declarante ficam para o motor, como nos valores do mapeamento.
-        refusal = _constant_refusal(declared, marker, normalized=True)
+        refusal = _constant_refusal(declared, text, normalized=True)
         if refusal is not None:
-            fail(f"{where}.whenBlank escreve '{marker}', que o campo '{target}' recusa: {refusal}")
-        elif declared.get("required") is True and _normalized_text(declared, marker) == "":
-            fail(f"{where}.whenBlank escreve '{marker}', que o campo '{target}' recusa: o campo é obrigatório e o "
+            fail(f"{where}.whenBlank escreve '{text}', que o campo '{target}' recusa: {refusal}")
+        elif declared.get("required") is True and _normalized_text(declared, text) == "":
+            fail(f"{where}.whenBlank escreve '{text}', que o campo '{target}' recusa: o campo é obrigatório e o "
                  f"marcador não deixa nada depois do normalize; um marcador do vazio tem de deixar um valor que "
                  f"o arquivo leve, ou a posição sai vazia")
 
@@ -6006,6 +6011,39 @@ MIN_SPAN, MAX_SPAN = 1, 12
 # O que strconv.Atoi aceita: sinal opcional e algarismos ASCII. É como o motor lê o
 # `span` (yamldoc.OptionalInt): pelo TEXTO do escalar, com aspas ou sem.
 WHOLE_NUMBER = re.compile(r"[+-]?[0-9]+")
+
+
+def _when_blank_as_written(path: Path, binding: dict) -> None:
+    """Troca cada `whenBlank` escalar do binding pelo texto como foi escrito.
+
+    O motor lê o marcador com Mapping.OptionalString: qualquer escalar não nulo vale, pelo TEXTO do nó
+    (`true` é "true", `0` é "0", `0000000000` é "0000000000"). yaml.safe_load o lê como booleano ou número,
+    e o `str()` desse valor não é o que o motor escreve na linha. Um nulo, uma lista ou um mapa ficam como o
+    dicionário os leu: _check_when_blank os trata (nulo é "não escrito"; lista e mapa, recusa).
+    """
+    try:
+        root = yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, yaml.YAMLError):
+        return  # load() já reprovou
+
+    def walk(node: object, value: object) -> None:
+        if isinstance(node, yaml.MappingNode) and isinstance(value, dict):
+            last: dict[str, object] = {}
+            for key, child in node.value:
+                if isinstance(key, yaml.ScalarNode):
+                    last[key.value] = child
+            for key, child in last.items():
+                if key not in value:
+                    continue
+                if key == "whenBlank" and isinstance(child, yaml.ScalarNode) and child.tag != YAML_NULL:
+                    value[key] = child.value
+                else:
+                    walk(child, value[key])
+        elif isinstance(node, yaml.SequenceNode) and isinstance(value, list) and len(node.value) == len(value):
+            for child, item in zip(node.value, value):
+                walk(child, item)
+
+    walk(root, binding)
 
 
 def _span_as_written(path: Path, contract: dict) -> None:

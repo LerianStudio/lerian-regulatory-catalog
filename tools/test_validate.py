@@ -6104,6 +6104,27 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "binding-whenblank-numero-que-o-campo-recusa",
+        "o motor lê o marcador pelo texto escrito: `0` é o texto \"0\", que o pattern de dez dígitos recusa",
+        lambda b: _saldos_codigo(b).update({"whenBlank": 0}),
+        "saldos.codigo.whenBlank escreve '0', que o campo 'saldos.codigo' recusa: o pattern",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-booleano-que-o-campo-recusa",
+        "`true` sem aspas é o texto \"true\" para o motor, e um campo decimal o recusa",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"]["fields"]["valor"].update({"whenBlank": True}),
+        "saldos.valor.whenBlank escreve 'true', que o campo 'saldos.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-booleano-que-o-campo-recusa",
+        "o caminho gêmeo: o caso de byRowClass também lê o marcador pelo texto escrito",
+        lambda b: _classe_valor(b, 0).update({"whenBlank": True}),
+        "linhas.valor.byRowClass[0].whenBlank escreve 'true', que o campo 'linhas.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
         "binding-campo-chave-desconhecida",
         "uma chave que o motor não lê é uma regra que o autor crê aplicada",
         lambda b: _saldos_codigo(b).update({"quandoVazio": "-"}),
@@ -6469,11 +6490,11 @@ class ValidatorSuite(unittest.TestCase):
                 code, out = _run(self._write(apply(fixtures.bundle())))
                 self.assertEqual(code, 0, f"whenBlank {name} deveria validar:\n{out}")
 
-    def test_a_when_blank_marker_is_judged_after_the_normalize_of_the_field(self) -> None:
-        """O marcador passa pelo `normalize` do campo antes das conferências, como no motor.
+    def test_a_when_blank_marker_is_judged_as_the_field_writes_it(self) -> None:
+        """O marcador passa pelo `normalize` do campo e é lido pelo texto escrito, como no motor.
 
         Cada caso aceito é o par de uma recusa da suíte de mutações (`binding-whenblank-que-o-normalize-apaga`
-        e a do obrigatório sem pattern): sem eles, uma conferência apertada demais reprovaria o marcador que o
+        e as de número e booleano): sem eles, uma conferência apertada demais reprovaria o marcador que o
         motor aceita, e a suíte só veria as recusas.
         """
         def codigo(marker: object) -> Callable[[dict], None]:
@@ -6491,15 +6512,25 @@ class ValidatorSuite(unittest.TestCase):
 
         cases = {
             # O pattern de dez dígitos vale para o que o normalize deixa, não para o que foi digitado.
-            "máscara que o normalize tira": codigo("00.000.000-00"),
-            "o que sobra depois do normalize num obrigatório": without_pattern("-7"),
-            "campo opcional que o normalize esvazia": optional_that_normalizes_to_nothing,
+            "máscara que o normalize tira": (codigo("00.000.000-00"), None),
+            "número cujo texto escrito o campo aceita": (codigo(1234567890), None),
+            # `0000000000` sem aspas o YAML lê como o número 0; o motor lê o texto escrito, e ele cabe no pattern.
+            "zeros à esquerda como escritos": (codigo("0000000000"), ("'0000000000'", "0000000000")),
+            "o que sobra depois do normalize num obrigatório": (without_pattern("-7"), None),
+            "campo opcional que o normalize esvazia": (optional_that_normalizes_to_nothing, None),
         }
-        for name, apply in cases.items():
+        for name, (apply, rewrite) in cases.items():
             with self.subTest(whenBlank=name):
                 bundle = fixtures.bundle()
                 apply(bundle)
-                code, out = _run(self._write(bundle))
+                root = self._write(bundle)
+                if rewrite is not None:
+                    binding = root / PLANO / "binding.example.yaml"
+                    text = binding.read_text(encoding="utf-8")
+                    self.assertIn(f"whenBlank: {rewrite[0]}", text, "o marcador não saiu como o caso espera")
+                    binding.write_text(text.replace(f"whenBlank: {rewrite[0]}", f"whenBlank: {rewrite[1]}"),
+                                       encoding="utf-8")
+                code, out = _run(root)
                 self.assertEqual(code, 0, f"whenBlank ({name}) deveria validar:\n{out}")
 
     def test_a_comparison_in_every_removal_mode_is_valid(self) -> None:
