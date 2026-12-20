@@ -8257,6 +8257,39 @@ class CcsFamily(unittest.TestCase):
             "select": ["conta_id"]})
         self.assertNotEqual([], self._external_findings(binding))
 
+    # --- uma fonte adicional (`also`) é conferida como o mapeamento do próprio conjunto ---
+
+    def _validate_external_with(self, change: Callable[[dict], object]) -> tuple[int, str]:
+        self.build()
+        self.mutate("ccs0004", change, file=self.EXTERNAL)
+        return _run(self.root)
+
+    def test_an_additional_source_reading_a_column_its_query_does_not_deliver_is_refused(self) -> None:
+        """Um nome de coluna trocado numa fonte adicional renderiza célula vazia num arquivo que parece completo."""
+        def typo(binding: dict) -> None:
+            binding["datasets"]["contas"]["also"][0]["fields"]["agencia"]["column"] = "conta_agenciaXX"
+
+        code, out = self._validate_external_with(typo)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("'conta_agenciaXX', que a consulta 'ext_titular' não entrega", out)
+
+    def test_an_additional_source_reading_a_query_that_is_not_declared_is_refused(self) -> None:
+        def unknown(binding: dict) -> None:
+            binding["datasets"]["titulares"]["also"][0]["from"]["query"] = "ext_nao_existe"
+
+        code, out = self._validate_external_with(unknown)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("'ext_nao_existe', que não está declarada em queries", out)
+
+    def test_an_additional_source_mapping_a_field_the_set_does_not_map_is_refused(self) -> None:
+        """O motor recusa (cada fonte mapeia os mesmos campos): o exemplo que o cliente copia não pode ensinar o contrário."""
+        def beyond(binding: dict) -> None:
+            binding["datasets"]["titulares"]["also"][0]["fields"]["campoDeMais"] = {"from": "constant", "value": "x"}
+
+        code, out = self._validate_external_with(beyond)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("mapeia 'campoDeMais', que o mapeamento do conjunto não mapeia", out)
+
     def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
         """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
         manual = (self.REPO / self.FAMILY / "ccs0004" / "manual.md").read_text(encoding="utf-8")

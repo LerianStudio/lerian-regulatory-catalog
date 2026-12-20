@@ -704,6 +704,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     _check_unexecuted_constructs(doc_dir, binding)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
+    _check_additional_source_fields(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
     _check_row_calendar(doc_dir, contract, binding)
@@ -3818,87 +3819,148 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
                 )
 
     datasets = binding.get("datasets")
-    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
-        if not isinstance(entry, dict):
+    for set_name, set_entry in (datasets if isinstance(datasets, dict) else {}).items():
+        if not isinstance(set_entry, dict):
             continue
 
-        raw_from = entry.get("from")
-        if not isinstance(raw_from, dict):
-            continue
-
-        own = raw_from.get("query")
-        if not isinstance(own, str) or own not in queries:
-            continue
-
-        # CADA ORIGEM É CONFERIDA CONTRA A CONSULTA QUE ELA LÊ. Uma origem pode
-        # nomear outra consulta (`query:`), e é o que o 4111 faz: a janela pertence à
-        # consulta, e as duas classes de conta acumulam em janelas diferentes.
-        # Conferir tudo contra a consulta do conjunto reprovaria a coluna que a outra
-        # entrega — recusando binding válido, que é pior que não conferir.
-        #
-        # Só as colunas que uma CONSULTA deve entregar entram aqui. Um campo
-        # resolvido por `rowSet` vem do conjunto fechado do catálogo, e conferi-lo
-        # contra a consulta acusaria falso positivo.
-        used: set[tuple[str, str]] = set()
-
-        def _read(spec: dict) -> None:
-            if spec.get("from") != "query" or not spec.get("column"):
-                return
-
-            named = spec.get("query")
-            if named is not None and (not isinstance(named, str) or not named.strip()):
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' nomeia uma consulta "
-                    f"que não é um nome: {named!r}"
-                )
-                return
-
-            if named is not None and named not in queries:
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' lê a consulta "
-                    f"'{named}', que não está declarada em queries"
-                )
-                return
-
-            used.add((str(spec["column"]), str(named or own)))
-
-        fields = entry.get("fields")
-        for f in (fields if isinstance(fields, dict) else {}).values():
-            if not isinstance(f, dict):
+        # O PRÓPRIO MAPEAMENTO E CADA FONTE ADICIONAL (`also`) são conferidos do mesmo jeito, cada um
+        # contra a consulta que ele lê: uma coluna trocada numa fonte adicional renderiza célula vazia
+        # num arquivo que parece completo, como no mapeamento do conjunto.
+        for position, entry in enumerate(_sources(set_entry)):
+            name = set_name if position == 0 else f"{set_name}.also[{position}]"
+            raw_from = entry.get("from")
+            if not isinstance(raw_from, dict):
                 continue
 
-            _read(f)
-
-            cases = f.get("byRowClass")
-            for case in cases if isinstance(cases, list) else []:
-                if isinstance(case, dict):
-                    _read(case)
-
-        # parentMatch e a chave da linha são casados contra a consulta do CONJUNTO:
-        # é ela que entrega as linhas a casar.
-        # A chave da linha estava NO COMENTÁRIO e não no código, então
-        # `rowKey: {codigo: colunaInexistente}` passava — e o motor depois não casa
-        # resultado nenhum com as linhas do conjunto fechado.
-        #
-        # As duas são lidas por `_paired`, que recusa a forma errada em vez de
-        # estourar em `.values()`: YAML entrega qualquer forma, e uma ferramenta que
-        # quebra com entrada malformada é pior que uma que reprova.
-        used |= _paired(doc_dir, name, "parentMatch", entry.get("parentMatch"), own)
-        used |= _paired(doc_dir, name, "rowKey", entry.get("rowKey"), own)
-
-        delivered: dict[str, set] = {}
-        for column, by in sorted(used):
-            if by not in delivered:
-                produced = produced_columns(queries[by], queries)
-                delivered[by] = produced if produced is not None else None
-
-            if delivered[by] is None or column in delivered[by]:
+            own = raw_from.get("query")
+            if position > 0 and isinstance(own, str) and own not in queries:
+                fail(
+                    f"{doc_dir.relative_to(ROOT)}: o `also[{position}]` do conjunto '{set_name}' lê a "
+                    f"consulta '{own}', que não está declarada em queries"
+                )
                 continue
 
+            if not isinstance(own, str) or own not in queries:
+                continue
+
+            _check_source_columns(doc_dir, name, entry, own, queries, listed=position > 0)
+
+
+def _check_source_columns(
+    doc_dir: Path, name: str, entry: dict, own: str, queries: dict[str, dict], listed: bool = False,
+) -> None:
+    """As colunas que UMA fonte de um conjunto (o mapeamento dele, ou um `also`) lê, cada uma contra a
+    consulta que a origem nomeia (a da própria fonte quando não nomeia nenhuma).
+
+    `listed`: a fonte é um `also`, e uma consulta de tabela crua que lista as colunas (`select`) entrega só
+    elas e as do junte de tabela. O mapeamento do próprio conjunto não é conferido assim: os documentos
+    publicados mapeiam colunas calculadas e do esquema da tabela sem listá-las, e o motor as aceita."""
+
+    # CADA ORIGEM É CONFERIDA CONTRA A CONSULTA QUE ELA LÊ. Uma origem pode
+    # nomear outra consulta (`query:`), e é o que o 4111 faz: a janela pertence à
+    # consulta, e as duas classes de conta acumulam em janelas diferentes.
+    # Conferir tudo contra a consulta do conjunto reprovaria a coluna que a outra
+    # entrega — recusando binding válido, que é pior que não conferir.
+    #
+    # Só as colunas que uma CONSULTA deve entregar entram aqui. Um campo
+    # resolvido por `rowSet` vem do conjunto fechado do catálogo, e conferi-lo
+    # contra a consulta acusaria falso positivo.
+    used: set[tuple[str, str]] = set()
+
+    def _read(spec: dict) -> None:
+        if spec.get("from") != "query" or not spec.get("column"):
+            return
+
+        named = spec.get("query")
+        if named is not None and (not isinstance(named, str) or not named.strip()):
             fail(
-                f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' mapeia a coluna "
-                f"'{column}', que a consulta '{by}' não entrega"
+                f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' nomeia uma consulta "
+                f"que não é um nome: {named!r}"
             )
+            return
+
+        if named is not None and named not in queries:
+            fail(
+                f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' lê a consulta "
+                f"'{named}', que não está declarada em queries"
+            )
+            return
+
+        used.add((str(spec["column"]), str(named or own)))
+
+    fields = entry.get("fields")
+    for f in (fields if isinstance(fields, dict) else {}).values():
+        if not isinstance(f, dict):
+            continue
+
+        _read(f)
+
+        cases = f.get("byRowClass")
+        for case in cases if isinstance(cases, list) else []:
+            if isinstance(case, dict):
+                _read(case)
+
+    # parentMatch e a chave da linha são casados contra a consulta do CONJUNTO:
+    # é ela que entrega as linhas a casar.
+    # A chave da linha estava NO COMENTÁRIO e não no código, então
+    # `rowKey: {codigo: colunaInexistente}` passava — e o motor depois não casa
+    # resultado nenhum com as linhas do conjunto fechado.
+    #
+    # As duas são lidas por `_paired`, que recusa a forma errada em vez de
+    # estourar em `.values()`: YAML entrega qualquer forma, e uma ferramenta que
+    # quebra com entrada malformada é pior que uma que reprova.
+    used |= _paired(doc_dir, name, "parentMatch", entry.get("parentMatch"), own)
+    used |= _paired(doc_dir, name, "rowKey", entry.get("rowKey"), own)
+
+    delivered: dict[str, set] = {}
+    for column, by in sorted(used):
+        if by not in delivered:
+            produced = produced_columns(queries[by], queries)
+            delivered[by] = produced if produced is not None or not listed else _selected_columns(by, queries)
+
+        if delivered[by] is None or column in delivered[by]:
+            continue
+
+        fail(
+            f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' mapeia a coluna "
+            f"'{column}', que a consulta '{by}' não entrega"
+        )
+
+
+def _selected_columns(name: str, queries: dict[str, dict]) -> set[str] | None:
+    """O que uma consulta de tabela crua entrega quando ela LISTA as colunas (`select`): as listadas e as que
+    um junte de tabela traz (`join[].columns`, o nome que a linha leva). None quando não lista nenhuma: o
+    esquema da tabela não é conhecido aqui.
+
+    A coluna que um `compute` calcula só chega se o `select` a nomeia (como em `own_columns`).
+    """
+    readable = _readable_columns(name, queries)
+    if readable is None:
+        return None
+    for join in queries[name].get("join") or []:
+        brought = join.get("columns") if isinstance(join, dict) else None
+        if isinstance(brought, dict):
+            readable = readable | {str(alias) for alias in brought}
+    return readable
+
+
+def _check_additional_source_fields(doc_dir: Path, binding: dict) -> None:
+    """Cada fonte adicional (`also`) mapeia os campos que o mapeamento do próprio conjunto mapeia, e nenhum a mais.
+
+    Espelha `noFieldBeyond` do motor: um campo que só a fonte adicional preenche teria o valor de uma base e
+    nada com que uni-lo. O exemplo é o que o cliente copia, então um campo a mais reprova aqui e não só na
+    instalação.
+    """
+    datasets = binding.get("datasets")
+    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
+        sources = _sources(entry)
+        primary = sources[0].get("fields") if sources else None
+        primary_names = set(primary) if isinstance(primary, dict) else set()
+        for position, source in enumerate(sources[1:], start=1):
+            fields = source.get("fields")
+            for field in sorted(set(fields) - primary_names if isinstance(fields, dict) else ()):
+                fail(f"{doc_dir.relative_to(ROOT)}: o `also[{position}]` do conjunto '{name}' mapeia '{field}', "
+                     f"que o mapeamento do conjunto não mapeia; cada fonte mapeia os mesmos campos")
 
 
 def _paired(doc_dir: Path, name: str, what: str, value: object, own: str) -> set:
