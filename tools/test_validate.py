@@ -8497,6 +8497,16 @@ class CcsFamily(unittest.TestCase):
         self.assertEqual("br.bcb.ccs.ccs0002", original.pop("contract"))
         self.assertEqual(original, twin)
 
+    def test_the_person_manuals_state_the_cut_and_what_the_external_base_does_not_do(self) -> None:
+        for doc in self.PERSON_DOCS:
+            manual = (self.REPO / self.FAMILY / doc / "manual.md").read_text(encoding="utf-8")
+            for needle in (self.EXTERNAL, self.EXTERNAL_SOURCE, "instituicao_cnpj_base", "issuer_cnpj_base", "RPT-0297",
+                           "parceiro", "nunca é lida pelo documento"):
+                with self.subTest(doc=doc, needle=needle):
+                    self.assertIn(needle, manual)
+            with self.subTest(doc=doc, what="não diz mais que o mapeamento falta"):
+                self.assertNotIn("não traz o mapeamento de referência", manual)
+
     # --- uma fonte adicional (`also`) é conferida como o mapeamento do próprio conjunto ---
 
     def _validate_external_with(self, change: Callable[[dict], object]) -> tuple[int, str]:
