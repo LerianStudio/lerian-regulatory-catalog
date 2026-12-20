@@ -2,16 +2,28 @@
 # Copyright (c) 2026 Lerian Studio Ltd.
 # Use of this source code is governed by the Elastic License 2.0
 # that can be found in the LICENSE file.
-"""Conferência dos gêmeos: o 3042 repete o corpo do 3040.
+"""Conferência dos gêmeos: um documento repete o corpo de outro.
 
-Uma alteração (A) substitui todos os dados do IPOC (manual do 3042, item 6 f): campo ou
-elemento do 3040 que falta no 3042 é dado apagado no BACEN a cada A. Devolve problemas em
-vez de reprovar, para o validate importar este módulo sem import circular.
+Cada par é um dado (`PAIRS`): quem é o original e quem é o gêmeo, e o que o par admite de
+diferente. Hoje são dois.
+
+  * o 3042 repete o corpo do 3040. Uma alteração (A) substitui todos os dados do IPOC (manual
+    do 3042, item 6 f): campo ou elemento do 3040 que falta no 3042 é dado apagado no BACEN a
+    cada A. O gêmeo tem o cabeçalho `Doc3042` e o campo `TipoAcao` que o original não tem, e o
+    template repete a linha `<Cli` e o bloco `<Op>` do original.
+  * o ACCS005 repete o corpo do CCS0002: os dois contratos do catálogo
+    declaram os mesmos conjuntos, campo a campo, e um binding serve aos dois trocando só o
+    `contract:`. O que o XSD de cada um decide por si (o padrão do CNPJ base do cabeçalho) fica
+    fora da comparação; os templates são de leiautes diferentes e não se comparam.
+
+Devolve problemas em vez de reprovar, para o validate importar este módulo sem import circular.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass, field
 
 import yaml
 
@@ -27,8 +39,52 @@ OP_SNIPPET = ' TipoAcao="{{ op.TipoAcao }}"'
 WHY = ("o 3042 repete o corpo do 3040 (uma alteração substitui todos os dados do IPOC, manual do "
        "3042, item 6 f): aplique a mesma mudança em br/bcb/scr-3042 e suba a versão dos dois")
 
+CCS_TWIN = "br.bcb.ccs.accs005"
+CCS_ORIGINAL = "br.bcb.ccs.ccs0002"
+CCS_WHY = ("o ACCS005 repete o corpo do CCS0002 (os dois contratos declaram os mesmos conjuntos, campo a campo, "
+           "e um binding serve aos dois): aplique a mesma mudança em br/bcb/ccs/accs005 e em br/bcb/ccs/ccs0002 "
+           "e suba a versão dos dois")
 
-def _datasets(contract: dict, header: str) -> list[dict]:
+
+@dataclass(frozen=True)
+class Pair:
+    """Um par de gêmeos e o que ele admite de diferente."""
+
+    original: str
+    twin: str
+    why: str
+    # Os cabeçalhos ficam fora do corpo (o nome muda de um para o outro); `None`: o cabeçalho é um conjunto como os outros.
+    original_header: str | None = None
+    twin_header: str | None = None
+    # O campo que só o gêmeo tem, sempre o último de cada conjunto que o traz.
+    twin_action: str | None = None
+    # O conjunto em que o gêmeo não declara nonEmpty (a leitura vazia decide pela comparação).
+    twin_no_non_empty: str | None = None
+    # O template do gêmeo repete a linha e o bloco do original (o par do SCR).
+    compares_template: bool = False
+    # As seções do contrato fora de `metadata` e de `datasets` também são iguais (`parameters`, `rules`, `filing`...).
+    compares_sections: bool = False
+    # Do que um campo do gêmeo pode diferir: (conjunto, campo) -> as chaves, cada uma com a razão.
+    may_differ: Mapping[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
+
+
+PAIRS: tuple[Pair, ...] = (
+    Pair(
+        original=ORIGINAL, twin=TWIN, why=WHY,
+        original_header=ORIGINAL_HEADER, twin_header=TWIN_HEADER,
+        twin_action=ACTION, twin_no_non_empty=CLI, compares_template=True,
+    ),
+    Pair(
+        original=CCS_ORIGINAL, twin=CCS_TWIN, why=CCS_WHY, compares_sections=True,
+        # O XSD de cada um tipa o CNPJ base por si: o CCS0002 v5.13 como `[0-9A-Z]{8}`
+        # (schema/CCS0002.xsd:491, :562) e o ACCS005 v4.04 como `[0-9]{8}` (schema/ACCS005.xsd:94).
+        may_differ={("cabecalho", "cnpjBaseEmissor"): ("pattern", "description"),
+                    ("cabecalho", "cnpjBaseDestinatario"): ("pattern", "description")},
+    ),
+)
+
+
+def _datasets(contract: dict, header: str | None) -> list[dict]:
     """Os conjuntos bem formados, sem o cabeçalho; a forma errada é de check_dataset_shapes."""
     datasets = contract.get("datasets")
     if not isinstance(datasets, list):
@@ -41,25 +97,37 @@ def _fields(ds: dict) -> list[dict]:
     return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
 
 
-def _body(contract: dict, header: str) -> list[dict]:
+def _body(contract: dict, header: str | None) -> list[dict]:
     return [deepcopy(ds) for ds in _datasets(contract, header)]
 
 
-def _twin_body(contract: dict, problems: list[str]) -> list[dict]:
-    """O corpo do 3042 sem a ação, que só ele tem; a ação tem de ser o último campo."""
-    sets = _body(contract, TWIN_HEADER)
-
+def _without_allowed_differences(pair: Pair, sets: list[dict]) -> None:
+    """Tira de cada campo as chaves que o par admite diferentes, para a comparação não as ver."""
     for ds in sets:
-        names = [f.get("name") for f in _fields(ds)]
-        if ACTION not in names:
-            continue
-        if names[-1] != ACTION:
-            problems.append(f"{TWIN}: no conjunto '{ds['name']}', o campo {ACTION} tem de ser o último")
-        ds["fields"] = [f for f in _fields(ds) if f.get("name") != ACTION]
-        columns = (ds.get("consolidation") or {}).get("columns") if isinstance(ds.get("consolidation"), dict) else None
-        if isinstance(columns, dict):
-            columns.pop(ACTION, None)
+        for f in _fields(ds):
+            # o nome de um campo malformado (lista, mapa) é de check_dataset_shapes, e não é chave de nada
+            name = f.get("name")
+            for key in (pair.may_differ.get((ds["name"], name), ()) if isinstance(name, str) else ()):
+                f.pop(key, None)
 
+
+def _twin_body(pair: Pair, contract: dict, problems: list[str]) -> list[dict]:
+    """O corpo do gêmeo sem a ação, que só ele tem; a ação tem de ser o último campo."""
+    sets = _body(contract, pair.twin_header)
+
+    if pair.twin_action is not None:
+        for ds in sets:
+            names = [f.get("name") for f in _fields(ds)]
+            if pair.twin_action not in names:
+                continue
+            if names[-1] != pair.twin_action:
+                problems.append(f"{pair.twin}: no conjunto '{ds['name']}', o campo {pair.twin_action} tem de ser o último")
+            ds["fields"] = [f for f in _fields(ds) if f.get("name") != pair.twin_action]
+            columns = (ds.get("consolidation") or {}).get("columns") if isinstance(ds.get("consolidation"), dict) else None
+            if isinstance(columns, dict):
+                columns.pop(pair.twin_action, None)
+
+    _without_allowed_differences(pair, sets)
     return sets
 
 
@@ -72,74 +140,103 @@ def _op_block(template: str) -> str | None:
     return None if end is None else "\n".join(lines[start:end + 1])
 
 
-def _template_problems(original: str, twin: str) -> list[str]:
+def _template_problems(pair: Pair, original: str, twin: str) -> list[str]:
     cli = next((l for l in original.split("\n") if l.lstrip().startswith("<Cli ")), None)
     op = _op_block(original)
     if cli is None or op is None:
-        return [f"{ORIGINAL}: o template não tem a linha <Cli ...> ou o bloco <Op>...</Op> que o "
-                f"3042 repete; a conferência dos gêmeos precisa ser atualizada"]
+        return [f"{pair.original}: o template não tem a linha <Cli ...> ou o bloco <Op>...</Op> que o "
+                f"{pair.twin} repete; a conferência dos gêmeos precisa ser atualizada"]
 
     cleaned = twin
     for snippet in (CLI_SNIPPET, OP_SNIPPET):
         cleaned = cleaned.replace(snippet, "", 1)
-    cleaned = cleaned.replace(f"{TWIN_HEADER}.", f"{ORIGINAL_HEADER}.")
+    cleaned = cleaned.replace(f"{pair.twin_header}.", f"{pair.original_header}.")
 
     problems = []
     if cli not in cleaned:
-        problems.append(f"{TWIN}: a linha <Cli do template não repete a do {ORIGINAL}; {WHY}")
+        problems.append(f"{pair.twin}: a linha <Cli do template não repete a do {pair.original}; {pair.why}")
     if op not in cleaned:
-        problems.append(f"{TWIN}: o bloco <Op> do template não repete o do {ORIGINAL}; {WHY}")
+        problems.append(f"{pair.twin}: o bloco <Op> do template não repete o do {pair.original}; {pair.why}")
     return problems
 
 
-def _binding_problems(dirs: dict) -> list[str]:
-    """As consultas e o mapeamento do binding de referência do 3042 são os do 3040 (a leitura atual repete).
+def _binding_problems(pair: Pair, dirs: dict) -> list[str]:
+    """As consultas e o mapeamento do binding de referência do gêmeo são os do original.
 
-    A base não tem consulta e TipoAcao nunca é mapeado: o motor os traz da comparação.
+    No par do SCR a base não tem consulta e TipoAcao nunca é mapeado: o motor os traz da comparação.
     """
     try:
-        binds = {k: yaml.safe_load((dirs[k] / "binding.example.yaml").read_text(encoding="utf-8")) for k in (TWIN, ORIGINAL)}
+        binds = {k: yaml.safe_load((dirs[k] / "binding.example.yaml").read_text(encoding="utf-8"))
+                 for k in (pair.twin, pair.original)}
     except (OSError, yaml.YAMLError):
         return []  # a falta do arquivo e o YAML malformado são de check_binding_example
     if not all(isinstance(b, dict) and isinstance(b.get("datasets"), dict) for b in binds.values()):
         return []
 
-    mine = {(ORIGINAL_HEADER if k == TWIN_HEADER else k): v for k, v in binds[TWIN]["datasets"].items()}
+    mine = {(pair.original_header if k == pair.twin_header else k): v
+            for k, v in binds[pair.twin]["datasets"].items()}
     problems = []
-    if binds[TWIN].get("queries") != binds[ORIGINAL].get("queries"):
-        problems.append(f"{TWIN}: as consultas do binding de referência diferem das do {ORIGINAL}; {WHY}")
-    if mine != binds[ORIGINAL]["datasets"]:
-        problems.append(f"{TWIN}: o mapeamento dos conjuntos do binding de referência difere do {ORIGINAL}; {WHY}")
+    if binds[pair.twin].get("queries") != binds[pair.original].get("queries"):
+        problems.append(f"{pair.twin}: as consultas do binding de referência diferem das do {pair.original}; {pair.why}")
+    if mine != binds[pair.original]["datasets"]:
+        problems.append(f"{pair.twin}: o mapeamento dos conjuntos do binding de referência difere do {pair.original}; "
+                        f"{pair.why}")
     return problems
 
 
-def twin_problems(contracts: dict, dirs: dict) -> list[str]:
-    if TWIN not in contracts or ORIGINAL not in contracts:
-        return []
+def _section_problems(pair: Pair, contracts: dict) -> list[str]:
+    """As seções fora de `metadata` e de `datasets` (parameters, rules, filing...) são as mesmas."""
+    def sections(contract: dict) -> dict:
+        return {k: v for k, v in contract.items() if k not in ("metadata", "datasets")}
 
+    mine, theirs = sections(contracts[pair.twin]), sections(contracts[pair.original])
+    return [f"{pair.twin}: a seção '{key}' difere da do {pair.original}; {pair.why}"
+            if key in mine and key in theirs else
+            f"{pair.twin}: a seção '{key}' só existe num dos dois ({pair.original} e {pair.twin}); {pair.why}"
+            for key in sorted(mine.keys() | theirs.keys(), key=str)
+            if mine.get(key) != theirs.get(key)]
+
+
+def _pair_problems(pair: Pair, contracts: dict, dirs: dict) -> list[str]:
     problems: list[str] = []
-    mine = {s["name"]: s for s in _twin_body(contracts[TWIN], problems)}
-    theirs = {s["name"]: s for s in _body(contracts[ORIGINAL], ORIGINAL_HEADER)}
+    mine = {s["name"]: s for s in _twin_body(pair, contracts[pair.twin], problems)}
+    theirs = {s["name"]: s for s in _body(contracts[pair.original], pair.original_header)}
+    _without_allowed_differences(pair, list(theirs.values()))
 
-    # A leitura atual de uma correção pode sair vazia: quem decide é a comparação, não o nonEmpty do 3040.
-    if "nonEmpty" in mine.get(CLI, {}):
-        problems.append(f"{TWIN}: o conjunto '{CLI}' não pode declarar nonEmpty (uma leitura vazia vira E na "
-                        f"comparação em vez de recusa); {WHY}")
-    for ds in (mine.get(CLI), theirs.get(CLI)):
-        if ds is not None:
-            ds.pop("nonEmpty", None)
+    # A leitura atual de uma correção pode sair vazia: quem decide é a comparação, não o nonEmpty do original.
+    guarded = pair.twin_no_non_empty
+    if guarded is not None:
+        if "nonEmpty" in mine.get(guarded, {}):
+            problems.append(f"{pair.twin}: o conjunto '{guarded}' não pode declarar nonEmpty (uma leitura vazia vira E "
+                            f"na comparação em vez de recusa); {pair.why}")
+        for ds in (mine.get(guarded), theirs.get(guarded)):
+            if ds is not None:
+                ds.pop("nonEmpty", None)
 
     for name in theirs.keys() - mine.keys():
-        problems.append(f"{TWIN}: falta o conjunto '{name}' do {ORIGINAL}; {WHY}")
+        problems.append(f"{pair.twin}: falta o conjunto '{name}' do {pair.original}; {pair.why}")
     for name in mine.keys() - theirs.keys():
-        problems.append(f"{TWIN}: o conjunto '{name}' não existe no {ORIGINAL}; {WHY}")
+        problems.append(f"{pair.twin}: o conjunto '{name}' não existe no {pair.original}; {pair.why}")
     for name in theirs.keys() & mine.keys():
         if mine[name] != theirs[name]:
-            problems.append(f"{TWIN}: o conjunto '{name}' difere do {ORIGINAL}; {WHY}")
+            problems.append(f"{pair.twin}: o conjunto '{name}' difere do {pair.original}; {pair.why}")
 
-    try:
-        tpl = {k: (dirs[k] / "template.tpl").read_text(encoding="utf-8") for k in (TWIN, ORIGINAL)}
-    except OSError:
-        return problems
+    if pair.compares_sections:
+        problems += _section_problems(pair, contracts)
 
-    return problems + _template_problems(tpl[ORIGINAL], tpl[TWIN]) + _binding_problems(dirs)
+    if pair.compares_template:
+        try:
+            tpl = {k: (dirs[k] / "template.tpl").read_text(encoding="utf-8") for k in (pair.twin, pair.original)}
+        except OSError:
+            return problems
+        problems += _template_problems(pair, tpl[pair.original], tpl[pair.twin])
+
+    return problems + _binding_problems(pair, dirs)
+
+
+def twin_problems(contracts: dict, dirs: dict) -> list[str]:
+    problems: list[str] = []
+    for pair in PAIRS:
+        if pair.twin in contracts and pair.original in contracts:
+            problems += _pair_problems(pair, contracts, dirs)
+    return problems

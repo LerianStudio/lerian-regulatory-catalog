@@ -7618,9 +7618,9 @@ class CcsFamily(unittest.TestCase):
                            sort_keys=False, allow_unicode=True),
             encoding="utf-8")
 
-    def mutate(self, doc: str, change: Callable[[dict], object]) -> None:
-        """Reescreve só o contrato de um documento depois de quebrar uma coisa nele."""
-        path = self.root / self.FAMILY / doc / "contract.yaml"
+    def mutate(self, doc: str, change: Callable[[dict], object], file: str = "contract.yaml") -> None:
+        """Reescreve só o contrato (ou o binding de referência) de um documento depois de quebrar uma coisa nele."""
+        path = self.root / self.FAMILY / doc / file
         contract = yaml.safe_load(path.read_text(encoding="utf-8"))
         change(contract)
         path.write_text(yaml.safe_dump(contract, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -7835,7 +7835,54 @@ class CcsFamily(unittest.TestCase):
                 instant.astimezone(timezone.utc).date(), instant.astimezone(zone).date(),
                 f"{text}: o dia no fuso do documento difere do dia UTC que o `|date` de hoje escreve")
 
-    # --- T1.8: padrão CNPJ do XSD, created_at harmonizado, nenhum binding fora do exemplo ---
+    # --- o par ccs0002 x accs005 é conferido como gêmeos ---
+
+    CCS_TWIN = "br.bcb.ccs.accs005"
+    CCS_ORIGINAL = "br.bcb.ccs.ccs0002"
+
+    def test_the_ccs_twin_pair_is_refused_when_the_bodies_drift_apart(self) -> None:
+        """O ACCS005 repete o corpo do CCS0002: o que muda num, muda no outro, no contrato e no binding.
+
+        Cada quebra mexe só no gêmeo, e a recusa nomeia o par. O que o XSD de cada um decide por si
+        (o padrão do CNPJ base do cabeçalho) não entra na comparação, e o par publicado passa.
+        """
+        def field_of(contract: dict, dataset: str, name: str) -> dict:
+            return CcsFamily._contract_field(contract, dataset, name)
+
+        cases = {
+            "um campo do corpo muda": (
+                "contract.yaml", lambda c: field_of(c, "contas", "agencia").update({"length": 9}),
+                "o conjunto 'contas' difere do br.bcb.ccs.ccs0002"),
+            "um conjunto sai do gêmeo": (
+                "contract.yaml", lambda c: c["datasets"].pop(),
+                "falta o conjunto"),
+            "um conjunto só existe no gêmeo": (
+                "contract.yaml", lambda c: c["datasets"].append({"name": "extra", "grain": "singleton", "fields": []}),
+                "o conjunto 'extra' não existe no br.bcb.ccs.ccs0002"),
+            "a diferença permitida cobre só o padrão e a descrição": (
+                "contract.yaml", lambda c: field_of(c, "cabecalho", "cnpjBaseEmissor").update({"length": 9}),
+                "o conjunto 'cabecalho' difere do br.bcb.ccs.ccs0002"),
+            "uma seção fora dos conjuntos muda": (
+                "contract.yaml", lambda c: c["parameters"][0].update({"description": "outra"}),
+                "a seção 'parameters' difere da do br.bcb.ccs.ccs0002"),
+            "uma consulta do binding muda": (
+                "binding.example.yaml", lambda b: b["queries"][0].update({"table": "outra"}),
+                "as consultas do binding de referência diferem"),
+            "o mapeamento do binding muda": (
+                "binding.example.yaml", lambda b: next(iter(b["datasets"].values())).update({"rowKey": {"x": "y"}}),
+                "o mapeamento dos conjuntos do binding de referência difere"),
+        }
+        for what, (file, change, expected) in cases.items():
+            with self.subTest(what=what):
+                self.build()
+                self.mutate("accs005", change, file)
+                code, out = _run(self.root)
+                self.assertEqual(1, code, f"{what}: o gêmeo desviado deveria reprovar:\n{out}")
+                self.assertNotIn("Traceback", out, out)
+                self.assertIn(f"erro: {self.CCS_TWIN}: ", out)
+                self.assertIn(expected, out)
+
+    # --- padrão CNPJ do XSD, created_at harmonizado, nenhum binding fora do exemplo ---
 
     @staticmethod
     def _xsd_pattern(xsd: Path, type_name: str) -> str:
