@@ -2021,6 +2021,10 @@ class FakeV2Midaz(FakeMidaz):
         self.version = "v4.7.0"
         self.fees_unavailable = 0  # the next N fee-list reads answer available false (deadline passed)
         self.fee_list = True  # False: TRANSACTION_FEE_ITEMS_ENABLED off, the fee list is never recorded
+        # Rows of a PENDING hold, as Midaz v4.7.0 writes them: "routes" (validateRoutes on) a DEBIT and an
+        # ON_HOLD credit, both on the debit account; "plain" (off) one ON_HOLD debit; "both" the old two-account shape.
+        self.hold_layout = "routes"
+        self.hold_rows = {}
 
     def call(self, method, path, body=None, idempotency=None, ok=(200, 201), headers=None):
         if method == "POST":
@@ -2032,13 +2036,22 @@ class FakeV2Midaz(FakeMidaz):
     def posted(self, suffix):
         return [p for p in self.posts if p.endswith(suffix)]
 
+    @staticmethod
+    def principal(body):
+        """The two principal rows, built from the legs the request carries (a revert carries none)."""
+        if body.get("debits"):
+            return [dict(type=kind, direction=side, accountAlias=leg["alias"], amount=leg["amount"],
+                         routeId=leg["operationRouteId"])
+                    for kind, side, legs in (("DEBIT", "debit", body["debits"]), ("CREDIT", "credit", body["credits"]))
+                    for leg in legs]
+        return [{"type": "DEBIT", "direction": "debit", "accountAlias": "@v2-ana", "amount": body.get("amount"), "routeId": "or-1"},
+                {"type": "CREDIT", "direction": "credit", "accountAlias": "@external/BRL", "amount": body.get("amount"),
+                 "routeId": "or-2"}]
+
     def make(self, body, status, parent=None):
         tx = {"id": self.new_id("tx"), "status": {"code": status}, "subType": (body.get("subType") or "").strip().lower() or None,
               "metadata": dict(body.get("metadata") or {}), "description": body.get("description"),
-              "amount": body.get("amount"), "operations": [{"type": "DEBIT", "direction": "debit", "accountAlias": "@v2-ana",
-                                                            "amount": body.get("amount"), "routeId": "or-1"},
-                                                           {"type": "CREDIT", "direction": "credit", "accountAlias": "@external/BRL",
-                                                            "amount": body.get("amount"), "routeId": "or-2"}]}
+              "amount": body.get("amount"), "operations": self.principal(body)}
         if parent:
             tx["parentTransactionId"] = parent
         if body.get("routeId") == self.PACKAGE_ROUTE:
@@ -2060,6 +2073,16 @@ class FakeV2Midaz(FakeMidaz):
                  "metadata": {"feeLeg": "true"}},
                 {"type": "CREDIT", "direction": "credit", "accountAlias": "@v2-receita", "amount": fee_amount,
                  "routeId": "or-2-@v2-receita", "metadata": {"feeLeg": "true", "source": "@v2-ana"}}]
+        if status == "PENDING" and body.get("debits") and self.hold_layout != "both":
+            alias, amount = body["debits"][0]["alias"], body["debits"][0]["amount"]
+            route_id = body["debits"][0]["operationRouteId"]
+            if self.hold_layout == "routes":
+                tx["operations"] = [{"type": "DEBIT", "direction": "debit", "accountAlias": alias, "amount": amount, "routeId": route_id},
+                                    {"type": "ON_HOLD", "direction": "credit", "accountAlias": alias, "amount": amount, "routeId": route_id}]
+            else:
+                tx["operations"] = [{"type": "ON_HOLD", "direction": "debit", "accountAlias": alias, "amount": amount, "routeId": route_id}]
+        if status == "PENDING":
+            self.hold_rows[tx["id"]] = len(tx["operations"])
         self.txs[tx["id"]] = tx
         return tx
 
@@ -2100,7 +2123,7 @@ class FakeV2Midaz(FakeMidaz):
             if parts[1] in ("commit", "cancel") and method == "POST":
                 tx["status"] = {"code": "APPROVED" if parts[1] == "commit" else "CANCELED"}
                 # validateRoutes layout: a hold has 2 rows, its commit or cancel adds 2.
-                tx["operations"] = tx["operations"][:2] + [
+                tx["operations"] = tx["operations"][:self.hold_rows.get(tx["id"], 2)] + [
                     {"type": "ON_HOLD" if parts[1] == "commit" else "RELEASE", "direction": "debit",
                      "accountAlias": "@v2-ana", "amount": tx["amount"], "routeId": "or-1"},
                     {"type": "CREDIT", "direction": "credit", "accountAlias": "@external/BRL" if parts[1] == "commit" else "@v2-ana",
@@ -2164,8 +2187,8 @@ def v2_scenario(**over):
     return sc
 
 
-class Cadoc6209V2(unittest.TestCase):
-    """The V2 live scenario (K5.1): what the setup sends, that a rerun sends nothing twice, and the PATCH tests."""
+class V2Fixture:
+    """The shared fixture of the V2 scenario tests. Not a TestCase: a TestCase subclass of the test classes would run their tests twice."""
 
     def setUp(self):
         self.real_save_state = homologate.save_state
@@ -2197,6 +2220,27 @@ class Cadoc6209V2(unittest.TestCase):
 
     def entry(self, key):
         return self.state["transactions"][key]
+
+    def refused(self, sc):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            efinanceira_mov.check_scenario(sc)
+        return err.getvalue()
+
+    def patch_run(self):
+        lg = homologate.Ledger(self.midaz, v2_scenario(), self.state)
+        lg.org, lg.ledger = ORG, LEDGER
+        efinanceira_mov.canal_patch(lg)
+
+    def refuses(self, call, *args):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            call(*args)
+        return err.getvalue()
+
+
+class Cadoc6209V2(V2Fixture, unittest.TestCase):
+    """The V2 live scenario (K5.1): what the setup sends, that a rerun sends nothing twice, and the PATCH tests."""
 
     def test_the_example_scenarios_pass_the_check(self):
         for name in ("rotas", "sem-rotas"):
@@ -2333,12 +2377,6 @@ class Cadoc6209V2(unittest.TestCase):
         self.assertEqual(midaz.tx_routes[route]["metadata"]["cadoc6209Produto"], "09")
         self.assertEqual(len(midaz.tx_routes[route]["operationRoutes"]), 3)
 
-    def refused(self, sc):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
-            efinanceira_mov.check_scenario(sc)
-        return err.getvalue()
-
     def test_a_v2_create_without_subtype_or_canal_is_refused(self):
         for key in ("subType", "canal"):
             sc = v2_scenario()
@@ -2391,11 +2429,6 @@ class Cadoc6209V2(unittest.TestCase):
         self.assertEqual((self.state["organization"], self.state["ledger"]), (ORG, LEDGER))
         self.assertIs(self.state["validateRoutes"], True)
 
-    def patch_run(self):
-        lg = homologate.Ledger(self.midaz, v2_scenario(), self.state)
-        lg.org, lg.ledger = ORG, LEDGER
-        efinanceira_mov.canal_patch(lg)
-
     def test_the_patch_tests_run_apart_from_setup_and_record_each_read(self):
         self.day("2026-12-19")
         self.run_posting()
@@ -2439,14 +2472,8 @@ class Cadoc6209V2(unittest.TestCase):
         self.assertEqual(len(self.midaz.patches), before)
 
 
-class Cadoc6209V2Guards(Cadoc6209V2):
+class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
     """What keeps a rerun, a lost state or a wrong target from posting twice or in the wrong place."""
-
-    def refuses(self, call, *args):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
-            call(*args)
-        return err.getvalue()
 
     def test_a_v2_scenario_refuses_any_midaz_but_its_own(self):
         sc = v2_scenario(midaz="http://localhost:3002")
@@ -2945,11 +2972,15 @@ class Cadoc6209V2Guards(Cadoc6209V2):
                 if "/packages" in path and method == "GET":
                     return 200, {"items": [{"id": "pkg-9", "feeGroupLabel": "tarifa", "fees": {"tarifa": {
                         "routeFrom": "or-0-@v2-ana", "routeTo": "or-2-@v2-receita", "creditAccount": "@v2-receita",
-                        "calculationModel": {"calculations": [{"type": "flat", "value": self.value}]}}}}]}
+                        "calculationModel": {"applicationRule": self.rule,
+                                             "calculations": [{"type": self.kind, "value": self.value}]}}}}]}
                 return super().answer(method, path, body)
-        for value, passes in (("2.00", True), ("5.00", False)):
+        # (value, applicationRule, calculation type, passes): a percentage fee of 2 would charge 20.00 on 10.00.
+        for value, rule, kind, passes in (("2.00", "flatFee", "flat", True), ("5.00", "flatFee", "flat", False),
+                                          ("2", "percentual", "percentage", False), ("2.00", "percentual", "flat", False),
+                                          ("2.00", "flatFee", "percentage", False)):
             midaz = Pkgs()
-            midaz.value = value
+            midaz.value, midaz.rule, midaz.kind = value, rule, kind
             sc = v2_scenario()
             lg = homologate.Ledger(midaz, sc, {})
             lg.org, lg.ledger = ORG, LEDGER
@@ -3052,6 +3083,168 @@ class Cadoc6209V2Guards(Cadoc6209V2):
         self.assertEqual(self.midaz.posts, first)
 
 
+    def test_the_id_is_on_disk_before_the_fee_check_fails(self):
+        self.day("2026-12-19")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(homologate, "STATE_PATH", os.path.join(d, "x.state.json")), \
+                mock.patch.object(homologate, "save_state", self.real_save_state), \
+                mock.patch.object(efinanceira_mov.Crm, "check_fee", side_effect=SystemExit(1)):
+            with self.assertRaises(SystemExit):
+                self.run_posting()
+            with open(homologate.STATE_PATH) as fh:
+                on_disk = json.load(fh)
+        entry = on_disk["transactions"]["M1"]
+        self.assertTrue(entry["id"] in self.midaz.txs)
+        self.assertEqual(entry["homologacao"], "6209-V2-VR-M1")
+        self.assertNotIn("finished", entry)
+        # A fresh run that reads only the file posts nothing again for M1.
+        self.run_posting(state=json.loads(json.dumps(on_disk)))
+        self.assertEqual([b["metadata"]["homologacao"] for p, b in self.midaz.bodies
+                          if p.startswith("/v2/transactions/") and b["metadata"]["homologacao"].endswith("-M1")],
+                         ["6209-V2-VR-M1"])
+
+    def test_the_id_is_on_disk_when_the_create_answer_is_unusable(self):
+        # The create answer of the fee entry lacks packageAppliedID: the failure comes before the fee branch's own save.
+        self.day("2026-12-19")
+        real = self.midaz.answer
+
+        def answer(method, path, body):
+            status, out = real(method, path, body)
+            if method == "POST" and path.startswith("/v2/transactions/") and body["metadata"]["homologacao"].endswith("-M1"):
+                out = dict(out, metadata={k: v for k, v in out["metadata"].items() if k != "packageAppliedID"})
+            return status, out
+
+        self.midaz.answer = answer
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(homologate, "STATE_PATH", os.path.join(d, "x.state.json")), \
+                mock.patch.object(homologate, "save_state", self.real_save_state):
+            with self.assertRaises(SystemExit):
+                self.run_posting()
+            with open(homologate.STATE_PATH) as fh:
+                on_disk = json.load(fh)
+        entry = on_disk["transactions"]["M1"]
+        self.assertTrue(entry["id"] in self.midaz.txs)
+        self.assertNotIn("finished", entry)
+        self.midaz.answer = real
+        self.run_posting(state=json.loads(json.dumps(on_disk)))
+        self.assertEqual([b["metadata"]["homologacao"] for p, b in self.midaz.bodies
+                          if p.startswith("/v2/transactions/") and b["metadata"]["homologacao"].endswith("-M1")],
+                         ["6209-V2-VR-M1"])
+
+    def test_each_v2_create_sends_the_legs_of_its_entry(self):
+        self.day("2026-12-19")
+        sc = v2_scenario()
+        self.run_posting(sc)
+        by_tag = {"6209-V2-VR-" + t["key"]: t for t in sc["transactions"]}
+        creates = [b for p, b in self.midaz.bodies if p.startswith("/v2/transactions/")]
+        self.assertEqual(len(creates), 6)
+        for body in creates:
+            t = by_tag[body["metadata"]["homologacao"]]
+            self.assertEqual([(l["alias"], l["amount"]) for l in body["debits"]], [(t["debit"], t["amount"])], t["key"])
+            self.assertEqual([(l["alias"], l["amount"]) for l in body["credits"]], [(t["credit"], t["amount"])], t["key"])
+            self.assertEqual(body["amount"], t["amount"])
+        # The aporte runs the other way round: the external account is debited.
+        aporte = next(b for b in creates if b["metadata"]["homologacao"].endswith("-F"))
+        self.assertEqual(aporte["debits"][0]["alias"], "@external/BRL")
+        self.assertEqual(aporte["credits"][0]["alias"], "@v2-ana")
+
+    def copy_to(self, dest, required, state="{\"organization\": \"o\"}"):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = pathlib.Path(d) / "c.state.json"
+        path.write_text(state)
+        return mock.patch.object(homologate, "STATE_PATH", str(path)), \
+            mock.patch.object(homologate, "STATE_COPY_REQUIRED", required), \
+            mock.patch.dict(os.environ, {homologate.STATE_COPY_ENV: dest})
+
+    def test_a_v2_run_stops_when_the_state_copy_cannot_be_written(self):
+        with tempfile.NamedTemporaryFile() as not_a_folder:
+            for target in (not_a_folder.name, os.path.join(not_a_folder.name, "inside")):
+                a, b, c = self.copy_to(target, True)
+                with a, b, c:
+                    text = self.refuses(homologate.copy_state_out)
+                self.assertIn("cópia do estado", text)
+            # save_state itself stops after writing the state file.
+            a, b, c = self.copy_to(not_a_folder.name, True)
+            with a, b, c:
+                self.refuses(self.real_save_state, {"organization": "o"})
+            # Outside a v2 run the same failure only warns.
+            a, b, c = self.copy_to(not_a_folder.name, False)
+            with a, b, c, contextlib.redirect_stderr(io.StringIO()) as err:
+                homologate.copy_state_out()
+            self.assertIn("aviso", err.getvalue())
+
+    def test_the_state_copy_replaces_the_last_good_one_atomically(self):
+        dest = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dest, True)
+        a, b, c = self.copy_to(dest, True, state='{"organization": "new"}')
+        (pathlib.Path(dest) / "c.state.json").write_text('{"organization": "good"}')
+        with a, b, c:
+            with mock.patch.object(homologate.os, "replace", side_effect=OSError("disk")):
+                self.refuses(homologate.copy_state_out)
+            # The failed replace left the last good copy whole.
+            self.assertEqual(json.loads((pathlib.Path(dest) / "c.state.json").read_text()), {"organization": "good"})
+            homologate.copy_state_out()
+        self.assertEqual(json.loads((pathlib.Path(dest) / "c.state.json").read_text()), {"organization": "new"})
+        self.assertEqual(json.loads((pathlib.Path(dest) / "index.json").read_text())["c.state.json"]["organization"], "new")
+        self.assertEqual(sorted(os.listdir(dest)), ["c.state.json", "index.json"], "no temporary file left behind")
+
+    def test_a_route_found_by_title_is_checked_against_each_entrys_metadata(self):
+        sc = v2_scenario()
+        lg = homologate.Ledger(self.midaz, sc, {})
+        lg.org, lg.ledger = ORG, LEDGER
+        lg.routes = {a["alias"]: "or-%s-%s" % (i, a["alias"]) for i, a in enumerate(sc["accounts"])}
+        meta = lambda product: {"name": "ted", "cadoc6209Produto": product, "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        first = lg.transaction_route("@v2-ana", "@external/BRL", meta("03"))
+        self.assertEqual(lg.transaction_route("@v2-ana", "@external/BRL", meta("03")), first)
+        self.assertIn("metadata diferente", self.refuses(lg.transaction_route, "@v2-ana", "@external/BRL", meta("09")))
+
+    def test_a_recovered_transaction_must_match_the_entry(self):
+        self.day("2026-12-19")
+        self.run_posting()
+        for forget_id in (False, True):
+            for change in ("amount", "account"):
+                state = json.loads(json.dumps(self.state))
+                del state["transactions"]["M3"]["finished"]
+                if forget_id:
+                    del state["transactions"]["M3"]["id"]
+                sc = v2_scenario()
+                m3 = next(t for t in sc["transactions"] if t["key"] == "M3")
+                if change == "amount":
+                    m3["amount"] = "6.00"
+                else:
+                    m3["credit"] = "@v2-receita"
+                posts = [p for p in self.midaz.posts if p.startswith("/v2/")]
+                text = self.refuses(self.run_posting, sc, state)
+                self.assertIn("difere do cenário", text, (forget_id, change))
+                self.assertEqual([p for p in self.midaz.posts if p.startswith("/v2/")], posts,
+                                 "no transaction is posted when a recovered entry differs")
+
+    def test_an_interrupted_hold_is_taken_up_again_in_both_ledger_layouts(self):
+        for layout in ("routes", "plain"):
+            for key in ("M5", "M4"):  # M5 stays pending, M4 is cancelled
+                for forget_id in (False, True):
+                    with self.subTest(layout=layout, key=key, forget_id=forget_id):
+                        self.midaz = FakeV2Midaz()
+                        self.midaz.hold_layout = layout
+                        self.state = {"packages": {"tarifa-pix": {"id": "pkg-1", "route": FakeV2Midaz.PACKAGE_ROUTE, "ledger": LEDGER}}}
+                        self.day("2026-12-19")
+                        self.run_posting()
+                        state = json.loads(json.dumps(self.state))
+                        del state["transactions"][key]["finished"]
+                        if forget_id:
+                            del state["transactions"][key]["id"]
+                        posts = list(self.midaz.posts)
+                        self.run_posting(state=state)
+                        self.assertEqual(self.midaz.posts, posts)
+                        self.assertIn("finished", state["transactions"][key])
+
+    def test_a_revert_expects_the_rows_of_what_it_reverts(self):
+        sc = v2_scenario()
+        sc["transactions"] += [dict(key="Fr", kind="revert", of="F")]
+        by_key = {t["key"]: t for t in sc["transactions"]}
+        self.assertEqual(efinanceira_mov.expected_posting(sc, by_key["Fr"], by_key, {}), (2, "APPROVED"))
+        self.assertEqual(efinanceira_mov.expected_posting(sc, by_key["M2r"], by_key, {}), (4, "APPROVED"))
+
+
 class TimeoutOnWrites(unittest.TestCase):
     def run_timeout(self, method, path, headers=None):
         import socket
@@ -3123,8 +3316,25 @@ class TimeoutOnWrites(unittest.TestCase):
 
         with mock.patch.object(homologate.Midaz, "RETRY_DELAYS", (0,)), mock.patch.object(homologate.urllib.request, "urlopen", urlopen), \
                 contextlib.redirect_stderr(io.StringIO()):
-            homologate.Midaz("http://midaz.invalid").call("POST", "/v2/transactions/direct", {}, idempotency="k")
+            homologate.Midaz("http://midaz.invalid").call("POST", "/v2/transactions/direct", {}, idempotency="k",
+                                                           headers={"X-TTL": "3600"})
         self.assertEqual(len(calls), 2)
+
+    def test_a_key_that_may_expire_before_the_retries_end_is_not_trusted(self):
+        # No X-TTL: Midaz keeps a completed key for 300 s only, shorter than the retry budget (about 16 min).
+        # A TTL that does not outlast the budget is refused the same way.
+        for headers in (None, {"X-TTL": "300"}, {"X-TTL": "soon"}):
+            calls = []
+
+            def urlopen(request, timeout=None):
+                import socket
+                calls.append(1)
+                raise socket.timeout("timed out")
+
+            with mock.patch.object(homologate.urllib.request, "urlopen", urlopen), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                homologate.Midaz("http://midaz.invalid").call("POST", "/v1/transactions", {}, idempotency="k", headers=headers)
+            self.assertEqual(len(calls), 1, headers)
 
 
 class TimeoutRetry(unittest.TestCase):

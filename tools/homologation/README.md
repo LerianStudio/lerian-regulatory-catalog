@@ -973,9 +973,16 @@ o gabarito escrito à mão.
 
 Dois cenários, uma organização cada (`cadoc6209-v2-rotas.json` com `validateRoutes` ligado,
 `cadoc6209-v2-sem-rotas.json` desligado), cinco movimentos pela API v2, datados pela chamada.
-Rode sempre contra o Midaz local, nunca o sandbox:
+Rode sempre contra o Midaz local, nunca o sandbox. Primeiro os dois ensaios (portão: compare a saída com a tabela D3
+antes de seguir); só depois os cenários reais, que lançam de forma irreversível:
 
-    export HOMOLOGATION_STATE_COPY_DIR=~/.claude/projects/-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo   # obrigatório em setup e canal-patch v2
+    # A cópia do estado é obrigatória em setup e canal-patch v2; ensaio e real em pastas separadas.
+    # 1. ensaios
+    export HOMOLOGATION_STATE_COPY_DIR=~/.claude/projects/-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo/ensaio-state
+    MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-ensaio-rotas.json
+    MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-ensaio-sem-rotas.json
+    # 2. só depois de comparar os ensaios com a D3: os cenários reais
+    export HOMOLOGATION_STATE_COPY_DIR=~/.claude/projects/-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo/state
     MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-rotas.json
     MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-sem-rotas.json
 
@@ -996,7 +1003,9 @@ Rode sempre contra o Midaz local, nunca o sandbox:
   é enviada de novo: o setup lê a transação e refaz as conferências. Entrada sem id procura no ledger uma transação com
   a mesma `metadata.homologacao` e sem pai e a adota (mais de uma: recusa).
 - `HOMOLOGATION_STATE_COPY_DIR=<pasta>` copia o arquivo de estado para lá a cada gravação e mantém `index.json` com os
-  ids das duas organizações e dos dois ledgers (o estado é ignorado pelo git e `git clean -fdx` o apaga).
+  ids das duas organizações e dos dois ledgers (o estado é ignorado pelo git e `git clean -fdx` o apaga). Os dois arquivos
+  são gravados por arquivo temporário e `os.replace`. Num cenário v2, uma cópia que não pode ser gravada (pasta sem
+  permissão, disco cheio, caminho que é um arquivo) para a execução; nos demais cenários só avisa.
 - Ensaio antes do lançamento irreversível: `cadoc6209-v2-ensaio-rotas.json` e `cadoc6209-v2-ensaio-sem-rotas.json` são
   cópias com outra organização, CNPJ, ledger, prefixo e rótulo de pacote, no mesmo Midaz local. Rode, compare a saída com
   a tabela D3 (tarifa com validateRoutes desligado, estorno de transação com tarifa, `@external/BRL` com rota, ciclo
@@ -1006,8 +1015,7 @@ Rode sempre contra o Midaz local, nunca o sandbox:
   muda); uma confirmação, um cancelamento ou um estorno já aplicados no Midaz são registrados. O que precisaria de um POST novo
   (inclusive uma confirmação, um cancelamento ou um estorno de uma entrada sem id) é pulado e nomeado, e o setup falha ao final.
 - O estado é a guarda depois de 1 h (X-TTL): com lançamentos nele, o setup nunca o apaga (restaure da cópia de segurança); sem
-  lançamentos nele, o setup recusa um ledger que já tem `metadata.homologacao` do cenário. Um timeout de leitura não repete
-  uma escrita sem chave de idempotência. As rotas achadas por título têm o metadata relido e comparado com o cenário.
+  lançamentos nele, o setup recusa um ledger que já tem `metadata.homologacao` do cenário. Depois de um timeout de leitura, uma escrita só é repetida quando leva chave de idempotência com `X-TTL` maior que todas as tentativas (cerca de 16 min): os criadores v2 mandam 1 h; os do v1 não mandam `X-TTL` e o Midaz guarda a resposta por só 300 s, então falham em vez de repetir. As rotas achadas por título têm o metadata relido e comparado com o cenário.
 - A tarifa tem duas provas. Com a lista de tarifas gravada pelo Midaz (`fees.recorded` true), vale o item
   `charged` do valor do pacote (`feeProof: "items"`). Com `TRANSACTION_FEE_ITEMS_ENABLED` desligado, o padrão do Midaz v4.7.0, a lista
   responde `recorded: false` sem itens e a tarifa é provada pela própria transação (`feeProof: "legs"`, `feeListRecorded: false`):

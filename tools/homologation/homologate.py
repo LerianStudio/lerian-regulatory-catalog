@@ -145,12 +145,30 @@ class Midaz:
     FOLLOW_UP = re.compile(r"/transactions/[^/?]+/(commit|cancel|revert)$")
 
     @classmethod
+    def retry_budget(cls):
+        """The longest the retries of one request can take, in seconds (every attempt may wait the full timeout)."""
+        return sum(cls.RETRY_DELAYS) + 60 * (len(cls.RETRY_DELAYS) + 1)
+
+    @classmethod
+    def keyed_safely(cls, request):
+        """A write with an idempotency key is safe to resend only while Midaz still keeps its
+        replay: the X-TTL it asks for must outlast the whole retry budget (Midaz keeps a
+        completed key for 300 s when no X-TTL is sent, and a resend after that applies it again)."""
+        if not request.has_header("X-idempotency"):
+            return False
+        try:
+            return int(request.get_header("X-ttl")) > cls.retry_budget()
+        except (TypeError, ValueError):
+            return False
+
+    @classmethod
     def repeatable(cls, request):
         """Whether the request can be sent again after a read timeout: a read, a PATCH (a
-        merge), a write that carries X-Idempotency, and the v2 commit, cancel and revert
-        (Midaz answers read-only or refuses a repeat of one already applied)."""
+        merge), a write whose X-Idempotency key outlives the retries (see keyed_safely), and
+        the v2 commit, cancel and revert (Midaz answers read-only or refuses a repeat of one
+        already applied)."""
         return (request.get_method() in ("GET", "HEAD", "PATCH")
-                or request.has_header("X-idempotency")
+                or cls.keyed_safely(request)
                 or bool(cls.FOLLOW_UP.search(request.selector.partition("?")[0])))
 
     def send(self, request):
@@ -438,7 +456,10 @@ class Ledger:
         """A route found by title (or kept in the state) is read back and compared with the
         FC7 metadata the scenario declares: an edited scenario never goes on under old metadata."""
         seen = self.__dict__.setdefault("_routes_checked", set())
-        if not expected or route_id in seen:
+        # Keyed by the expected metadata too: two entries may reach one route (found by title)
+        # with different FC7 metadata, and the second must be checked, not skipped.
+        memo = (kind, route_id, json.dumps(expected, sort_keys=True))
+        if not expected or memo in seen:
             return
         _, got = self.midaz.get("%s/%s/%s" % (self.lp, kind, route_id))
         have = (got or {}).get("metadata") or {}
@@ -446,7 +467,7 @@ class Ledger:
         if diff:
             fail("a rota %s %s tem metadata diferente do cenário: %s; use outro título ou ajuste a rota (PATCH)"
                  % (kind, route_id, ", ".join("%s=%s" % kv for kv in sorted(diff.items()))))
-        seen.add(route_id)
+        seen.add(memo)
 
     def leg_route(self, alias):
         for a in self.sc["accounts"]:
@@ -2284,17 +2305,34 @@ STATE_COPY_ENV = "HOMOLOGATION_STATE_COPY_DIR"
 INDEX_KEYS = ("organization", "organizationName", "ledger", "ledgerName", "validateRoutes", "midazVersion")
 
 
+# Set by main() for a v2 scenario: its postings cannot be redone, so a state copy that
+# cannot be written stops the run instead of printing a warning.
+STATE_COPY_REQUIRED = False
+
+
+def write_atomic(path, text):
+    """Write text next to `path` under a temporary name, then replace `path` in one step."""
+    tmp = pathlib.Path(str(path) + ".tmp")
+    with open(tmp, "w") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
 def copy_state_out():
     """With HOMOLOGATION_STATE_COPY_DIR set, keep a copy of the state file there after every save,
     and an index.json with the organization and ledger ids of every state file in the directory
-    (a v2 scenario has one file per organization; the gitignored ones are lost by `git clean -fdx`)."""
+    (a v2 scenario has one file per organization; the gitignored ones are lost by `git clean -fdx`).
+    Both are written atomically. A copy that cannot be written fails a v2 run and only warns otherwise."""
     target = os.environ.get(STATE_COPY_ENV)
     if not target or not STATE_PATH:
         return
     try:
         folder = pathlib.Path(target).expanduser()
         folder.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(STATE_PATH, folder / os.path.basename(STATE_PATH))
+        with open(STATE_PATH) as fh:
+            write_atomic(folder / os.path.basename(STATE_PATH), fh.read())
         index = {}
         for path in sorted(folder.glob("*.state.json")):
             try:
@@ -2302,8 +2340,11 @@ def copy_state_out():
             except (OSError, ValueError):
                 continue
             index[path.name] = {k: data.get(k) for k in INDEX_KEYS}
-        (folder / "index.json").write_text(json.dumps(index, indent=2, sort_keys=True))
+        write_atomic(folder / "index.json", json.dumps(index, indent=2, sort_keys=True))
     except OSError as err:
+        if STATE_COPY_REQUIRED:
+            fail("não consegui gravar a cópia do estado em %s (%s); o estado de um cenário v2 precisa de cópia "
+                 "fora do checkout, então a execução para aqui" % (target, err))
         print("aviso: não copiei o estado para %s (%s)" % (target, err), file=sys.stderr)
 
 
@@ -2518,7 +2559,7 @@ class Books:
 
 
 def main():
-    global STATE_PATH
+    global STATE_PATH, STATE_COPY_REQUIRED
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["setup", "ledger", "reports", "canal-patch"])
@@ -2544,8 +2585,9 @@ def main():
 
     if scenario.get("transactionApi") == "v2" and args.command in ("setup", "canal-patch") and not os.environ.get(STATE_COPY_ENV):
         fail("um cenário v2 grava lançamentos que não se refazem depois de 31/12: defina %s (por exemplo ~/.claude/projects/"
-             "-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo) para o estado ter cópia fora do checkout" % STATE_COPY_ENV)
+             "-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo/state; nos ensaios, .../v2-vivo/ensaio-state) para o estado ter cópia fora do checkout" % STATE_COPY_ENV)
 
+    STATE_COPY_REQUIRED = scenario.get("transactionApi") == "v2"
     STATE_PATH = os.path.splitext(args.scenario)[0] + ".state.json"
     state = json.load(open(STATE_PATH)) if os.path.exists(STATE_PATH) else {}
 

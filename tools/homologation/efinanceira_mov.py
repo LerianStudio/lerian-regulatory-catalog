@@ -571,6 +571,11 @@ class Crm:
                 "routeTo": self.lg.routes[self.lg.leg_route(p["feeAccount"])],
                 "creditAccount": p["feeAccount"]}
         diff = ["%s=%r (cenário %r)" % (k, fee.get(k), v) for k, v in want.items() if fee.get(k) != v]
+        # The tool always creates a flat fee: a package edited to a percentage would charge another amount.
+        if calc.get("type") != "flat":
+            diff.append("tipo=%r (cenário 'flat')" % calc.get("type"))
+        if (fee.get("calculationModel") or {}).get("applicationRule") != "flatFee":
+            diff.append("applicationRule=%r (cenário 'flatFee')" % (fee.get("calculationModel") or {}).get("applicationRule"))
         if "value" not in calc or Decimal(str(calc["value"])) != Decimal(p["amount"]):
             diff.append("valor=%r (cenário %r)" % (calc.get("value"), p["amount"]))
         if diff:
@@ -665,6 +670,7 @@ class Crm:
         tag = self.tag(t)
         if entry.get("id"):
             _, answer = self.midaz.call("GET", "%s/transactions/%s" % (self.lp2, entry["id"]))
+            self.check_recovered(t, kind, answer)
             return answer, tag
         found = [x for x in self.midaz.items(self.lg.tx_list_path())
                  if (x.get("metadata") or {}).get("homologacao") == tag and not x.get("parentTransactionId")]
@@ -676,6 +682,7 @@ class Crm:
             h.save_state(self.state)
             print("adotado      %s  %s (achado pela marca %s)" % (t["key"], found[0]["id"], tag))
             _, answer = self.midaz.call("GET", "%s/transactions/%s" % (self.lp2, entry["id"]))
+            self.check_recovered(t, kind, answer)
             return answer, tag
         if may_post is not None and not may_post():
             return None, tag
@@ -683,6 +690,33 @@ class Crm:
         entry["id"], entry["homologacao"] = answer["id"], tag
         h.save_state(self.state)
         return answer, tag
+
+    def check_recovered(self, t, kind, answer):
+        """A transaction picked up again (its id in the state, or its metadata.homologacao tag) is compared
+        with the entry before it is taken as the entry's: an edited scenario never goes on under an old
+        posting. The amount (a fee's is principal plus fee, checked by check_fee) and, when the operation
+        rows are already there, both accounts (a hold: its debit account)."""
+        problems = []
+        if kind != "fee" and answer.get("amount") is not None:
+            try:
+                same = Decimal(str(answer["amount"])) == Decimal(t["amount"])
+            except Exception:
+                same = False
+            if not same:
+                problems.append("valor %s, o cenário diz %s" % (answer["amount"], t["amount"]))
+        aliases = {o.get("accountAlias") or o.get("alias") for o in answer.get("operations") or []}
+        aliases.discard(None)
+        if aliases:
+            # A hold has rows on its debit account only (DEBIT plus ON_HOLD credit, or one ON_HOLD debit),
+            # also after a cancel: the credit account shows up only when the hold is committed.
+            status = (answer.get("status") or {}).get("code") if isinstance(answer.get("status"), dict) else answer.get("status")
+            both = kind != "hold" or status == "APPROVED"
+            for side in (("debit", "credit") if both else ("debit",)):
+                if t.get(side) not in aliases:
+                    problems.append("a conta %s (%s) não está nas operações (%s)" % (t.get(side), side, ", ".join(sorted(aliases))))
+        if problems:
+            h.fail("%s: o lançamento %s achado no estado ou pela marca difere do cenário: %s; "
+                   "o cenário foi editado depois do lançamento" % (t["key"], answer.get("id"), "; ".join(problems)))
 
     def v2_create(self, t, kind, route_id, idem):
         """A v2 create (direct, hold or fee), dated by the call: the caller's legs, the
@@ -1118,13 +1152,9 @@ def record_ids(lg):
     h.save_state(lg.state)
 
 
-def read_transaction(crm, tx_id, want_operations=True, attempts=15):
-    """A transaction through v2, read again while its operations (written asynchronously) are missing."""
-    for attempt in range(attempts):
-        _, tx = crm.midaz.call("GET", "%s/transactions/%s" % (crm.lp2, tx_id))
-        if tx.get("operations") or not want_operations:
-            return tx
-        h.time.sleep(2)
+def read_transaction(crm, tx_id):
+    """A transaction through v2, one GET (read_stable is what waits for the operation rows)."""
+    _, tx = crm.midaz.call("GET", "%s/transactions/%s" % (crm.lp2, tx_id))
     return tx
 
 
@@ -1170,7 +1200,11 @@ def expected_posting(sc, t, by_key, recorded):
     a fee and a revert 4 (two principal legs, two fee legs); a direct 2."""
     routes = sc.get("validateRoutes", True)
     kind = t.get("kind", "transfer")
-    if kind in ("fee", "revert"):
+    if kind == "revert":
+        # A reversal repeats the origin's rows: 2 for a plain direct, 4 for a fee (or any other kind).
+        origin = by_key.get(t.get("of")) or {}
+        return (2 if origin.get("kind", "transfer") in ("transfer", "direct") else 4), "APPROVED"
+    if kind == "fee":
         return 4, "APPROVED"
     if kind == "hold":
         done = follow_up(sc, recorded, t)
@@ -1304,7 +1338,7 @@ def canal_patch(lg):
             # Not recorded: a rerun sends it again, and the target is never left on the flipped channel.
             h.fail("canal-patch: %s no alvo %s respondeu %d; rode canal-patch de novo (o passo não foi registrado)"
                    % (step, cfg[role], status))
-        tx = read_transaction(crm, entry["id"], want_operations=False)
+        tx = read_transaction(crm, entry["id"])
         cache_hit = (getattr(crm.midaz, "last_headers", None) or {}).get("X-Cache-Hit")
         metadata = tx.get("metadata") or {}
         row = {"step": step, "transaction": cfg[role], "api": api, "body": body, "httpStatus": status,
@@ -1319,7 +1353,7 @@ def canal_patch(lg):
               % (step, api, cfg[role], status, metadata.get("canal"), want, "ok" if row["match"] else "DIFERENÇA"))
         print("             metadata depois: %s  subType: %s  X-Cache-Hit: %s"
               % (json.dumps(metadata, sort_keys=True), tx.get("subType"), cache_hit))
-    final = read_transaction(crm, ids["target"]["id"], want_operations=False)
+    final = read_transaction(crm, ids["target"]["id"])
     have = (final.get("metadata") or {}).get("canal")
     if have != cfg["canal"]:
         h.fail("canal-patch: %s termina com metadata.canal %r e o gabarito espera %r; rode canal-patch de novo"
