@@ -168,7 +168,10 @@ Outras diferenças, de mecânica, sem regra do BCB por trás:
 - O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre instrumentos
   vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
   cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
-  consolidação os juntaria e recusaria a geração diária de vez.
+  consolidação os juntaria e recusaria a geração diária de vez. O mesmo vale para `vinculos`, cuja
+  chave é `[participante, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
+  mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
+  não some do arquivo.
 - A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
   documento criados no mesmo segundo cai no `titularId`.
 - Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a

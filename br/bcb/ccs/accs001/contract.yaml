@@ -324,15 +324,19 @@ datasets:
     # O papel é chave: a mesma pessoa com dois papéis na mesma conta desde o mesmo dia são duas linhas.
     # Duas bases que grafam o papel diferente (TITULAR x PRIMARY_HOLDER) deixam o vínculo em duas linhas,
     # o que não muda o arquivo: o template une os períodos por pessoa e participante.
-    grain: [participante, conta, documento, inicio, papel]
+    # O titular é chave, como em contas: o Midaz só confere a unicidade da conta entre instrumentos VIVOS, e o
+    # apagado do titular D1 e o vivo de D2 repartem participante e conta; a mesma parte, com o mesmo papel e o
+    # mesmo início, consta nos dois. Sem o titular na chave a dobra ficaria com a linha do vivo e o vínculo da
+    # era de D1 (com o fim pelo apagamento) sumiria do arquivo em silêncio. Com ele, cada era tem a sua linha,
+    # como no template do br-ccs, que lê um instrumento por vez.
+    grain: [participante, conta, titularDocumento, documento, inicio, papel]
     consolidation:
-      key: [participante, conta, documento, inicio, papel]
+      key: [participante, conta, titularDocumento, documento, inicio, papel]
       whenKeyRepeats: combine
       withinSource:
         prefer: {field: contaRemovidoEm, order: descending, empty: first}
       columns:
         fim: first
-        titularDocumento: first
         titularRemovidoEm: first
         contaAbertura: first
         contaCriadaEm: first
@@ -369,7 +373,9 @@ datasets:
         type: string
         required: true
         normalize: alphanumeric
-        description: Titular da conta; a pessoa ligada que é o próprio titular não gera vínculo.
+        description: >-
+          Titular da conta; a pessoa ligada que é o próprio titular não gera vínculo. Chave, junto com a conta e o
+          vínculo, comparado COMO A FONTE O ESCREVE: o mesmo vínculo sob titulares diferentes são duas linhas.
       - name: titularRemovidoEm
         type: date
         required: false
@@ -419,8 +425,8 @@ knownGaps:
       espelho (o que o BCB já aceitou) segue com o período antigo em aberto. O template do br-ccs, que lê um instrumento por vez,
       emitiria o fim do antigo e o início do novo. Com um arquivo aceito entre o apagamento e o novo cadastro,
       o arquivo sai certo; apagado e recriado no mesmo dia, nenhum dos dois templates emite nada (o período
-      segue contínuo). Conta recriada por OUTRO titular não entra aqui: o titular é chave, e cada um tem a
-      sua linha.
+      segue contínuo). Conta recriada por OUTRO titular não entra aqui: o titular é chave de `contas` e de
+      `vinculos`, e cada um tem a sua linha (e os seus vínculos).
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
