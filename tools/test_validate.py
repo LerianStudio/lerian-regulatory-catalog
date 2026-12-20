@@ -6089,6 +6089,21 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "binding-whenblank-que-o-normalize-apaga",
+        "o marcador passa pelo normalize antes das conferências do campo: o '-' de um campo de dígitos sai vazio",
+        lambda b: _saldos_codigo(b).update({"whenBlank": "-"}),
+        "saldos.codigo.whenBlank escreve '-', que o campo 'saldos.codigo' recusa: o pattern",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-obrigatorio-sem-nada-depois-do-normalize",
+        "sem pattern que o recuse, o marcador que o normalize apaga deixaria vazia a posição de um campo obrigatório",
+        lambda b: (field(b[PLANO]["contract"], "saldos", "codigo").pop("pattern"),
+                   _saldos_codigo(b).update({"whenBlank": "-"})),
+        "o campo é obrigatório e o marcador não deixa nada depois do normalize",
+        engine=True,
+    ),
+    Mutation(
         "binding-campo-chave-desconhecida",
         "uma chave que o motor não lê é uma regra que o autor crê aplicada",
         lambda b: _saldos_codigo(b).update({"quandoVazio": "-"}),
@@ -6453,6 +6468,39 @@ class ValidatorSuite(unittest.TestCase):
             with self.subTest(whenBlank=name):
                 code, out = _run(self._write(apply(fixtures.bundle())))
                 self.assertEqual(code, 0, f"whenBlank {name} deveria validar:\n{out}")
+
+    def test_a_when_blank_marker_is_judged_after_the_normalize_of_the_field(self) -> None:
+        """O marcador passa pelo `normalize` do campo antes das conferências, como no motor.
+
+        Cada caso aceito é o par de uma recusa da suíte de mutações (`binding-whenblank-que-o-normalize-apaga`
+        e a do obrigatório sem pattern): sem eles, uma conferência apertada demais reprovaria o marcador que o
+        motor aceita, e a suíte só veria as recusas.
+        """
+        def codigo(marker: object) -> Callable[[dict], None]:
+            return lambda bundle: _saldos_codigo(bundle).update({"whenBlank": marker})
+
+        def without_pattern(marker: str) -> Callable[[dict], None]:
+            def apply(bundle: dict) -> None:
+                field(bundle[PLANO]["contract"], "saldos", "codigo").pop("pattern")
+                _saldos_codigo(bundle).update({"whenBlank": marker})
+            return apply
+
+        def optional_that_normalizes_to_nothing(bundle: dict) -> None:
+            field(bundle[PLANO]["contract"], "saldos", "naturezaRegistrada").update({"normalize": "digits"})
+            bundle[PLANO]["binding"]["datasets"]["saldos"]["fields"]["naturezaRegistrada"]["whenBlank"] = "-"
+
+        cases = {
+            # O pattern de dez dígitos vale para o que o normalize deixa, não para o que foi digitado.
+            "máscara que o normalize tira": codigo("00.000.000-00"),
+            "o que sobra depois do normalize num obrigatório": without_pattern("-7"),
+            "campo opcional que o normalize esvazia": optional_that_normalizes_to_nothing,
+        }
+        for name, apply in cases.items():
+            with self.subTest(whenBlank=name):
+                bundle = fixtures.bundle()
+                apply(bundle)
+                code, out = _run(self._write(bundle))
+                self.assertEqual(code, 0, f"whenBlank ({name}) deveria validar:\n{out}")
 
     def test_a_comparison_in_every_removal_mode_is_valid(self) -> None:
         """Ausência (sem `removedWhen`), explícito (a fixture) e nunca (sem `removed`) validam.

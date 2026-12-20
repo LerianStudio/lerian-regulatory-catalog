@@ -1045,8 +1045,8 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
     como não escrito. É o mesmo leitor do campo e do caso de byRowClass.
 
     O marcador é escrito na linha como foi digitado, então o campo do contrato o confere como confere
-    qualquer valor escrito no mapeamento (refuseBlankMarkersTheFieldRefuses): o motor o recusa ao salvar o
-    mapeamento, e não na primeira geração que encontra um vazio.
+    qualquer valor escrito no mapeamento (refuseBlankMarkersTheFieldRefuses e Populator.CheckMarker): o
+    motor o recusa ao salvar o mapeamento, e não na primeira geração que encontra um vazio.
     """
     marker = spec.get("whenBlank")
     if marker is None:
@@ -1072,9 +1072,16 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
     # Só o texto digitado: um marcador que o YAML lê como número ou booleano o motor lê pelo texto escrito,
     # que a leitura de aqui já não tem.
     if isinstance(marker, str) and declared is not None:
-        refusal = _constant_refusal(declared, marker)
+        # Como Populator.CheckMarker: o marcador passa pelo `normalize` e pelas conferências do campo, e num
+        # campo obrigatório não pode sobrar nada (um "-" sob `normalize: digits` deixaria a posição vazia).
+        # O dígito verificador e o declarante ficam para o motor, como nos valores do mapeamento.
+        refusal = _constant_refusal(declared, marker, normalized=True)
         if refusal is not None:
             fail(f"{where}.whenBlank escreve '{marker}', que o campo '{target}' recusa: {refusal}")
+        elif declared.get("required") is True and _normalized_text(declared, marker) == "":
+            fail(f"{where}.whenBlank escreve '{marker}', que o campo '{target}' recusa: o campo é obrigatório e o "
+                 f"marcador não deixa nada depois do normalize; um marcador do vazio tem de deixar um valor que "
+                 f"o arquivo leve, ou a posição sai vazia")
 
 
 def _check_constant_has_value(where: str, spec: dict) -> None:
@@ -7116,14 +7123,38 @@ def _check_set_values(at: str, doc_dir: Path, target: str, ds: dict, written: ob
                 fail(f"{at}.{name} escreve '{text}', que o campo '{target}.{name}' recusa: {refusal}")
 
 
-def _constant_refusal(field: dict, text: str) -> str | None:
+def _normalized_text(field: dict, text: str) -> str:
+    """O texto que o motor escreve depois do `normalize` do campo (normalize, em populate.go).
+
+    `digits` fica só com 0-9; `alphanumeric` com 0-9 e A-Z, e passa a-z para maiúscula. O resto (espaço,
+    hífen, ponto, letra acentuada) cai. Um campo sem esses dois valores fica com o texto como veio.
+    """
+    mode = field.get("normalize")
+    if mode not in ("digits", "alphanumeric"):
+        return text
+    kept = []
+    for char in text:
+        if "0" <= char <= "9":
+            kept.append(char)
+        elif mode == "alphanumeric" and "a" <= char <= "z":
+            kept.append(char.upper())
+        elif mode == "alphanumeric" and "A" <= char <= "Z":
+            kept.append(char)
+    return "".join(kept)
+
+
+def _constant_refusal(field: dict, text: str, normalized: bool = False) -> str | None:
     """Por que um campo recusa um valor que o contrato escreve, ou None (espelha Contract.checkConstant).
 
     Como o motor ao popular a linha: o tipo, o formato de um número, e então o domain,
     o pattern, o format.pattern e o length sobre o texto escrito. Um campo com
-    `normalize` fica para o motor, como o dígito verificador e o declarante.
+    `normalize` fica para o motor, como o dígito verificador e o declarante, a menos que
+    quem chama peça `normalized`: aí o valor passa pelo `normalize` antes das conferências,
+    como em Populator.writeField (o marcador de `whenBlank`, que o motor confere assim).
     """
-    if field.get("normalize") is not None:
+    if normalized:
+        text = _normalized_text(field, text)
+    elif field.get("normalize") is not None:
         return None
 
     ftype = field.get("type")
