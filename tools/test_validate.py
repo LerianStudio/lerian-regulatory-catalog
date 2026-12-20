@@ -8004,6 +8004,13 @@ class CcsFamily(unittest.TestCase):
             "o mapeamento do binding muda": (
                 "binding.example.yaml", lambda b: next(iter(b["datasets"].values())).update({"rowKey": {"x": "y"}}),
                 "o mapeamento dos conjuntos do binding de referência difere"),
+            "uma consulta do binding da base externa muda": (
+                "binding.base-externa.example.yaml", lambda b: b["queries"][-1].update({"table": "outra"}),
+                "as consultas do binding.base-externa.example.yaml diferem"),
+            "o mapeamento do binding da base externa muda": (
+                "binding.base-externa.example.yaml",
+                lambda b: b["datasets"]["contas"]["also"][0]["fields"]["agencia"].update({"column": "outra"}),
+                "o mapeamento dos conjuntos do binding.base-externa.example.yaml difere"),
         }
         for what, (file, change, expected) in cases.items():
             with self.subTest(what=what):
@@ -8014,6 +8021,27 @@ class CcsFamily(unittest.TestCase):
                 self.assertNotIn("Traceback", out, out)
                 self.assertIn(f"erro: {self.CCS_TWIN}: ", out)
                 self.assertIn(expected, out)
+
+    def test_the_ccs_twin_pair_is_refused_when_one_of_them_lacks_the_external_base_binding(self) -> None:
+        """Um mapeamento da base externa só de um dos dois deixa o outro sem o seu: o par o confere nos dois."""
+        for gone, kept in (("accs005", "ccs0002"), ("ccs0002", "accs005")):
+            with self.subTest(gone=gone):
+                self.build()
+                (self.root / self.FAMILY / gone / self.EXTERNAL).unlink()
+                code, out = _run(self.root)
+                self.assertEqual(1, code, out)
+                self.assertNotIn("Traceback", out, out)
+                self.assertIn("binding.base-externa.example.yaml só existe num dos dois", out)
+
+    def test_the_ccs_twin_pair_is_green_on_a_copy_and_red_when_one_external_mapping_diverges(self) -> None:
+        """A conferência dos gêmeos vale também para o mapeamento da base externa, pela mesma regra de diferença."""
+        self.build()
+        code, out = _run(self.root)
+        self.assertEqual(0, code, out)
+        self.mutate("ccs0002", lambda b: b["queries"][-1].update({"description": "outra"}), self.EXTERNAL)
+        code, out = _run(self.root)
+        self.assertEqual(1, code, out)
+        self.assertIn("as consultas do binding.base-externa.example.yaml diferem", out)
 
     # --- padrão CNPJ do XSD, created_at harmonizado, nenhum binding fora do exemplo ---
 

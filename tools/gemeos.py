@@ -14,7 +14,9 @@ diferente. Hoje são dois.
   * o ACCS005 repete o corpo do CCS0002: os dois contratos do catálogo
     declaram os mesmos conjuntos, campo a campo, e um binding serve aos dois trocando só o
     `contract:`. O que o XSD de cada um decide por si (o padrão do CNPJ base do cabeçalho) fica
-    fora da comparação; os templates são de leiautes diferentes e não se comparam.
+    fora da comparação; os templates são de leiautes diferentes e não se comparam. O mapeamento de
+    exemplo da base externa (`binding.base-externa.example.yaml`) também é o mesmo nos dois, e só o
+    `contract:` muda; um dos dois sem o arquivo reprova.
 
 Devolve problemas em vez de reprovar, para o validate importar este módulo sem import circular.
 """
@@ -24,6 +26,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import yaml
 
@@ -44,6 +47,7 @@ CCS_ORIGINAL = "br.bcb.ccs.ccs0002"
 CCS_WHY = ("o ACCS005 repete o corpo do CCS0002 (os dois contratos declaram os mesmos conjuntos, campo a campo, "
            "e um binding serve aos dois): aplique a mesma mudança em br/bcb/ccs/accs005 e em br/bcb/ccs/ccs0002 "
            "e suba a versão dos dois")
+CCS_EXTERNAL_BINDING = "binding.base-externa.example.yaml"
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,9 @@ class Pair:
     compares_sections: bool = False
     # Do que um campo do gêmeo pode diferir: (conjunto, campo) -> as chaves, cada uma com a razão.
     may_differ: Mapping[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
+    # Os mapeamentos de exemplo que o gêmeo repete do original, além do de referência (`binding.example.yaml`, sempre
+    # conferido): outro mapeamento inteiro do mesmo documento, como o da base externa. Só o `contract:` muda.
+    other_bindings: tuple[str, ...] = ()
 
 
 PAIRS: tuple[Pair, ...] = (
@@ -76,6 +83,7 @@ PAIRS: tuple[Pair, ...] = (
     ),
     Pair(
         original=CCS_ORIGINAL, twin=CCS_TWIN, why=CCS_WHY, compares_sections=True,
+        other_bindings=(CCS_EXTERNAL_BINDING,),
         # O XSD de cada um tipa o CNPJ base por si: o CCS0002 v5.13 como `[0-9A-Z]{8}`
         # (schema/CCS0002.xsd:491, :562) e o ACCS005 v4.04 como `[0-9]{8}` (schema/ACCS005.xsd:94).
         may_differ={("cabecalho", "cnpjBaseEmissor"): ("pattern", "description"),
@@ -160,27 +168,36 @@ def _template_problems(pair: Pair, original: str, twin: str) -> list[str]:
     return problems
 
 
-def _binding_problems(pair: Pair, dirs: dict) -> list[str]:
-    """As consultas e o mapeamento do binding de referência do gêmeo são os do original.
-
-    No par do SCR a base não tem consulta e TipoAcao nunca é mapeado: o motor os traz da comparação.
-    """
+def _load_binding(path: Path) -> dict | None:
+    """O binding de exemplo como mapa, ou `None` se falta, não é YAML ou não tem `datasets`: é de check_binding_example."""
     try:
-        binds = {k: yaml.safe_load((dirs[k] / "binding.example.yaml").read_text(encoding="utf-8"))
-                 for k in (pair.twin, pair.original)}
+        binding = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
-        return []  # a falta do arquivo e o YAML malformado são de check_binding_example
-    if not all(isinstance(b, dict) and isinstance(b.get("datasets"), dict) for b in binds.values()):
-        return []
+        return None
+    return binding if isinstance(binding, dict) and isinstance(binding.get("datasets"), dict) else None
 
-    mine = {(pair.original_header if k == pair.twin_header else k): v
-            for k, v in binds[pair.twin]["datasets"].items()}
+
+def _binding_problems(pair: Pair, dirs: dict) -> list[str]:
+    """As consultas e o mapeamento dos bindings de exemplo do gêmeo são os do original.
+
+    O de referência e cada um de `other_bindings`. No par do SCR a base não tem consulta e TipoAcao nunca é
+    mapeado: o motor os traz da comparação. Um `other_bindings` que só um dos dois tem deixa o outro sem o seu.
+    """
     problems = []
-    if binds[pair.twin].get("queries") != binds[pair.original].get("queries"):
-        problems.append(f"{pair.twin}: as consultas do binding de referência diferem das do {pair.original}; {pair.why}")
-    if mine != binds[pair.original]["datasets"]:
-        problems.append(f"{pair.twin}: o mapeamento dos conjuntos do binding de referência difere do {pair.original}; "
-                        f"{pair.why}")
+    for name in ("binding.example.yaml", *pair.other_bindings):
+        what = "do binding de referência" if name == "binding.example.yaml" else f"do {name}"
+        twin, original = (_load_binding(dirs[k] / name) for k in (pair.twin, pair.original))
+        if name != "binding.example.yaml" and (twin is None) != (original is None):
+            problems.append(f"{pair.twin}: o {name} só existe num dos dois ({pair.original} e {pair.twin}); {pair.why}")
+            continue
+        if twin is None or original is None:
+            continue  # a falta do arquivo e o YAML malformado são de check_binding_example
+
+        mine = {(pair.original_header if k == pair.twin_header else k): v for k, v in twin["datasets"].items()}
+        if twin.get("queries") != original.get("queries"):
+            problems.append(f"{pair.twin}: as consultas {what} diferem das do {pair.original}; {pair.why}")
+        if mine != original["datasets"]:
+            problems.append(f"{pair.twin}: o mapeamento dos conjuntos {what} difere do {pair.original}; {pair.why}")
     return problems
 
 
