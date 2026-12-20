@@ -7387,6 +7387,16 @@ class ReleasedVersions(unittest.TestCase):
 
 CCS_DOCS = ("ccs0002", "ccs0004", "accs005", "accs001")
 
+# O XSD oficial de cada documento da família, como o BCB o publica (a cópia vive em br-ccs,
+# `pkg/bacenlayout/schema/`). O sha256 fixa os BYTES: o XSD é ISO-8859-1 com CRLF, e um
+# editor ou um merge que "conserte" o fim de linha ou a codificação o torna outro arquivo.
+CCS_XSD_SHA256 = {
+    "ccs0002": ("CCS0002.xsd", "c4f7d1e21fda43cd20aa277ea71a23c05433871f5b0e412b88fdadba69132456"),
+    "ccs0004": ("CCS0004.xsd", "6e05312c5ed590ef2ef2300974e60ff3750ad144dd2cf66403feb4bda41390cf"),
+    "accs001": ("ACCS001.xsd", "6e223ba540c32163ae4224ac2f14c71d3aac38888ebc7af3269245a7cba288fb"),
+    "accs005": ("ACCS005.xsd", "be004ffc7d51b941eee923402aea08f53c7bdc43d347d83e8cd4a05dff4c2a8c"),
+}
+
 
 class CcsFamily(unittest.TestCase):
     """A família ccs: o validador aceita os quatro documentos publicados e recusa o contrato quebrado.
@@ -7471,6 +7481,54 @@ class CcsFamily(unittest.TestCase):
         self.assertIn("erro: catalog.yaml: 'br.bcb.ccs.ccs0002'.title", out)
         self.assertIn("diverge do contrato (None)", out)
         self.assertNotIn("br.bcb.ccs.ccs0004'", out)
+
+    def test_each_document_ships_its_official_xsd_byte_for_byte(self) -> None:
+        """O XSD de `schema/` é o do BCB, sem um byte alterado, e é XML bem formado."""
+        import hashlib
+        import xml.etree.ElementTree as ET
+
+        self.assertEqual(set(CCS_DOCS), set(CCS_XSD_SHA256), "todo documento da família precisa de um XSD fixado")
+        for doc, (name, sha256) in CCS_XSD_SHA256.items():
+            with self.subTest(doc=doc):
+                path = self.REPO / self.FAMILY / doc / "schema" / name
+                self.assertTrue(path.is_file(), f"{path.relative_to(self.REPO)} deveria existir")
+                data = path.read_bytes()
+                self.assertEqual(sha256, hashlib.sha256(data).hexdigest(),
+                                 f"{path.relative_to(self.REPO)} difere do XSD oficial")
+                self.assertEqual("{http://www.w3.org/2001/XMLSchema}schema", ET.fromstring(data).tag)
+
+    def test_the_template_root_is_the_element_and_namespace_its_xsd_declares(self) -> None:
+        """O template emite a raiz e o namespace que o XSD do mesmo documento define.
+
+        É o elo entre o `schema/` e o que o documento gera: um template que troca `DOC` por `CCSDOC`, ou
+        aponta o namespace de outro leiaute, reprova aqui e não só na validação do BCB.
+        """
+        import xml.etree.ElementTree as ET
+
+        xs = "{http://www.w3.org/2001/XMLSchema}"
+        for doc, (name, _) in CCS_XSD_SHA256.items():
+            with self.subTest(doc=doc):
+                base = self.REPO / self.FAMILY / doc
+                schema = ET.fromstring((base / "schema" / name).read_bytes())
+                roots = [e.get("name") for e in schema.findall(f"{xs}element")]
+                self.assertEqual(1, len(roots), f"o XSD de {doc} deveria definir um só elemento raiz: {roots}")
+
+                template = (base / "template.tpl").read_bytes().decode("utf-8")
+                found = re.findall(r'^<(\w+) xmlns="([^"]+)">', template, re.MULTILINE)
+                self.assertEqual([(roots[0], schema.get("targetNamespace"))], found,
+                                 f"o template de {doc} deveria abrir só com a raiz e o namespace do XSD")
+
+    def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
+        """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
+        import release
+
+        self.build()
+        with mock.patch.object(release, "ROOT", self.root):
+            files = release.collect()
+
+        for doc in CCS_DOCS:
+            self.assertIn(f"{self.FAMILY.as_posix()}/{doc}/template.tpl", files)
+        self.assertEqual([], sorted(p for p in files if "/schema/" in p or p.endswith(".xsd")))
 
 
 if __name__ == "__main__":
