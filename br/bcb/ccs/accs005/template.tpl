@@ -27,8 +27,8 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- set t = c.tipoConta|upper -%}
 {%- if t == "DEPOSIT" %}1{% elif t == "SAVINGS" %}2{% elif t == "INVESTMENT" %}3{% elif t == "OTHER_FINANCIAL_INVESTMENTS" %}4{% elif t == "NON_RESIDENT" %}5{% elif t == "PAYMENT" %}6{% endif -%}
 {%- endmacro -%}
-{%- macro tp_vinc(p) -%}
-{%- if p.papel == "PRIMARY_HOLDER" %}1{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
+{%- comment %}TpVinc pelo papel da parte (Dicionário de Domínios do BCB: 1 Titular, 2 Co-Titular, 3 Outros). PRIMARY_HOLDER numa parte é o cotitular (2): o titular do instrumento vem de `titularDocumento` e sai com 1 pelo próprio documento, fora desta tradução e da lista de partes impressas (`pd != hd`).{% endcomment -%}{%- macro tp_vinc(p) -%}
+{%- if p.papel == "PRIMARY_HOLDER" %}2{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
 {%- endmacro -%}
 {%- comment %}As partes de uma conta: as linhas de `partes` com o mesmo número de conta (a chave de `contas`; a agência pode vir grafada diferente entre fontes). Não `where`: uma conta sem número não casaria.{% endcomment -%}
 {%- macro party_hits(c, cd) -%}
