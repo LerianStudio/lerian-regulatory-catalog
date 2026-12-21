@@ -297,8 +297,9 @@ antigo.
 - **Número da época.** `contas` tem um número só: um período antigo imprime o número atual.
 - **Troca de titular.** O titular carrega o início e o fim do próprio vínculo (`titularInicio` e
   `titularFim`): o titular que assumiu depois da abertura sai com o início do vínculo dele, e não com a
-  abertura da conta. Só um titular por conta e fonte sai (ver "O que o mapeamento não faz"). O cadastro do
-  Midaz não tem essas datas, e o titular dele segue valendo pela vida da conta.
+  abertura da conta. Só um titular por conta e fonte sai: o titular anterior de uma conta que trocou de
+  titular não é informado (ver "O que o mapeamento não faz"). O cadastro do Midaz não tem essas datas, e o
+  titular dele segue valendo pela vida da conta.
 - **Titular sem documento.** `contas.titularDocumento` é obrigatório: uma linha sem ele recusa o
   documento inteiro.
 - **Agência.** A base padrão grava `NUMERIC` (`1`) e o Midaz grava texto (`"0001"`): as duas formas
@@ -420,8 +421,10 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   de `contas`, e `ext_partes` emitiria as partes dela sem a conta. O período do titular é o do próprio
   vínculo (`data_inicio` e `data_fim`), com o mesmo corte de período das partes, e o `DtIni`/`DtFim` e o
   `DtIniVinc`/`DtFimVinc` do titular são os dele: o titular que saiu sem sucessor sai com o fim do vínculo, e
-  o vínculo que segue aberto numa conta encerrada termina no encerramento da conta. O titular cujo vínculo
-  terminou antes do período não sai, e o titular que saiu e teve sucessor não é lido (só o vigente sai). Dois
+  o vínculo que segue aberto numa conta encerrada, ou que termina depois do encerramento, termina no
+  encerramento da conta. O titular cujo vínculo terminou antes do período não sai, e o titular que saiu e
+  teve sucessor não é lido (só o vigente sai); a conta cujo titular vigente começa depois da referência sai
+  sem o Grupo Vinculado do titular, e a resposta não o informa. Dois
   ou mais titulares encerrados numa conta sem titular vigente (a troca de titular e depois o encerramento
   do vínculo) repetem a chave de `contas` (uma linha por conta) e recusam a geração: a leitura não escolhe um
   por data (guarde o vínculo do titular aberto, como diz o DER). Informar os dois com os períodos próprios
@@ -431,6 +434,18 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   período passado só no CCS0004 (observação 4), e o template aplica ao titular a regra que já aplicava às
   partes. O que o fim do vínculo de um titular muda na resposta também é **sem fonte**: o Catálogo de
   Mensagens v5.13 descreve `DtFimVinc` só como a data de término do vínculo.
+- **Não informa o titular anterior de uma conta que trocou de titular.** Quem foi titular e deixou de ser,
+  tendo a conta um sucessor, não é lido: a base externa entrega o titular vigente (`ext_titular`) ou, sem
+  vigente, o encerrado (`ext_titular_encerrado`). Numa resposta sobre um período em que ele era o titular,
+  a resposta não o informa: o Grupo Vinculado leva o titular vigente quando ele está no período, e sai sem
+  titular quando o vigente começa depois da referência. O Midaz tem o mesmo limite: o instrumento tem um
+  titular só, que vale pela vida da conta, e o anterior só sai se o cliente o guarda como parte relacionada
+  de papel `PRIMARY_HOLDER`, com as datas dele. É **sem fonte** para o ACCS005: o Catálogo de Serviços v5.13 trata
+  dos relacionamentos encerrados no período só no CCS0004 (observação 4, `Vol_III_v513.txt:6042-6043`), e o
+  texto lido do ACCS005 não diz o mesmo. O contrato registra o limite em `titular-anterior-nao-informado`
+  (`knownGaps`). Corrigir pede o histórico de titulares da conta: um conjunto de vínculos de titular com uma
+  linha por vínculo e um template que deixe de contar uma linha de `contas` por instrumento. Este documento
+  não o constrói.
 - **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
   `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa o arquivo (papel de parte sem mapa).
 - **Não tem a data de criação do cadastro da conta.** `criacao` sai da data de abertura da conta; sem
