@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Lerian Studio Ltd.
+# Use of this source code is governed by the Elastic License 2.0
+# that can be found in the LICENSE file.
+"""Confere um BACEN.ZIP do documento 6209 contra o manual v2.0.8 do BCB, sem o contrato e sem o motor.
+
+O conferidor lê só os oito arquivos do zip e só conhece o manual: não importa o
+validador, não lê `br/` nem o catálogo. Quem aprova roda sobre o RASCUNHO_BACEN.ZIP
+antes de aprovar, e de novo sobre o BACEN.ZIP antes do envio ao BCB.
+
+ERRO (não envie):
+  * arquivo do §4 item 1 que não está na raiz do zip, ou entrada que não é um dos
+    oito (pasta, `pasta/X.TXT`, `__MACOSX/...`, nome em minúsculas);
+  * arquivo com a marca de UTF-8, com caractere de controle (inclusive o TAB), com
+    sequência de UTF-8 (o §4 item 2 pede ISO 8859-1), com quebra de linha depois do
+    último registro ou com quebra diferente de CR LF entre os registros;
+  * cabeçalho sem as posições do §3 (32; 30 no DATABASE) ou sem o nome do arquivo, com
+    data de geração que não é AAAAMMDD de um dia que existe, com identificador que não
+    tem oito letras ou dígitos, ou com quantidade diferente da de registros;
+  * data de geração ou identificador diferentes entre os oito cabeçalhos (§4 item 4: o
+    conglomerado leva o ISPB da líder nos oito), ou identificador diferente do pedido;
+  * DATABASE com registro (§3.8), com data-base que não é o último mês de um trimestre
+    desde 201812 (§4.2, VCRD0029) ou diferente do trimestre pedido;
+  * registro com tamanho errado, com ano e trimestre diferentes dos do DATABASE, com
+    número que não é só de dígitos (picture 9), com código fora da tabela do manual ou
+    com a chave do arquivo repetida;
+  * TRANSOPA com produto 07 e valor (§3.5), com acesso ao ATM 01 a 03 fora do canal 06 ou
+    com 04 no canal 06; ESTATCRT com bandeira 00 fora da função S, ou função S sem ela;
+  * CONGLOME com nome em branco ou alinhado à direita, com ISPB ou raiz do CNPJ fora do
+    formato, ou com a instituição líder fora da primeira linha (§3.1);
+  * USUREMOT com mais de um registro (§3.2);
+  * CONTATOS fora do quadro do §3.7: um D, dois T e um I, e-mail fora do formato ou
+    com maiúscula, linha I com nome, cargo ou telefone, linha D ou T sem eles, cargo do
+    D que não é `Diretor de SPB`, campo alinhado à direita;
+  * com `--lider SIM`, CONGLOME só com o cabeçalho; com `--lider NÃO`, CONGLOME com
+    registro (nota (1) do §3.1).
+AVISO (quem aprova decide):
+  * TRANSOPA ou USUREMOT sem registro (um TRANSOPA vazio também pode ser erro de escopo
+    do mapeamento);
+  * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
+    a data do envio).
+
+O home banking de PJ e o office banking de PF não têm posição no registro do USUREMOT
+(§3.2): a conferência da largura do registro é a regra deles.
+
+O relatório diz o arquivo, o registro e a regra. Ele nunca escreve o conteúdo do
+CONTATOS (nome, telefone, e-mail e cargo são de pessoas), nem valor de cabeçalho, nem
+caractere de controle: o código do caractere sai em hexadecimal.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+
+# Os oito arquivos da raiz do zip, na ordem de filing.archive.files (FC1).
+FILES = ["CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE"]
+UFS = set("AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split())
+N, A = "N", "A"
+HEADER_WIDTH = 32
+DATABASE_WIDTH = 30
+# Cada campo: (nome, tamanho, tipo, tabela do manual). Os cinco primeiros caracteres de
+# todo registro são o ano (4) e o trimestre (1).
+FIELDS = {
+    "CONGLOME": [("nome", 50, A, None), ("ispb", 8, A, None)],
+    "USUREMOT": [(n, 9, N, None) for n in ("internet PF", "internet PJ", "home PF", "office PJ", "mobile PF", "mobile PJ")],
+    "ESTATCRT": [("função", 1, A, {"S", "E"}), ("bandeira", 2, A, {"00", "01", "02", "03", "04", "99"}),
+                 ("cartões", 12, N, None), ("quantidade", 12, N, None), ("valor", 15, N, None)],
+    "ESTATATM": [("função", 2, A, {"%02d" % i for i in range(1, 9)}), ("localização", 2, A, {"01", "02", "04"}),
+                 ("compartilhamento", 2, A, {"01", "02", "03"}), ("UF", 2, A, UFS), ("quantidade", 9, N, None)],
+    "TRANSOPA": [("canal", 2, A, {"%02d" % i for i in range(1, 9)} | {"99"}),
+                 ("produto", 2, A, {"%02d" % i for i in range(1, 11)}),
+                 ("acesso", 2, A, {"01", "02", "03", "04"}), ("quantidade", 12, N, None), ("valor", 15, N, None)],
+    "OPEINTRA": [("operação", 2, A, {"%02d" % i for i in range(1, 11)}), ("quantidade", 12, N, None), ("valor", 15, N, None)],
+    "CONTATOS": [("tipo", 1, A, {"D", "T", "I"}), ("nome", 50, A, None), ("cargo", 50, A, None),
+                 ("telefone", 50, A, None), ("e-mail", 50, A, None)],
+}
+# A chave (grão) dos arquivos que a têm.
+KEYS = {
+    "CONGLOME": ["ispb"],
+    "ESTATCRT": ["função", "bandeira"],
+    "ESTATATM": ["função", "localização", "compartilhamento", "UF"],
+    "TRANSOPA": ["canal", "produto", "acesso"],
+    "OPEINTRA": ["operação"],
+}
+RECORD_WIDTHS = {name: 5 + sum(f[1] for f in fields) for name, fields in FIELDS.items()}
+DIRECTOR_TITLE = "Diretor de SPB"
+EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+CONTROL = re.compile(r"[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+
+
+class Report:
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
+
+    def error(self, text: str) -> None:
+        self.errors.append(text)
+
+    def warn(self, text: str) -> None:
+        self.warnings.append(text)
+
+
+def today() -> date:
+    """O dia em que o conferidor roda: a data local da máquina."""
+    return date.today()
+
+
+def conferir(files: dict[str, bytes], trimestre: str | None = None, identificador: str | None = None,
+             lider: str | None = None, hoje: date | None = None) -> Report:
+    """files: nome da entrada do zip -> bytes. trimestre é AAAA-MM; lider é "SIM" ou "NÃO"."""
+    report = Report()
+    hoje = hoje or today()
+    expected = {name + ".TXT" for name in FILES}
+    for missing in sorted(expected - set(files)):
+        report.error(f"{missing}: não está na raiz do zip")
+    for extra in sorted(set(files) - expected):
+        report.error(f"BACEN.ZIP: tem {extra!r}, que não é um dos oito arquivos na raiz")
+
+    headers: dict[str, tuple[str, str]] = {}  # arquivo -> (data, identificador)
+    records: dict[str, list[str]] = {}
+    base = ""
+    for name in FILES:
+        raw = files.get(name + ".TXT")
+        if raw is None:
+            continue
+        file = name + ".TXT"
+        if raw.startswith(b"\xef\xbb\xbf"):
+            report.error(f"{file}: começa com a marca de UTF-8")
+        if re.search(rb"[\xc2\xc3][\x80-\xbf]", raw):
+            report.error(f"{file}: parece UTF-8, e o arquivo é ISO-8859-1")
+        text = raw.decode("iso-8859-1")
+        if text.endswith(("\r", "\n")):
+            report.error(f"{file}: termina com quebra de linha")
+            text = text[:-2] if text.endswith("\r\n") else text[:-1]
+        lines = text.split("\r\n")
+        if any("\r" in line or "\n" in line for line in lines):
+            report.error(f"{file}: tem quebra de linha diferente de CR LF")
+        for n, line in enumerate(lines):
+            where = "cabeçalho" if n == 0 else f"registro {n}"
+            for code in sorted(set(CONTROL.findall(line))):
+                report.error(f"{file} {where}: caractere de controle 0x{ord(code):02X}")
+        header = lines[0]
+        width = DATABASE_WIDTH if name == "DATABASE" else HEADER_WIDTH
+        if len(header) != width or header[:8] != name:
+            report.error(f"{file}: o cabeçalho não tem {width} posições ou não começa com o nome do arquivo")
+            continue
+        date_text, ident = header[8:16], header[16:24]
+        headers[name] = (date_text, ident)
+        if not _valid_date(date_text):
+            report.error(f"{file}: a data de geração não é AAAAMMDD")
+        if not re.fullmatch(r"[0-9A-Z]{8}", ident):
+            report.error(f"{file}: o ISPB ou raiz do CNPJ do cabeçalho não tem oito letras ou dígitos")
+        if name == "DATABASE":
+            if len(lines) > 1:
+                report.error(f"{file}: tem registro, e o DATABASE só tem o cabeçalho")
+            base = header[24:30]
+            continue
+        count = len(lines) - 1
+        quantity = header[24:32]
+        if not re.fullmatch(r"[0-9]{8}", quantity):
+            report.error(f"{file}: o cabeçalho conta uma quantidade que não são oito dígitos, e o arquivo tem {count} registros")
+        elif int(quantity) != count:
+            report.error(f"{file}: o cabeçalho conta {int(quantity)} registros e o arquivo tem {count}")
+        records[name] = lines[1:]
+
+    dates = {h[0] for h in headers.values()}
+    idents = {h[1] for h in headers.values()}
+    if len(dates) > 1:
+        report.error("BACEN.ZIP: a data de geração muda entre os arquivos")
+    if len(idents) > 1:
+        report.error("BACEN.ZIP: o identificador muda entre os arquivos")
+    if identificador and any(i != identificador for i in idents):
+        report.error("BACEN.ZIP: o identificador do cabeçalho não é o da instituição")
+    if len(dates) == 1 and _valid_date(next(iter(dates))):
+        sent = datetime.strptime(next(iter(dates)), "%Y%m%d").date()
+        if sent != hoje:
+            report.warn(f"BACEN.ZIP: a data de geração dos cabeçalhos ({sent.strftime('%d/%m/%Y')}) não é a de hoje "
+                        f"({hoje.strftime('%d/%m/%Y')}); dataGeracao deve ser a data do envio")
+
+    prefix = None
+    if "DATABASE" in headers:
+        if not re.fullmatch(r"[0-9]{4}(03|06|09|12)", base) or base < "201812":
+            report.error("DATABASE.TXT: a data-base não é o último mês de um trimestre desde 201812")
+        else:
+            prefix = base[:4] + str(int(base[4:]) // 3)
+        if trimestre and base != trimestre.replace("-", ""):
+            report.error("DATABASE.TXT: a data-base não é a do trimestre pedido")
+
+    for name, lines in records.items():
+        values = _records(name, lines, prefix, report)
+        _set_rules(name, values, headers[name][1], not lines, report)
+        if name == "CONGLOME":
+            if lider == "SIM" and not lines:
+                report.error("CONGLOME.TXT: o CONGLOME não tem registro, e a instituição foi dada como líder de conglomerado")
+            if lider == "NÃO" and lines:
+                report.error("CONGLOME.TXT: o CONGLOME tem registro, e a instituição foi dada como fora de conglomerado")
+    return report
+
+
+def _valid_date(text: str) -> bool:
+    # As duas: o strptime sozinho aceita "202704 1" como 2027-04-01.
+    if not re.fullmatch(r"[0-9]{8}", text):
+        return False
+    try:
+        datetime.strptime(text, "%Y%m%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _records(name: str, lines: list[str], prefix: str | None, report: Report) -> list[dict[str, str]]:
+    file = name + ".TXT"
+    width = RECORD_WIDTHS[name]
+    seen: dict[tuple, int] = {}
+    values = []
+    for n, line in enumerate(lines, 1):
+        if len(line) != width:
+            report.error(f"{file} registro {n}: tem {len(line)} posições, e não {width}")
+            continue
+        if prefix and line[:5] != prefix:
+            report.error(f"{file} registro {n}: o ano e o trimestre não são os do DATABASE")
+        value: dict[str, str] = {}
+        pos = 5
+        for field, size, kind, table in FIELDS[name]:
+            value[field] = line[pos:pos + size]
+            pos += size
+            if kind == N and not re.fullmatch(r"[0-9]+", value[field]):
+                report.error(f"{file} registro {n}: o campo {field} não é um número com zeros à esquerda")
+            if table and value[field] not in table:
+                report.error(f"{file} registro {n}: o campo {field} tem código fora da tabela do manual")
+        values.append(value)
+        if name in KEYS:
+            key = tuple(value[k] for k in KEYS[name])
+            if key in seen:
+                report.error(f"{file} registro {n}: repete a chave do registro {seen[key]}")
+            seen.setdefault(key, n)
+        _record_rules(name, n, value, report)
+    return values
+
+
+def _record_rules(name: str, n: int, v: dict[str, str], report: Report) -> None:
+    where = f"{name}.TXT registro {n}"
+    if name == "TRANSOPA":
+        if (v["canal"] == "06") == (v["acesso"] == "04"):
+            report.error(f"{where}: acesso ATM 01 a 03 só no canal 06, e 04 em todo outro canal")
+        if v["produto"] == "07" and v["valor"].strip("0"):
+            report.error(f"{where}: produto 07 com valor diferente de zero")
+    if name == "ESTATCRT" and (v["função"] == "S") != (v["bandeira"] == "00"):
+        report.error(f"{where}: a bandeira 00 é da função S, e só dela")
+    if name == "CONGLOME":
+        if not v["nome"].strip() or v["nome"].startswith(" "):
+            report.error(f"{where}: nome em branco ou alinhado à direita")
+        if not re.fullmatch(r"[0-9A-Z]{8}", v["ispb"]):
+            report.error(f"{where}: ISPB ou raiz do CNPJ fora do formato")
+    if name == "CONTATOS":
+        email = v["e-mail"].rstrip()
+        if not EMAIL.fullmatch(email) or email != email.lower():
+            report.error(f"{where}: e-mail fora do formato ou com maiúscula")
+        texts = [v["nome"].strip(), v["cargo"].strip(), v["telefone"].strip()]
+        if v["tipo"] == "I" and any(texts):
+            report.error(f"{where}: a linha I leva só o e-mail")
+        if v["tipo"] in ("D", "T") and not all(texts):
+            report.error(f"{where}: nome, cargo e telefone são obrigatórios")
+        if v["tipo"] == "D" and texts[1] != DIRECTOR_TITLE:
+            report.error(f"{where}: o cargo do diretor é o texto {DIRECTOR_TITLE}")
+        if any(v[f].startswith(" ") and v[f].strip() for f in ("nome", "cargo", "telefone", "e-mail")):
+            report.error(f"{where}: campo alinhado à direita")
+
+
+def _set_rules(name: str, values: list[dict[str, str]], ident: str, empty: bool, report: Report) -> None:
+    file = name + ".TXT"
+    if name == "CONTATOS" and sorted(v["tipo"] for v in values) != ["D", "I", "T", "T"]:
+        report.error(f"{file}: não tem um diretor, dois técnicos e um e-mail institucional")
+    if name == "CONGLOME" and values and values[0]["ispb"] != ident:
+        report.error(f"{file} registro 1: o primeiro registro não é o da instituição líder, a do cabeçalho")
+    if name == "USUREMOT" and len(values) > 1:
+        report.error(f"{file}: tem mais de um registro")
+    if name in ("TRANSOPA", "USUREMOT") and empty:
+        extra = "; um TRANSOPA vazio também pode ser erro de escopo do mapeamento" if name == "TRANSOPA" else ""
+        report.warn(f"{file}: não tem registro; confirme que não houve operação no trimestre{extra}")
