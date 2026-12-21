@@ -9014,6 +9014,74 @@ class CcsFamily(unittest.TestCase):
                     self.assertNotEqual(manual, mutated)
                     self.assertNotEqual([], self._holder_period_manual_findings(doc, mutated))
 
+    def _holder_combinations_findings(self, doc: str, manual: str, contract: dict) -> list[str]:
+        """O manual diz o que cada combinação de `titularInicio` e `titularFim` faz, e o limite do titular anterior."""
+        found = []
+        heading = "### Datas e agência" if doc == "ccs0004" else "### O vínculo do titular no arquivo"
+        text = " ".join(self._section(manual, heading).split())
+        for needle in ("| nenhum (o Midaz) |", "| só `titularInicio` |", "| só `titularFim` |", "| os dois |",
+                       "o `titularFim`, ou o encerramento da conta se ele vier antes", "o que vier primeiro",
+                       "e **sem fonte** (o catálogo não diz o que o encerramento da conta faz com o vínculo da pessoa)",
+                       "sem o limite do encerramento" if doc == "ccs0004" else "não leva o limite do encerramento"):
+            if needle not in text:
+                found.append(f"'{heading}' não diz '{needle}'")
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Não informa o titular anterior.*?(?=^- |\Z)", limits, re.S | re.M)
+        limit = " ".join(bullet.group(0).split()) if bullet else ""
+        for needle in ("`titular-anterior-nao-informado`", "uma linha por vínculo", "`PRIMARY_HOLDER`", "Midaz"):
+            if needle not in limit:
+                found.append(f"o limite do titular anterior não diz '{needle}'")
+        if "Vol_III_v513.txt:6042-6043" not in limit or (doc != "ccs0004" and "sem fonte" not in limit):
+            found.append("o limite do titular anterior não cita a âncora oficial (CCS0004) nem diz 'sem fonte' (CCS0002 e ACCS005)")
+        gaps = {gap["id"]: " ".join(gap["description"].split()) for gap in contract.get("knownGaps") or []}
+        gap = gaps.get("titular-anterior-nao-informado", "")
+        if not gap or "uma linha de `contas` por instrumento" not in gap:
+            found.append("o contrato não registra o limite do titular anterior em knownGaps")
+        if doc == "ccs0004":
+            holder = " ".join(re.search(r"^- \*\*Conta sem titular vigente.*?(?=^- |\Z)", limits, re.S | re.M).group(0).split())
+            if "**não há recusa**" not in holder or "só com as partes, sem o titular" not in holder:
+                found.append("o limite da conta sem titular vigente promete uma recusa que o template só faz sem outra pessoa no período")
+            if "os últimos seis" in manual or "nos cenários acima" in manual:
+                found.append("o manual aponta os cenários da base externa por posição, e a tabela mistura os do Midaz")
+            for needle in ("começam por \"Base externa\"", "nenhuma outra pessoa no período"):
+                if needle not in " ".join(manual.split()):
+                    found.append(f"o manual não diz '{needle}'")
+        return found
+
+    def test_the_manuals_state_the_four_date_combinations_and_the_limit_of_the_previous_holder(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_combinations_findings(doc, self._manual(doc), self._contract_of(doc)))
+
+    def test_the_manuals_are_caught_when_a_date_combination_or_the_previous_holder_limit_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            contract = self._contract_of(doc)
+
+            def swap(old: str, new: str) -> str:
+                """Troca o texto mesmo quando o manual o quebra em linhas."""
+                return re.sub(r"\s+".join(re.escape(word) for word in old.split()), lambda _: new, manual)
+
+            drops = {
+                "a linha de só o fim": swap("| só `titularFim` |", "| outra |"),
+                "o que vier primeiro": swap("o que vier primeiro", "o que o cliente quiser"),
+                "o fim depois do encerramento sem fonte": swap("e **sem fonte** (o catálogo não diz o que o encerramento da conta faz com o vínculo da pessoa)",
+                                                       "e certo"),
+                "o limite do titular anterior": manual.replace("- **Não informa o titular anterior", "- **Outro limite"),
+                "o registro do limite": swap("`titular-anterior-nao-informado`", "`outro-limite`"),
+            }
+            if doc == "ccs0004":
+                drops["a recusa prometida"] = swap("**não há recusa**", "a geração recusa")
+                drops["a posição dos cenários"] = swap("(as linhas da tabela abaixo que começam por", "(os últimos seis, que começam por")
+                drops["a âncora do limite"] = swap("(`Vol_III_v513.txt:6042-6043`). A base externa lê só", "(`Vol_III`). A base externa lê só")
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, mutated, contract))
+            gaps = [gap for gap in contract["knownGaps"] if gap["id"] != "titular-anterior-nao-informado"]
+            with self.subTest(doc=doc, label="o contrato sem o registro do limite"):
+                self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": gaps}))
+
     def test_the_ccs_templates_stay_utf8_without_bom_and_with_no_carriage_return(self) -> None:
         """Os três templates da família não têm `\\r` nem BOM: editar em modo texto os alteraria sem erro."""
         for doc in self.EXTERNAL_DOCS:
