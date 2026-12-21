@@ -118,8 +118,8 @@ erDiagram
 |---|---|---|
 | `holders` | `_id`, `document`, `type`, `created_at`, `deleted_at` | `titulares.titularId`, `documento`, `tipo`, `criadoEm`, `removidoEm` |
 | `aliases` | `regulatory_fields.participant_document` | `contas.participante` (só os 8 primeiros caracteres vão ao arquivo) |
-| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, junto com o participante) |
-| `aliases` | `banking_details.branch` | `contas.agencia` (informativo: não é chave e não vai ao arquivo) |
+| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, junto com o participante, a agência e o titular; sem número, o marcador `-`) |
+| `aliases` | `banking_details.branch` | `contas.agencia` e `vinculos.agencia` (chave; sem agência, o marcador `-`; não vai ao arquivo) |
 | `aliases` | `document` | `contas.titularDocumento` |
 | `aliases` ⨝ `holders` | `holders.deleted_at` | `contas.titularRemovidoEm` (encerra o relacionamento) |
 | `aliases` | `banking_details.opening_date`, `created_at`, `banking_details.closing_date`, `deleted_at` | `contas.abertura`, `criadaEm`, `encerramento`, `removidoEm` |
@@ -129,7 +129,7 @@ Cada vínculo repete o contexto da conta (`titularDocumento`, `titularRemovidoEm
 `contaCriadaEm`, `contaEncerramento`, `contaRemovidoEm`), porque `vinculos` é um conjunto plano.
 
 Uma base que não é o CRM do Midaz entra como fonte adicional (`also`) de `contas` e `vinculos`, e a
-mesma conta nas duas bases é uma linha só, unida por participante e número como cada fonte os
+mesma conta nas duas bases é uma linha só, unida por participante, agência, número e titular como cada fonte os
 grava. Esta versão do catálogo **não traz** o mapeamento de referência para outra base; ele entra em
 versão posterior.
 
@@ -143,12 +143,14 @@ sem cobertura (`apagados-de-vez`). As datas de abertura, encerramento e das part
 Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381`).
 
 A comparação leu os dois templates e os dois contratos e, na prova byte a byte (`tools/ccs_parity/`), renderizou o
-ACCS001 dos dois lados, com os mesmos dados, em cinco cenários: a atualização diária com inclusão, encerramento e
-exclusão e o evento entre 00:00 e 03:00 UTC saem iguais, byte a byte; a conta sem registro de titular sai igual depois
-da diferença aprovada `conta-sem-registro-de-titular`; e a conta sem número e o número repetido saem no arquivo de hoje
-e são recusados pelo catálogo (`conta-exigida-e-unica`, ainda não aprovada). As outras diferenças desta seção vêm só da
-leitura: nenhum dos cinco cenários faz uma delas mudar o arquivo. Cada diferença tem um identificador estável,
-`(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o produto aprovou; a **de mecânica**
+ACCS001 dos dois lados, com os mesmos dados, em oito cenários: a atualização diária com inclusão, encerramento e
+exclusão e o evento entre 00:00 e 03:00 UTC saem iguais, byte a byte; o mesmo número de conta em duas agências, a conta
+de pagamento sem agência e a conta sem número, a única da sua agência, saem iguais ao arquivo de hoje (a agência na
+chave e o marcador do vazio não aparecem no arquivo); a conta sem registro de titular sai igual depois da diferença
+aprovada `conta-sem-registro-de-titular`; e as duas contas vivas com a mesma chave e as duas contas sem número na mesma
+agência saem no arquivo de hoje e são recusadas pelo catálogo (`conta-exigida-e-unica`, ainda não aprovada). As outras
+diferenças desta seção vêm só da leitura: nenhum dos oito cenários faz uma delas mudar o arquivo. Cada diferença tem um
+identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o produto aprovou; a **de mecânica**
 não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim da seção, e não valem como
 aprovadas.
 
@@ -172,14 +174,20 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
   maiúsculas e dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
 - (id: `datas-dia-civil`) As datas de abertura, encerramento e das partes são dia civil (`civilDate`). Hoje o `|date` as
   corta em silêncio.
-- (id: `chave-da-conta`) A conta passa a ter chave: `[participante, conta, titularDocumento]` (`contract.yaml`, conjunto
-  `contas`). O template de hoje lê por instrumento e não tem chave. O que a chave obriga a recusar está em "Diferenças
-  ainda não aprovadas" (`conta-exigida-e-unica`).
+- (id: `chave-da-conta`) A conta passa a ter chave: `[participante, agencia, conta, titularDocumento]` (`contract.yaml`,
+  conjunto `contas`). O template de hoje lê por instrumento e não tem chave. A agência é chave porque o mesmo número de
+  conta existe em agências diferentes do mesmo titular e do mesmo participante, e cada uma é um instrumento. Uma chave
+  precisa de um valor em toda linha: a conta de pagamento não tem agência e o instrumento pode estar sem número, e o
+  binding escreve o marcador `-` no lugar do vazio (`whenBlank`, `binding.example.yaml`), antes de o motor unir as
+  linhas. O marcador só serve à chave: o template não lê a agência nem o número da conta (`template.tpl:53`, `:59`), e
+  ele não aparece no arquivo. Com a agência na chave e o marcador, o mesmo número em duas agências, a conta sem agência
+  e a conta sem número, sozinha na sua combinação, saem como no arquivo de hoje. O que a chave ainda obriga a recusar
+  está em "Diferenças ainda não aprovadas" (`conta-exigida-e-unica`).
 - (id: `titular-na-chave-da-conta`) O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre
   instrumentos vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
   cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
   consolidação os juntaria e recusaria a geração diária de vez. O mesmo vale para `vinculos`, cuja
-  chave é `[participante, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
+  chave é `[participante, agencia, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
   mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
   não some do arquivo.
 - (id: `dia-utc-dos-instantes`) **O dia dos instantes do CRM é o mesmo de hoje (dia UTC), por exceção temporária.** Ver a
@@ -200,18 +208,29 @@ As diferenças abaixo existem nos dois templates e não constam da lista aprovad
 declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
 poder aceitá-la.
 
-**Diferença ainda não aprovada: toda conta precisa de número, e só uma conta viva por participante, número e titular.** (id: `conta-exigida-e-unica`)
+**Diferença ainda não aprovada: dois casos raros ainda recusam a geração do dia: duas contas vivas na mesma chave e duas contas sem número.** (id: `conta-exigida-e-unica`)
 
-- **Hoje**: o template lê por instrumento e não usa o número da conta (`accs001.tpl:52`): um instrumento sem número,
-  ou dois instrumentos vivos do mesmo titular com o mesmo número, saem como relacionamentos como quaisquer outros.
-- **Neste documento**: a consolidação de `contas` recusa a geração do dia quando o instrumento não tem número, ou
-  quando dois instrumentos vivos do mesmo titular repartem participante e número na mesma base
-  (`contract.yaml`, conjunto `contas` e lacuna `instrumento-sem-conta`; o template lê `contas` em `template.tpl:53`).
-  Um caso legítimo trava o arquivo inteiro.
-- **Âncora oficial**: o número da conta só entra "quando houver": "número da conta e respectiva agência, quando houver,
-  para os ativos incluídos nos Grupos 1, 2, 3, 5 e 6" (`resolucao-bcb-179-2022-ccs.txt:24`); o detalhamento por conta
-  usa "número da conta, código da agência e CNPJ da instituição" (`resolucao-bcb-179-2022-ccs.txt:14`). O que o BCB
-  espera de duas contas de mesmo número em agências diferentes: **sem fonte**.
+- **Hoje**: o template lê por instrumento e não usa o número da conta nem a agência (`accs001.tpl:52`): dois
+  instrumentos vivos do mesmo titular com o mesmo número e a mesma agência, ou dois instrumentos do mesmo titular sem
+  número, saem como relacionamentos como quaisquer outros.
+- **Neste documento**: a consolidação de `contas` recusa a geração do dia em dois casos, porque duas linhas vivas
+  repartem a chave `[participante, agencia, conta, titularDocumento]` e a ordem não as distingue
+  (`contract.yaml`, conjunto `contas` e lacuna `instrumento-sem-conta`; o template lê `contas` em `template.tpl:53`):
+  (a) duas contas vivas do mesmo titular, com o mesmo participante, a mesma agência e o mesmo número na mesma base; e
+  (b) duas contas sem número (o marcador `-` é o mesmo) do mesmo participante, na mesma agência e do mesmo titular, ou
+  duas sem agência e sem número. Não recusam mais: o mesmo número em duas agências, a conta de pagamento sem agência e
+  a conta sem número que é a única da sua agência, do seu participante e do seu titular. O caso (a) com as duas sem
+  agência não acontece no Midaz, que já recusa criar a conta repetida. Os dois casos que restam travam o arquivo
+  inteiro.
+- **Por que ainda recusam**: o motor do Reporter não tem "usar outra coluna quando vazia" (o id do instrumento no
+  lugar do número que falta) nem "combinar com alerta" duas linhas vivas de mesma chave: o `whenBlank` escreve um
+  texto fixo, e a união de duas linhas vivas da mesma chave é recusada (`consolidate_within.go`). Sem um dos dois, o
+  catálogo não distingue as duas contas.
+- **Âncora oficial**: o número da conta e a agência só entram "quando houver": "número da conta e respectiva agência,
+  quando houver, para os ativos incluídos nos Grupos 1, 2, 3, 5 e 6" (`resolucao-bcb-179-2022-ccs.txt:24`); o
+  detalhamento por conta usa "número da conta, código da agência e CNPJ da instituição"
+  (`resolucao-bcb-179-2022-ccs.txt:14`). O que o BCB espera de duas contas sem número, ou de duas contas vivas de mesmo
+  número e agência: **sem fonte**.
 
 **Diferença ainda não aprovada: o instrumento apagado e recriado sem arquivo aceito no meio vira uma linha só.** (id: `instrumento-recriado-sem-arquivo-no-meio`)
 
@@ -264,15 +283,16 @@ poder aceitá-la.
   em `CNPJ_CPFPessoa` (`accs001-xsd-2019-05-15.xsd:70-71`) e `[0-9]{8}` em `CNPJBasePart` (`:51-54`).
 - **Mais de uma organização do CRM** (`uma-organizacao-por-geracao`). O Reporter lê uma organização
   por geração: um conglomerado com membros em mais de uma gera um arquivo incompleto.
-- **Chave da conta como escrita** (`chave-da-conta-como-escrita`). Uma conta, ou o documento do
-  titular, grafado de modo diferente nas duas bases vira duas linhas.
+- **Chave da conta como escrita** (`chave-da-conta-como-escrita`). Uma conta, uma agência ou o documento do
+  titular grafado de modo diferente nas duas bases vira duas linhas.
 - **Instrumento recriado sem arquivo aceito no meio** (`instrumento-recriado-sem-arquivo-no-meio`).
   O mesmo titular apaga e recadastra o instrumento da conta, e os dois eventos caem antes do próximo
   arquivo aceito (queda, dia perdido, recuperação em lote). Os dois instrumentos viram uma linha, a do
   novo: o arquivo não traz o `DtFim` do período antigo nem o `DtIni` do novo, e o espelho segue com o
   período antigo em aberto. O template de hoje emitiria os dois. Com um arquivo aceito entre os dois
   eventos o resultado é o certo, e apagado e recriado no mesmo dia nenhum dos templates emite nada.
-- **A agência não é chave.** Esta versão usa a chave `[participante, conta, titularDocumento]`; um instrumento sem
-  agência existe e a agência não vai ao arquivo (o ACCS001 não tem esse campo).
+- **Duas contas na mesma chave** (`instrumento-sem-conta`). Duas contas vivas do mesmo titular, com o mesmo
+  participante, agência e número, ou duas contas sem número na mesma agência, recusam a geração do dia (ver
+  `conta-exigida-e-unica`). O motor ainda não tem "usar outra coluna quando vazia" nem "combinar com alerta".
 - **Cadastro em modo envelope** (`busca-cifrada-envelope`): o Reporter não decifra o documento e a
   geração falha.
