@@ -1,11 +1,12 @@
 # Contrato do Cadoc 6209 — estatísticas de canais, operações e cartões (ASPB009).
 #
 # QUEM CURA: a Lerian, a partir do "Manual de Procedimentos - Documento 6209",
-# versão 2.0.7 ("M §N" abaixo), e da IN BCB 793/2026 ("IN"), que leva o leiaute à
-# versão 2.0.8: descreve os canais 05 e 08 e cria o canal 99.
+# versão 2.0.8 (schema/6209-manual-v2.0.8.pdf; "M p.N" abaixo é a página desse PDF),
+# e da IN BCB 793/2026 ("IN"). A v2.0.8 descreve os canais 05 e 08 e cria o canal 99
+# (tabela da p.17, vigência a partir de 01/04/2027).
 #
 # UM DOCUMENTO, OITO ARQUIVOS. O BCB recebe BACEN.ZIP com os oito TXT na raiz e
-# valida os oito juntos (M §3, §4); retificar é reenviar os oito (M §4.1). Por isso
+# valida os oito juntos (M p.25); retificar é reenviar os oito (M p.26). Por isso
 # o 6209 é um contrato só, com uma geração e uma aprovação.
 #
 # O QUE O LEDGER RESPONDE E O QUE A INSTITUIÇÃO DECLARA. `operacoes`,
@@ -98,7 +99,7 @@ datasets:
         pattern: '^[0-9]{4}-(03|06|09|12)$'
         description: Trimestre (AAAA-MM) a que pertencem os números e textos escritos à mão neste mapeamento, os vazios inclusive.
 
-  # TRANSOPA (M §3.5). Uma linha por canal, produto e acesso ATM.
+  # TRANSOPA (M p.14-19; tabelas de canal na p.16 e na p.17). Uma linha por canal, produto e acesso ATM.
   - name: operacoes
     description: Operações de clientes lidas da base, por canal, produto e acesso ATM (TRANSOPA).
     grain: [canal, produto, acessoAtm]
@@ -112,10 +113,11 @@ datasets:
         required: true
         domain: ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
         description: >-
-          Canal. 01 aplicativo, 02 central de atendimento, 03 internet, 04 correspondente, 05 agência ou posto físico, 06 caixa eletrônico, 07 rede cooperativa, 08 API, 99 outros (processo interno, rotina do sistema, operação feita por colaborador em nome do cliente).
+          Canal de acesso, pela tabela "Canal de Acesso - vigência a partir de 01/04/2027" (M p.17). 01 Dispositivos móveis via app (telefone celular, tablet etc.); 02 Centrais de atendimento (call center); 03 Internet Banking (via navegador); 04 Correspondentes no País; 05 Agências - Postos tradicionais (guichês das agências físicas e postos tradicionais físicos); 06 ATM; 07 Posto de Atendimento Cooperativo; 08 API (integração sistêmica, BaaS, Open Finance); 99 Outros (processos internos, rotinas sistêmicas, operações de colaboradores em nome de clientes, pagamentos de obrigações próprias e demais situações não contempladas nos canais anteriores).
       - name: produto
         type: string
         required: true
+        # Tabela "Produto" (M p.18-19). Quantidade 9(012), valor 9(015) com duas casas (M p.14-15).
         domain: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
         description: >-
           Produto. 01 saque, 02 depósito, 03 ordem de transferência, 04 boleto e convênio, 05 consulta de saldo ou extrato, 06 outras financeiras, 07 outras não financeiras, 08 empréstimo, 09 Pix, 10 saque por Pix.
@@ -123,7 +125,7 @@ datasets:
         type: string
         required: true
         domain: ["01", "02", "03", "04"]
-        description: Acesso ao caixa eletrônico. 01 a 03 no canal 06; 04 em todo outro canal.
+        description: Acesso ao caixa eletrônico (tabela "Acesso ao ATM", M p.19). 01 a 03 no canal 06; 04 em todo outro canal.
       - name: quantidade
         type: integer
         required: true
@@ -146,7 +148,8 @@ datasets:
         type: string
         required: true
         domain: ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
-        description: Canal, com os códigos de operacoes.
+        description: >-
+          Canal, pela tabela "Canal de Acesso - vigência a partir de 01/04/2027" (M p.17). 01 Dispositivos móveis via app (telefone celular, tablet etc.); 02 Centrais de atendimento (call center); 03 Internet Banking (via navegador); 04 Correspondentes no País; 05 Agências - Postos tradicionais (guichês das agências físicas e postos tradicionais físicos); 06 ATM; 07 Posto de Atendimento Cooperativo; 08 API (integração sistêmica, BaaS, Open Finance); 99 Outros (processos internos, rotinas sistêmicas, operações de colaboradores em nome de clientes, pagamentos de obrigações próprias e demais situações não contempladas nos canais anteriores).
       - name: produto
         type: string
         required: true
@@ -174,7 +177,7 @@ datasets:
         pattern: '^[^\t\r\n]{1,200}$'
         description: De onde saiu o número (sistema, relatório, empresa). Não vai no arquivo; quem aprova lê aqui.
 
-  # OPEINTRA (M §3.6). Uma linha por operação intrabancária.
+  # OPEINTRA (M p.20-22). Uma linha por operação intrabancária.
   - name: intrabancarias
     description: Operações intrabancárias lidas da base, por código (OPEINTRA).
     grain: [operacao]
@@ -186,6 +189,7 @@ datasets:
       - name: operacao
         type: string
         required: true
+        # Tabela "Operação Intrabancária" (M p.21-22). Quantidade 9(012), valor 9(015) com duas casas (M p.20).
         domain: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
         description: >-
           Operação. 01 cheque, 02 boleto, 03 transferência entre clientes, 04 crédito do governo, 05 crédito de outros (folha), 06 arrecadação governamental, 07 outra arrecadação, 08 débito de convênio, 09 débito de relacionamento (tarifa, juros), 10 crédito de relacionamento (empréstimo, rotativo).
@@ -229,7 +233,7 @@ datasets:
         pattern: '^[^\t\r\n]{1,200}$'
         description: De onde saiu o número. Não vai no arquivo; quem aprova lê aqui.
 
-  # USUREMOT (M §3.2). O arquivo tem uma linha de seis quantidades; aqui, uma linha
+  # USUREMOT (M p.7-9; notas 5 e 6 na p.9). O arquivo tem uma linha de seis quantidades; aqui, uma linha
   # por canal e tipo de pessoa, para somar empresas e somar o declarado.
   - name: usuarios
     description: Usuários de canais remotos com operação no trimestre, por canal e tipo de pessoa (USUREMOT).
@@ -292,7 +296,7 @@ datasets:
         pattern: '^[^\t\r\n]{1,200}$'
         description: De onde saiu o número. Não vai no arquivo; quem aprova lê aqui.
 
-  # ESTATCRT (M §3.3).
+  # ESTATCRT (M p.9-11).
   - name: cartoes
     description: Cartões emitidos e suas operações, por função e bandeira (ESTATCRT).
     grain: [funcao, bandeira]
@@ -310,7 +314,7 @@ datasets:
         pattern: '^[0-9]{1,13}\.[0-9]{2}$'
         description: Valor das operações no trimestre, em reais.
 
-  # ESTATATM (M §3.4).
+  # ESTATATM (M p.11-13).
   - name: caixasEletronicos
     description: Caixas eletrônicos no último dia do trimestre, por função, localização, compartilhamento e UF (ESTATATM).
     grain: [funcao, localizacao, compartilhamento, uf]
@@ -327,7 +331,7 @@ datasets:
         description: UF do caixa eletrônico.
       - {name: quantidade, type: integer, required: true, pattern: '^[0-9]{1,9}$', description: Quantidade de caixas eletrônicos.}
 
-  # CONGLOME (M §3.1).
+  # CONGLOME (M p.6).
   - name: participantes
     description: As instituições do conglomerado, a líder inclusive (CONGLOME). Vazio para a instituição que não é de conglomerado.
     grain: [ispb]
@@ -337,7 +341,7 @@ datasets:
       - {name: nome, type: string, required: true, pattern: '^[^\t\r\n]+$', description: Nome da instituição. O arquivo leva os 50 primeiros caracteres.}
       - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: ISPB ou raiz do CNPJ da instituição.}
 
-  # CONTATOS (M §3.7). Quatro linhas: o diretor, dois técnicos e o e-mail institucional.
+  # CONTATOS (M p.22-23). Quatro linhas: o diretor, dois técnicos e o e-mail institucional.
   - name: contatos
     description: Os quatro contatos da instituição para o 6209 (CONTATOS).
     grain: [linha]
@@ -468,7 +472,7 @@ rules:
     appliesTo: contatos
     check: {contains: {field: linha, values: ["I"]}}
 
-# O BCB não recusa um trimestre errado: ele sobrescreve os dados aceitos (M §4, item 11).
+# O BCB não recusa um trimestre errado: ele sobrescreve os dados aceitos (M p.26, seção 4, item 11).
 warnWhen:
   - id: trimestre-ja-entregue
     message: "Já existe uma entrega deste trimestre. Enviar outra ao Banco Central substitui os dados dele. Siga só se é uma retificação."
@@ -477,13 +481,16 @@ warnWhen:
 knownGaps:
   - id: canal-fora-do-ledger
     description: >-
-      O ledger não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde eles saem (um valor fixo, a rota, a metadata que ela preenche ou outra base).
+      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai: a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo serve só para a instituição que tem um canal só.
   - id: operacoes-fora-do-ledger
     description: >-
       Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), tentativas e tipos de boleto, variação do crédito rotativo e uso do limite não são lançamentos do ledger. A instituição os escreve nos conjuntos declarados.
+  - id: cotitulares-fora-do-ledger
+    description: >-
+      O Midaz não sabe qual titular usou o canal nem quem tem cadastro nele. O padrão conta uma pessoa por conta usada. A instituição declara os cotitulares que usaram o canal em usuariosDeclarados.cotitulares, e o total por chave não passa da contagem do CRM para a mesma chave (usuarios.cotitulares).
   - id: usuarios-que-so-consultam
     description: >-
-      Quem só consulta saldo ou extrato é usuário do canal para o BCB, e o ledger não o mostra. A instituição o escreve em usuariosDeclarados.
+      Quem só consulta saldo ou extrato é usuário do canal para o BCB, e o ledger não o mostra. O tomador sem uso do canal e o usuário de home e office banking também não aparecem. A instituição escreve todos em usuariosDeclarados.
   - id: estorno-maior-que-a-tarifa
     description: >-
       Se o estorno de tarifas do trimestre passar das tarifas cobradas, o valor da operação 09 fica negativo e a geração é recusada: o leiaute não tem sinal e o manual não diz o que fazer.
