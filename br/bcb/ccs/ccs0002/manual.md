@@ -151,15 +151,17 @@ Uma linha por relação entre uma pessoa e uma conta, com a vigência dela.
 | `conta_id` | Conta do vínculo (`conta.id`) |
 | `pessoa_id` | Pessoa do vínculo (`pessoa.id`) |
 | `tipo_vinculo` | Papel da pessoa na conta, por exemplo `PRIMARY_HOLDER` (titular), `LEGAL_REPRESENTATIVE` (representante legal), `RESPONSIBLE_PARTY` (responsável) |
-| `data_inicio` | Início do vínculo (`DATE`) |
-| `data_fim` | Fim do vínculo (`DATE`); vazio no vínculo aberto |
+| `data_inicio` | Início do vínculo (`DATE`); no titular, é o início dele (`DtIni` da pessoa consultada, `DtIniVinc` do titular vinculado) |
+| `data_fim` | Fim do vínculo (`DATE`); vazio no vínculo aberto; no titular, é o fim dele (`DtFim`, `DtFimVinc`) |
 | `excluido_em` | Data em que o vínculo foi lançado por engano e retirado; preenchida, o vínculo não entra na leitura |
 
 O titular vigente de uma conta é o vínculo `PRIMARY_HOLDER` com `data_fim` vazio, e **o vínculo do
 titular fica aberto até a troca do titular**: ao trocar o titular, o vínculo antigo recebe `data_fim` e
 o novo entra aberto; encerrar a conta não encerra o vínculo do titular. É uma regra de dados deste
-modelo, para que a conta nunca fique sem titular vigente. O vínculo de titular com `data_fim` e sem
-sucessor é lido, mas é o limite descrito em "O que o mapeamento não faz". Na leitura, os
+modelo, para que a conta nunca fique sem titular vigente. As duas datas do vínculo do titular são as dele no
+arquivo; o vínculo do titular que segue aberto numa conta encerrada termina, no arquivo, no encerramento da
+conta. O vínculo de titular com `data_fim` e sem sucessor é lido, com as datas dele, e o limite que sobra
+está em "O que o mapeamento não faz". Na leitura, os
 vínculos trazem junto, por junção na fonte, as colunas da conta e da pessoa (`conta` por `conta_id`
 e `pessoa` por `pessoa_id`), para que os filtros valham sobre elas.
 
@@ -182,8 +184,10 @@ tem um número só por conta, e ainda não imprime o número da época num perí
 ### O que o modelo não cobre hoje
 
 - **Número da época.** `contas` tem um número só: um período antigo imprime o número atual.
-- **Troca de titular.** O contrato não tem `titularInicio` nem um papel de titular anterior: o início
-  do titular sai como a abertura da conta, o que erra a data quando o titular mudou depois da abertura.
+- **Troca de titular.** O titular carrega o início e o fim do próprio vínculo (`titularInicio` e
+  `titularFim`): o titular que assumiu depois da abertura sai com o início do vínculo dele, e não com a
+  abertura da conta. Só um titular por conta e fonte sai (ver "O que o mapeamento não faz"). O cadastro do
+  Midaz não tem essas datas, e o titular dele segue valendo pela vida da conta.
 - **Titular sem documento.** `contas.titularDocumento` é obrigatório: uma linha sem ele recusa o
   documento inteiro.
 - **Agência.** A base padrão grava `NUMERIC` (`1`) e o Midaz grava texto (`"0001"`): as duas formas
@@ -226,9 +230,10 @@ leitura da base externa só acontece depois da anterior:
    (`conta_id`). O titular vigente alimenta `contas`. A conta **sem titular vigente** (por exemplo, a
    alcançada só pelo vínculo de uma parte) vem de `ext_titular_encerrado`: o vínculo `PRIMARY_HOLDER` das
    contas de `ext_conta` que `ext_titular` não devolveu (`nin`), o que também não duplica a conta que tem o
-   titular antigo e o atual; ela também alimenta `contas`. Os demais vínculos (representantes e
-   responsáveis), **de todas as pessoas da conta e não só da consultada**, alimentam `partes`. Os dados da
-   conta e da pessoa chegam por junte na mesma leitura do vínculo.
+   titular antigo e o atual; ela também alimenta `contas`. As duas leituras do titular trazem `data_inicio`
+   e `data_fim` do vínculo, que o mapeamento entrega em `titularInicio` e `titularFim`. Os demais vínculos
+   (representantes e responsáveis), **de todas as pessoas da conta e não só da consultada**, alimentam
+   `partes`. Os dados da conta e da pessoa chegam por junte na mesma leitura do vínculo.
 
 Toda consulta lista as colunas que lê (`select`). O número da conta sai de `numero_conta` e a agência de
 `agencia`, como texto.
@@ -293,17 +298,28 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   br-ccs, fora deste mapeamento, e este manual não afirma regra do BACEN sobre isso (**sem fonte**).
 - **Um parceiro não gera por este mapeamento.** O plano tem leitura sem corte, e o motor recusa a
   credencial de parceiro com `RPT-0297`. Gera a credencial do próprio cliente ou a de serviço.
-- **Não acha a pessoa pelo vínculo de titular encerrado.** Só o titular vigente (`PRIMARY_HOLDER` sem
-  `data_fim`) é lido como titular, e o vínculo de titular encerrado não entra como parte: quem foi titular
-  e deixou de ser não acha a conta por esse vínculo (a "Troca de titular" acima).
+- **Não acha a pessoa pelo vínculo de titular encerrado.** Esta é a leitura da pessoa **consultada**: só o
+  titular vigente (`PRIMARY_HOLDER` sem `data_fim`) a acha como titular (`ext_vinculo_titular`), e o vínculo
+  de titular encerrado também não a acha como parte (`ext_vinculo_parte` lê os outros papéis). Quem foi
+  titular e deixou de ser não acha a conta por esse vínculo. É outra leitura que traz o titular encerrado de
+  uma conta que a pessoa consultada alcançou por outro vínculo (o limite abaixo).
 - **Conta sem titular vigente.** `ext_titular` lê só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`); a
   conta que não tem um (por exemplo, a alcançada só pelo vínculo de uma parte) sai pelo titular encerrado
   (`ext_titular_encerrado`), como o Midaz mantém o titular no instrumento. Sem essa leitura a conta sairia
-  de `contas`, e `ext_partes` emitiria as partes dela sem a conta. O período do titular segue o da conta
-  (da abertura ao encerramento), não o `data_fim` do vínculo. Dois ou mais titulares encerrados numa conta
-  sem titular vigente recusam a geração: a leitura não escolhe um por data (guarde o vínculo do titular
-  aberto, como diz o DER). O que o fim do vínculo de um titular muda na resposta é **sem fonte**: o
-  Catálogo de Mensagens v5.13 descreve `DtFimVinc` só como a data de término do vínculo.
+  de `contas`, e `ext_partes` emitiria as partes dela sem a conta. O período do titular é o do próprio
+  vínculo (`data_inicio` e `data_fim`), com o mesmo corte de período das partes, e o `DtIni`/`DtFim` e o
+  `DtIniVinc`/`DtFimVinc` do titular são os dele: o titular que saiu sem sucessor sai com o fim do vínculo, e
+  o vínculo que segue aberto numa conta encerrada termina no encerramento da conta. O titular cujo vínculo
+  terminou antes do período não sai, e o titular que saiu e teve sucessor não é lido (só o vigente sai). Dois
+  ou mais titulares encerrados numa conta sem titular vigente (a troca de titular e depois o encerramento
+  do vínculo) repetem a chave de `contas` (uma linha por conta) e recusam a geração: a leitura não escolhe um
+  por data (guarde o vínculo do titular aberto, como diz o DER). Informar os dois com os períodos próprios
+  exigiria que o vínculo de titular fosse uma linha por vínculo (um conjunto de vínculos de titular, ou o
+  titular encerrado em `partes`), e não um titular por linha de `contas`. Como o período do pedido corta os
+  relacionamentos já encerrados nesta resposta é **sem fonte**: o Catálogo de Serviços v5.13 trata de
+  período passado só no CCS0004 (observação 4), e o template aplica ao titular a regra que já aplicava às
+  partes. O que o fim do vínculo de um titular muda na resposta também é **sem fonte**: o Catálogo de
+  Mensagens v5.13 descreve `DtFimVinc` só como a data de término do vínculo.
 - **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
   `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa o arquivo (papel de parte sem mapa).
 - **Não tem a data de criação do cadastro da conta.** `criacao` sai da data de abertura da conta; sem

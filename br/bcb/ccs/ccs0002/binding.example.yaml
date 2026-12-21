@@ -167,6 +167,14 @@ datasets:
       titularId: {from: query, column: holder_id}
       titularDocumento: {from: query, column: document}
       titularNome: {from: query, column: name}
+      # O cadastro do Midaz não guarda o vínculo do titular com datas próprias: o titular vale pela vida da conta, e
+      # o template sai como sempre saiu. As duas datas ficam sem valor aqui (uma pendência que não bloqueia).
+      titularInicio:
+        from: manual
+        pendingReason: O Midaz não guarda o início do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
+      titularFim:
+        from: manual
+        pendingReason: O Midaz não guarda o fim do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
       tipoConta: {from: query, column: regulatory_fields.account_type}
       cnpjParticipante: {from: query, column: regulatory_fields.participant_document}
       abertura: {from: query, column: banking_details.opening_date}

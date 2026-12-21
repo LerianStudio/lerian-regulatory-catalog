@@ -39,9 +39,19 @@
 # sucessor), vem de ext_titular_encerrado: o vínculo de titular das contas de ext_conta que ext_titular não
 # devolveu (nin). As duas leituras nunca devolvem a mesma conta, e as duas alimentam contas pelo mesmo
 # mapeamento. Sem a segunda, a conta alcançada por ext_vinculo_parte não chegaria a contas, enquanto
-# ext_partes ainda emitiria as partes dela. Uma conta sem titular vigente e com mais de um titular encerrado
-# repete a chave na mesma fonte e recusa a geração: a leitura não escolhe um deles por data. A pessoa que só
-# tem vínculo de titular encerrado continua sem ser achada como titular (ext_vinculo_titular lê o vigente).
+# ext_partes ainda emitiria as partes dela. A pessoa que só tem vínculo de titular encerrado continua sem ser
+# achada como titular (ext_vinculo_titular lê o vigente).
+#
+# O PERÍODO DO TITULAR É O DO PRÓPRIO VÍNCULO. As duas leituras trazem data_inicio e data_fim do vínculo, e o
+# mapeamento as entrega em titularInicio e titularFim: a data de início e a de fim do titular, como pessoa
+# consultada ou como vinculado de uma parte, são as do vínculo, com o mesmo corte de período das partes. O
+# vínculo do titular que segue aberto numa conta encerrada termina no encerramento da conta (o DER deixa o
+# vínculo do titular aberto ao encerrar a conta). O cadastro do Midaz não tem essas datas e não as mapeia: o
+# titular dele segue valendo pela vida da conta.
+#
+# UMA conta sem titular vigente e com mais de um titular encerrado (a troca de titular e depois o encerramento
+# do vínculo) repete a chave de contas na mesma fonte e recusa a geração: a leitura não escolhe um deles por
+# data, e contas guarda um titular por conta.
 #
 # O pedido não traz número de conta: a conta é achada só pelo id do vínculo da pessoa. numero_conta é
 # NUMERIC e chega como texto de dígitos; o Midaz pode gravar o número com hífen, e duas grafias do mesmo
@@ -242,8 +252,8 @@ queries:
 
   - name: ext_titular
     description: >-
-      O titular vigente de cada conta acima, com os dados da conta e da pessoa. Lido só pelas contas de
-      ext_conta.
+      O titular vigente de cada conta acima, com os dados da conta e da pessoa e o início e o fim do próprio
+      vínculo. Lido só pelas contas de ext_conta.
     dataSource: ccs_base_externa
     table: vinculo
     filters:
@@ -262,13 +272,14 @@ queries:
         match: {pessoa_id: id}
         type: left
         columns: {pessoa_documento: documento, pessoa_nome: nome}
-    select: [conta_id, pessoa_id]
+    select: [conta_id, pessoa_id, data_inicio, data_fim]
 
   - name: ext_titular_encerrado
     description: >-
       O titular da conta que não tem titular vigente (a conta encerrada junto com o vínculo do titular, ou o
-      titular que saiu sem sucessor), com os dados da conta e da pessoa. Lido só pelas contas de ext_conta que
-      ext_titular não devolveu: uma conta com o titular antigo e o atual sai só pelo atual.
+      titular que saiu sem sucessor), com os dados da conta e da pessoa e o início e o fim do próprio vínculo.
+      Lido só pelas contas de ext_conta que ext_titular não devolveu: uma conta com o titular antigo e o atual
+      sai só pelo atual.
     dataSource: ccs_base_externa
     table: vinculo
     filters:
@@ -287,13 +298,13 @@ queries:
         match: {pessoa_id: id}
         type: left
         columns: {pessoa_documento: documento, pessoa_nome: nome}
-    select: [conta_id, pessoa_id]
+    select: [conta_id, pessoa_id, data_inicio, data_fim]
 
   - name: ext_partes
     description: >-
       As demais pessoas vinculadas às contas de ext_conta (representantes e responsáveis), uma linha por
-      vínculo, com a agência e o número da conta. O titular vigente vem por ext_titular. Lido só pelas contas
-      de ext_conta.
+      vínculo, com a agência e o número da conta. O titular, vigente ou encerrado, vem por ext_titular e
+      ext_titular_encerrado. Lido só pelas contas de ext_conta.
     dataSource: ccs_base_externa
     table: vinculo
     filters:
@@ -352,6 +363,14 @@ datasets:
       titularId: {from: query, column: holder_id}
       titularDocumento: {from: query, column: document}
       titularNome: {from: query, column: name}
+      # O cadastro do Midaz não guarda o vínculo do titular com datas próprias: o titular vale pela vida da conta, e
+      # o template sai como sempre saiu. As duas datas ficam sem valor aqui (uma pendência que não bloqueia).
+      titularInicio:
+        from: manual
+        pendingReason: O Midaz não guarda o início do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
+      titularFim:
+        from: manual
+        pendingReason: O Midaz não guarda o fim do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
       tipoConta: {from: query, column: regulatory_fields.account_type}
       cnpjParticipante: {from: query, column: regulatory_fields.participant_document}
       abertura: {from: query, column: banking_details.opening_date}
@@ -367,6 +386,8 @@ datasets:
           titularId: {from: query, column: pessoa_id}
           titularDocumento: {from: query, column: pessoa_documento}
           titularNome: {from: query, column: pessoa_nome}
+          titularInicio: {from: query, column: data_inicio}
+          titularFim: {from: query, column: data_fim}
           tipoConta: {from: query, column: conta_tipo}
           cnpjParticipante: {from: query, column: conta_instituicao}
           abertura: {from: query, column: conta_abertura}
@@ -381,6 +402,8 @@ datasets:
           titularId: {from: query, column: pessoa_id}
           titularDocumento: {from: query, column: pessoa_documento}
           titularNome: {from: query, column: pessoa_nome}
+          titularInicio: {from: query, column: data_inicio}
+          titularFim: {from: query, column: data_fim}
           tipoConta: {from: query, column: conta_tipo}
           cnpjParticipante: {from: query, column: conta_instituicao}
           abertura: {from: query, column: conta_abertura}

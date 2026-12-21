@@ -61,9 +61,16 @@ vale o dia escrito, os 10 primeiros caracteres.
 {%- macro start_day(c) -%}
 {%- if c.abertura %}{{ c.abertura|slice:":10" }}{% else %}{{ c.criacao }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}DR-22 regra 1: um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto.{% endcomment -%}
+{%- comment %}Vínculo do titular: o próprio (`titularInicio` e `titularFim`, quando a fonte o guarda com datas suas) ou, sem ele, a vida da conta (da abertura ao encerramento). O fim de um vínculo que segue aberto é o encerramento da conta; vazio é aberto.{% endcomment -%}
+{%- macro holder_start(c) -%}
+{%- if c.titularInicio %}{{ c.titularInicio }}{% else %}{{ start_day(c) }}{% endif -%}
+{%- endmacro -%}
+{%- macro holder_end(c) -%}
+{%- if c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
+{%- endmacro -%}
+{%- comment %}Um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto. O titular entra pela mesma regra, com as datas do próprio vínculo quando a fonte as tem.{% endcomment -%}
 {%- macro holder_in_period(c, from, ref) -%}
-{%- if start_day(c) and start_day(c)|cut:"-"|integer <= ref and (not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}
+{%- if holder_start(c)|length != 0 and holder_start(c)|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_in_period(p, from, ref) -%}
 {%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
@@ -136,9 +143,9 @@ vale o dia escrito, os 10 primeiros caracteres.
 {%- comment %}Caso titular (obs 2): o Grupo Vinculado lista toda pessoa vinculada no período, menos o próprio titular.{% endcomment %}
           <TpVincBDV>1</TpVincBDV>
           <NomPessoa>{{ c.titularNome }}</NomPessoa>
-          <DtIni>{{ start_day(c) }}</DtIni>
-{%- if c.encerramento and c.encerramento|cut:"-"|integer <= ref %}
-          <DtFim>{{ c.encerramento }}</DtFim>
+          <DtIni>{{ holder_start(c) }}</DtIni>
+{%- if holder_end(c)|length != 0 and holder_end(c)|cut:"-"|integer <= ref %}
+          <DtFim>{{ holder_end(c) }}</DtFim>
 {%- endif %}
 {%- for p in partes %}
 {%- set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
@@ -178,9 +185,9 @@ vale o dia escrito, os 10 primeiros caracteres.
               <TpVinc>1</TpVinc>
               <CNPJ_CPFPessoaVincd>{{ hd }}</CNPJ_CPFPessoaVincd>
               <NomPessoaVincd>{{ c.titularNome }}</NomPessoaVincd>
-              <DtIniVinc>{{ start_day(c) }}</DtIniVinc>
-{%- if c.encerramento and c.encerramento|cut:"-"|integer <= ref %}
-              <DtFimVinc>{{ c.encerramento }}</DtFimVinc>
+              <DtIniVinc>{{ holder_start(c) }}</DtIniVinc>
+{%- if holder_end(c)|length != 0 and holder_end(c)|cut:"-"|integer <= ref %}
+              <DtFimVinc>{{ holder_end(c) }}</DtFimVinc>
 {%- endif %}
             </Grupo_CCS0002_PessoaVincd>
 {%- endif %}

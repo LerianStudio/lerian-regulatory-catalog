@@ -14,6 +14,17 @@
 #
 # O que é do br-ccs e não daqui: a decisão negativa, o cruzamento com o espelho do CCS (c4), o
 # limite de tamanho do SISMSG (30000 bytes) e o reenvio como ACCS005, o NUOp e o NumCtrlIF.
+#
+# O VÍNCULO DO TITULAR. Sem datas próprias do titular (o cadastro do Midaz), ele vale pela vida da conta: da
+# abertura ao encerramento. A fonte que guarda o vínculo do titular com datas suas (a base externa) as traz em
+# `titularInicio` e `titularFim`, e elas valem no lugar das datas da conta nas duas formas em que o titular sai
+# (a pessoa consultada e o vinculado de uma parte), com o mesmo corte de período das partes. Âncora do leiaute:
+# o Grupo Participante tem `<DtIni>` [1..1] e `<DtFim>` [0..1] (`Vol_III_v513.txt:5959-5960`) e o Grupo Pessoa
+# Vinculada `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1] (`Vol_III_v513.txt:5967-5968`);
+# o dicionário do CCS diz DtIniVinc "Data do início do vínculo da pessoa com o BDV" e DtFimVinc "Data do fim do
+# vínculo da pessoa com o BDV" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:831`, `:815`). Como o período do pedido
+# corta os relacionamentos já encerrados nesta resposta: sem fonte (a observação de período passado que se leu é a
+# do CCS0004, observação 4); a regra aqui é a que o template já aplicava às partes.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -180,6 +191,8 @@ datasets:
         titularId: first
         titularDocumento: equal
         titularNome: first
+        titularInicio: first
+        titularFim: first
         tipoConta: first
         cnpjParticipante: first
         abertura: first
@@ -218,6 +231,21 @@ datasets:
         type: string
         required: false
         description: Nome do titular (NomPessoa / NomPessoaVincd); o template recusa um titular sem nome a imprimir.
+      - name: titularInicio
+        type: date
+        required: false
+        description: >-
+          Início do vínculo do PRÓPRIO titular com a conta (DtIni do titular consultado, DtIniVinc do titular
+          vinculado), para a fonte que guarda esse vínculo com datas suas (a base externa: `vinculo.data_inicio`).
+          Ausente, o titular vale pela vida da conta, como no cadastro do Midaz: começa na abertura (ou na
+          criação, sem abertura). Presente, o corte do período e a data de início são os desta data.
+      - name: titularFim
+        type: date
+        required: false
+        description: >-
+          Fim do vínculo do próprio titular (DtFim, DtFimVinc). Ausente, o vínculo termina onde a conta termina: no
+          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa). Só
+          sai no arquivo quando é até a data de referência, como o fim de uma parte.
       - name: tipoConta
         type: string
         required: false
