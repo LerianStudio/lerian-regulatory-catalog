@@ -8947,6 +8947,9 @@ class CcsFamily(unittest.TestCase):
                     self.assertNotEqual(template, mutated)
                     self.assertNotEqual([], self._holder_template_findings(doc, mutated))
 
+    # A frase dos manuais do CCS0002 e do ACCS005 sobre o corte do período; o `sem fonte` solto o bullet já tinha.
+    PERIOD_CUT_SENTENCE = "Como o período do pedido corta os relacionamentos já encerrados nesta resposta é **sem fonte**"
+
     def _holder_period_manual_findings(self, doc: str, manual: str) -> list[str]:
         """O manual diz o período do titular, o que ficou de limite e, no CCS0004, a âncora oficial."""
         found = []
@@ -8973,7 +8976,7 @@ class CcsFamily(unittest.TestCase):
                 if needle not in flat:
                     found.append(f"o manual do CCS0004 não cita '{needle}'")
         else:
-            if "sem fonte" not in text:
+            if self.PERIOD_CUT_SENTENCE not in text:
                 found.append("o limite 'Conta sem titular vigente' não diz que o corte do período nesta resposta é sem fonte")
             pessoa = " ".join(self._section(manual, "### O que o mapeamento não faz").split())
             if "Esta é a leitura da pessoa **consultada**" not in pessoa:
@@ -9004,6 +9007,8 @@ class CcsFamily(unittest.TestCase):
             else:
                 drops["a leitura da pessoa consultada"] = swap(
                     "Esta é a leitura da pessoa **consultada**", "Esta é a leitura")
+                drops["o corte do período sem fonte"] = swap(self.PERIOD_CUT_SENTENCE, "Como o período do pedido corta "
+                                                             "os relacionamentos já encerrados nesta resposta é conhecido")
             for label, mutated in drops.items():
                 with self.subTest(doc=doc, label=label):
                     self.assertNotEqual(manual, mutated)
