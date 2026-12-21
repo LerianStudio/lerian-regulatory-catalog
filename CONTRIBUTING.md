@@ -327,6 +327,39 @@ num conjunto `nonEmpty`, num `singleton` nem num de linhas do catálogo (`rowSet
 conjunto pendurado num conjunto declarado vazio também é declarado vazio. Quem tem o
 dado troca a declaração pela origem dele.
 
+## Conjunto que só sai vazio quando o mapeamento o declara (`emptyOnlyWhenDeclared`)
+
+Um conjunto que o documento exige quando o declarante tem o que informar — as
+ocorrências do semestre, os cartões — mas que pode sair sem linha quando o declarante
+não tem nenhuma. A diferença para o conjunto comum é quem diz que está vazio: aqui,
+só o mapeamento, com `emptyReason`. Zero linha lida ou linha nenhuma escrita não basta.
+
+```yaml
+datasets:
+  - name: ocorrencias
+    emptyOnlyWhenDeclared: true   # booleano, padrão false
+    childOf: {dataset: declarante}
+```
+
+O que muda em cada forma do mapeamento do conjunto:
+
+- `rows: []` com `pendingReason`: a lacuna passa a ser **obrigatória**, do cliente
+  preencher. O rascunho sai com ela, aprovar recusa (RPT-0156), e um mapeamento que
+  não gera pode listar o conjunto em `incompleteFields`.
+- `rows: []` sem motivo: recusado ao salvar (RPT-0143). Escreva as linhas, diga por
+  que ainda não estão lá, ou declare o conjunto vazio.
+- Lido de consulta, zero linhas: a geração recusa (RPT-0195) e pede para declarar o
+  conjunto vazio (`emptyReason`).
+- `emptyReason: "..."`: o conjunto sai vazio, sem pendência. É a forma de dizer que
+  está vazio, e a chave não a recusa.
+- Conjunto apagado do mapeamento: lacuna obrigatória em todo campo, mesmo opcional.
+
+A chave é booleana e recusada ao lado de `nonEmpty: true` (um conjunto que nunca sai
+vazio não tem vazio a declarar), num `singleton`, num conjunto de linhas do catálogo
+(`rowSet`) e sob um pai que não é um singleton de topo. Num conjunto aberto de nível
+superior ela vale, e o vazio se declara com `emptyReason`, já que `rows: []` ali é
+recusado ao salvar.
+
 ## A versão da fonte (`sourceVersion`)
 
 Uma tabela que a fonte publica por período, em versões (cada linha traz a versão, e o mesmo

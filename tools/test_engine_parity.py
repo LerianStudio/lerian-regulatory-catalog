@@ -166,6 +166,18 @@ class EngineParity(unittest.TestCase):
         code, out = self._conform({test_validate.PLANO: data[test_validate.PLANO]}, ["zz.fixture.plano"])
         self.assertEqual(code, 0, f"o motor recusou o campo lido por _plain:\n{out[-4000:]}")
 
+    def test_a_set_empty_only_when_declared_loads_in_the_engine(self) -> None:
+        """A pendência de um conjunto `emptyOnlyWhenDeclared`, o motor também carrega: num binding que gera
+        e num que não gera e a lista em `incompleteFields`."""
+        pending = {"rows": [], "pendingReason": "as ocorrências do semestre"}
+        for label, extra in (("um binding que gera", {}),
+                             ("um binding que não gera", {"generatable": False,
+                                                          "incompleteReason": "a fonte das ocorrências ainda não existe",
+                                                          "incompleteFields": ["ocorrencias"]})):
+            data = test_validate.ocorrencias(fixtures.bundle(), dict(pending), **extra)
+            code, out = self._conform({test_validate.SEMESTRAL: data[test_validate.SEMESTRAL]}, ["zz.fixture.semestral"])
+            self.assertEqual(code, 0, f"o motor recusou a pendência em {label}:\n{out[-4000:]}")
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

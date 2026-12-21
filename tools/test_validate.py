@@ -168,6 +168,13 @@ def nifs_by_hand(bundle: dict, rows: list, **entry) -> dict:
     return bundle
 
 
+def ocorrencias(bundle: dict, entry: dict, **top) -> dict:
+    """SEMESTRAL com `ocorrencias` (`emptyOnlyWhenDeclared`) escrito como `entry`, e `top` na raiz do binding."""
+    bundle[SEMESTRAL]["binding"]["datasets"]["ocorrencias"] = entry
+    bundle[SEMESTRAL]["binding"].update(top)
+    return bundle
+
+
 def nifs_from_query(bundle: dict) -> dict:
     """FECHADO com `nifs` lido da consulta `estoque`, sem `parentMatch`.
 
@@ -2563,6 +2570,41 @@ MUTATIONS: list[Mutation] = [
         "declarado num singleton",
     ),
     Mutation(
+        "vazio-so-declarado-nao-booleano",
+        "emptyOnlyWhenDeclared escrito como texto passaria por verdadeiro sem ninguém ter decidido",
+        lambda b: dataset(b[SEMESTRAL]["contract"], "ocorrencias").update({"emptyOnlyWhenDeclared": "sim"}),
+        "emptyOnlyWhenDeclared é 'sim'",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-em-singleton",
+        "um singleton é sempre uma linha: não há vazio a declarar",
+        lambda b: dataset(b[PLANO]["contract"], "institution").update({"emptyOnlyWhenDeclared": True}),
+        "emptyOnlyWhenDeclared declarado num singleton",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-em-conjunto-fechado",
+        "num conjunto fechado o motor já recusa a leitura que não alcançou linha nenhuma",
+        lambda b: dataset(b[JANELAS]["contract"], "linhas").update({"emptyOnlyWhenDeclared": True}),
+        "emptyOnlyWhenDeclared declarado num conjunto fechado",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-ao-lado-de-nao-vazio",
+        "um conjunto que nunca sai vazio não tem vazio a declarar",
+        lambda b: dataset(b[PLANO]["contract"], "saldos").update({"emptyOnlyWhenDeclared": True}),
+        "emptyOnlyWhenDeclared ao lado de nonEmpty",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-linhas-vazias-sem-motivo",
+        "rows: [] sem pendingReason, num conjunto que só sai vazio declarado, não diz nem o que escrever nem por que não há",
+        lambda b: ocorrencias(b, {"rows": []}),
+        "só sai vazio quando o mapeamento o declara",
+        engine=True,
+    ),
+    Mutation(
         "derivado-de-campo-inexistente",
         "prefixOf apontando para campo que o conjunto não declara não tem de onde cortar",
         lambda b: field(b[PLANO]["contract"], "institution", "cnpj8").update({"prefixOf": "cnpj14"}),
@@ -2858,6 +2900,13 @@ MUTATIONS: list[Mutation] = [
         "sob um pai de várias linhas, vazio poderia ser sob um ou sob todos",
         lambda b: dataset(b[HIER]["contract"], "detalhes").update({"nonEmpty": True}),
         "não é singleton de topo",
+    ),
+    Mutation(
+        "vazio-so-declarado-sob-pai-de-varias-linhas",
+        "sob um pai de várias linhas, vazio poderia ser sob um ou sob todos",
+        lambda b: dataset(b[HIER]["contract"], "detalhes").update({"emptyOnlyWhenDeclared": True}),
+        "não é singleton de topo",
+        engine=True,
     ),
     Mutation(
         "gerado-mapeado-no-binding",
@@ -7006,6 +7055,31 @@ class ValidatorSuite(unittest.TestCase):
         data[FECHADO]["binding"]["datasets"]["nifs"] = dict(pending)
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"um conjunto que pode sair vazio também aceita a pendência:\n{out}")
+
+    def test_a_set_empty_only_when_declared_with_pending_rows_is_a_client_fill(self) -> None:
+        """`rows: []` com `pendingReason` num conjunto `emptyOnlyWhenDeclared`: a lacuna é do cliente.
+
+        Como no conjunto nonEmpty: o rascunho sai com a pendência, que impede aprovar, e a
+        geração não é bloqueada. Um binding que gera não precisa se declarar incompleto
+        por ela; um que não gera pode enumerá-la.
+        """
+        pending = {"rows": [], "pendingReason": "as ocorrências do semestre"}
+
+        data = ocorrencias(fixtures.bundle(), dict(pending))
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"a pendência do cliente não bloqueia um binding que gera:\n{out}")
+
+        data = ocorrencias(fixtures.bundle(), dict(pending), generatable=False,
+                           incompleteReason="a fonte das ocorrências ainda não existe",
+                           incompleteFields=["ocorrencias"])
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"um binding que não gera pode enumerar a pendência:\n{out}")
+
+    def test_a_set_empty_only_when_declared_with_its_rows_is_valid(self) -> None:
+        """As linhas escritas à mão num conjunto `emptyOnlyWhenDeclared` são o conjunto: valida."""
+        data = ocorrencias(fixtures.bundle(), {"rows": [{"codigo": "A1"}]})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"linhas escritas à mão deveriam validar:\n{out}")
 
     def test_a_municipality_table_edited_by_hand_is_refused(self) -> None:
         """A tabela de municípios é a que tools/tabelas_receita.py gera da tabela da

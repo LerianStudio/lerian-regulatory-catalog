@@ -813,7 +813,9 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
 
         # `rows`: o cliente escreve as linhas do conjunto à mão, uma a uma, e
         # `rows: []` com `pendingReason` enquanto não as escreveu. Num conjunto
-        # nonEmpty a pendência é do cliente preencher, como a lista manual.
+        # nonEmpty ou emptyOnlyWhenDeclared a pendência é do cliente preencher, como a lista
+        # manual; sem motivo, `rows: []` num emptyOnlyWhenDeclared é recusado (o vazio se
+        # declara com `emptyReason`).
         if isinstance(entry, dict) and "rows" in entry:
             if _check_manual_rows(doc_dir, contract, dataset, entry, bound, by_name, raw_rows.get(dataset)):
                 client_fills.add(dataset)
@@ -1196,8 +1198,8 @@ def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict,
 
     O motor recusa os mesmos casos ao ler e ao planejar o mapeamento
     (readManualRows, readManualRow, refuseRowsItCannotFill). Responde se o conjunto
-    é uma pendência do CLIENTE: `rows: []` com `pendingReason` num conjunto nonEmpty
-    — o rascunho sai com a lacuna, que impede aprovar e baixar até o cliente
+    é uma pendência do CLIENTE: `rows: []` com `pendingReason` num conjunto nonEmpty ou
+    `emptyOnlyWhenDeclared` — o rascunho sai com a lacuna, que impede aprovar e baixar até o cliente
     escrever as linhas. Não bloqueia a geração, como a lista manual pendente.
     """
     where = f"{doc_dir.relative_to(ROOT)}: {dataset}.rows"
@@ -1247,12 +1249,18 @@ def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict,
                  f"vazio ou mapeie '{dataset}' de outro jeito")
 
     if not rows:
+        only_declared = declared.get("emptyOnlyWhenDeclared") is True
+        if only_declared and not reason:
+            fail(f"{where} está vazio e sem pendingReason, e '{dataset}' só sai vazio quando o mapeamento o "
+                 f"declara vazio; escreva as linhas, diga por que ainda não estão lá, ou declare o "
+                 f"conjunto vazio (emptyReason)")
+            return False
         if declared.get("nonEmpty") is True and not reason:
             fail(f"{where} está vazio e sem pendingReason, e '{dataset}' não pode sair vazio (nonEmpty); "
                  f"quem completa o mapeamento não tem o que fazer. Escreva as linhas, ou diga por que "
                  f"ainda não estão lá")
             return False
-        return declared.get("nonEmpty") is True and bool(reason)
+        return (declared.get("nonEmpty") is True or only_declared) and bool(reason)
 
     fields = {f["name"]: f for f in fields_of(declared)}
     derived = {f: s for (d, f), s in derived_fields(contract).items() if d == dataset}
@@ -4534,9 +4542,10 @@ def check_dataset_shapes(doc_dir: Path, contract: dict) -> None:
 
         _check_grain(doc_dir, ds, name, seen_fields)
         _check_childof_shape(doc_dir, ds, name)
-        _check_non_empty(doc_dir, ds, name,
-                         {d["name"]: d for d in datasets_of(contract)
-                          if isinstance(d, dict) and isinstance(d.get("name"), str)})
+        parents = {d["name"]: d for d in datasets_of(contract)
+                   if isinstance(d, dict) and isinstance(d.get("name"), str)}
+        _check_non_empty(doc_dir, ds, name, parents)
+        _check_empty_only_when_declared(doc_dir, ds, name, parents)
 
     _check_childof_cycles(doc_dir, contract)
 
@@ -4587,6 +4596,40 @@ def _check_non_empty(doc_dir: Path, ds: dict, name: str, parents: dict) -> None:
         fail(f"{where} declarado num singleton, que é sempre exatamente uma linha")
     elif "rowSet" in ds:
         fail(f"{where} declarado num conjunto fechado; a leitura que não alcança linha nenhuma já é recusada")
+    elif "childOf" in ds and not _hangs_from_top_singleton(ds, parents):
+        fail(f"{where} declarado num conjunto aninhado num pai que não é singleton de topo, onde vazio "
+             f"poderia ser sob um pai ou sob todos")
+
+
+def _check_empty_only_when_declared(doc_dir: Path, ds: dict, name: str, parents: dict) -> None:
+    """`emptyOnlyWhenDeclared` é booleano e vale onde `nonEmpty` vale, e não ao lado dele.
+
+    O conjunto que só sai vazio quando o mapeamento o declara vazio (`emptyReason`) não
+    tem sentido num singleton (é sempre uma linha), num conjunto fechado (a leitura que
+    não alcança linha nenhuma já é recusada) nem sob um pai de várias linhas ("vazio"
+    poderia ser sob um pai ou sob todos); e ao lado de `nonEmpty: true` ele diria o
+    mesmo duas vezes: um conjunto que nunca sai vazio não tem vazio a declarar.
+    O motor recusa o mesmo (readEmptyOnlyWhenDeclared, resolveChildOf).
+    """
+    if "emptyOnlyWhenDeclared" not in ds:
+        return
+
+    where = f"{doc_dir.relative_to(ROOT)}: {name}.emptyOnlyWhenDeclared"
+    value = ds.get("emptyOnlyWhenDeclared")
+
+    if not isinstance(value, bool):
+        fail(f"{where} é {value!r}; é true ou false")
+        return
+
+    if not value:
+        return
+
+    if ds.get("grain") == "singleton":
+        fail(f"{where} declarado num singleton, que é sempre exatamente uma linha")
+    elif "rowSet" in ds:
+        fail(f"{where} declarado num conjunto fechado; a leitura que não alcança linha nenhuma já é recusada")
+    elif ds.get("nonEmpty") is True:
+        fail(f"{where} ao lado de nonEmpty; um conjunto que nunca sai vazio não tem vazio a declarar")
     elif "childOf" in ds and not _hangs_from_top_singleton(ds, parents):
         fail(f"{where} declarado num conjunto aninhado num pai que não é singleton de topo, onde vazio "
              f"poderia ser sob um pai ou sob todos")

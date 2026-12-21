@@ -23,7 +23,8 @@ Oito documentos, porque as construções são mutuamente exclusivas num só:
                  (warnWhen) nas três formas.
   doc-semestral  parâmetros derivados das entregas de outros documentos (fromFilings):
                  por haver entrega no semestre, e pelo campo de um singleton. É
-                 entregue como um zip de um arquivo (filing.archive).
+                 entregue como um zip de um arquivo (filing.archive), com um conjunto que só
+                 sai vazio quando o mapeamento o declara (emptyOnlyWhenDeclared).
   doc-exclusao   a entrega que exclui outra (filing.excludes), pelo recibo dela.
   doc-compara    comparação com a entrega aceita (compare): marca de ação por linha
                  (change), exclusão pela ausência ou por condição, newestBy.
@@ -720,6 +721,7 @@ SPLIT_BINDING = {
 # semestre (exists/none), e outro lido de um campo do singleton da entrega mais
 # nova de um terceiro documento, traduzido por map (field/map). É entregue como um
 # zip (metadata.output zip, filing.archive) com um arquivo, escrito num bloco archivefile.
+# Leva também um conjunto que só sai vazio quando o mapeamento o declara (emptyOnlyWhenDeclared).
 # ---------------------------------------------------------------------------
 
 SEMESTRAL_CONTRACT = {
@@ -748,13 +750,18 @@ SEMESTRAL_CONTRACT = {
         {"name": "declarante", "description": "Declarante.", "grain": "singleton",
          "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
                      "pattern": "^[A-Za-z0-9]{8}$", "description": "Raiz do CNPJ."}]},
+        # Só sai vazio quando o mapeamento o declara vazio (emptyReason): sem linha e sem
+        # motivo, nem ler zero linhas basta.
+        {"name": "ocorrencias", "description": "Ocorrências do semestre.", "grain": ["codigo"],
+         "emptyOnlyWhenDeclared": True, "childOf": {"dataset": "declarante"},
+         "fields": [{"name": "codigo", "type": "string", "required": True, "description": "Código."}]},
     ],
 }
 
 SEMESTRAL_TEMPLATE = """{# Fixture SEMESTRAL — indicadores derivados das entregas, num zip. #}
 {% archivefile "SEMESTRAL.XML" %}
 <?xml version="1.0" encoding="UTF-8"?>
-<documento codigoDocumento="SEMESTRAL" cnpj="{{ declarante.cnpj8 }}" semestre="{{ system.semestre }}" movimento="{{ system.movimento }}" mesmaRaiz="{{ system.mesmaRaiz }}" />
+<documento codigoDocumento="SEMESTRAL" cnpj="{{ declarante.cnpj8 }}" semestre="{{ system.semestre }}" movimento="{{ system.movimento }}" mesmaRaiz="{{ system.mesmaRaiz }}">{%- for o in declarante.ocorrencias %}<ocorrencia codigo="{{ o.codigo }}" />{%- endfor %}</documento>
 {% endarchivefile %}
 """
 
@@ -769,6 +776,7 @@ SEMESTRAL_BINDING = {
     "datasets": {
         "declarante": {"from": {"query": "declarante"},
                        "fields": {"cnpj8": {"from": "query", "column": "raiz"}}},
+        "ocorrencias": {"emptyReason": "o declarante não teve ocorrência no semestre"},
     },
     "manualOverrides": [],
 }
