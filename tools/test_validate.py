@@ -9414,6 +9414,138 @@ class CcsFamily(unittest.TestCase):
         manual = self._manual("ccs0004")
         self.assertNotEqual([], self._date_findings(manual.replace("TIMESTAMP", "tipo de data")))
 
+    # --- a seção de diferenças para o arquivo de hoje, com um identificador estável por diferença ---
+    # O template de hoje do br-ccs, lido em `origin/develop@07a3e457` e calculado com
+    # `git show origin/develop:reporter-templates/<doc>.tpl | sha256sum` (e `wc -l`): o sha256 inteiro e o
+    # número de linhas. A seção de cada manual cita as duas coisas, e as linhas que ela cita têm de existir.
+    TODAY_COMMIT = "07a3e457"
+    TODAY_TEMPLATE = {
+        "ccs0002": ("de3c9944164c191160f53cb5c8a350b5c867ee922d730e225d480d110ec3fde1", 217),
+        "accs005": ("c914614716e408c5d35e6c8d67aa44eccc840be010bcfc41eb3ff0f2ce65ee47", 241),
+        "ccs0004": ("3ddbf22bcce750aec483c32c381fa258579f00fb6c312a853d3822ee661f002a", 159),
+        "accs001": ("7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381", 566),
+    }
+    # Cada diferença leva `(id: `slug`)` na linha do título (`**Diferença ...**`) ou no começo do item da lista
+    # (`- (id: `slug`) ...`); uma ferramenta cita a diferença por esse slug. O mesmo slug vale nos manuais dos
+    # gêmeos (CCS0002 e ACCS005) quando a diferença é a mesma.
+    DIFF_ID = re.compile(r"\(id: `([a-z0-9]+(?:-[a-z0-9]+)*)`\)")
+    UNAPPROVED_HEADING = "### Diferenças ainda não aprovadas"
+    TWIN_DIFFS = {
+        "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
+        "vinculo-do-titular-base-externa", "dia-utc-dos-instantes",
+    }
+    TWIN_UNAPPROVED = {
+        "ordem-das-contas-e-partes", "conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio",
+        "abertura-que-nao-e-data",
+    }
+    # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). A negativa do CCS0002 tem emissor hoje e o
+    # produto a aprovou; a do ACCS005 não tem, e fica entre as não aprovadas.
+    TODAY_DIFF_IDS = {
+        "ccs0002": (TWIN_DIFFS | {"negativa-sem-relacionamento", "negativa-sob-liminar"},
+                    TWIN_UNAPPROVED | {"quebra-de-linha-final-da-negativa"}),
+        "accs005": (TWIN_DIFFS | {"numremessaarq-obrigatorio"},
+                    TWIN_UNAPPROVED | {"negativa-sem-relacionamento", "negativa-sob-liminar"}),
+        "ccs0004": (
+            {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
+             "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo", "datas-dia-civil",
+             "dia-utc-dos-instantes"},
+            {"ordem-das-partes", "titular-sem-abertura-criacao-depois-da-referencia", "parte-sem-documento-ou-inicio"}),
+        "accs001": (
+            {"conta-sem-registro-de-titular", "documentos-normalizados", "datas-dia-civil", "chave-da-conta",
+             "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
+             "mecanica-sem-efeito-na-saida"},
+            {"conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio"}),
+    }
+
+    def _today_diff_findings(self, doc: str, manual: str) -> list[str]:
+        """A seção diz o template de hoje (commit e sha256), dá um identificador único a cada diferença e põe à
+        parte as que o produto ainda não aprovou; as linhas que ela cita existem nos dois templates."""
+        today = f"{doc}.tpl"
+        sha, today_lines = self.TODAY_TEMPLATE[doc]
+        approved, unapproved = self.TODAY_DIFF_IDS[doc]
+        section = self._section(manual, f"## Diferenças para o `{today}` do br-ccs de hoje")
+        if not section:
+            return [f"o manual não tem a seção 'Diferenças para o `{today}` do br-ccs de hoje'"]
+        found = []
+        flat = " ".join(section.split())
+        ref = re.search(rf"Referência: `reporter-templates/{re.escape(today)}` do br-ccs "
+                        rf"\(`origin/develop@{self.TODAY_COMMIT}`, sha256 `([0-9a-f]+)`\)", flat)
+        if ref is None:
+            found.append(f"a referência não diz `reporter-templates/{today}`, `origin/develop@{self.TODAY_COMMIT}` e o sha256")
+        elif ref.group(1) != sha:
+            found.append(f"o sha256 da referência ({ref.group(1)}) não é o do template de hoje ({sha})")
+        ids = []
+        for line in section.splitlines():
+            marks = self.DIFF_ID.findall(line)
+            titled = line.startswith("**Diferença") or line.startswith("- (id: ")
+            if titled and len(marks) != 1:
+                found.append(f"a diferença não traz exatamente um identificador: {line[:70]}")
+            if marks and not titled:
+                found.append(f"o identificador está fora do título ou do começo do item: {line[:70]}")
+            ids += marks
+        for dup in sorted({i for i in ids if ids.count(i) > 1}):
+            found.append(f"o identificador `{dup}` se repete")
+        held = set(self.DIFF_ID.findall(self._section(manual, self.UNAPPROVED_HEADING)))
+        if not self._section(manual, self.UNAPPROVED_HEADING):
+            found.append(f"o manual não tem a subseção '{self.UNAPPROVED_HEADING}'")
+        if held != unapproved:
+            found.append(f"as diferenças ainda não aprovadas são {sorted(held)}, e deviam ser {sorted(unapproved)}")
+        if set(ids) - held != approved:
+            found.append(f"as diferenças aprovadas ou de mecânica são {sorted(set(ids) - held)}, e deviam ser {sorted(approved)}")
+        outside = section.replace(self._section(manual, self.UNAPPROVED_HEADING), "")
+        if "ainda não aprovada**" in outside:
+            found.append("uma diferença ainda não aprovada está fora da subseção própria")
+        template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8").splitlines()
+        current = None
+        for code in re.findall(r"`([^`]*)`", section):
+            cited = re.fullmatch(r"(?:([\w-]+)\.tpl)?:(\d+)(?:-(\d+))?", code)
+            if cited is None:
+                if re.search(r"\.[a-z]{2,4}(:|$)", code):
+                    current = None  # outro arquivo (manual, XSD, planilha): o `:N` solto que vem depois não é de um template
+                continue
+            if cited.group(1):
+                current = "today" if cited.group(1) == doc else "catalog" if cited.group(1) == "template" else None
+            if current is None:
+                continue
+            first, top = int(cited.group(2)), int(cited.group(3) or cited.group(2))
+            limit = today_lines if current == "today" else len(template)
+            if first < 1 or top > limit or first > top:
+                found.append(f"a linha citada `{code}` não existe no template {'de hoje' if current == 'today' else 'do catálogo'}")
+            elif current == "catalog" and not template[first - 1].strip():
+                found.append(f"a linha citada `{code}` do template do catálogo está em branco")
+        return found
+
+    @staticmethod
+    def _in_section(manual: str, doc: str, change: Callable[[str], str]) -> str:
+        """O manual com `change` aplicado só ao texto da seção de diferenças (e do que vem depois dela)."""
+        start = manual.index(f"## Diferenças para o `{doc}.tpl` do br-ccs de hoje")
+        return manual[:start] + change(manual[start:])
+
+    def test_every_manual_lists_its_differences_for_todays_file_with_a_stable_id_each(self) -> None:
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._today_diff_findings(doc, self._manual(doc)))
+
+    def test_the_differences_section_is_caught_when_it_loses_its_reference_ids_or_unapproved_part(self) -> None:
+        for doc in CCS_DOCS:
+            manual = self._manual(doc)
+            sha = self.TODAY_TEMPLATE[doc][0]
+            first_id = next(iter(self.DIFF_ID.finditer(manual)))
+            mutants = {
+                "a seção some": manual.replace(f"## Diferenças para o `{doc}.tpl` do br-ccs de hoje", "## Outra seção"),
+                "o sha256 da referência muda": manual.replace(sha, sha[:-1] + ("0" if sha[-1] != "0" else "1")),
+                "o commit da referência some": manual.replace(f"origin/develop@{self.TODAY_COMMIT}", "origin/develop"),
+                "um identificador some": manual.replace(first_id.group(0), "", 1),
+                "um identificador se repete": manual.replace(
+                    first_id.group(0), first_id.group(0) + " " + first_id.group(0), 1),
+                "a subseção das não aprovadas some": manual.replace(self.UNAPPROVED_HEADING, "### Outras"),
+                "uma linha citada não existe": self._in_section(manual, doc, lambda t: t.replace("`template.tpl:", "`template.tpl:9", 1)),
+            }
+            for label, mutated in mutants.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._today_diff_findings(doc, mutated))
+
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
         import release
