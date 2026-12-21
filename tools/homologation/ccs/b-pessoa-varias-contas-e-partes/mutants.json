@@ -1,0 +1,54 @@
+[
+  {
+    "name": "cotitular como parte consultada sai com o codigo 1 e nao 2 (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{%- if p.papel == \"PRIMARY_HOLDER\" %}2{% elif p.papel == \"RESPONSIBLE_PARTY\" or p.papel == \"LEGAL_REPRESENTATIVE\" %}3{% endif -%}",
+    "new": "{%- if p.papel == \"PRIMARY_HOLDER\" %}1{% elif p.papel == \"RESPONSIBLE_PARTY\" or p.papel == \"LEGAL_REPRESENTATIVE\" %}3{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 25,
+      "field": 1
+    }
+  },
+  {
+    "name": "conta de pagamento sai como tipo 4 e nao 6 (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{% elif t == \"PAYMENT\" %}6",
+    "new": "{% elif t == \"PAYMENT\" %}4",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 63,
+      "field": 1
+    }
+  },
+  {
+    "name": "cotitular como parte consultada sai com o codigo 1 e nao 2 (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{%- if p.papel == \"PRIMARY_HOLDER\" %}2{% elif p.papel == \"RESPONSIBLE_PARTY\" or p.papel == \"LEGAL_REPRESENTATIVE\" %}3{% endif -%}",
+    "new": "{%- if p.papel == \"PRIMARY_HOLDER\" %}1{% elif p.papel == \"RESPONSIBLE_PARTY\" or p.papel == \"LEGAL_REPRESENTATIVE\" %}3{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 25,
+      "field": 1
+    }
+  },
+  {
+    "name": "conta de pagamento sai como tipo 4 e nao 6 (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{% elif t == \"PAYMENT\" %}6",
+    "new": "{% elif t == \"PAYMENT\" %}4",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 66,
+      "field": 1
+    }
+  }
+]

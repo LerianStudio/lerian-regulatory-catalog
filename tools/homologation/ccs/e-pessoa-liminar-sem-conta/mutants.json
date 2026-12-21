@@ -1,0 +1,28 @@
+[
+  {
+    "name": "negativa sob liminar sai com 02 e nao 01 (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "%}01{% else %}02{% endif %}</SitInfDettPessoa>",
+    "new": "%}02{% else %}02{% endif %}</SitInfDettPessoa>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 15,
+      "field": 1
+    }
+  },
+  {
+    "name": "negativa sob liminar sai com 02 e nao 01 (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "%}01{% else %}02{% endif %}</SitInfDettPessoa>",
+    "new": "%}02{% else %}02{% endif %}</SitInfDettPessoa>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 14,
+      "field": 1
+    }
+  }
+]

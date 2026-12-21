@@ -1,0 +1,24 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs005": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    },
+    "br/bcb/ccs/ccs0002": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A pessoa consultada (Maria) e a titular de um deposito a vista com um cotitular (PRIMARY_HOLDER de outra pessoa, TpVinc 2), um procurador (LEGAL_REPRESENTATIVE, TpVinc 3) e ela mesma listada como PRIMARY_HOLDER do instrumento, que fica fora da lista de vinculados. A conta de outro titular nao entra.",
+  "documents": [
+    "br/bcb/ccs/ccs0002",
+    "br/bcb/ccs/accs005"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}
