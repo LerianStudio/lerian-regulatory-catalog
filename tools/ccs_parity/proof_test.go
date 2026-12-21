@@ -1,0 +1,185 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+const manualFixture = "# Doc\n\n## Antes\n\n**Diferenca aprovada** (id: `fora-da-secao`)\n\n" +
+	"## Diferenças para o `ccs0002.tpl` do br-ccs de hoje\n\nTexto que cita (id: `no-texto`) sem titulo.\n\n" +
+	"**Diferença aprovada: a.** (id: `uma-aprovada`)\n\n- corpo\n\n" +
+	"**Diferença de mecânica, sem mudança no arquivo: b.** (id: `uma-de-mecanica`)\n\n" +
+	"- (id: `item-aprovado`) Diferença aprovada: c.\n\n" +
+	"### Diferenças ainda não aprovadas\n\n" +
+	"**Diferença ainda não aprovada: d.** (id: `uma-pendente`)\n\n" +
+	"- (id: `item-pendente`) Diferença ainda não aprovada: e.\n\n" +
+	"## Outra seção\n\n**Diferença aprovada: z.** (id: `depois-da-secao`)\n"
+
+func TestManualDiffsReadsApprovedAndPendingByHeading(t *testing.T) {
+	got, err := parseManualDiffs(manualFixture, "ccs0002")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{"uma-aprovada": true, "uma-de-mecanica": true, "item-aprovado": true, "uma-pendente": false, "item-pendente": false}
+	if len(got) != len(want) {
+		t.Fatalf("ids = %v, want %v", got, want)
+	}
+
+	for id, approved := range want {
+		if v, ok := got[id]; !ok || v != approved {
+			t.Errorf("id %s: approved=%v present=%v, want approved=%v", id, v, ok, approved)
+		}
+	}
+}
+
+func TestManualDiffsRefusesAManualWithoutTheSection(t *testing.T) {
+	if _, err := parseManualDiffs("# Doc\n\n## Outra\n", "ccs0002"); err == nil {
+		t.Fatal("a manual without the section must be refused")
+	}
+}
+
+func utf16be(s string) []byte {
+	out := []byte{0xFE, 0xFF}
+	for _, r := range s {
+		out = append(out, byte(r>>8), byte(r))
+	}
+
+	return out
+}
+
+func TestDecodeRefusesWhatIsNotUTF16BigEndianWithBOM(t *testing.T) {
+	if _, err := decodeUTF16(utf16be("<a/>\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := decodeUTF16([]byte("<a/>")); err == nil {
+		t.Fatal("UTF-8 without a BOM must be refused")
+	}
+
+	if _, err := decodeUTF16([]byte{0xFF, 0xFE, 0x3C, 0x00}); err == nil {
+		t.Fatal("UTF-16 little endian must be refused")
+	}
+}
+
+var manualIDs = map[string]bool{"aprovada": true, "pendente": false}
+
+func judgeText(old, novo string, d []declared) verdict {
+	return judge(side{Bytes: utf16be(old)}, side{Bytes: utf16be(novo)}, d, manualIDs)
+}
+
+func TestJudgeEqualFilesAreEqual(t *testing.T) {
+	v := judgeText("<a>1</a>\n", "<a>1</a>\n", nil)
+	if v.State != stateEqual || len(v.IDs) != 0 {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAnUndeclaredDifferenceFails(t *testing.T) {
+	v := judgeText("<a>1</a>\n", "<a>2</a>\n", nil)
+	if v.State != stateFail || !strings.Contains(v.Diff, "-<a>1</a>") || !strings.Contains(v.Diff, "+<a>2</a>") {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeADeclaredApprovedDifferenceIsApproved(t *testing.T) {
+	v := judgeText("<a>1</a>\n<b>1</b>\n", "<a>1</a>\n<b>2</b>\n", []declared{{ID: "aprovada", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
+	if v.State != stateApproved || len(v.IDs) != 1 || v.IDs[0] != "aprovada" {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeADeclaredPendingDifferenceDependsOnIt(t *testing.T) {
+	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "pendente", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
+	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAnIdTheManualDoesNotListFails(t *testing.T) {
+	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "inexistente", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
+	if v.State != stateFail || !strings.Contains(v.Why, "inexistente") {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeADeclaredDifferenceThatDoesNotOccurFails(t *testing.T) {
+	v := judgeText("<b>1</b>\n", "<b>1</b>\n", []declared{{ID: "aprovada", De: "<c>1</c>", Para: "<c>2</c>", N: 1}})
+	if v.State != stateFail || !strings.Contains(v.Why, "ocorre") {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeTheCountOfOccurrencesIsExact(t *testing.T) {
+	v := judgeText("<b>1</b>\n<b>1</b>\n", "<b>2</b>\n<b>2</b>\n", []declared{{ID: "aprovada", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
+	if v.State != stateFail {
+		t.Fatalf("one declared occurrence of two must fail: %+v", v)
+	}
+}
+
+func TestJudgeADeclaredRefusalOfTheOldSide(t *testing.T) {
+	v := judge(side{Refusal: "no relationship in the requested period"}, side{Bytes: utf16be("<a/>\n")},
+		[]declared{{ID: "pendente", Side: "antigo", Message: "no relationship"}}, manualIDs)
+	if v.State != statePending || v.IDs[0] != "pendente" {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeARefusalNobodyDeclaredFails(t *testing.T) {
+	v := judge(side{Refusal: "boom"}, side{Bytes: utf16be("<a/>\n")}, nil, manualIDs)
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeADeclaredRefusalWithAnotherMessageFails(t *testing.T) {
+	v := judge(side{Refusal: "boom"}, side{Bytes: utf16be("<a/>\n")},
+		[]declared{{ID: "pendente", Side: "antigo", Message: "no relationship"}}, manualIDs)
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAByteOrderMarkMissingOnOneSideFails(t *testing.T) {
+	v := judge(side{Bytes: utf16be("<a/>\n")}, side{Bytes: utf16be("<a/>\n")[2:]}, nil, manualIDs)
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAReorderDeclaredAndDoneIsApproved(t *testing.T) {
+	old := "<R>\n  <B>\n    <x>1</x>\n  </B>\n  <B>\n    <x>2</x>\n  </B>\n  <B>\n    <x>3</x>\n  </B>\n</R>\n"
+	novo := "<R>\n  <B>\n    <x>1</x>\n  </B>\n  <B>\n    <x>3</x>\n  </B>\n  <B>\n    <x>2</x>\n  </B>\n</R>\n"
+	v := judgeText(old, novo, []declared{{ID: "aprovada", Tag: "B", Order: []int{0, 2, 1}}})
+	if v.State != stateApproved {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAReorderThatChangesNothingFails(t *testing.T) {
+	text := "<R>\n  <B>\n    <x>1</x>\n  </B>\n  <B>\n    <x>2</x>\n  </B>\n</R>\n"
+	v := judgeText(text, text, []declared{{ID: "aprovada", Tag: "B", Order: []int{0, 1}}})
+	if v.State != stateFail || !strings.Contains(v.Why, "ocorre") {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAReorderOfTheWrongNumberOfBlocksFails(t *testing.T) {
+	text := "<R>\n  <B>\n    <x>1</x>\n  </B>\n  <B>\n    <x>2</x>\n  </B>\n</R>\n"
+	v := judgeText(text, text, []declared{{ID: "aprovada", Tag: "B", Order: []int{1, 0, 2}}})
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAReorderThatIsNotAPermutationFails(t *testing.T) {
+	text := "<R>\n  <B>\n    <x>1</x>\n  </B>\n  <B>\n    <x>2</x>\n  </B>\n</R>\n"
+	v := judgeText(text, text, []declared{{ID: "aprovada", Tag: "B", Order: []int{1, 1}}})
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}

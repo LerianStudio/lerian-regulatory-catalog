@@ -1,0 +1,280 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+// Package main is the br-ccs side of the catalog parity tool. It is NOT part of
+// br-ccs: the tool overlays this file into a read-only checkout at build time
+// (go build -overlay), so it can call the packages br-ccs keeps internal. It
+// answers one JSON request on stdin with one JSON response on stdout:
+//
+//   - the dispatch decision br-ccs takes today for a detail request, by running
+//     its own crmscope.Resolver over an in-memory CRM, and
+//   - the negative answer br-ccs emits itself (negative.EmitByPerson and
+//     negative.EmitByAccount), when that decision is a negative.
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/LerianStudio/br-ccs/internal/detail/crmscope"
+	"github.com/LerianStudio/br-ccs/internal/detail/negative"
+	pkgdocument "github.com/LerianStudio/br-ccs/pkg/document"
+	"github.com/LerianStudio/br-ccs/pkg/ports"
+)
+
+type request struct {
+	Target struct {
+		ConfigID     string  `json:"configID"`
+		Participant  string  `json:"participant"`
+		ByAccount    bool    `json:"byAccount"`
+		Document     string  `json:"document"`
+		DocumentHash string  `json:"documentHash"`
+		Branch       string  `json:"branch"`
+		Account      string  `json:"account"`
+		PeriodStart  *string `json:"periodStart"`
+		PeriodEnd    *string `json:"periodEnd"`
+	} `json:"target"`
+	Now     string `json:"now"`
+	Attempt string `json:"attempt"`
+	Members []struct {
+		Participant string `json:"participant"`
+		Org         string `json:"org"`
+	} `json:"members"`
+	Holders []struct {
+		ID       string `json:"id"`
+		Document string `json:"document"`
+	} `json:"holders"`
+	Aliases []struct {
+		ID             string  `json:"id"`
+		HolderID       string  `json:"holderID"`
+		AccountID      string  `json:"accountID"`
+		HolderDocument string  `json:"holderDocument"`
+		Branch         string  `json:"branch"`
+		Account        string  `json:"account"`
+		Opening        *string `json:"opening"`
+		Closing        *string `json:"closing"`
+		Parties        []struct {
+			Document string  `json:"document"`
+			Start    string  `json:"start"`
+			End      *string `json:"end"`
+		} `json:"parties"`
+	} `json:"aliases"`
+	Blocked []string `json:"blocked"`
+	Mirror  []struct {
+		Start string  `json:"start"`
+		End   *string `json:"end"`
+	} `json:"mirror"`
+	Header struct {
+		NumCtrlIF    string `json:"numCtrlIF"`
+		Issuer       string `json:"issuer"`
+		NumCtrlCCSOr string `json:"numCtrlCCSOr"`
+		Destinatario string `json:"destinatario"`
+		NUOp         string `json:"nuop"`
+		Movement     string `json:"movement"`
+	} `json:"header"`
+	Part string `json:"part"`
+}
+
+type response struct {
+	Outcome    string   `json:"outcome"`
+	ByAccount  bool     `json:"byAccount"`
+	AccountIDs []string `json:"accountIDs"`
+	Situation  string   `json:"situation"`
+	Emitted    string   `json:"emitted,omitempty"`
+	Error      string   `json:"error,omitempty"`
+}
+
+func parse(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+
+	return t
+}
+
+func parsePtr(s *string) *time.Time {
+	if s == nil {
+		return nil
+	}
+
+	t := parse(*s)
+
+	return &t
+}
+
+type crm struct{ req *request }
+
+func (c crm) alias(i int) ports.CRMAlias {
+	a := c.req.Aliases[i]
+	out := ports.CRMAlias{ID: a.ID, HolderID: a.HolderID, AccountID: a.AccountID, HolderDocument: a.HolderDocument,
+		Opening: parsePtr(a.Opening), Closing: parsePtr(a.Closing)}
+
+	for _, p := range a.Parties {
+		out.RelatedParties = append(out.RelatedParties, ports.CRMRelatedParty{Document: p.Document, Start: parse(p.Start), End: parsePtr(p.End)})
+	}
+
+	return out
+}
+
+func (c crm) HoldersByDocument(_ context.Context, _, document string) ([]ports.CRMHolder, error) {
+	var out []ports.CRMHolder
+
+	for _, h := range c.req.Holders {
+		if pkgdocument.Normalize(h.Document) == pkgdocument.Normalize(document) {
+			out = append(out, ports.CRMHolder{ID: h.ID})
+		}
+	}
+
+	return out, nil
+}
+
+func (c crm) AliasesByHolder(_ context.Context, _, holderID string) ([]ports.CRMAlias, error) {
+	var out []ports.CRMAlias
+
+	for i, a := range c.req.Aliases {
+		if a.HolderID == holderID {
+			out = append(out, c.alias(i))
+		}
+	}
+
+	return out, nil
+}
+
+func (c crm) AliasesByRelatedPartyDocument(_ context.Context, _, document string) ([]ports.CRMAlias, error) {
+	var out []ports.CRMAlias
+
+	for i, a := range c.req.Aliases {
+		for _, p := range a.Parties {
+			if pkgdocument.Normalize(p.Document) == pkgdocument.Normalize(document) {
+				out = append(out, c.alias(i))
+
+				break
+			}
+		}
+	}
+
+	return out, nil
+}
+
+func (c crm) AliasesByBranchAccount(_ context.Context, _, branch, account string) ([]ports.CRMAlias, error) {
+	var out []ports.CRMAlias
+
+	for i, a := range c.req.Aliases {
+		if a.Branch == branch && strings.ReplaceAll(a.Account, "-", "") == strings.ReplaceAll(account, "-", "") {
+			out = append(out, c.alias(i))
+		}
+	}
+
+	return out, nil
+}
+
+type members struct{ req *request }
+
+func (m members) ListByConfig(context.Context, uuid.UUID) ([]string, error) { return nil, nil }
+
+func (m members) ListOrganizationsByConfig(context.Context, uuid.UUID) ([]ports.ConglomerateMemberOrganization, error) {
+	var out []ports.ConglomerateMemberOrganization
+	for _, x := range m.req.Members {
+		out = append(out, ports.ConglomerateMemberOrganization{ParticipantCnpjBase: x.Participant, OrganizationID: x.Org})
+	}
+
+	return out, nil
+}
+
+type blocks struct{ set map[string]bool }
+
+func (b blocks) BlockedAmong(_ context.Context, _ string, docs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(docs))
+	for _, d := range docs {
+		out[d] = b.set[pkgdocument.Normalize(d)]
+	}
+
+	return out, nil
+}
+
+type targets struct{ target crmscope.Target }
+
+func (t targets) LookupTarget(context.Context, string) (crmscope.Target, error) { return t.target, nil }
+
+type mirror struct{ rels []negative.Relationship }
+
+func (m mirror) RelationshipIntervals(context.Context, string, string, string) ([]negative.Relationship, error) {
+	return m.rels, nil
+}
+
+type writer struct{}
+
+func (writer) WriteAttemptParties(context.Context, crmscope.AttemptParties) error { return nil }
+
+func run(req *request) response {
+	t := crmscope.Target{ConfigID: req.Target.ConfigID, Participant: req.Target.Participant, ByAccount: req.Target.ByAccount,
+		Document: req.Target.Document, DocumentHash: req.Target.DocumentHash, Branch: req.Target.Branch, Account: req.Target.Account,
+		PeriodStart: parsePtr(req.Target.PeriodStart), PeriodEnd: parsePtr(req.Target.PeriodEnd)}
+	set := map[string]bool{}
+
+	for _, d := range req.Blocked {
+		set[pkgdocument.Normalize(d)] = true
+	}
+
+	var rels []negative.Relationship
+	for _, m := range req.Mirror {
+		rels = append(rels, negative.Relationship{Start: parse(m.Start), End: parsePtr(m.End)})
+	}
+
+	now := parse(req.Now)
+	res, err := crmscope.Resolver{Targets: targets{t}, CRM: crm{req}, Members: members{req}, Blocks: blocks{set},
+		Mirror: mirror{rels}, Writer: writer{}, Now: func() time.Time { return now }}.Resolve(context.Background(), "request", req.Attempt)
+	if err != nil {
+		return response{Error: "resolve: " + err.Error()}
+	}
+
+	out := response{ByAccount: res.ByAccount, AccountIDs: res.AccountIDs, Situation: res.Situation}
+	if res.Outcome == crmscope.OutcomeRender {
+		out.Outcome = "render"
+
+		return out
+	}
+
+	out.Outcome = "negative"
+	header := negative.Header{NumCtrlIF: req.Header.NumCtrlIF, CNPJBaseEntRespons: req.Header.Issuer, NumCtrlCCSOr: req.Header.NumCtrlCCSOr,
+		DtMovto: parse(req.Header.Movement), IdentdDestinatario: req.Header.Destinatario, NUOp: req.Header.NUOp}
+
+	var raw []byte
+	if res.ByAccount {
+		raw, err = negative.EmitByAccount(negative.AccountNegative{Header: header, CNPJBasePart: req.Part, Situation: res.Situation})
+	} else {
+		raw, err = negative.EmitByPerson(negative.PersonNegative{Header: header, Situation: res.Situation})
+	}
+
+	if err != nil {
+		out.Error = "emit: " + err.Error()
+
+		return out
+	}
+
+	out.Emitted = base64.StdEncoding.EncodeToString(raw)
+
+	return out
+}
+
+func main() {
+	var req request
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		fmt.Fprintln(os.Stderr, "decode:", err)
+		os.Exit(2)
+	}
+
+	if err := json.NewEncoder(os.Stdout).Encode(run(&req)); err != nil {
+		fmt.Fprintln(os.Stderr, "encode:", err)
+		os.Exit(2)
+	}
+}

@@ -1,0 +1,141 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+package main
+
+import "strings"
+
+// What each scenario declares. A difference is declared by the id it has in the
+// manual of the document; the tool reads from the manual whether it is approved.
+
+func sp(n int) string { return strings.Repeat(" ", n) }
+
+func joinLines(indent int, lines ...string) string {
+	return strings.Join(lines, "\n"+sp(indent))
+}
+
+// layout is where the elements sit in the file of each document.
+type layout struct {
+	field      int // the elements of the participant group
+	vincdLines []string
+	vinc       int // TpVinc
+}
+
+var layouts = map[string]layout{
+	"ccs0002": {field: 10, vincdLines: []string{"<Grupo_CCS0002_Vincd>", "<Grupo_CCS0002_PessoaVincd>"}, vinc: 14},
+	"accs005": {field: 12, vincdLines: []string{"<Repet_CCS0005_Vincd>", "<Grupo_CCS0005_Vincd>", "<Grupo_CCS0005_PessoaVincd>"}, vinc: 18},
+}
+
+// coHolderListed is the co-holder the file of today prints with TpVinc 1 in the
+// group of the holder, and the catalog prints with 2 (CCS0002 and ACCS005): the
+// text from the account number to the first linked person, whose document names
+// the co-holder.
+func coHolderListed(doc, account, holderName, start, coHolder string) declared {
+	l := layouts[doc]
+	de := "<CtCli>" + account + "</CtCli>\n" + sp(l.field) + "<TpVincBDV>1</TpVincBDV>\n" + sp(l.field) + "<NomPessoa>" + holderName + "</NomPessoa>\n" +
+		sp(l.field) + "<DtIni>" + start + "</DtIni>"
+	indent := l.field
+
+	for i, tag := range l.vincdLines {
+		if i > 0 {
+			indent += 2
+		}
+
+		de += "\n" + sp(indent) + tag
+	}
+
+	de += "\n" + sp(l.vinc) + "<TpVinc>1</TpVinc>\n" + sp(l.vinc) + "<CNPJ_CPFPessoaVincd>" + coHolder + "</CNPJ_CPFPessoaVincd>"
+
+	return declared{ID: "cotitular-codigo-2", De: de, Para: strings.Replace(de, "<TpVinc>1</TpVinc>", "<TpVinc>2</TpVinc>", 1), N: 1}
+}
+
+// coHolderConsulted is the bond of the consulted person, a co-holder of the
+// instrument: TpVincBDV 1 today, 2 in the catalog (CCS0002 and ACCS005).
+func coHolderConsulted(doc, account string) declared {
+	l := layouts[doc]
+	de := "<CtCli>" + account + "</CtCli>\n" + sp(l.field) + "<TpVincBDV>1</TpVincBDV>"
+
+	return declared{ID: "cotitular-codigo-2", De: de, Para: strings.Replace(de, "<TpVincBDV>1", "<TpVincBDV>2", 1), N: 1}
+}
+
+// coHolderOfAccount is the co-holder of a by-account answer (CCS0004): TpVincBDV 1
+// today, 2 in the catalog, after the person's name.
+func coHolderOfAccount(name string) declared {
+	de := "<NomPessoa>" + name + "</NomPessoa>\n" + sp(10) + "<TpVincBDV>1</TpVincBDV>"
+
+	return declared{ID: "cotitular-codigo-2", De: de, Para: strings.Replace(de, "<TpVincBDV>1", "<TpVincBDV>2", 1), N: 1}
+}
+
+// endsWithLineBreak: the negative of the catalog ends with a line break that the
+// negative of br-ccs does not have.
+func endsWithLineBreak() declared {
+	return declared{ID: "quebra-de-linha-final-da-negativa", De: "</DOC>", Para: "</DOC>\n", N: 1}
+}
+
+func bdvOrder(doc string, order ...int) declared {
+	tag := map[string]string{"ccs0002": "Grupo_CCS0002_BDV", "accs005": "Grupo_CCS0005_BDV"}[doc]
+
+	return declared{ID: "ordem-das-contas-e-partes", Tag: tag, Order: order}
+}
+
+func partOrder(doc string, order ...int) declared {
+	tag := map[string]string{"ccs0002": "Grupo_CCS0002_Vincd", "accs005": "Grupo_CCS0005_Vincd", "ccs0004": "Grupo_CCS0004_Pessoa"}[doc]
+
+	return declared{ID: map[string]string{"ccs0002": "ordem-das-contas-e-partes", "accs005": "ordem-das-contas-e-partes", "ccs0004": "ordem-das-partes"}[doc], Tag: tag, Order: order}
+}
+
+func declare(scs []scenario) []scenario {
+	set := func(name, doc string, d ...declared) {
+		for i := range scs {
+			if scs[i].name != name {
+				continue
+			}
+
+			if scs[i].declared == nil {
+				scs[i].declared = map[string][]declared{}
+			}
+
+			scs[i].declared[doc] = d
+
+			return
+		}
+
+		panic("no scenario " + name)
+	}
+
+	for _, doc := range []string{"ccs0002", "accs005"} {
+		set("a-pessoa-resposta-normal", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
+		set("b-pessoa-varias-contas-e-partes", doc, bdvOrder(doc, 0, 3, 2, 1),
+			coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao), coHolderConsulted(doc, "313131"))
+		set("f-pessoa-liminar-de-vinculado", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
+		set("n-pessoa-partes-dentro-e-fora-do-periodo", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
+		set("o-pessoa-consultada-parte-dentro-e-fora-do-periodo", doc, coHolderConsulted(doc, "222222"))
+		set("q-pessoa-instante-entre-meia-noite-e-3h-utc", doc, coHolderListed(doc, "123456", "Maria Silva", "2026-03-02", docJoao))
+	}
+
+	set("v-pessoa-partes-fora-de-ordem", "ccs0002", partOrder("ccs0002", 1, 0), coHolderListed("ccs0002", "123456", "Maria Silva", "2020-01-02", docJoao))
+	set("v-pessoa-partes-fora-de-ordem", "accs005", partOrder("accs005", 1, 0), coHolderListed("accs005", "123456", "Maria Silva", "2020-01-02", docJoao))
+	set("w-conta-partes-fora-de-ordem", "ccs0004", partOrder("ccs0004", 0, 2, 1), coHolderOfAccount("Joao Souza"))
+	set("c-pessoa-negativa", "ccs0002", endsWithLineBreak())
+	set("e-pessoa-liminar-sem-conta", "ccs0002", endsWithLineBreak())
+	set("c-pessoa-negativa", "accs005", declared{ID: "negativa-sem-relacionamento", Side: "antigo", Message: "no relationship in the requested period"})
+	set("e-pessoa-liminar-sem-conta", "accs005", declared{ID: "negativa-sob-liminar", Side: "antigo", Message: "no relationship instruments for this request"})
+
+	for _, name := range []string{"g-conta-ativa", "i-conta-encerrada", "k-conta-com-um-vinculado-sob-liminar", "p-conta-partes-dentro-e-fora-do-periodo", "r-conta-instante-entre-meia-noite-e-3h-utc"} {
+		set(name, "ccs0004", coHolderOfAccount("Joao Souza"))
+	}
+
+	set("h-conta-inexistente", "ccs0004", endsWithLineBreak())
+	set("j-conta-sob-liminar", "ccs0004", endsWithLineBreak())
+
+	set("s-arquivo-conta-sem-registro-de-titular", "accs001", declared{ID: "conta-sem-registro-de-titular", N: 1,
+		De: "      <QtdOpCCS>0</QtdOpCCS>",
+		Para: "      <Repet_ACCS001_Pessoa>\n        <CNPJBasePart>12345678</CNPJBasePart><Grupo_ACCS001_Pessoa>\n          <TpOpCCS>I</TpOpCCS>\n" +
+			"          <QualifdrOpCCS>N</QualifdrOpCCS>\n          <TpPessoa>F</TpPessoa>\n          <CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>\n" +
+			"          <DtIni>2026-12-08</DtIni>\n        </Grupo_ACCS001_Pessoa>\n      </Repet_ACCS001_Pessoa>\n      <QtdOpCCS>1</QtdOpCCS>"})
+	set("t-arquivo-conta-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
+	set("u-arquivo-numero-repetido", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "repeats a key"})
+
+	return scs
+}

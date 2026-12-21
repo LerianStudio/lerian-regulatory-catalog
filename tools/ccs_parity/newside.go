@@ -1,0 +1,309 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/LerianStudio/lib-observability/v4/log"
+
+	"github.com/LerianStudio/reporter/v2/pkg/reporter/binding"
+	"github.com/LerianStudio/reporter/v2/pkg/reporter/contract"
+	"github.com/LerianStudio/reporter/v2/pkg/reporter/extraction"
+	"github.com/LerianStudio/reporter/v2/pkg/reporter/model"
+	"github.com/LerianStudio/reporter/v2/pkg/reporter/pongo"
+)
+
+// The side of the catalog: the pipeline the homologation test of the Reporter steps
+// through (contract, binding, derived reads, query stage, materialization, render,
+// encoding), fed from the fixture instead of from the rows a scenario file holds.
+
+func contains(list []any, v any) bool {
+	for _, x := range list {
+		if fmt.Sprint(x) == fmt.Sprint(v) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func match(r row, filters map[string]model.FilterCondition) bool {
+	for field, c := range filters {
+		v, has := r[field]
+		if field == "related_parties.document" {
+			docs, _ := r["_related_docs"].([]string)
+			ok := false
+
+			for _, want := range c.In {
+				for _, d := range docs {
+					if fmt.Sprint(want) == d {
+						ok = true
+					}
+				}
+			}
+
+			if !ok {
+				return false
+			}
+
+			continue
+		}
+
+		if c.IsNull && has && v != nil {
+			return false
+		}
+
+		if c.NotNull && (!has || v == nil) {
+			return false
+		}
+
+		if len(c.Equals) > 0 && !contains(c.Equals, v) {
+			return false
+		}
+
+		if len(c.In) > 0 && !contains(c.In, v) {
+			return false
+		}
+
+		if len(c.NotIn) > 0 && contains(c.NotIn, v) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func project(r row, columns []string) row {
+	out := row{}
+	for _, c := range columns {
+		out[c] = r[c]
+	}
+
+	return out
+}
+
+// read answers one derived read from the fixture, as a source would: the filters
+// of the unit select the rows, the columns it names are projected, and an expanded
+// array yields one row per item with the item's columns prefixed.
+func (s stores) read(unit extraction.Unit) []row {
+	cols := append([]string{}, unit.Columns...)
+	for _, c := range unit.Computes {
+		cols = append(cols, c.As)
+	}
+
+	for _, j := range unit.Joins {
+		for name := range j.Columns {
+			cols = append(cols, name)
+		}
+	}
+
+	rows := []row{}
+
+	for _, r := range s[unit.DataSource+"."+unit.Table] {
+		if !match(r, unit.Filters) {
+			continue
+		}
+
+		if unit.Expand != "" {
+			items, _ := r["_"+unit.Expand].([]row)
+			for _, item := range items {
+				x := row{}
+				for k, v := range r {
+					x[k] = v
+				}
+
+				for k, v := range item {
+					x[unit.Expand+"."+k] = v
+				}
+
+				rows = append(rows, project(x, cols))
+			}
+
+			continue
+		}
+
+		rows = append(rows, project(r, cols))
+	}
+
+	return rows
+}
+
+// catalogStores is the fixture as the catalog reads it. The CCS0004 of the catalog
+// reads a view of the br-ccs that does not exist today, plugin_ccs.detail_scope_lookup
+// (one row per attempt: kind, branch, the account in both spellings, the participant
+// base, the period and the movement date). It is derived here from the views of
+// today: the queried-party view gives branch and account, the header gives the
+// kind and the period, the attempt view gives the movement date, and the
+// participant base is the one of the instrument the queried branch and account
+// name (the issuer's base when no instrument does).
+func catalogStores(sc scenario) stores {
+	out := stores{}
+	for k, v := range sc.st {
+		out[k] = v
+	}
+
+	headers := sc.st["plugin_ccs.detail_request_header"]
+	queried := sc.st["plugin_ccs.detail_request_queried_party"]
+	attempts := sc.st["plugin_ccs.detail_request_attempt"]
+
+	if len(headers) == 1 && headers[0]["request_type"] == "by_account" && len(queried) == 1 && len(attempts) == 1 {
+		out["plugin_ccs.detail_scope_lookup"] = table{deriveScopeLookup(sc.st, headers[0], queried[0], attempts[0])}
+	}
+
+	return out
+}
+
+func deriveScopeLookup(st stores, header, queried, attempt row) row {
+	account, _ := queried["queried_account"].(string)
+	branch, _ := queried["queried_branch"].(string)
+	base, _ := header["issuer_cnpj_base"].(string)
+
+	for _, a := range st["plugin_crm.aliases"] {
+		if a["banking_details.branch"] == branch && strings.ReplaceAll(fmt.Sprint(a["banking_details.account"]), "-", "") == account {
+			doc := strings.NewReplacer(".", "", "/", "", "-", "").Replace(fmt.Sprint(a["regulatory_fields.participant_document"]))
+			base = doc[:8]
+
+			break
+		}
+	}
+
+	hyphen := account
+	if len(account) > 1 {
+		hyphen = account[:len(account)-1] + "-" + account[len(account)-1:]
+	}
+
+	return row{"attempt_id": queried["attempt_id"], "detail_request_id": queried["detail_request_id"], "kind": header["request_type"],
+		"queried_branch": branch, "account_glued": account, "account_hyphen": hyphen, "cnpj_base_part": base,
+		"period_start": header["period_start"], "period_end": header["period_end"], "movement_date": attempt["movement_date"]}
+}
+
+type catalogDoc struct {
+	loaded *contract.Contract
+	mapped *binding.Binding
+	plan   *binding.Plan
+	layout []byte
+}
+
+func loadCatalogDoc(catalog, doc string) (*catalogDoc, error) {
+	dir := filepath.Join(catalog, "br", "bcb", "ccs", doc)
+
+	raw, err := os.ReadFile(filepath.Join(dir, "contract.yaml"))
+	if err != nil {
+		return nil, err
+	}
+
+	loaded, err := contract.LoadDocument(raw, map[string][]byte{})
+	if err != nil {
+		return nil, fmt.Errorf("contract: %w", err)
+	}
+
+	layout, err := os.ReadFile(filepath.Join(dir, "template.tpl"))
+	if err != nil {
+		return nil, err
+	}
+
+	if err := contract.RefuseUndeclaredCuratedLayout(string(layout), loaded); err != nil {
+		return nil, fmt.Errorf("layout: %w", err)
+	}
+
+	mapped, err := binding.LoadFile(filepath.Join(dir, "binding.example.yaml"))
+	if err != nil {
+		return nil, fmt.Errorf("binding: %w", err)
+	}
+
+	plan, err := binding.Build(loaded, mapped)
+	if err != nil {
+		return nil, fmt.Errorf("plan: %w", err)
+	}
+
+	return &catalogDoc{loaded: loaded, mapped: mapped, plan: plan, layout: layout}, nil
+}
+
+// renderCatalog runs the pipeline for one document and returns the bytes the
+// Reporter stores (UTF-16 big endian with a byte order mark), or the refusal.
+func renderCatalog(catalog string, sc scenario, doc string) ([]byte, error) {
+	cd, err := loadCatalogDoc(catalog, doc)
+	if err != nil {
+		return nil, err
+	}
+
+	st := catalogStores(sc)
+
+	units, err := extraction.Derive(cd.plan, cd.mapped, sc.system, cd.loaded.RowSets(), extraction.BusinessDaysOf(cd.loaded.Calendar()))
+	if err != nil {
+		return nil, fmt.Errorf("derive: %w", err)
+	}
+
+	fetches := map[string]*binding.Fetch{}
+	for i := range cd.plan.Fetch {
+		fetches[cd.plan.Fetch[i].Query] = &cd.plan.Fetch[i]
+	}
+
+	rows := map[string][]map[string]any{}
+
+	for _, unit := range units {
+		bound := unit
+
+		if len(unit.Upstream) > 0 {
+			var read bool
+
+			bound, read, err = extraction.BindUpstream(unit, fetches[unit.Query], rows)
+			if err != nil {
+				return nil, fmt.Errorf("bind %s: %w", unit.Query, err)
+			}
+
+			if !read {
+				rows[unit.Query] = []map[string]any{}
+
+				continue
+			}
+		}
+
+		rows[unit.Query] = st.read(bound)
+	}
+
+	staged, err := extraction.RunQueryStage(cd.mapped, cd.plan, rows, nil, nil, func(*binding.Query, int) error { return nil })
+	if err != nil {
+		return nil, fmt.Errorf("query stage: %w", err)
+	}
+
+	sets, err := binding.MaterializeRows(cd.loaded, cd.plan, staged, binding.Inputs{Parameters: sc.system}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("materialize: %w", err)
+	}
+
+	populator, err := contract.NewPopulator(cd.loaded)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx, err := populator.RenderContext(contract.RenderContextInput{
+		Rows:        sets,
+		ParentMatch: binding.ParentMatch(cd.loaded, cd.plan),
+		OpenGaps:    cd.plan.OpenGaps(),
+		EngineRows:  true,
+		Institution: &contract.DeclaringInstitution{Name: "Instituicao Exemplo", Identifier: "12345678000199"},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("render context: %w", err)
+	}
+
+	system, err := cd.loaded.TemplateParameters(sc.system)
+	if err != nil {
+		return nil, err
+	}
+
+	out, encoding, err := pongo.NewTemplateRenderer().RenderDocumentWithSystem(context.Background(), cd.layout, ctx, system, nil, log.NewNop())
+	if err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
+
+	return pongo.EncodeOutput(out, encoding, "txt")
+}

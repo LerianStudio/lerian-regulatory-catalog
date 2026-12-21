@@ -1,0 +1,99 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+package main
+
+// extras are the scenarios the proof adds to the ones the repository's homologation
+// ships: the same fixture helpers, in cases the byte proof needs and the
+// homologation does not carry.
+func extras() []scenario {
+	both := []string{"ccs0002", "accs005"}
+	sys := map[string]string{"batchId": batch}
+	hs := table{holder(hMaria, docMaria, "Maria Silva"), holder(hJoao, docJoao, "Joao Souza"), holder(hAna, docAna, "Ana Costa"), holder(hOutra, docOutra, "Outra Pessoa")}
+
+	// The parties of one instrument across the requested period (2026-01-01 to 2026-12-31).
+	parties := func() []row {
+		return []row{
+			titularP(),
+			party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2021-03-01T00:00:00Z", nil),
+			party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2022-01-01T00:00:00Z", "2025-12-31T00:00:00Z"),
+			party(docLuiza, "Luiza Prado", "RESPONSIBLE_PARTY", "2027-01-05T00:00:00Z", nil),
+		}
+	}
+
+	var out []scenario
+
+	out = append(out, person("n-pessoa-partes-dentro-e-fora-do-periodo",
+		"Sintetico. A pessoa consultada (Maria) e titular de um deposito a vista com um cotitular no periodo (Joao), um procurador cujo vinculo terminou em 2025-12-31, antes do periodo, e uma responsavel cujo vinculo comeca em 2027-01-05, depois dele: so o cotitular sai.",
+		both, crm(personPlugin(docMaria, noBlock), baseHolders,
+			alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", parties()...))))
+
+	out = append(out, person("o-pessoa-consultada-parte-dentro-e-fora-do-periodo",
+		"Sintetico. A pessoa consultada (Pedro) foi procurador da conta de Maria ate 2025-12-31 e e cotitular de outra conta de Maria desde 2026-02-01: so a segunda sai, e a primeira fica fora porque o vinculo terminou antes do periodo.",
+		both, crm(personPlugin(docPedro, noBlock), baseHolders,
+			alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z",
+				titularP(), party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2022-01-01T00:00:00Z", "2025-12-31T00:00:00Z")),
+			alias("a2", hMaria, docMaria, "0001", "22222-2", "DEPOSIT", "2021-05-05", nil, "2021-05-05T12:00:00Z",
+				titularP(), party(docPedro, "Pedro Lima", "PRIMARY_HOLDER", "2026-02-01T00:00:00Z", nil)))))
+
+	out = append(out, account("p-conta-partes-dentro-e-fora-do-periodo",
+		"Sintetico. A conta (agencia 0001, 12345-6) tem o titular, um cotitular no periodo (Joao), um procurador cujo vinculo terminou antes do periodo (Pedro, ate 2025-12-31) e uma responsavel que comeca depois dele (Luiza, 2027-01-05): so o titular e o cotitular saem.",
+		"0001", noBlock, alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", parties()...)))
+
+	instants := func() row {
+		return alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", nil, nil, "2026-03-02T01:30:00Z",
+			party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-03-02T00:00:00Z", nil),
+			party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-03-02T00:00:00Z", nil))
+	}
+
+	s := person("q-pessoa-instante-entre-meia-noite-e-3h-utc",
+		"Sintetico. A conta de Maria nao tem data de abertura e foi criada as 01:30 UTC de 2026-03-02, que sao 22h30 de 2026-03-01 em Brasilia: o inicio do vinculo sai 2026-03-02, o dia UTC.",
+		both, crm(personPlugin(docMaria, noBlock), baseHolders, instants()))
+	s.utc00to03 = true
+	out = append(out, s)
+
+	c := account("r-conta-instante-entre-meia-noite-e-3h-utc",
+		"Sintetico. A conta (agencia 0001, 12345-6) nao tem data de abertura e foi criada as 01:30 UTC de 2026-03-02, que sao 22h30 de 2026-03-01 em Brasilia: o inicio do titular e do cotitular sai 2026-03-02, o dia UTC.",
+		"0001", noBlock, instants())
+	c.utc00to03 = true
+	out = append(out, c)
+
+	out = append(out, scenario{name: "s-arquivo-conta-sem-registro-de-titular", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. Maria abriu uma conta em 2026-12-08, e o cadastro de titular dela nao existe: o instrumento aponta um titular que o cadastro nao tem.",
+		st: fileStores(nil, nil, nil, table{holder(hJoao, docJoao, "Joao Souza")},
+			alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
+
+	out = append(out, scenario{name: "t-arquivo-conta-sem-numero", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 uma conta sem numero: hoje a linha sai, e o catalogo recusa a geracao do dia.",
+		st: fileStores(nil, nil, nil, hs,
+			alias("c1", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
+
+	out = append(out, scenario{name: "u-arquivo-numero-repetido", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 duas contas vivas com o mesmo numero, na mesma agencia: hoje as duas linhas saem, e o catalogo recusa a geracao do dia.",
+		st: fileStores(nil, nil, nil, hs,
+			alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)),
+			alias("c2", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
+
+	// The parties of the instrument stored with the procurator before the co-holder: the
+	// file of today prints them in the order the CRM stores them, the file of the catalog in
+	// the order of the party's key.
+	reversed := func() row {
+		return alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z",
+			titularP(), procurad(), cotitular())
+	}
+
+	out = append(out, person("v-pessoa-partes-fora-de-ordem",
+		"Sintetico. A pessoa consultada (Maria) e titular de um deposito a vista cujo cadastro guarda o procurador (Pedro) antes do cotitular (Joao): as mesmas pessoas saem, e a ordem delas e a do cadastro hoje e a da chave da parte no catalogo.",
+		both, crm(personPlugin(docMaria, noBlock), baseHolders, reversed())))
+
+	out = append(out, account("w-conta-partes-fora-de-ordem",
+		"Sintetico. A conta (agencia 0001, 12345-6) tem o procurador (Pedro) guardado antes do cotitular (Joao): as mesmas pessoas saem, e a ordem delas e a do cadastro hoje e a da chave da parte no catalogo.",
+		"0001", noBlock, reversed()))
+
+	return out
+}
