@@ -184,6 +184,16 @@ vínculo da pessoa). O arquivo do Midaz (nenhum dos dois) sai como sempre saiu. 
 o limite do encerramento: sai do início ao fim dele, e o vínculo aberto numa conta encerrada sai sem fim,
 como o Midaz sempre saiu (**sem fonte** para a regra).
 
+**Recusa de dado.** O vínculo do titular que sai no arquivo precisa de um intervalo possível: com
+`titularInicio` depois do fim do vínculo, ou depois do encerramento da conta (inclusive quando só há
+`titularInicio` e a conta encerrou antes dele), o início sairia depois do fim, e a geração recusa
+(`holder link starts after its end or after the account closing`). A recusa só vale para o titular que
+sai no arquivo: fora do período, ou sob liminar, o vínculo não é impresso e não recusa. O que o regulador
+espera de um vínculo assim é **sem fonte**. O `titularInicio` só existe no mapeamento da base externa: o
+arquivo do Midaz não chega a esse caso. **Sem início** (sem `titularInicio`, sem abertura e sem criação do
+cadastro), o titular não entra no período e a resposta sai sem ele; o CCS0004 corta por outra data nesse
+caso e recusa (`inicio-do-titular-sem-abertura`, em `knownGaps`).
+
 ### `conta_identificacao_anterior`
 
 Uma linha por identificação que a conta teve antes da atual.
@@ -322,7 +332,10 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   titular vigente (`PRIMARY_HOLDER` sem `data_fim`) a acha como titular (`ext_vinculo_titular`), e o vínculo
   de titular encerrado também não a acha como parte (`ext_vinculo_parte` lê os outros papéis). Quem foi
   titular e deixou de ser não acha a conta por esse vínculo. É outra leitura que traz o titular encerrado de
-  uma conta que a pessoa consultada alcançou por outro vínculo (o limite abaixo).
+  uma conta que a pessoa consultada alcançou por outro vínculo (o limite abaixo). Com a pessoa consultada
+  ex-titular de vínculo encerrado, a resposta sai com a situação 02 (`SitInfDettPessoa`), ainda que o vínculo
+  encerrado caia no período pedido. O contrato registra esse limite em `titular-anterior-nao-informado`
+  (`knownGaps`).
 - **Conta sem titular vigente.** `ext_titular` lê só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`); a
   conta que não tem um (por exemplo, a alcançada só pelo vínculo de uma parte) sai pelo titular encerrado
   (`ext_titular_encerrado`), como o Midaz mantém o titular no instrumento. Sem essa leitura a conta sairia
@@ -354,6 +367,15 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   (`knownGaps`). Corrigir pede o histórico de titulares da conta: um conjunto de vínculos de titular com uma
   linha por vínculo e um template que deixe de contar uma linha de `contas` por instrumento. Este documento
   não o constrói.
+- **Não limita o vínculo de uma parte ao encerramento da conta.** O fim do vínculo do titular é o do vínculo
+  ou o encerramento da conta, o que vier primeiro; o de uma parte (representante, responsável) é só o dele.
+  Por isso, numa resposta sobre um período inteiramente depois do encerramento, o BDV da parte consultada
+  (cujo vínculo segue aberto) sai **sem o Grupo Vinculado**: o titular terminou no encerramento e não está no
+  período, e a resposta não o leva. A regra do BCB, lida: Observação 1 do CCS0002: "Se a pessoa consultada não for a titular do Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular." (`Vol_III_v513.txt:5921-5922`). O arquivo desse período **não leva o
+  titular** no Grupo Vinculado, ao contrário do que a observação lê; o Midaz sempre saiu assim, porque o
+  titular dele termina no encerramento da conta. Quem decide o que o encerramento da conta faz com o vínculo
+  de uma parte e com o do titular é o regulador, e o catálogo não o diz (**sem fonte**). O contrato registra o
+  limite em `parte-sem-limite-do-encerramento` (`knownGaps`).
 - **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
   `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa o arquivo (papel de parte sem mapa).
 - **Não tem a data de criação do cadastro da conta.** `criacao` sai da data de abertura da conta; sem
