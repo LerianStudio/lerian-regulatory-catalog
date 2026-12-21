@@ -84,8 +84,21 @@ A ferramenta prova que sabe falhar (`controles.md`):
   execução aponta o cenário × documento.
 - **a ponte é o br-ccs**: com os dados dos goldens do próprio br-ccs, a ponte emite os bytes cujo sha256 o golden fixa.
 
-## Conta sem número e número repetido
+## A agência na chave da conta, a conta sem número e o número repetido
 
-O ACCS001 recusa a geração do dia para conta sem número e para número repetido, e o contrato segue assim até o
-produto aprovar a diferença (`conta-exigida-e-unica`, ainda não aprovada). A ferramenta registra o que o lado de
-hoje imprime nesses dois casos e que o catálogo recusa.
+O ACCS001 une as contas pela chave `[participante, agência, conta, titular]`, e o binding escreve o marcador fixo `-`
+(`whenBlank`) na agência e no número que a fonte deixa vazios, antes de unir as linhas. Nenhum dos dois campos vai ao
+arquivo, e a prova mostra o arquivo igual ao de hoje nos casos que passaram a gerar:
+
+| Cenário | O que é | Estado |
+|---|---|---|
+| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | `IGUAL` (antes: recusa, `no 'conta'`) |
+| `x-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` (antes: recusa, `repeats a key`) |
+| `y-arquivo-conta-de-pagamento-sem-agencia` | uma conta sem agência ao lado do mesmo número em outra agência | `IGUAL` |
+| `u-arquivo-numero-repetido` | duas contas vivas com a mesma chave | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
+| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
+
+Os dois que ainda recusam (`conta-exigida-e-unica`, ainda não aprovada) o fazem porque o motor não tem "usar outra
+coluna quando vazia" nem "combinar com alerta" duas linhas vivas de mesma chave. A ferramenta registra o que o lado de
+hoje imprime nesses dois casos e que o catálogo recusa; por isso a execução sai com 1 enquanto eles dependerem da
+diferença não aprovada.
