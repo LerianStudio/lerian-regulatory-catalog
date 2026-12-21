@@ -142,10 +142,15 @@ sem cobertura (`apagados-de-vez`). As datas de abertura, encerramento e das part
 
 Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381`).
 
-A comparação leu os dois templates e os dois contratos; o ACCS001 não foi renderizado nesta conferência. Cada diferença
-tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o
-produto aprovou; a **de mecânica** não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no
-fim da seção, e não valem como aprovadas.
+A comparação leu os dois templates e os dois contratos e, na prova byte a byte (`tools/ccs_parity/`), renderizou o
+ACCS001 dos dois lados, com os mesmos dados, em cinco cenários: a atualização diária com inclusão, encerramento e
+exclusão e o evento entre 00:00 e 03:00 UTC saem iguais, byte a byte; a conta sem registro de titular sai igual depois
+da diferença aprovada `conta-sem-registro-de-titular`; e a conta sem número e o número repetido saem no arquivo de hoje
+e são recusados pelo catálogo (`conta-exigida-e-unica`, ainda não aprovada). As outras diferenças desta seção vêm só da
+leitura: nenhum dos cinco cenários faz uma delas mudar o arquivo. Cada diferença tem um identificador estável,
+`(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o produto aprovou; a **de mecânica**
+não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim da seção, e não valem como
+aprovadas.
 
 **Diferença aprovada: a conta sem registro de titular entra no arquivo.** (id: `conta-sem-registro-de-titular`)
 
