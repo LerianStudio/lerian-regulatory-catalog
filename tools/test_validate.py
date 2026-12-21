@@ -7971,6 +7971,41 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [row("0001", "123", "2026-03-01"), row("0001", "123")])
         self.assertEqual([None], [r["removidoEm"] for r in same])
 
+    ACCS001_REPORTER_FLOOR = "4.16.0-beta.5"
+    ACCS001_FLOOR_GAP = "motor-sem-marcador-de-vazio"
+
+    def _accs001_floor_findings(self, contract: dict, binding: dict, manual: str) -> list[str]:
+        """Quem escreve o marcador com `whenBlank` diz, no contrato e no manual, o Reporter mínimo que o traz."""
+        uses = [f"{name}.{field}" for name, dataset in binding["datasets"].items()
+                for field, source in dataset["fields"].items() if "whenBlank" in source]
+        if not uses:
+            return []
+        found = []
+        gaps = {g["id"]: " ".join(g["description"].split()) for g in contract.get("knownGaps") or []}
+        if self.ACCS001_FLOOR_GAP not in gaps:
+            found.append(f"o contrato usa whenBlank ({uses[0]}) e não registra '{self.ACCS001_FLOOR_GAP}' em knownGaps")
+        elif self.ACCS001_REPORTER_FLOOR not in gaps[self.ACCS001_FLOOR_GAP]:
+            found.append(f"a lacuna '{self.ACCS001_FLOOR_GAP}' não diz o Reporter {self.ACCS001_REPORTER_FLOOR}")
+        flat = " ".join(manual.split())
+        if f"Versão mínima do Reporter: {self.ACCS001_REPORTER_FLOOR}" not in flat:
+            found.append(f"o manual não diz 'Versão mínima do Reporter: {self.ACCS001_REPORTER_FLOOR}'")
+        return found
+
+    def test_accs001_states_the_reporter_version_that_has_the_blank_marker(self) -> None:
+        contract, binding, _ = self._accs001_files()
+        manual = self._manual("accs001")
+        self.assertEqual([], self._accs001_floor_findings(contract, binding, manual))
+        # o que ele escreve é o marcador do `whenBlank`: sem ele a regra não vale, e com ele sem a lacuna reprova
+        self.assertTrue(any("whenBlank" in s for d in binding["datasets"].values() for s in d["fields"].values()))
+        without_gap = {**contract, "knownGaps": [g for g in contract["knownGaps"] if g["id"] != self.ACCS001_FLOOR_GAP]}
+        self.assertNotEqual([], self._accs001_floor_findings(without_gap, binding, manual))
+        older = {**contract, "knownGaps": [
+            {**g, "description": g["description"].replace(self.ACCS001_REPORTER_FLOOR, "4.15.0")}
+            if g["id"] == self.ACCS001_FLOOR_GAP else g for g in contract["knownGaps"]]}
+        self.assertNotEqual([], self._accs001_floor_findings(older, binding, manual))
+        self.assertNotEqual([], self._accs001_floor_findings(
+            contract, binding, manual.replace("Versão mínima do Reporter", "Reporter")))
+
     def test_the_accs001_manual_states_the_key_the_markers_and_the_two_refusals_left(self) -> None:
         manual = self._manual("accs001")
         needed = {
