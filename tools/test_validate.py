@@ -9148,6 +9148,146 @@ class CcsFamily(unittest.TestCase):
                 self.assertFalse(data.startswith(b"\xef\xbb\xbf"))
                 data.decode("utf-8")
 
+    # O papel da parte em TpVinc: PRIMARY_HOLDER numa parte é o cotitular (2, Co-Titular no Dicionário de Domínios);
+    # o titular do instrumento não passa por aqui, porque sai com 1 pelo próprio documento (`titularDocumento`).
+    TP_VINC_BODY = ('{%- if p.papel == "PRIMARY_HOLDER" %}2{% elif p.papel == "RESPONSIBLE_PARTY" or '
+                    'p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}')
+    # O que o template imprime com o código 1 (o titular), uma vez cada.
+    HOLDER_ONE_PRINTS = {
+        "ccs0004": ("<TpVincBDV>1</TpVincBDV>",),
+        "ccs0002": ("<TpVincBDV>1</TpVincBDV>", "<TpVinc>1</TpVinc>"),
+        "accs005": ("<TpVincBDV>1</TpVincBDV>", "<TpVinc>1</TpVinc>"),
+    }
+    # A condição que tira o titular da lista de partes impressas: sem ela o titular sairia também como cotitular.
+    PARTY_PRINT_GUARD = {
+        "ccs0004": '{%- if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
+        "ccs0002": '{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "accs005": '{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+    }
+
+    def _tp_vinc_findings(self, doc: str, template: str) -> list[str]:
+        """O papel PRIMARY_HOLDER de uma parte sai com TpVinc 2; o titular, com 1, e fora da lista de partes."""
+        found = []
+        body = re.search(r"\{%- macro tp_vinc\(p\) -%\}\n(.*?)\n\{%- endmacro -%\}", template, re.S)
+        if body is None or body.group(1) != self.TP_VINC_BODY:
+            found.append("tp_vinc não traduz PRIMARY_HOLDER em 2 (cotitular) e os outros dois papéis em 3")
+        for line in self.HOLDER_ONE_PRINTS[doc]:
+            if template.count(line) != 1:
+                found.append(f"o titular não sai com o código 1 fixo: falta {line} (uma vez)")
+        if template.count(self.PARTY_PRINT_GUARD[doc]) != 1:
+            found.append("a lista de partes impressas não tira o titular (pd != hd): ele sairia também como cotitular")
+        return found
+
+    def test_the_templates_send_the_co_holder_as_tp_vinc_2_and_the_holder_as_1(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+                self.assertEqual([], self._tp_vinc_findings(doc, template))
+
+    def test_the_templates_are_caught_when_the_co_holder_goes_back_to_1_or_the_holder_leaves_1(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            mutants = {
+                "o cotitular volta a 1": template.replace(
+                    '{%- if p.papel == "PRIMARY_HOLDER" %}2{%', '{%- if p.papel == "PRIMARY_HOLDER" %}1{%'),
+                "o cotitular sai com 3": template.replace(
+                    '{%- if p.papel == "PRIMARY_HOLDER" %}2{%', '{%- if p.papel == "PRIMARY_HOLDER" %}3{%'),
+                "o representante sai com 2": template.replace(
+                    'p.papel == "LEGAL_REPRESENTATIVE" %}3{%', 'p.papel == "LEGAL_REPRESENTATIVE" %}2{%'),
+                "o titular do BDV sai com 2": template.replace("<TpVincBDV>1</TpVincBDV>", "<TpVincBDV>2</TpVincBDV>"),
+                "o titular vinculado sai com 2": template.replace("<TpVinc>1</TpVinc>", "<TpVinc>2</TpVinc>"),
+                "o titular volta à lista de partes": template.replace(
+                    self.PARTY_PRINT_GUARD[doc], self.PARTY_PRINT_GUARD[doc].replace("pd != hd and ", "")),
+            }
+            for label, mutated in mutants.items():
+                if doc == "ccs0004" and label == "o titular vinculado sai com 2":
+                    continue  # o CCS0004 não tem o grupo vinculado: só o TpVincBDV
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._tp_vinc_findings(doc, mutated))
+
+    # A âncora oficial do código: o Dicionário de Domínios do BCB, e os três valores lidos nele.
+    TPVINC_ANCHOR = ("`Dom20260508.xls`", "`Dicionário_de_Domínios`", "9361-9363", "`TpVinc`", "Titular",
+                     "Co-Titular", "Outros (procurador, responsável ou representante)")
+
+    def _cotitular_manual_findings(self, doc: str, manual: str) -> list[str]:
+        """O manual diz a diferença aprovada para o arquivo de hoje, com a âncora, e o que a base externa não faz."""
+        found = []
+        today = {"ccs0004": "ccs0004.tpl", "ccs0002": "ccs0002.tpl", "accs005": "accs005.tpl"}[doc]
+        diffs = " ".join(self._section(manual, f"## Diferenças para o `{today}` do br-ccs de hoje").split())
+        if not diffs:
+            found.append(f"o manual não tem a seção 'Diferenças para o `{today}` do br-ccs de hoje'")
+        for needle in ("**Diferença aprovada: o cotitular sai com o código 2.**", "**Hoje**", "**Neste documento**",
+                       "**Âncora oficial**", "`PRIMARY_HOLDER`", "o titular do instrumento", *self.TPVINC_ANCHOR):
+            if needle not in diffs:
+                found.append(f"a diferença do cotitular não traz {needle}")
+        limits = " ".join(self._section(manual, "### O que o mapeamento não faz").split())
+        bullet = re.search(r"- \*\*O cotitular não chega pela base externa\.\*\*.*?(?= - \*\*|\Z)", limits)
+        text = bullet.group(0) if bullet else ""
+        for needle in ("`ext_partes`", "`PRIMARY_HOLDER`", "papel de parte sem mapa", "Midaz"):
+            if needle not in text:
+                found.append(f"o limite 'O cotitular não chega pela base externa' não diz {needle}")
+        role = re.search(r"- \*\*Não traduz o papel do vínculo\.\*\*.*?(?= - \*\*|\Z)", limits)
+        if role is None or "cotitular" not in role.group(0):
+            found.append("o limite 'Não traduz o papel do vínculo' não diz que o PRIMARY_HOLDER de uma parte sai como cotitular")
+        return found
+
+    def _cotitular_contract_findings(self, doc: str, contract: dict) -> list[str]:
+        """O contrato descreve o papel com o código novo e não deixa o titular anterior sair como titular."""
+        found = []
+        parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+        role = " ".join(next(f for f in parts["fields"] if f["name"] == "papel")["description"].split())
+        code = "TpVincBDV" if doc == "ccs0004" else "TpVinc"
+        if f"PRIMARY_HOLDER é cotitular ({code} 2)" not in role or f"({code} 1)" in role:
+            found.append(f"a descrição de `papel` não diz que PRIMARY_HOLDER é cotitular ({code} 2)")
+        gap = next(g for g in contract["knownGaps"] if g["id"] == "titular-anterior-nao-informado")
+        if f"sai como cotitular ({code} 2)" not in " ".join(gap["description"].split()):
+            found.append(f"o limite do titular anterior não diz que ele sai como cotitular ({code} 2)")
+        return found
+
+    def test_the_manuals_and_contracts_state_the_co_holder_code_and_its_official_anchor(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._cotitular_manual_findings(doc, self._manual(doc)))
+                self.assertEqual([], self._cotitular_contract_findings(doc, self._contract_of(doc)))
+
+    def test_the_manuals_and_contracts_are_caught_when_the_co_holder_text_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual, contract = self._manual(doc), self._contract_of(doc)
+
+            def swap(old: str, new: str) -> str:
+                return re.sub(r"\s+".join(re.escape(word) for word in old.split()), lambda _: new, manual)
+
+            drops = {
+                "o título da diferença aprovada": swap("**Diferença aprovada: o cotitular sai com o código 2.**",
+                                                        "**Outra diferença.**"),
+                "a linha do dicionário": swap("9361-9363", "9361"),
+                "o código do cotitular no dicionário": swap("Co-Titular", "Titular 2"),
+                "o arquivo do dicionário": swap("`Dom20260508.xls`", "`dominios.xls`"),
+                "o limite da base externa": swap("- **O cotitular não chega pela base externa.**", "- **Outro limite.**"),
+                "a leitura das partes": swap("`ext_partes`", "`ext_x`"),
+                "o papel sem tradução": swap("- **Não traduz o papel do vínculo.**", "- **Outro papel.**"),
+            }
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._cotitular_manual_findings(doc, mutated))
+            code = "TpVincBDV" if doc == "ccs0004" else "TpVinc"
+            for gap in contract["knownGaps"]:
+                if gap["id"] == "titular-anterior-nao-informado":
+                    gap["description"] = gap["description"].replace("cotitular", "titular")
+            parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+            role = next(f for f in parts["fields"] if f["name"] == "papel")
+            with self.subTest(doc=doc, label="o contrato sem o código do cotitular"):
+                self.assertNotEqual([], self._cotitular_contract_findings(doc, contract))
+            role["description"] = f"PRIMARY_HOLDER é cotitular ({code} 2)"
+            contract = self._contract_of(doc)
+            parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+            next(f for f in parts["fields"] if f["name"] == "papel")["description"] = (
+                f"PRIMARY_HOLDER é cotitular ({code} 1)")
+            with self.subTest(doc=doc, label="o contrato com o cotitular em 1"):
+                self.assertNotEqual([], self._cotitular_contract_findings(doc, contract))
+
     def _manual(self, doc: str) -> str:
         return (self.REPO / self.FAMILY / doc / "manual.md").read_text(encoding="utf-8")
 
