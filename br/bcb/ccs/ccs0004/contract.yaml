@@ -315,8 +315,9 @@ datasets:
         type: string
         required: false
         description: >-
-          Papel como gravado: PRIMARY_HOLDER é cotitular (TpVincBDV 1); RESPONSIBLE_PARTY e LEGAL_REPRESENTATIVE
-          são representante (3). Outro papel de parte listada recusa a geração.
+          Papel como gravado: PRIMARY_HOLDER é cotitular (TpVincBDV 2), porque o titular do instrumento sai
+          com 1 pelo próprio documento; RESPONSIBLE_PARTY e LEGAL_REPRESENTATIVE são representante (3). Outro papel
+          de parte listada recusa a geração.
       - name: inicio
         type: date
         required: true
@@ -348,7 +349,8 @@ knownGaps:
       relacionamentos ativos ou encerrados no período pesquisado": o titular daquele período não é informado se
       a conta trocou de titular depois, e o arquivo sai só com as demais partes do período (ou recusa, se não
       há nenhuma). No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior
-      sai só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele. Informar os
+      sai só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como
+      cotitular (TpVincBDV 2), não como titular. Informar os
       titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
       por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
       Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa consultada que é ex-titular com o vínculo
