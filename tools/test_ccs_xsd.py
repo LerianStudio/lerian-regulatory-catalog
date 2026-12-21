@@ -76,20 +76,17 @@ CASES = {
         "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>",
         "<QtdOpCCS>3</QtdOpCCS>",
     ],
-    # A conta de pagamento sem agência e a conta sem número têm o marcador na chave, e a pessoa entra no arquivo.
+    # A conta de pagamento sem agência tem o marcador na chave da agência, e a pessoa entra no arquivo.
     ("o-arquivo-conta-de-pagamento-sem-agencia", "accs001"): [
         "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>",
         "<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>",
         "<CNPJ_CPFPessoa>55555555555</CNPJ_CPFPessoa>",
         "<QtdOpCCS>3</QtdOpCCS>",
     ],
-    ("p-arquivo-conta-sem-numero", "accs001"): [
-        "<TpOpCCS>I</TpOpCCS>", "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>", "<QtdOpCCS>1</QtdOpCCS>",
-    ],
 }
 
-# O marcador do vazio na agência e no número da conta do ACCS001 (`whenBlank` do binding) é só da chave: nenhum
-# elemento de arquivo algum leva só ele. O template não lê esses dois campos; este teste pega o dia em que ler.
+# O marcador do vazio na agência da conta do ACCS001 (`whenBlank` do binding) é só da chave: nenhum elemento de
+# arquivo algum leva só ele. O template não lê a agência; este teste pega o dia em que ler.
 BLANK_MARKER = re.compile(r"<(\w+)>\s*-\s*</\1>")
 
 
