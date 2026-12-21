@@ -7843,6 +7843,157 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
         self.assertEqual([None], [r["contaRemovidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
 
+    # --- ACCS001: a agência na chave da conta, e o marcador do vazio na agência e no número ---
+
+    # O marcador do vazio na agência e no número da conta. É o texto que o motor escreve no lugar do valor em
+    # branco ANTES de unir as linhas pela chave (`whenBlank`). Nenhum dos dois campos chega ao arquivo: o
+    # template do ACCS001 não lê a agência nem o número da conta.
+    ACCS001_MARKER = "-"
+    ACCS001_ACCOUNT_KEY = ["participante", "agencia", "conta", "titularDocumento"]
+    ACCS001_BOND_KEY = ["participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel"]
+
+    def _accs001_files(self) -> tuple[dict, dict, str]:
+        base = self.REPO / self.FAMILY / "accs001"
+        return (yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8")),
+                yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8")),
+                (base / "template.tpl").read_text(encoding="utf-8"))
+
+    def _accs001_marker_findings(self, contract: dict, binding: dict, template: str) -> list[str]:
+        """O que falta para a agência entrar na chave da conta sem travar o arquivo do dia, nem vazar para ele."""
+        found = []
+        sets = {d["name"]: d for d in contract["datasets"]}
+        for name, key in (("contas", self.ACCS001_ACCOUNT_KEY), ("vinculos", self.ACCS001_BOND_KEY)):
+            dataset = sets[name]
+            if dataset["consolidation"]["key"] != key:
+                found.append(f"a chave de {name} é {dataset['consolidation']['key']}, e devia ser {key}")
+            if dataset["grain"] != dataset["consolidation"]["key"]:
+                found.append(f"o grain de {name} não é a chave da consolidação")
+            if "agencia" in dataset["consolidation"].get("columns", {}):
+                found.append(f"{name}.agencia é chave e não pode ser coluna dobrada")
+            declared = {f["name"]: f for f in dataset["fields"]}
+            for field in ("agencia", "conta"):
+                if field not in declared:
+                    found.append(f"{name} não declara o campo {field}")
+                elif declared[field].get("required") is not True:
+                    found.append(f"{name}.{field} é chave e é obrigatório: o marcador garante o valor")
+            mapped = binding["datasets"][name]["fields"]
+            for field in ("agencia", "conta"):
+                if mapped.get(field, {}).get("whenBlank") != self.ACCS001_MARKER:
+                    found.append(f"{name}.{field} do binding não escreve o marcador '{self.ACCS001_MARKER}' no vazio")
+        vinculos = next(q for q in binding["queries"] if q["name"] == "vinculos")
+        if "banking_details.branch" not in vinculos["select"]:
+            found.append("a consulta vinculos não lê banking_details.branch")
+        if re.search(r"\.(agencia|conta)\b", template):
+            found.append("o template lê a agência ou o número da conta: o marcador poderia chegar ao arquivo")
+        return found
+
+    def test_accs001_keys_carry_the_agency_and_the_blank_ones_get_a_marker_that_never_reaches_the_file(self) -> None:
+        contract, binding, template = self._accs001_files()
+        self.assertEqual([], self._accs001_marker_findings(contract, binding, template))
+
+    def test_accs001_key_and_marker_are_caught_when_one_of_them_is_dropped(self) -> None:
+        def drop_key(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"].remove("agencia")
+                dataset["grain"].remove("agencia")
+                return t
+            return apply
+
+        def drop_marker(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b["datasets"][name]["fields"][field]["whenBlank"]
+                return t
+            return apply
+
+        def drop_select(c: dict, b: dict, t: str) -> str:
+            next(q for q in b["queries"] if q["name"] == "vinculos")["select"].remove("banking_details.branch")
+            return t
+
+        def leak(c: dict, b: dict, t: str) -> str:
+            return t.replace("{{ c.titularRemovidoEm }};", "{{ c.titularRemovidoEm }}{{ c.agencia }};", 1)
+
+        def fold_agency(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"] = "first"
+            return t
+
+        mutants = {
+            "chave de contas sem a agência": drop_key("contas"),
+            "chave de vínculos sem a agência": drop_key("vinculos"),
+            "agência de contas sem marcador": drop_marker("contas", "agencia"),
+            "número de contas sem marcador": drop_marker("contas", "conta"),
+            "agência de vínculos sem marcador": drop_marker("vinculos", "agencia"),
+            "número de vínculos sem marcador": drop_marker("vinculos", "conta"),
+            "vínculos sem ler a agência": drop_select,
+            "template que imprime a agência": leak,
+            "agência chave e coluna dobrada": fold_agency,
+        }
+        for label, mutate in mutants.items():
+            with self.subTest(label=label):
+                contract, binding, template = self._accs001_files()
+                mutated = mutate(contract, binding, template)
+                self.assertNotEqual(
+                    [], self._accs001_marker_findings(contract, binding, mutated),
+                    f"{label} deveria reprovar")
+        # o mutante do vazamento só vale se a troca aconteceu
+        _, _, template = self._accs001_files()
+        self.assertIn("{{ c.titularRemovidoEm }};", template)
+
+    def test_accs001_contas_files_the_same_number_of_two_agencies_apart_and_marks_the_blank_ones(self) -> None:
+        """O mesmo número em duas agências são duas linhas; a conta sem agência ou sem número leva o marcador.
+
+        O marcador entra ANTES da união pela chave (como `materialize` o escreve), então a conta de pagamento
+        (sem agência) tem uma chave. Duas contas sem agência, ou sem número, do mesmo participante e titular
+        repartem a chave e a geração as recusa: o modelo as mostra caindo no mesmo grupo.
+        """
+        contract, binding, _ = self._accs001_files()
+        contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+        consolidation = contas["consolidation"]
+        marker = binding["datasets"]["contas"]["fields"]["agencia"]["whenBlank"]
+
+        def row(agencia, conta: str | None, removido: str | None = None) -> dict:
+            base = {name: None for name in (f["name"] for f in contas["fields"])}
+            return {**base, "participante": "12345678", "titularDocumento": "11111111111", "removidoEm": removido,
+                    "agencia": agencia or marker, "conta": conta or marker}
+
+        two = self.fold_contas(consolidation, [row("0001", "123"), row("0002", "123")])
+        self.assertEqual(["0001", "0002"], sorted(r["agencia"] for r in two),
+                         "o mesmo número em duas agências deveria sair em duas linhas")
+
+        payment = self.fold_contas(consolidation, [row(None, "123"), row("0001", "123")])
+        self.assertEqual(sorted([marker, "0001"]), sorted(r["agencia"] for r in payment),
+                         "a conta sem agência deveria ter a sua linha, com o marcador")
+
+        unnumbered = self.fold_contas(consolidation, [row("0001", None), row("0002", None)])
+        self.assertEqual(2, len(unnumbered), "uma conta sem número por agência deveria sair em uma linha cada")
+
+        # O que continua unido: o apagado ao lado do vivo da mesma chave.
+        same = self.fold_contas(consolidation, [row("0001", "123", "2026-03-01"), row("0001", "123")])
+        self.assertEqual([None], [r["removidoEm"] for r in same])
+
+        # O que continua recusando: duas contas na mesma chave cabem no mesmo grupo (o motor as recusa quando as
+        # duas estão vivas e a ordem não as distingue).
+        keys = [tuple(r[k] for k in consolidation["key"]) for r in (row(None, None), row(None, None))]
+        self.assertEqual(keys[0], keys[1], "duas contas sem agência e sem número têm a mesma chave")
+
+    def test_the_accs001_manual_states_the_key_the_markers_and_the_two_refusals_left(self) -> None:
+        manual = self._manual("accs001")
+        needed = {
+            "a chave nova": "`[participante, agencia, conta, titularDocumento]`",
+            "o marcador": "marcador",
+            "o recurso do motor": "`whenBlank`",
+            "a recusa que sobra de duas sem número": "duas contas sem número",
+            "a recusa que sobra de duas vivas": "duas contas vivas",
+            "o que o motor não tem: outra coluna": "usar outra coluna quando vazia",
+            "o que o motor não tem: combinar com alerta": "combinar com alerta",
+        }
+        for label, text in needed.items():
+            with self.subTest(label=label):
+                self.assertIn(text, " ".join(manual.split()), f"o manual não diz {label}")
+        unapproved = self._section(manual, self.UNAPPROVED_HEADING)
+        self.assertIn("(id: `conta-exigida-e-unica`)", unapproved)
+        self.assertIn("usar outra coluna quando vazia", " ".join(unapproved.split()))
+
     # --- o dia dos instantes: UTC por paridade com o arquivo de hoje, exceção temporária ---
 
     # Os campos `date` que o motor lê de um INSTANTE (sem `civilDate`) na base do CRM, por documento, e o que
