@@ -640,6 +640,16 @@ motivo). Uma mutação `engine=True` que o motor aceita é uma regra do validado
 ou a tirar; um catálogo que o validador aceita e o motor recusa é uma conferência que falta
 aqui.
 
+### A prova byte a byte da família CCS
+
+`tools/ccs_parity/` renderiza cada cenário da família CCS (CCS0002, CCS0004, ACCS005 e ACCS001) dos dois lados, com os
+mesmos dados: o template do catálogo, pelo motor do Reporter, e o template de hoje do br-ccs, pelo caminho genérico
+do Reporter, mais as respostas negativas que o código do br-ccs emite. Compara os bytes e aceita só as diferenças
+que o manual do documento declara, cada uma pelo seu id. Precisa de Go e dos checkouts do Reporter e do br-ccs, não
+roda no CI, e o `README.md` da pasta diz como rodar:
+
+    REPORTER_CHECKOUT=~/caminho/do/reporter BRCCS_CHECKOUT=~/caminho/do/br-ccs tools/ccs_parity/run.sh
+
 ## Publicar uma release
 
 O Reporter não lê este repositório. Ele busca a release **mais recente do seu
