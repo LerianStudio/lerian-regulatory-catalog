@@ -5295,6 +5295,188 @@ def archive_files(contract: dict) -> list[str]:
     return [name for name in files if isinstance(name, str)] if isinstance(files, list) else []
 
 
+# As codificações de saída que o motor escreve (pongo.OutputEncodings) e os blocos que decidem
+# se, ou quantas vezes, o corpo de um archivefile roda (templateutils/archive-blocks.go, deciders).
+OUTPUT_ENCODINGS = ("utf-8", "ascii", "iso-8859-1", "utf-16be")
+ARCHIVE_DECIDERS = {"for", "if", "ifequal", "ifnotequal", "ifchanged", "macro", "archivefile"}
+
+# O `\s` do Go é exatamente estes cinco caracteres; o do Python também leva `\v` e os espaços
+# Unicode. Cada expressão do motor entra como ele a escreve, e `_go_regex` troca o `\s`.
+_GO_SPACE = "[\\t\\n\\f\\r ]"
+
+
+def _go_regex(pattern: str, flags: int = 0) -> re.Pattern:
+    """Uma expressão do motor (RE2), com `\\s` como o Go o lê e o resto em ASCII."""
+    return re.compile(pattern.replace("\\s", _GO_SPACE), flags | re.ASCII)
+
+
+# Onde o motor vê um marcador, escrito como estiver (OutputEncodingMarkers, outputEncodingWords),
+# e o que ele de fato lê como marcador (pongo.ReadsOutputEncodingMarker, outputEncodingRegex).
+OUTPUT_ENCODING_WORDS = _go_regex(r"\{#-?\s*reporter\s*:\s*output[-_ ]?encoding\b\s*=?\s*([^#]*?)\s*#\}", re.IGNORECASE)
+OUTPUT_ENCODING_READ = _go_regex(r"\{#\s*reporter:output-encoding\s*=\s*([\w-]+)\s*#\}")
+# O fecho de um `{% comment %}` (templateutils/template.go, commentCloseRegex).
+COMMENT_CLOSE = _go_regex(r"\{%-?\s*endcomment\s*-?%\}")
+ARCHIVE_TAG_KEYWORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+ARCHIVE_TAG_NAME = re.compile(r"\"([^\"]*)\"|'([^']*)'")
+
+
+def _scan_tags(template: str) -> list[tuple[int, str]]:
+    """As tags `{% %}` que o motor RODA, em ordem: (posição, corpo sem espaço e sem marca de corte).
+
+    Port de `scanTemplate` (pkg/reporter/templateutils/template.go), numa passada só: um `{#` é
+    comentário só quando o `#}` está na mesma linha, senão seus dois bytes são texto; o
+    `{% verbatim %}` vai até o `{% endverbatim %}` literal; um `{% comment %}` vai até o
+    `{% endcomment %}`; uma tag acaba no primeiro `%}` (sem ele, a leitura para); um `{{` sem
+    `}}` é texto e faz de texto todo `{{` depois, enquanto as tags seguem rodando.
+    """
+    tags: list[tuple[int, str]] = []
+    size = len(template)
+    expression_open = False
+    i = 0
+    while i < size:
+        if template.startswith("{#", i):
+            newline = template.find("\n", i + 2)
+            newline = size if newline < 0 else newline
+            closer = template.find("#}", i + 2)
+            i = closer + 2 if 0 <= closer <= newline else i + 2
+        elif template.startswith("{% verbatim %}", i):
+            end = template.find("{% endverbatim %}", i + len("{% verbatim %}"))
+            i = size if end < 0 else end + len("{% endverbatim %}")
+        elif template.startswith("{%", i):
+            closer = template.find("%}", i + 2)
+            if closer < 0:
+                break
+            body = template[i + 2:closer].strip(" \t\n\r\v\f-")
+            end = closer + 2
+            keyword = body
+            for at, char in enumerate(body):
+                if char.isspace():
+                    keyword = body[:at]
+                    break
+            if keyword == "comment":
+                after = COMMENT_CLOSE.search(template, end)
+                i = size if after is None else after.end()
+                continue
+            tags.append((i, body))
+            i = end
+        elif template.startswith("{{", i):
+            if expression_open:
+                i += 2
+                continue
+            closer = template.find("}}", i + 2)
+            if closer < 0:
+                expression_open = True
+                i += 2
+            else:
+                i = closer + 2
+        else:
+            nxt = template.find("{", i + 1)
+            if nxt < 0:
+                break
+            i = nxt
+    return tags
+
+
+def _archive_tag_name(body: str) -> tuple[str, str]:
+    """A palavra da tag (identificador ASCII) e o argumento, sem " \\t\\r" nas pontas (archiveTagName)."""
+    word = ARCHIVE_TAG_KEYWORD.match(body)
+    if word is None:
+        return "", body.strip(" \t\r")
+    return word.group(0), body[word.end():].strip(" \t\r")
+
+
+def archive_blocks(template: str) -> list[tuple[str, int, str, bool]]:
+    """Os blocos `{% archivefile %}` do leiaute, na ordem em que ele os escreve.
+
+    Cada bloco é `(nome, linha, inside, not_literal)`, na ordem dos campos de `ArchiveBlock`
+    do motor (templateutils/archive-blocks.go): `inside` é o bloco que decide se, ou quantas
+    vezes, este roda (for, if, macro, outro archivefile), vazio quando roda uma vez só; uma tag
+    que não é um nome literal tem `not_literal` e `nome` vazio. Lê só as tags que o motor roda
+    (`_scan_tags`); a decisão R1-c é cobrir o que uma pessoa digita, sem refazer o lexer do pongo2.
+    """
+    blocks: list[tuple[str, int, str, bool]] = []
+    opened: list[str] = []
+    for start, body in _scan_tags(template):
+        keyword, argument = _archive_tag_name(body)
+        if keyword.startswith("end") and keyword[3:] in ARCHIVE_DECIDERS:
+            if opened:
+                opened.pop()
+            continue
+        if keyword == "archivefile":
+            line = 1 + template.count("\n", 0, start)
+            inside = opened[-1] if opened else ""
+            literal = ARCHIVE_TAG_NAME.fullmatch(argument)
+            if literal is None:
+                blocks.append(("", line, inside, True))
+            else:
+                blocks.append(((literal.group(1) or "") + (literal.group(2) or ""), line, inside, False))
+        if keyword in ARCHIVE_DECIDERS:
+            opened.append(keyword)
+    return blocks
+
+
+def _encoding_refusal(template: str) -> str:
+    """A primeira recusa do motor ao marcador de codificação (refuseUnknownEncoding), ou "".
+
+    Lê o texto cru: um marcador num `{# #}`, num `{% comment %}` ou num `{% verbatim %}` conta.
+    """
+    names = ", ".join(OUTPUT_ENCODINGS)
+    markers = [(match.group(1), 1 + template.count("\n", 0, match.start()), OUTPUT_ENCODING_READ.search(match.group(0)))
+               for match in OUTPUT_ENCODING_WORDS.finditer(template)]
+    if len(markers) > 1:
+        return (f"tem {len(markers)} marcadores output-encoding, nas linhas {markers[0][1]} e {markers[1][1]}; "
+                "a saída inteira tem uma codificação só")
+    for value, line, read in markers:
+        if read is None:
+            return (f"declara a codificação {value!r} na linha {line} numa forma que o motor não lê, e o arquivo "
+                    "sairia em UTF-8; escreva {# reporter:output-encoding=NOME #}; "
+                    f"as codificações são {names}")
+        if value.lower() not in OUTPUT_ENCODINGS:
+            return f"declara a codificação {value!r} na linha {line}, que o motor não escreve; as codificações são {names}"
+    return ""
+
+
+def _archive_blocks_refusal(blocks: list[tuple[str, int, str, bool]], files: list[str]) -> str:
+    """A primeira recusa do motor aos blocos archivefile (refuseArchiveBlocks), ou "" quando servem."""
+    printed: set[str] = set()
+    for name, line, inside, not_literal in blocks:
+        if not_literal:
+            return (f"tem uma tag archivefile na linha {line} que não é um nome de arquivo literal; "
+                    'escreva {% archivefile "NOME" %}')
+        if not files:
+            return f"escreve o arquivo {name!r} na linha {line}, e o contrato não declara filing.archive"
+        if name not in files:
+            return f"escreve o arquivo {name!r} na linha {line}, que filing.archive.files não lista"
+        if name in printed:
+            return f"escreve o arquivo {name!r} de novo na linha {line}"
+        if inside:
+            return (f"escreve o arquivo {name!r} na linha {line} dentro de um bloco {inside!r}; todo arquivo sai "
+                    "exatamente uma vez, então o bloco vai dentro do archivefile e não em volta dele")
+        printed.add(name)
+    for name in files:
+        if name not in printed:
+            return f"não tem bloco archivefile para {name!r}, que filing.archive.files lista"
+    return ""
+
+
+def check_layout_output(doc_dir: Path, contract: dict) -> None:
+    """Como o leiaute escreve a saída: o marcador de codificação e os blocos archivefile.
+
+    É o `RefuseUnwritableCuratedLayout` do motor (pkg/reporter/contract/layout_output.go), que a
+    instalação da release, o worker e o teste de conformidade perguntam: a recusa de codificação
+    antes da dos blocos, e só a primeira, como ele. O texto fora dos blocos só se recusa na
+    renderização, e aqui não se confere. Sem template, `check_template` já reprova.
+    """
+    template = doc_dir / "template.tpl"
+    if not template.exists():
+        return
+    # Os bytes, não `read_text`: o Go conta só `\n` e lê o `\r` como ele vem.
+    body = template.read_bytes().decode("utf-8")
+    problem = _encoding_refusal(body) or _archive_blocks_refusal(archive_blocks(body), archive_files(contract))
+    if problem:
+        fail(f"{doc_dir.relative_to(ROOT)}: template.tpl {problem}")
+
+
 def _delivered_name_is_usable(at: str, template: object, params: dict, output: object) -> bool:
     """As recusas do motor a um nome de entrega (readFileName); registra a primeira e diz se o nome serve."""
     if not isinstance(template, str):
@@ -7559,6 +7741,7 @@ def main() -> int:
         check_parameters(doc_dir, contract)
         check_filing(doc_dir, contract)
         check_archive_output(doc_dir, contract)
+        check_layout_output(doc_dir, contract)
         reaches[doc_id] = _check_from_filings(doc_dir, contract) + check_warn_when(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
         check_compare(doc_dir, contract)

@@ -154,6 +154,12 @@ class EngineParity(unittest.TestCase):
         code, out = self._conform({test_validate.PLANO: archived[test_validate.PLANO]}, ["zz.fixture.plano"])
         self.assertEqual(code, 0, f"o motor recusou o PLANO em zip:\n{out[-4000:]}")
 
+    def test_the_layout_forms_load_in_the_engine(self) -> None:
+        """Toda forma de leiaute que o validador aceita, num template só, o motor também carrega."""
+        data = test_validate.every_layout_form(fixtures.bundle())
+        code, out = self._conform({test_validate.PLANO: data[test_validate.PLANO]}, ["zz.fixture.plano"])
+        self.assertEqual(code, 0, f"o motor recusou as formas de leiaute:\n{out[-4000:]}")
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

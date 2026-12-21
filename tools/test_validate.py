@@ -242,6 +242,35 @@ def archived(bundle: dict, files: tuple = ("CONTAS.TXT", "SALDOS.TXT"), **block)
     return bundle
 
 
+def every_layout_form(bundle: dict) -> dict:
+    """O PLANO num zip, escrito em toda forma de leiaute que o motor aceita (archive-blocks.go).
+
+    O marcador em maiúscula; tabulação e marcas de corte na tag; aspas simples; e blocos
+    que o motor não roda: num comentário de uma linha, num verbatim e num comment.
+    """
+    data = archived(bundle)
+    doc = data[PLANO]
+    contas = '{% archivefile "CONTAS.TXT" %}'
+    saldos = '{% archivefile "SALDOS.TXT" %}fim'
+    assert contas in doc["template"] and saldos in doc["template"], "o archived mudou: ajuste os dois replace"
+    doc["template"] = ("{# reporter:output-encoding=ISO-8859-1 #}{% autoescape off %}"
+                       + doc["template"]
+                       .replace(contas, '{%- archivefile\t"CONTAS.TXT" -%}')
+                       .replace(saldos,
+                                "{% archivefile 'SALDOS.TXT' %}fim{# {% archivefile \"VELHO.TXT\" %} #}"
+                                '{% verbatim %}{% archivefile "CRU.TXT" %}{% endverbatim %}')
+                       + "{% endautoescape %}"
+                       + '{% comment %}{% archivefile "VELHO.TXT" %}{% endcomment %}')
+    return data
+
+
+def relayout(bundle: dict, edit: Callable[[str], str]) -> dict:
+    """O PLANO como zip, com o template trocado por `edit(template)`."""
+    archived(bundle)
+    bundle[PLANO]["template"] = edit(bundle[PLANO]["template"])
+    return bundle
+
+
 def excludes(bundle: dict, **block) -> dict:
     """FECHADO com `filing.excludes` trocado: as chaves dadas sobre o da fixture.
 
@@ -2024,6 +2053,70 @@ MUTATIONS: list[Mutation] = [
     Mutation("filing-archive-com-split-by", "a entrega dividida já é um arquivo por linha",
              lambda b: archived(b)[PLANO]["contract"]["filing"].update({"splitBy": "saldos"}),
              "archive num documento dividido por 'saldos'", engine=True),
+    # Como o leiaute escreve a saída: o marcador de codificação e os blocos archivefile, na ordem
+    # do motor, e a primeira recusa só (pkg/reporter/contract/layout_output.go:
+    # RefuseUnwritableCuratedLayout, refuseUnknownEncoding, refuseArchiveBlocks).
+    Mutation("archivefile-sem-archive", "um bloco de arquivo num documento de um arquivo só",
+             lambda b: b[PLANO].update({"template": '{% archivefile "A.TXT" %}' + b[PLANO]["template"]
+                                        + "{% endarchivefile %}"}),
+             "e o contrato não declara filing.archive", engine=True),
+    Mutation("archivefile-fora-da-lista", "um arquivo que o contrato não lista",
+             lambda b: relayout(b, lambda t: t.replace('"SALDOS.TXT"', '"OUTRO.TXT"')),
+             "que filing.archive.files não lista", engine=True),
+    Mutation("archivefile-faltando", "um arquivo da lista que ninguém escreve",
+             lambda b: relayout(b, lambda t: t.split('{% archivefile "SALDOS.TXT" %}')[0]),
+             "não tem bloco archivefile para 'SALDOS.TXT'", engine=True),
+    Mutation("archivefile-duas-vezes", "o mesmo arquivo escrito duas vezes",
+             lambda b: relayout(b, lambda t: t + '{% archivefile "SALDOS.TXT" %}x{% endarchivefile %}'),
+             "escreve o arquivo 'SALDOS.TXT' de novo", engine=True),
+    Mutation("archivefile-condicional", "um arquivo que só sai às vezes falta no zip",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}',
+                 '{% if true %}{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endif %}')),
+             "dentro de um bloco 'if'", engine=True),
+    Mutation("archivefile-nome-nao-literal", "o nome do arquivo é lido do contexto, e a lista não o alcança",
+             lambda b: relayout(b, lambda t: t.replace('{% archivefile "SALDOS.TXT" %}', "{% archivefile nome %}")),
+             "tem uma tag archivefile na linha", engine=True),
+    Mutation("archivefile-dois-argumentos", "a tag lê um nome só, e o que sobra a tira do literal",
+             lambda b: relayout(b, lambda t: t.replace('{% archivefile "SALDOS.TXT" %}',
+                                                       '{% archivefile "SALDOS.TXT" x %}')),
+             "que não é um nome de arquivo literal", engine=True),
+    Mutation("archivefile-espaco-nao-separavel", "o espaço não separável colado ao nome não é espaço para o motor",
+             lambda b: relayout(b, lambda t: t.replace('{% archivefile "SALDOS.TXT" %}',
+                                                       '{% archivefile\u00a0"SALDOS.TXT" %}')),
+             "que não é um nome de arquivo literal", engine=True),
+    Mutation("archivefile-dentro-de-for", "um arquivo escrito uma vez por linha sairia várias vezes",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}',
+                 '{% for r in saldos %}{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endfor %}')),
+             "dentro de um bloco 'for'", engine=True),
+    Mutation("archivefile-dentro-de-macro", "o corpo de uma macro roda onde ela é chamada, e não onde está",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}',
+                 '{% macro m() %}{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endmacro %}')),
+             "dentro de um bloco 'macro'", engine=True),
+    Mutation("archivefile-aninhado", "um arquivo dentro do outro não é um arquivo só",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% endarchivefile %}\n{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}\n',
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endarchivefile %}\n')),
+             "dentro de um bloco 'archivefile'", engine=True),
+    Mutation("output-encoding-desconhecida", "uma codificação que o motor não escreve sairia em UTF-8 sem aviso",
+             lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=latin1 #}" + b[PLANO]["template"]}),
+             "declara a codificação 'latin1'", engine=True),
+    Mutation("output-encoding-repetida", "duas codificações para uma saída",
+             lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=ascii #}"
+                                        "{# reporter:output-encoding=iso-8859-1 #}" + b[PLANO]["template"]}),
+             "tem 2 marcadores output-encoding", engine=True),
+    Mutation("output-encoding-forma-nao-lida", "o marcador com espaço depois dos dois pontos o motor não lê",
+             lambda b: b[PLANO].update({"template": "{# reporter: output-encoding=utf-8 #}" + b[PLANO]["template"]}),
+             "numa forma que o motor não lê", engine=True),
+    Mutation("output-encoding-com-marca-de-corte", "a marca de corte depois de `{#` tira o marcador da leitura",
+             lambda b: b[PLANO].update({"template": "{#- reporter:output-encoding=utf-8 #}" + b[PLANO]["template"]}),
+             "numa forma que o motor não lê", engine=True),
+    Mutation("output-encoding-repetida-em-comentario", "o motor lê os bytes, e um marcador num comment também conta",
+             lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=ascii #}{% comment %}"
+                                        "{# reporter:output-encoding=utf-8 #}{% endcomment %}" + b[PLANO]["template"]}),
+             "tem 2 marcadores output-encoding", engine=True),
     # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
     # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
     # resolveSplit, filing_event_id.go, filing_excludes.go).
@@ -6443,6 +6536,80 @@ class ValidatorSuite(unittest.TestCase):
         data[PLANO]["contract"]["metadata"]["output"] = "ZIP"
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, out)
+
+    def test_the_block_scanner_reads_what_the_engine_reads(self) -> None:
+        """`archive_blocks` devolve o que `templateutils.ArchiveBlocks` devolve.
+
+        Primeiro a tabela do próprio motor (archive-blocks_test.go), caso a caso; depois as
+        regras do `scanTemplate` (template.go) que ela não exerce. Cada bloco é
+        (nome, linha, o que decide, não literal), na ordem dos campos do motor.
+        """
+        blocks = validate.archive_blocks
+
+        # TestArchiveBlocks_NamesLinesAndWhatDecidesThem
+        layout = ('{% archivefile "A.TXT" %}x{% endarchivefile %}\n'
+                  "{% for r in rows %}{% archivefile 'B.TXT' %}{% endarchivefile %}{% endfor %}\n"
+                  '{# {% archivefile "C.TXT" %}{% endarchivefile %} #}')
+        self.assertEqual(blocks(layout), [("A.TXT", 1, "", False), ("B.TXT", 2, "for", False)])
+
+        # TestArchiveBlocks_ReportsATagThatIsNotOneLiteralName
+        layout = ('{% archivefile "A.TXT" %}x{% endarchivefile %}\n'
+                  "{% archivefile nome %}x{% endarchivefile %}\n"
+                  '{% archivefile "B.TXT" x %}x{% endarchivefile %}\n'
+                  "{% archivefile %}x{% endarchivefile %}")
+        self.assertEqual(blocks(layout), [("A.TXT", 1, "", False), ("", 2, "", True), ("", 3, "", True),
+                                          ("", 4, "", True)])
+
+        # TestArchiveBlocks_ReadsATagNameTheWayPongo2Does
+        self.assertEqual(blocks('{% archivefile"A.TXT" %}x{% endarchivefile %}\n'
+                                "{% archivefile'B.TXT' %}x{% endarchivefile %}"),
+                         [("A.TXT", 1, "", False), ("B.TXT", 2, "", False)])
+        self.assertEqual(blocks("{% archivefile(nome) %}x{% endarchivefile %}"), [("", 1, "", True)])
+        for opener, keyword in (("{% if(x) %}", "if"), ('{% if"a" %}', "if"), ('{% ifequal"a" "a" %}', "ifequal"),
+                                ('{% ifnotequal"a" "b" %}', "ifnotequal"), ('{% ifchanged"a" %}', "ifchanged")):
+            self.assertEqual(blocks(opener + '{% archivefile "A.TXT" %}{% endarchivefile %}{% end' + keyword + " %}"),
+                             [("A.TXT", 1, keyword, False)], opener)
+
+        # TestArchiveBlocks_ReportsUnicodeAndVerticalWhitespaceAsNotLiteral
+        for label, tag in (("espaço não separável depois do nome", '{% archivefile\u00a0"A.TXT" %}'),
+                           ("tabulação vertical depois do nome", '{% archivefile\v"A.TXT" %}'),
+                           ("espaço não separável depois do texto", '{% archivefile "A.TXT"\u00a0%}')):
+            self.assertEqual(blocks(tag + "x{% endarchivefile %}"), [("", 1, "", True)], label)
+
+        # As regras do scanTemplate que a tabela não exerce.
+        for label, layout, expected in (
+            ("uma expressão imprime o texto da tag", '{{ "{% archivefile \\"X.TXT\\" %}" }}', []),
+            ("um `{#` que não fecha na linha é texto, e a tag roda",
+             '{# abre\n{% archivefile "A.TXT" %}{% endarchivefile %} #}', [("A.TXT", 2, "", False)]),
+            ("verbatim não roda", '{% verbatim %}{% archivefile "A.TXT" %}{% endarchivefile %}{% endverbatim %}', []),
+            ("comment não roda", '{%- comment -%}{% archivefile "A.TXT" %}{% endarchivefile %}{%- endcomment -%}', []),
+            ("`{{` sem fim é texto, e as tags depois rodam",
+             '{{ x {% archivefile "A.TXT" %}{% endarchivefile %}', [("A.TXT", 1, "", False)]),
+            ("um archivefile dentro de outro",
+             '{% archivefile "A.TXT" %}{% archivefile "B.TXT" %}', [("A.TXT", 1, "", False),
+                                                                    ("B.TXT", 1, "archivefile", False)]),
+            ("fechar o decider tira da pilha",
+             '{% if x %}{% endif %}{% archivefile "A.TXT" %}', [("A.TXT", 1, "", False)]),
+            ("`%}` que nunca vem encerra a leitura", '{% archivefile "A.TXT" ', []),
+        ):
+            self.assertEqual(blocks(layout), expected, label)
+
+    def test_the_layout_reports_only_its_first_refusal(self) -> None:
+        """Uma codificação desconhecida e um bloco faltando: só a primeira, como o motor."""
+        data = archived(fixtures.bundle())
+        template = data[PLANO]["template"]
+        data[PLANO]["template"] = "{# reporter:output-encoding=latin9 #}" + template.split(
+            '{% archivefile "SALDOS.TXT" %}')[0]
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 1, out)
+        self.assertIn("'latin9'", out)
+        self.assertNotIn("não tem bloco archivefile", out)
+
+    def test_every_layout_form_the_engine_accepts_is_valid(self) -> None:
+        """Toda forma de leiaute que o motor aceita passa, e nenhuma recusa nomeia o template."""
+        code, out = _run(self._write(every_layout_form(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("template.tpl", out)
 
     def test_filing_file_name_is_valid(self) -> None:
         """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.

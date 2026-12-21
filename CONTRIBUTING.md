@@ -168,6 +168,51 @@ filing:
 
 O motor recusa na carga (RPT-0137) cada um desses casos, e o validador os recusa no mesmo lugar.
 
+## Os arquivos do zip no leiaute (`archivefile`)
+
+Num documento com `filing.archive`, o `template.tpl` escreve cada arquivo do zip num bloco:
+
+```
+{% archivefile "CONTAS.TXT" %}...{% endarchivefile %}
+```
+
+- Um bloco por arquivo de `filing.archive.files`, e cada um uma vez só.
+- O nome é literal, entre aspas duplas ou simples: `{% archivefile nome %}` ou um segundo
+  argumento recusa. O motor pula espaço, tabulação e CR em volta do argumento; um espaço não
+  separável colado ao nome faz a tag não ser literal.
+- Nunca dentro de `for`, `if`, `ifequal`, `ifnotequal`, `ifchanged`, `macro` ou de outro
+  `archivefile`: o bloco vai dentro do archivefile, e não em volta dele.
+- Um bloco que o motor não roda não conta: dentro de um `{# #}` que fecha na mesma linha, de um
+  `{% comment %}` ou de um `{% verbatim %}`. Um `{#` que não fecha na linha é texto, e a tag
+  depois dele roda.
+- A tabulação e as marcas de corte (`{%- archivefile "A.TXT" -%}`) servem.
+- Fora dos blocos, só espaço e quebra de linha: o motor recusa o resto na geração, e o validador
+  não confere esse texto.
+- Um bloco para um arquivo que `files` não lista, ou o `archivefile` num documento sem
+  `filing.archive`, também recusa.
+
+O motor pergunta isso na instalação da release, no worker e no teste de conformidade
+(`RefuseUnwritableCuratedLayout`), e só a primeira recusa do leiaute é a que se vê; o validador
+faz o mesmo e a diz com a linha. Um espaço de controle (`\v`, `\f`) colado à borda da marca fica
+para a renderização.
+
+## A codificação da saída (marcador `output-encoding`)
+
+O leiaute escolhe a codificação do arquivo com um marcador, na forma única que o motor lê:
+
+```
+{# reporter:output-encoding=iso-8859-1 #}
+```
+
+- Um marcador por template. O motor lê o texto cru, então um segundo marcador também conta
+  dentro de um `{# #}`, de um `{% comment %}` ou de um `{% verbatim %}`.
+- As codificações são `utf-8`, `ascii`, `iso-8859-1` e `utf-16be`, em qualquer caixa. Outro valor
+  recusa na instalação e na assinatura do documento curado.
+- Uma forma que parece marcador e o motor não lê (`{#- reporter:output-encoding=... #}`,
+  `{# reporter: output-encoding=... #}`, sem o `=`) é recusada: o arquivo sairia em UTF-8 sem
+  aviso.
+- A recusa da codificação vem antes da dos blocos `archivefile`.
+
 ## O que uma exclusão exclui (`filing.excludes`)
 
 Um regulador que só retira uma entrega aceita por outra entrega (uma exclusão, com o
