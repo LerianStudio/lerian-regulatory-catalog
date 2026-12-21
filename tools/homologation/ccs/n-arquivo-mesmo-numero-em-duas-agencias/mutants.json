@@ -1,0 +1,15 @@
+[
+  {
+    "name": "inclusao sai como alteracao (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": "{{ op(\"I\", \"N\", pt, hd, p.1, fe) }}",
+    "new": "{{ op(\"A\", \"N\", pt, hd, p.1, fe) }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 12,
+      "field": 1
+    }
+  }
+]

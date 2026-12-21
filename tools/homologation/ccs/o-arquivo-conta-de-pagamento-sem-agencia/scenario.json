@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Maria abriu em 2026-12-08 uma conta de pagamento sem agencia, com cotitular (Joao), com o mesmo numero (10001-1) de uma conta de Ana na agencia 0001: o marcador fixo no lugar da agencia da chave a conta de pagamento, o marcador nao aparece no arquivo, e as tres pessoas entram.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}
