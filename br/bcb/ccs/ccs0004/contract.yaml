@@ -351,3 +351,24 @@ knownGaps:
       sai só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele. Informar os
       titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
       por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
+      Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa consultada que é ex-titular com o vínculo
+      encerrado também não é achada: a leitura por CPF/CNPJ (`ext_vinculo_titular`) só acha o titular vigente
+      (vínculo sem `data_fim`), e o vínculo de titular encerrado não a acha como parte (`ext_vinculo_parte` lê
+      os outros papéis). A resposta sai com `SitInfDettPessoa` 02 ainda que o vínculo encerrado caia no
+      período pedido.
+  - id: parte-sem-limite-do-encerramento
+    description: >-
+      O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro; o
+      fim de uma parte (representante, responsável) não é limitado pelo encerramento. Numa conta encerrada, a
+      parte de vínculo aberto, ou que termina depois do encerramento, sai sem `DtFimVinc` (ou com o fim dela),
+      e num período inteiramente depois do encerramento sai só a parte, sem o titular. O Midaz sempre saiu
+      assim. Sem fonte oficial: o catálogo não diz o que o encerramento da conta faz com o vínculo de uma
+      parte.
+  - id: inicio-do-titular-sem-abertura
+    description: >-
+      Sem abertura informada (e sem `titularInicio`), o CCS0004 corta o período do titular desde sempre e
+      imprime a criação do instrumento como `DtIniVinc`; sem criação também, recusa (`holder link without a
+      start date`). O CCS0002 e o ACCS005 cortam pela criação do cadastro nesse caso, e sem ela o titular não
+      entra no período. Os três documentos podem então divergir sobre o mesmo instrumento. No Midaz a criação
+      sempre vem, e o arquivo sai como sempre saiu. Sem fonte oficial para qual comportamento o regulador
+      espera.
