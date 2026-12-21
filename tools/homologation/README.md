@@ -809,6 +809,9 @@ Mesma forma do `scr/` (cenário com binding: `queries/<documento>/<consulta>.jso
 | `g-conta-ativa` a `k-conta-com-um-vinculado-sob-liminar` | ccs0004 | resposta por conta: `SitCt` 1 (titular, cotitular e procurador), 2 (agência sem a conta), 3 (encerrada, com `DtFimVinc`), 4 (todos sob liminar) e o vinculado sob liminar omitido |
 | `l-arquivo-inclusao-encerramento-e-exclusao` | accs001 | atualização diária: inclusão (`I`) de titular, cotitular e procurador sem cadastro de titular, encerramento por `A` com `DtFim` e exclusão (`E`) de um início errado do espelho seguida da inclusão do certo |
 | `m-arquivo-evento-entre-meia-noite-e-3h-utc` | accs001 | evento entre 00:00 e 03:00 UTC de 2026-12-09 (21h a 24h de 2026-12-08 em Brasília): conta sem abertura criada às 01:30 UTC sai com `DtIni` 2026-12-09, e conta apagada às 02:15 UTC com `DtFim` 2026-12-09. O mutante troca o fuso do contrato para `America/Sao_Paulo` |
+| `n-arquivo-mesmo-numero-em-duas-agencias` | accs001 | a agência na chave da conta: o mesmo número em duas agências do mesmo titular são duas contas (uma com cotitular, a outra com procurador), e as três pessoas entram com `I` |
+| `o-arquivo-conta-de-pagamento-sem-agencia` | accs001 | a conta de pagamento sem agência, com o mesmo número de uma conta de outra titular numa agência: o marcador fixo (`whenBlank`) dá a chave à agência vazia, o marcador não aparece no arquivo, e as três pessoas entram com `I` |
+| `p-arquivo-conta-sem-numero` | accs001 | a conta sem número, a única da sua agência: o marcador fixo dá a chave ao número vazio, o marcador não aparece no arquivo, e a titular entra com `I` |
 
 Os casos em que o template sempre gera (negativa, `SitCt` 2 e 4, liminar total) são os de `c`, `d`, `e`, `h` e `j`.
 
