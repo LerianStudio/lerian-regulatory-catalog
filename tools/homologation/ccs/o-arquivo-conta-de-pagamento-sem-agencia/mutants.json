@@ -1,14 +1,14 @@
 [
   {
-    "name": "inclusao sai como alteracao (accs001)",
+    "name": "a pessoa da conta sem agencia some do arquivo (accs001)",
     "document": "br/bcb/ccs/accs001",
     "file": "template.tpl",
-    "old": "{{ op(\"I\", \"N\", pt, hd, p.1, fe) }}",
-    "new": "{{ op(\"A\", \"N\", pt, hd, p.1, fe) }}",
+    "old": "{%- for v in vinculos %}{% if v.documento and v.documento != v.titularDocumento %}",
+    "new": "{%- for v in vinculos %}{% if v.documento and v.documento != v.titularDocumento and v.agencia != \"-\" %}",
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/accs001",
-      "line": 12,
+      "line": 21,
       "field": 1
     }
   }
