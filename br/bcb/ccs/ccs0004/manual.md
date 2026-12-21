@@ -211,8 +211,9 @@ sem o corte da instituição (ver "O que o mapeamento não faz").
   A base externa só acha a conta pelo número atual (`conta.numero_conta`).
 - **Troca de titular.** O titular carrega o início e o fim do próprio vínculo (`titularInicio` e
   `titularFim`): o titular que assumiu depois da abertura sai com o início do vínculo dele, e não com a
-  abertura da conta. Só um titular por conta e fonte sai (ver "O que o mapeamento não faz"). O cadastro do
-  Midaz não tem essas datas, e o titular dele segue valendo pela vida da conta.
+  abertura da conta. Só um titular por conta e fonte sai: o titular anterior de uma conta que trocou de titular
+  não é informado (ver "O que o mapeamento não faz"). O cadastro do Midaz não tem essas datas, e o titular
+  dele segue valendo pela vida da conta.
 - **Titular sem documento.** `contas.titularDocumento` é obrigatório: uma linha sem ele recusa o
   documento inteiro.
 - **Agência.** A base padrão grava `NUMERIC` (`1`) e o Midaz grava texto (`"0001"`); o template compara
@@ -314,22 +315,35 @@ faz").
   `data_fim`), com o mesmo corte de período das partes: uma conta aberta cujo titular saiu sem sucessor sai
   com `SitCt` 1 e com o titular que saiu, com o `DtFimVinc` do vínculo quando o fim cai até a referência, e
   uma conta encerrada cujo vínculo de titular terminou antes do encerramento sai com `SitCt` 3 e com o fim
-  do vínculo, não o da conta. O vínculo do titular que segue aberto numa conta encerrada termina no
-  encerramento da conta. Se o vínculo do titular terminou antes do período pedido e a conta não está
-  encerrada, não sobra pessoa no período e a geração recusa (a divergência c4 acima). O titular que saiu e
-  teve sucessor não é lido: só o vigente sai, e a conta cujo titular vigente começa depois da referência
-  recusa pelo mesmo motivo. **Dois ou mais titulares encerrados** numa conta sem titular vigente (a troca de
-  titular e depois o encerramento do vínculo) repetem a chave de `contas` (`fonte` + `instrumentoId`, uma
-  linha por instrumento e fonte) e recusam a geração: o texto oficial pede, na requisição de período passado, os
-  relacionamentos ativos ou encerrados no período pesquisado (observação 4 acima), e informar os dois com os períodos próprios exigiria que o
-  vínculo de titular fosse uma linha por vínculo (um conjunto de vínculos de titular, ligado ao instrumento
-  por `fonte` e `instrumentoId`, ou o titular encerrado em `partes`) e que o template deixasse de contar uma
-  linha de `contas` por instrumento. O mapeamento não escolhe um titular por data; a recusa é a falha
-  fechada (guarde o vínculo do titular aberto, como diz o DER). O que cada código de `SitCt` quer dizer é
-  **sem fonte** neste manual: o `CCS0004.xsd` só tipa o campo (um dígito) e o Catálogo de Mensagens v5.13
-  (CCS0004, observações 1 e 3) diz apenas que ele é preenchido quando a conta não é encontrada e que leva a
-  situação na data fim da requisição. O que o fim do vínculo de um titular muda na situação da conta
-  também é sem fonte: o catálogo descreve `DtFimVinc` só como a data de término do vínculo.
+  do vínculo, não o da conta. O vínculo do titular que segue aberto numa conta encerrada, ou que termina
+  depois do encerramento, termina no encerramento da conta. Se o vínculo do titular terminou antes do período
+  pedido e a conta não está encerrada, o titular não sai, e o efeito depende das outras pessoas: sem nenhuma
+  outra pessoa no período, nada sobra e a geração recusa (a divergência c4 acima); com outra parte no
+  período (um representante, por exemplo), **não há recusa** e o arquivo sai com `SitCt` 1 só com as partes,
+  sem o titular. A conta cujo titular vigente começa depois da referência sai do mesmo modo: o vigente não
+  está no período, e o titular daquele período (o antecessor) não é lido. **Dois ou mais titulares
+  encerrados** numa conta sem titular vigente (a troca de titular e depois o encerramento do vínculo) repetem
+  a chave de `contas` (`fonte` + `instrumentoId`, uma linha por instrumento e fonte) e recusam a geração: o
+  texto oficial pede, na requisição de período passado, os relacionamentos ativos ou encerrados no período
+  pesquisado (observação 4 acima), e informar os dois com os períodos próprios exigiria que o vínculo de
+  titular fosse uma linha por vínculo (um conjunto de vínculos de titular, ligado ao instrumento por `fonte` e
+  `instrumentoId`, ou o titular encerrado em `partes`) e que o template deixasse de contar uma linha de
+  `contas` por instrumento. O mapeamento não escolhe um titular por data; a recusa é a falha fechada (guarde
+  o vínculo do titular aberto, como diz o DER). O que cada código de `SitCt` quer dizer é **sem fonte** neste
+  manual: o `CCS0004.xsd` só tipa o campo (um dígito) e o Catálogo de Mensagens v5.13 (CCS0004, observações 1
+  e 3) diz apenas que ele é preenchido quando a conta não é encontrada e que leva a situação na data fim da
+  requisição. O que o fim do vínculo de um titular muda na situação da conta também é sem fonte: o catálogo
+  descreve `DtFimVinc` só como a data de término do vínculo.
+- **Não informa o titular anterior de uma conta que trocou de titular.** A observação 4 do CCS0004 diz,
+  para a requisição de período passado: "todos os relacionamentos ativos ou encerrados no período pesquisado
+  devem ser informados" (`Vol_III_v513.txt:6042-6043`). A base externa lê só o titular vigente
+  (`ext_titular`) ou, sem vigente, o encerrado (`ext_titular_encerrado`): o titular que saiu e teve sucessor
+  nunca é lido, e numa requisição sobre um período em que ele era o titular a resposta não o informa. O
+  Midaz tem o mesmo limite: o instrumento tem um titular só, que vale pela vida da conta, e o anterior só sai
+  se o cliente o guarda como parte relacionada de papel `PRIMARY_HOLDER`, com as datas dele. O contrato
+  registra o limite em `titular-anterior-nao-informado` (`knownGaps`). Corrigir pede o histórico de titulares
+  da conta: um conjunto de vínculos de titular com uma linha por vínculo e um template que deixe de contar uma
+  linha de `contas` por instrumento. Este documento não o constrói.
 - **Não lê a agência como filtro**: as linhas levam a conta de todas as agências, e o template escolhe a
   consultada, como no binding de referência.
 
@@ -337,10 +351,11 @@ faz").
 
 O rascunho deste documento foi exercitado com dados de teste fictícios, gerando o arquivo e as
 linhas de cada cenário e conferindo o XML contra o `CCS0004.xsd` v5.13 (11 de 11 válidos). Os dois
-cenários de recusa não geram arquivo. Os cenários da base externa (os últimos seis) foram exercitados do
-mesmo modo contra o motor do Reporter, sem nenhuma base real: os quatro que geram arquivo validam no
-`CCS0004.xsd`, e os dois de recusa não geram. O caminho do Midaz sai com os mesmos bytes de antes da
-mudança, nos cenários acima. Esses cenários são a referência do comportamento descrito acima:
+cenários de recusa não geram arquivo. Os cenários da base externa (as linhas da tabela abaixo que começam
+por "Base externa") foram exercitados do mesmo modo contra o motor do Reporter, sem nenhuma base real: os que
+geram arquivo validam no `CCS0004.xsd`, e os de recusa não geram. O caminho do Midaz (as demais linhas da
+tabela) sai com os mesmos bytes de antes da mudança. Esses cenários são a referência do comportamento
+descrito acima:
 
 | Cenário | Resultado |
 |---|---|
@@ -357,7 +372,10 @@ mudança, nos cenários acima. Esses cenários são a referência do comportamen
 | Base externa, conta encerrada, vínculo do titular com datas próprias | `SitCt` 3; `DtIniVinc` e `DtFimVinc` do vínculo, e não os da conta |
 | Base externa, conta encerrada, vínculo do titular ainda aberto | `SitCt` 3; `DtFimVinc` é o encerramento da conta |
 | Base externa, titular que assumiu depois da abertura | `DtIniVinc` é o início do vínculo dele |
-| Base externa, titular que saiu antes do período, conta aberta | recusa: conta sem vínculo no período e não encerrada (c4) |
+| Base externa, conta encerrada, vínculo do titular que termina depois do encerramento | `SitCt` 3; `DtFimVinc` é o encerramento da conta, ainda que a referência passe do fim do vínculo |
+| Base externa, só o fim do vínculo do titular, antes do período, conta aberta, com um representante no período | `SitCt` 1 só com o representante, sem o titular |
+| Base externa, titular que saiu antes do período, conta aberta, nenhuma outra pessoa no período | recusa: conta sem vínculo no período e não encerrada (c4) |
+| Base externa, titular trocado, o vigente começa depois da referência, com um representante no período | `SitCt` 1 só com o representante: o titular do período (o anterior) não é informado |
 | Base externa, dois titulares encerrados e nenhum vigente | recusa: a chave de `contas` se repete na mesma fonte |
 | Sob liminar | `SitCt` 4 |
 | Dois instrumentos na agência | recusa: a consulta deve resolver exatamente um instrumento |
