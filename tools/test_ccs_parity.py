@@ -80,6 +80,18 @@ class CcsParityTool(unittest.TestCase):
         self.assertTrue(rows)
         self.assertIn("sim", shipped)
         self.assertEqual(sorted(set(shipped) - {"sim", "—"}), [], "o lado do catálogo não reproduz o expected do repositório")
+
+        # Um cenário que o repositório entrega com `expected` tem de estar na prova, com o mesmo nome, e conferido
+        # ("sim"): o "—" só vale para o cenário que o repositório não entrega. Sem isso, o expected entregue não
+        # estaria preso ao arquivo de hoje do br-ccs.
+        homologation = Path(__file__).resolve().parent / "homologation" / "ccs"
+        checked = {(cells[1].strip(), cells[2].strip()): cells[6].strip() for cells in rows}
+        shipped_expected = sorted((d.name, f.stem) for d in homologation.iterdir() if d.is_dir()
+                                  for f in (d / "expected").glob("*.txt"))
+        self.assertTrue(shipped_expected)
+        unchecked = [f"{name} {doc}: {checked.get((name, doc), 'sem cenário na prova')}" for name, doc in shipped_expected
+                     if checked.get((name, doc)) != "sim"]
+        self.assertEqual([], unchecked, "cenário entregue pelo repositório que a prova byte a byte não confere")
         controls = Path(self._work, "evidence", "controles.md").read_text(encoding="utf-8")
         self.assertIn("- ok: expected do repositório que o lado do catálogo não reproduz falha a execução", controls)
 

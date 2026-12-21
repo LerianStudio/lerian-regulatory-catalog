@@ -31,7 +31,8 @@ Uma só fixture de tabelas de origem por cenário (`fixture.go`, `scenarios.go`,
 do br-ccs e as coleções `plugin_crm` do CRM, com colunas pontuadas. Os cenários de `tools/homologation/ccs/` estão
 aqui com os mesmos dados, e a ferramenta confere que o lado do catálogo reproduz o `expected` do repositório: um
 cenário × documento cujo `expected` o lado do catálogo não reproduz conta como falha da execução, e a mensagem diz
-qual é. A fixture responde os operadores de filtro `eq`, `in`, `nin`, `isNull` e `notNull`; uma consulta que use
+qual é. A ferramenta liga os dois pelo nome do cenário, e `tools/test_ccs_parity.py` reprova quando um cenário de
+`tools/homologation/ccs/` com `expected` não tem cenário de mesmo nome aqui, conferido (`sim`). A fixture responde os operadores de filtro `eq`, `in`, `nin`, `isNull` e `notNull`; uma consulta que use
 outro (`gt`, `gte`, `lt`, `lte`, `between`, `startsWith`, `notStartsWith`) é recusada, em vez de deixar toda linha
 passar.
 
@@ -92,9 +93,9 @@ arquivo, e a prova mostra o arquivo igual ao de hoje nos casos que passaram a ge
 
 | Cenário | O que é | Estado |
 |---|---|---|
-| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | `IGUAL` (antes: recusa, `no 'conta'`) |
-| `x-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` (antes: recusa, `repeats a key`) |
-| `y-arquivo-conta-de-pagamento-sem-agencia` | uma conta sem agência ao lado do mesmo número em outra agência | `IGUAL` |
+| `p-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | `IGUAL` (antes: recusa, `no 'conta'`) |
+| `n-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` (antes: recusa, `repeats a key`) |
+| `o-arquivo-conta-de-pagamento-sem-agencia` | uma conta sem agência ao lado do mesmo número em outra agência | `IGUAL` |
 | `u-arquivo-numero-repetido` | duas contas vivas com a mesma chave | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
 | `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
 
