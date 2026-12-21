@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/ccs0004": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Consulta por conta (agencia 0001, conta 12345-6) de um deposito a vista ativo: SitCt 1 com o titular (TpVincBDV 1), o cotitular (2) e o procurador (3), cada um com o inicio do vinculo; o titular listado como parte nao se repete.",
+  "documents": [
+    "br/bcb/ccs/ccs0004"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

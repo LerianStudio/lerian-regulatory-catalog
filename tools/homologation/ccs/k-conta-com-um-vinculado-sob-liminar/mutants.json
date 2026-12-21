@@ -1,0 +1,15 @@
+[
+  {
+    "name": "vinculado sob liminar deixa de ser omitido (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "template.tpl",
+    "old": "{%- if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}",
+    "new": "{%- if pd != hd and party_link(p, from, ref)|length != 0 %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 32,
+      "field": 1
+    }
+  }
+]

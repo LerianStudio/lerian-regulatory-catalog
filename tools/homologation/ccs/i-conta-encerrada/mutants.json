@@ -1,0 +1,28 @@
+[
+  {
+    "name": "conta encerrada sai como ativa (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "template.tpl",
+    "old": "{% set sit = 3 -%}",
+    "new": "{% set sit = 1 -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 16,
+      "field": 1
+    }
+  },
+  {
+    "name": "fim do vinculo de uma parte nao sai (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "template.tpl",
+    "old": "{%- if p.fim and p.fim|cut:\"-\"|integer <= ref %}",
+    "new": "{%- if false %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 39,
+      "field": 1
+    }
+  }
+]
