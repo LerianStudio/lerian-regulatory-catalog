@@ -8858,6 +8858,12 @@ class CcsFamily(unittest.TestCase):
                           "<DtIniVinc>{{ holder_start(c) }}</DtIniVinc>", "<DtFimVinc>{{ holder_end(c) }}</DtFimVinc>")),
     }
 
+    # O fim do vínculo do titular: o próprio (`titularFim`) ou o encerramento da conta, o que vier primeiro.
+    HOLDER_END_BODY = (
+        '{{%- if {v}.titularFim and {v}.encerramento and {v}.encerramento|cut:"-"|integer < '
+        '{v}.titularFim|cut:"-"|integer %}}{{{{ {v}.encerramento }}}}{{% elif {v}.titularFim %}}{{{{ {v}.titularFim }}}}'
+        '{{% elif {v}.encerramento %}}{{{{ {v}.encerramento }}}}{{% endif -%}}')
+
     def _holder_template_findings(self, doc: str, template: str) -> list[str]:
         """O titular imprime o início e o fim do próprio vínculo, e o corte do período usa os mesmos."""
         var, prints = self.HOLDER_TEMPLATE_PRINTS[doc]
@@ -8880,11 +8886,21 @@ class CcsFamily(unittest.TestCase):
             found.append("holder_start não lê titularInicio com a abertura da conta como fallback")
         if "titularFim" not in end or f"{end_var}.encerramento" not in end:
             found.append("holder_end não lê titularFim com o encerramento da conta como fallback")
+        if " ".join(end.split()) != self.HOLDER_END_BODY.format(v=end_var):
+            found.append("holder_end não limita o fim do vínculo ao encerramento da conta (o que vier primeiro)")
         cut = macro("holder_link" if doc == "ccs0004" else "holder_in_period")[1]
         needles = ("if c.titularInicio %}", "holder_end") if doc == "ccs0004" else ("holder_start", "holder_end")
         for needle in needles:
             if needle not in cut:
                 found.append(f"o corte do período do titular não usa {needle}")
+        if doc == "ccs0004":
+            # os dois ramos (com e sem início próprio) cortam pelo mesmo fim: o do vínculo, limitado ao encerramento
+            if cut.count("holder_end(c)|length == 0 or holder_end(c)|cut:\"-\"|integer >= from") != 2:
+                found.append("o corte do período do titular não usa o mesmo fim (holder_end) com e sem titularInicio")
+            if "c.encerramento" in cut:
+                found.append("o corte do período do titular lê o encerramento da conta em vez de holder_end")
+        elif not re.search(r"\{%- comment %\}DR-22 regra 1: [^\n]*\{% endcomment -%\}\n\{%- macro holder_in_period\(", template):
+            found.append("o comentário de holder_in_period perdeu a marca 'DR-22 regra 1' da regra do corte do período")
         return found
 
     def test_the_holder_templates_print_the_dates_of_the_own_link_and_cut_the_period_by_them(self) -> None:
@@ -8902,12 +8918,28 @@ class CcsFamily(unittest.TestCase):
                 back = (line.replace("holder_start", "start_day") if "Ini" in line
                         else line.replace(f"holder_end({var})", f"{var}.encerramento"))
                 mutants[f"{line} volta à conta"] = template.replace(line, back)
+            cap = self.HOLDER_END_BODY.format(v="c")
+            self.assertEqual(1, template.count(cap.split("{% elif c.titularFim %}")[0]))
             mutants["holder_end sem titularFim"] = template.replace("c.titularFim", "false")
+            mutants["holder_end sem o limite do encerramento"] = template.replace(
+                cap.split("{% elif c.titularFim %}")[0] + "{% elif c.titularFim %}", "{%- if c.titularFim %}")
+            mutants["holder_end com o limite invertido"] = template.replace(
+                'c.encerramento|cut:"-"|integer < c.titularFim', 'c.encerramento|cut:"-"|integer > c.titularFim')
+            mutants["holder_end com a prioridade trocada"] = template.replace(
+                "{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}",
+                "{{ c.titularFim }}{% elif c.titularFim %}{{ c.encerramento }}")
             mutants["holder_start sem titularInicio"] = template.replace(
                 f"{{%- if {var}.titularInicio %}}{{{{ {var}.titularInicio }}}}{{% else %}}", "{% if true %}")
             if doc == "ccs0004":
                 mutants["corte sem titularInicio"] = template.replace("{%- if c.titularInicio %}\n", "{%- if false %}\n")
+                mutants["corte sem titularInicio pelo encerramento da conta"] = template.replace(
+                    '(holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
+                    '{%- macro party_link',
+                    '(not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
+                    '{%- macro party_link')
             else:
+                mutants["comentário sem a marca da regra do período"] = template.replace(
+                    "{%- comment %}DR-22 regra 1: um vínculo", "{%- comment %}Um vínculo")
                 mutants["corte pela conta"] = template.replace("holder_start(c)|length != 0 and holder_start(c)",
                                                                "start_day(c)|length != 0 and start_day(c)")
             for label, mutated in mutants.items():
