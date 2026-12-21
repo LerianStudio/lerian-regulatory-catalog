@@ -460,13 +460,7 @@ Outras diferenças, aprovadas ou de mecânica:
   Midaz) chega como instante e vale o **dia UTC**, o mesmo que o `|date` do template de hoje escreve; ver a seção
   "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:82`).
 
-### Diferenças ainda não aprovadas
-
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
-
-**Diferença ainda não aprovada: a ordem das pessoas segue a chave do conjunto.** (id: `ordem-das-partes`)
+**Diferença aprovada: a ordem das pessoas segue a chave do conjunto.** (id: `ordem-das-partes`)
 
 - **Hoje**: depois do titular, as pessoas saem na ordem do array `related_parties` do cadastro (`ccs0004.tpl:140`).
 - **Neste documento**: `partes` chega consolidada e ordenada pela chave `[fonte, instrumentoId, parteId]`, e o
@@ -475,6 +469,25 @@ poder aceitá-la.
   (conferido: duas partes gravadas com o `_id` maior primeiro). Os dois arquivos validam no `CCS0004.xsd`, que não
   fixa a ordem entre repetições do mesmo grupo.
 - **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
+
+**Diferença aprovada: a resposta negativa termina com uma quebra de linha.** (id: `quebra-de-linha-final-da-negativa`)
+
+- **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
+  escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
+  bytes (UTF-16BE com BOM).
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:166`), e nenhum passo do
+  Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
+  (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
+  manual do CCS0002 lista para a resposta negativa por pessoa.
+- **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
+
+### Diferenças ainda não aprovadas
+
+As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
+declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+poder aceitá-la.
 
 **Diferença ainda não aprovada: o titular de uma conta sem abertura, criada depois da referência, sai com o início depois dela.** (id: `titular-sem-abertura-criacao-depois-da-referencia`)
 
@@ -497,17 +510,6 @@ poder aceitá-la.
   recusa a geração inteira (RPT-0138), ainda que a parte esteja fora do período.
 - **Âncora oficial**: `CNPJ_CPFPessoa` e `DtIniVinc` são `[1..1]` (`Vol_III_v513.txt:6062`, `:6065`). O que fazer com a
   parte que não tem um deles: **sem fonte**.
-
-**Diferença ainda não aprovada: a resposta negativa termina com uma quebra de linha.** (id: `quebra-de-linha-final-da-negativa`)
-
-- **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
-  escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
-  bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:166`), e nenhum passo do
-  Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
-  (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
-  manual do CCS0002 lista para a resposta negativa por pessoa.
-- **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
 
 ## Dia UTC dos instantes (exceção temporária)
 
