@@ -17,7 +17,9 @@
 # o Grupo Participante tem `<DtIni>` [obrigatório] e `<DtFim>` e o Grupo Pessoa Vinculada `<DtIniVinc>`
 # [obrigatório] e `<DtFimVinc>` (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:611-612`, `:620-621`);
 # o dicionário do CCS diz DtIniVinc "Data do início do vínculo da pessoa com o BDV" e DtFimVinc "Data do fim do
-# vínculo da pessoa com o BDV" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:831`, `:815`). Como o período do pedido
+# vínculo da pessoa com o BDV" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:831`, `:815`). O fim do vínculo do
+# titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro, e início e fim valem cada um por
+# si (só um informado vale como a data da conta na outra ponta): sem fonte. Como o período do pedido
 # corta os relacionamentos já encerrados nesta resposta: sem fonte (a observação de período passado que se leu é a
 # do CCS0004, observação 4); a regra aqui é a que o template já aplicava às partes.
 
@@ -238,8 +240,10 @@ datasets:
         required: false
         description: >-
           Fim do vínculo do próprio titular (DtFim, DtFimVinc). Ausente, o vínculo termina onde a conta termina: no
-          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa). Só
-          sai no arquivo quando é até a data de referência, como o fim de uma parte.
+          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa).
+          Presente e depois do encerramento da conta, sai o encerramento: o fim do vínculo do titular é o que vier
+          primeiro (sem fonte oficial para esta regra; descreve o comportamento do template). Só sai no arquivo
+          quando é até a data de referência, como o fim de uma parte.
       - name: tipoConta
         type: string
         required: false
@@ -340,3 +344,14 @@ knownGaps:
       O documento consultado, os documentos e nomes de titulares e partes e o retrato de liminares ficam no
       snapshot da geração (GET .../rows), que o br-ccs lê. A retenção desse snapshot é a do Reporter, não a
       purga do br-ccs.
+  - id: titular-anterior-nao-informado
+    description: >-
+      Quem foi titular e deixou de ser, tendo a conta um sucessor, não sai: o contrato guarda um titular por
+      instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). Numa
+      resposta sobre período passado, o titular daquele período não é informado se a conta trocou de titular
+      depois. No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior sai
+      só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele. Informar os
+      titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
+      por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
+      Sem fonte oficial: o Catálogo de Serviços v5.13 trata dos relacionamentos encerrados no período só no
+      CCS0004 (observação 4); o texto lido do CCS0002 e do ACCS005 não diz o mesmo.
