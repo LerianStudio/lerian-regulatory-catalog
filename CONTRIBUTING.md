@@ -139,6 +139,35 @@ aceita só o `<arquivo>_VALIDADO.zip`) tem o documento com `validator: <nome>`: 
 letras minúsculas, dígitos e hífens (`bcb-scr3040`). O Reporter roda esse validador sobre o
 rascunho antes da aprovação; o nome é a chave do validador no Reporter, não um caminho.
 
+## O documento entregue num zip (`filing.archive`)
+
+Um regulador que recebe vários arquivos de uma vez (o BACEN, no CADOC 6209, recebe um
+`BACEN.ZIP`) tem o documento entregue como um zip: `metadata.output: zip` e, em `filing`,
+o bloco `archive`. Um não vive sem o outro.
+
+```yaml
+metadata:
+  output: zip
+filing:
+  period: [semestre]
+  archive:
+    fileName: "{semestre}_SEMESTRAL.ZIP"
+    files: [SEMESTRAL.XML]
+```
+
+- `fileName` é o nome do zip, lido como o `filing.fileName`: texto e marcadores
+  `{parametro}`, até 200 bytes, sem começar por `.` ou `-`, e termina em `.zip`, em qualquer caixa.
+- `files` é a lista dos arquivos da raiz do zip, na ordem: de 1 a 100, cada nome com uma letra, um
+  algarismo ou `_` seguido de até 99 letras, algarismos, `.`, `_` ou `-` (sem pasta, sem
+  espaço), sem repetir um nome que só difere na caixa.
+- `metadata.output: zip` sem `archive` é recusado, e `archive` sem `metadata.output: zip` também.
+- `archive` não convive com `filing.fileName` (o zip tem o nome dele em `archive.fileName`) nem com
+  `filing.splitBy` (o zip é um arquivo para a entrega inteira). `filing.validator` convive.
+- `filing.allowEmpty` vale por arquivo: cada arquivo do zip pode ficar vazio.
+- O leiaute escreve cada arquivo num bloco `archivefile`; a seção própria dos blocos explica como.
+
+O motor recusa na carga (RPT-0137) cada um desses casos, e o validador os recusa no mesmo lugar.
+
 ## O que uma exclusão exclui (`filing.excludes`)
 
 Um regulador que só retira uma entrega aceita por outra entrega (uma exclusão, com o

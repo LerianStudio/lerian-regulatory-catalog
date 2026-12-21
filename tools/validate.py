@@ -4638,7 +4638,8 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 # As chaves que o motor lê em `filing` (pkg/reporter/contract/filing.go, filingKeys).
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName", "validator"}
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName", "validator",
+               "archive"}
 # `filing.validator`: o nome do validador do regulador (filing_validator.go, validatorNamePattern).
 VALIDATOR_NAME = re.compile(r"[a-z0-9-]{1,40}")
 EVENT_ID_KEYS = {"field", "prefix"}
@@ -4650,6 +4651,13 @@ FILE_NAME_MAX_BYTES = 200
 FILE_NAME_PIECE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # Um caractere do texto de `fileName`, fora dos marcadores (isFileNameRune).
 FILE_NAME_CHAR = re.compile(r"[A-Za-z0-9._-]")
+# `filing.archive`: o documento entregue como um zip (pkg/reporter/contract/filing_archive.go):
+# as chaves que ele lê, o formato de saída que pede, quantos arquivos o zip leva e o que um
+# nome de arquivo na raiz do zip é (archiveFileNamePattern).
+ARCHIVE_KEYS = {"fileName", "files"}
+ARCHIVE_OUTPUT = "zip"
+ARCHIVE_MAX_FILES = 100
+ARCHIVE_FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 # `filing.eventId.prefix`: no máximo tantos caracteres (filing_event_id.go, maxEventIDPrefix).
 EVENT_ID_PREFIX_MAX = 16
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
@@ -4705,7 +4713,7 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     where = f"{doc_dir.relative_to(ROOT)}: filing"
     filing = mapping_at(where, contract.get("filing"),
                         "filing é um mapeamento de period, remittance, approve, allowEmpty, splitBy, "
-                        "eventId, excludes e fileName")
+                        "eventId, excludes, fileName, validator e archive")
     if filing is None:
         return
 
@@ -4759,6 +4767,7 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
     _check_split_set(where, contract, filing, params, split_by)
     _check_file_name(where, filing, params, metadata.get("output"), split_by)
+    _check_archive(where, filing, params, metadata.get("output"), split_by)
     _check_event_id(where, contract, filing)
     _check_excludes(where, filing, params, metadata.get("id"), split_by)
 
@@ -5197,45 +5206,134 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
     if template is None:
         return
 
-    at = f"{where}.fileName"
+    if not _delivered_name_is_usable(f"{where}.fileName", template, params, output):
+        return
+
+    if split_by is not None:
+        fail(f"{where}.fileName num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por "
+             "linha do conjunto, e um nome só não os distingue")
+
+
+def _check_archive(where: str, filing: dict, params: dict, output: object, split_by: str | None) -> None:
+    """`filing.archive`: o documento entregue como um zip, e os arquivos que ele leva.
+
+    O motor recusa na carga (pkg/reporter/contract/filing_archive.go) a chave que não
+    conhece, o `filing.fileName` ao lado, o `metadata.output` que não é zip, o zip sem
+    nome ou sem a extensão .zip, a lista com menos de 1 ou mais de 100 arquivos, o nome
+    que não serve na raiz de um zip, o nome repetido (sem caixa) e o documento dividido.
+    Na mesma ordem, e só a primeira recusa, como ele. O zip sem `archive` não é daqui:
+    vale também sem o bloco `filing`, e é de `check_archive_output`.
+    """
+    block = optional_at(where, filing, "archive")
+    if block is None:
+        return
+
+    at = f"{where}.archive"
+    if not isinstance(block, dict):
+        fail(f"{at} é {block!r}; archive é um mapeamento de fileName e files")
+        return
+
+    unknown = sorted(set(block) - ARCHIVE_KEYS)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; archive aceita {sorted(ARCHIVE_KEYS)}")
+    if unknown:
+        return
+
+    if filing.get("fileName"):
+        fail(f"{where}.fileName ao lado de filing.archive, que dá nome ao zip em archive.fileName; o arquivo "
+             "entregue tem um nome só")
+        return
+
+    if not isinstance(output, str) or output.lower() != ARCHIVE_OUTPUT:
+        fail(f"{at} com metadata.output {output!r}; o documento entregue como um zip tem metadata.output zip")
+        return
+
+    if "fileName" not in block:
+        fail(f"{at}.fileName está ausente; é o nome com que o zip é entregue, como ENTREGA.ZIP")
+        return
+    template = optional_at(at, block, "fileName")
+    if template is None or not _delivered_name_is_usable(f"{at}.fileName", template, params, output):
+        return
+
+    files = block.get("files")
+    if not isinstance(files, list) or not 1 <= len(files) <= ARCHIVE_MAX_FILES:
+        fail(f"{at}.files é {files!r}; é a lista dos arquivos do zip, de 1 a {ARCHIVE_MAX_FILES}, na ordem")
+        return
+    for index, name in enumerate(files):
+        if not isinstance(name, str) or not ARCHIVE_FILE_NAME.fullmatch(name):
+            fail(f"{at}.files lista {name!r}; um arquivo fica na raiz do zip, e o nome é uma letra, um algarismo ou "
+                 "'_' seguido de até 99 letras, algarismos, '.', '_' ou '-'")
+            return
+        if name.lower() in [other.lower() for other in files[:index] if isinstance(other, str)]:
+            fail(f"{at}.files lista {name!r} duas vezes")
+            return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha do "
+             "conjunto, e o zip é um arquivo para a entrega inteira")
+
+
+def check_archive_output(doc_dir: Path, contract: dict) -> None:
+    """`metadata.output: zip` sem `filing.archive`: o zip não diz quais arquivos leva.
+
+    É a recusa de `refuseArchiveMismatch` (pkg/reporter/contract/filing_archive.go), que
+    vale em todo documento, também no que não tem o bloco `filing`. Um `archive` presente
+    e malformado é de `_check_archive`: aqui só a falta da chave.
+    """
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    output = metadata.get("output")
+    if isinstance(output, str) and output.lower() == ARCHIVE_OUTPUT and "archive" not in filing:
+        fail(f"{doc_dir.relative_to(ROOT)}: metadata.output é zip, e filing.archive não diz quais arquivos o zip leva")
+
+
+def archive_files(contract: dict) -> list[str]:
+    """Os arquivos que `filing.archive` declara; [] no documento de um arquivo só."""
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    block = filing.get("archive") if isinstance(filing.get("archive"), dict) else {}
+    files = block.get("files")
+    return [name for name in files if isinstance(name, str)] if isinstance(files, list) else []
+
+
+def _delivered_name_is_usable(at: str, template: object, params: dict, output: object) -> bool:
+    """As recusas do motor a um nome de entrega (readFileName); registra a primeira e diz se o nome serve."""
     if not isinstance(template, str):
         fail(f"{at} é {template!r}, que não é texto; é o nome com que o arquivo é entregue, como "
              "{caso}_CONTAS.txt")
-        return
+        return False
     if not template:
         fail(f"{at} está vazio; é o nome com que o arquivo é entregue, como {{caso}}_CONTAS.txt")
-        return
+        return False
 
     size = len(template.encode("utf-8"))
     if size > FILE_NAME_MAX_BYTES:
         fail(f"{at} tem {size} bytes; um nome de arquivo tem no máximo {FILE_NAME_MAX_BYTES}")
-        return
+        return False
 
     parts, problem = _parse_file_name(template)
     if problem:
         fail(f"{at} é {template!r}, e {problem}")
-        return
+        return False
 
     problem = _file_name_marker_refusal(at, parts, params)
     if problem:
         fail(problem)
-        return
+        return False
 
     if template[0] in ".-":
         fail(f"{at} é {template!r}, e começa com {template[0]!r}; um nome de arquivo começa com letra, "
              "algarismo, '_' ou um marcador")
-        return
+        return False
 
     if isinstance(output, str) and output:
         extension = "." + output.lower()
         if not template.lower().endswith(extension):
             fail(f"{at} é {template!r}, que não termina em {extension!r}; o arquivo é entregue no formato "
                  f"de metadata.output ({output!r}), e o nome termina nessa extensão")
-            return
+            return False
 
-    if split_by is not None:
-        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha "
-             "do conjunto, e um nome só não os distingue")
+    return True
+
 
 CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "withinSource", "columns"}
 CONSOLIDATION_MODES = {"combine", "refuse"}
@@ -7460,6 +7558,7 @@ def main() -> int:
         check_engine_parity(doc_dir, contract)
         check_parameters(doc_dir, contract)
         check_filing(doc_dir, contract)
+        check_archive_output(doc_dir, contract)
         reaches[doc_id] = _check_from_filings(doc_dir, contract) + check_warn_when(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
         check_compare(doc_dir, contract)

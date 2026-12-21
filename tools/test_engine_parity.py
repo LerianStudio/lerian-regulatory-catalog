@@ -139,6 +139,21 @@ class EngineParity(unittest.TestCase):
         code, out = self._conform(fixtures.bundle(), _fixture_ids())
         self.assertEqual(code, 0, f"o motor recusou o catálogo de fixtures:\n{out[-4000:]}")
 
+    def test_the_archive_documents_load_in_the_engine(self) -> None:
+        """O zip de `filing.archive` que o validador aceita, o motor também carrega.
+
+        O SEMESTRAL (um arquivo no zip) e o PLANO entregue como zip (dois arquivos, e
+        `validator` ao lado de `archive`), cada um sozinho: o catálogo inteiro falha em
+        `zz.fixture.fechado`, que é de outro dono.
+        """
+        data = fixtures.bundle()
+        code, out = self._conform({test_validate.SEMESTRAL: data[test_validate.SEMESTRAL]}, ["zz.fixture.semestral"])
+        self.assertEqual(code, 0, f"o motor recusou o SEMESTRAL em zip:\n{out[-4000:]}")
+
+        archived = test_validate.archived(fixtures.bundle())
+        code, out = self._conform({test_validate.PLANO: archived[test_validate.PLANO]}, ["zz.fixture.plano"])
+        self.assertEqual(code, 0, f"o motor recusou o PLANO em zip:\n{out[-4000:]}")
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

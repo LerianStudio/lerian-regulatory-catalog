@@ -226,6 +226,22 @@ def file_name(bundle: dict, doc: str, template: object, **filing) -> dict:
     return bundle
 
 
+def archived(bundle: dict, files: tuple = ("CONTAS.TXT", "SALDOS.TXT"), **block) -> dict:
+    """O PLANO entregue como um zip, com um bloco archivefile por arquivo.
+
+    As chaves de `block` trocam as de `filing.archive` (`None` tira a chave).
+    """
+    doc = bundle[PLANO]
+    doc["contract"]["metadata"]["output"] = "zip"
+    declared = {"fileName": "ENTREGA.ZIP", "files": list(files), **block}
+    doc["contract"]["filing"]["archive"] = {key: value for key, value in declared.items() if value is not None}
+    first, *others = files or ["CONTAS.TXT"]
+    doc["template"] = (
+        f'{{% archivefile "{first}" %}}{doc["template"]}{{% endarchivefile %}}\n'
+        + "".join(f'{{% archivefile "{name}" %}}fim{{% endarchivefile %}}\n' for name in others))
+    return bundle
+
+
 def excludes(bundle: dict, **block) -> dict:
     """FECHADO com `filing.excludes` trocado: as chaves dadas sobre o da fixture.
 
@@ -1972,6 +1988,42 @@ MUTATIONS: list[Mutation] = [
         lambda b: file_name(b, PLANO, "{dataBase}_PLANO.xml", splitBy="saldos"),
         "fileName num documento dividido por 'saldos'",
     ),
+    # filing.archive e metadata.output zip, como o motor os lê na carga
+    # (pkg/reporter/contract/filing_archive.go: readArchive, readArchiveFiles, refuseArchiveMismatch).
+    Mutation("filing-archive-chave", "uma chave que o motor não conhece não faz nada",
+             lambda b: archived(b, compression="none"), "archive declara 'compression'", engine=True),
+    Mutation("filing-archive-mapa", "archive é um mapeamento de fileName e files, não um nome",
+             lambda b: archived(b)[PLANO]["contract"]["filing"].update({"archive": "BACEN.ZIP"}),
+             "archive é 'BACEN.ZIP'; archive é um mapeamento", engine=True),
+    Mutation("filing-archive-com-file-name", "dois nomes para um arquivo só",
+             lambda b: file_name(archived(b), PLANO, "PLANO.zip"), "ao lado de filing.archive", engine=True),
+    Mutation("filing-archive-output-xml", "um zip com o formato de um arquivo sairia com a extensão errada",
+             lambda b: archived(b)[PLANO]["contract"]["metadata"].update({"output": "xml"}),
+             "com metadata.output 'xml'", engine=True),
+    Mutation("output-zip-sem-archive", "um zip sem a lista dos arquivos não diz o que leva",
+             lambda b: archived(b)[PLANO]["contract"]["filing"].pop("archive"),
+             "metadata.output é zip, e filing.archive não diz", engine=True),
+    Mutation("output-zip-sem-filing", "o zip sem filing nenhum também não diz o que leva",
+             lambda b: archived(b)[PLANO]["contract"].pop("filing"),
+             "metadata.output é zip, e filing.archive não diz", engine=True),
+    Mutation("filing-archive-sem-nome", "o zip é entregue com um nome",
+             lambda b: archived(b, fileName=None), "archive.fileName está ausente", engine=True),
+    Mutation("filing-archive-nome-txt", "o nome do zip termina em .zip",
+             lambda b: archived(b, fileName="ENTREGA.TXT"), "não termina em '.zip'", engine=True),
+    Mutation("filing-archive-nome-com-espaco", "o nome do zip leva só letra, algarismo, '.', '_' e '-'",
+             lambda b: archived(b, fileName="ENTREGA FINAL.ZIP"), "' ' não cabe num nome de arquivo", engine=True),
+    Mutation("filing-archive-sem-arquivos", "um zip vazio não é entrega",
+             lambda b: archived(b, files=()), "é a lista dos arquivos do zip, de 1 a 100", engine=True),
+    Mutation("filing-archive-cento-e-um", "um zip leva até cem arquivos",
+             lambda b: archived(b, files=tuple(f"A{n:03d}.TXT" for n in range(101))),
+             "é a lista dos arquivos do zip, de 1 a 100", engine=True),
+    Mutation("filing-archive-pasta", "o arquivo fica na raiz do zip",
+             lambda b: archived(b, files=("dados/CONTAS.TXT",)), "um arquivo fica na raiz do zip", engine=True),
+    Mutation("filing-archive-repetido", "dois nomes iguais sem caixa se sobrescrevem ao descompactar",
+             lambda b: archived(b, files=("CONTAS.TXT", "contas.txt")), "lista 'contas.txt' duas vezes", engine=True),
+    Mutation("filing-archive-com-split-by", "a entrega dividida já é um arquivo por linha",
+             lambda b: archived(b)[PLANO]["contract"]["filing"].update({"splitBy": "saldos"}),
+             "archive num documento dividido por 'saldos'", engine=True),
     # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
     # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
     # resolveSplit, filing_event_id.go, filing_excludes.go).
@@ -3212,7 +3264,7 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "periodo-de-granularidade-desconhecida",
         "um período é dia, mês, semestre ou ano; outra palavra não corta nada",
-        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "quarter"}),
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "week"}),
         "um período é day, month, semester ou year",
         engine=True,
     ),
@@ -6374,6 +6426,23 @@ class ValidatorSuite(unittest.TestCase):
                 data[PLANO]["contract"]["filing"]["validator"] = name
                 code, out = _run(self._write(data))
                 self.assertEqual(code == 0, ok, out)
+
+    def test_filing_archive_is_valid(self) -> None:
+        """`filing.archive` com `metadata.output: zip`: o PLANO entregue como um zip.
+
+        O PLANO traz `validator: bcb-fixture`, então este é também o caso de borda em que
+        `archive` ao lado de `validator` carrega. O formato vale em qualquer caixa, e o
+        nome do zip termina em `.zip` em qualquer caixa.
+        """
+        data = archived(fixtures.bundle())
+        self.assertIn("validator", data[PLANO]["contract"]["filing"])
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, out)
+
+        data = archived(fixtures.bundle(), fileName="ENTREGA.zip")
+        data[PLANO]["contract"]["metadata"]["output"] = "ZIP"
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, out)
 
     def test_filing_file_name_is_valid(self) -> None:
         """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.

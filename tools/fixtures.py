@@ -22,7 +22,8 @@ Oito documentos, porque as construções são mutuamente exclusivas num só:
                  escrevem valores (setUnless) e mantêm linhas (keepWhen), e os avisos
                  (warnWhen) nas três formas.
   doc-semestral  parâmetros derivados das entregas de outros documentos (fromFilings):
-                 por haver entrega no semestre, e pelo campo de um singleton.
+                 por haver entrega no semestre, e pelo campo de um singleton. É
+                 entregue como um zip de um arquivo (filing.archive).
   doc-exclusao   a entrega que exclui outra (filing.excludes), pelo recibo dela.
   doc-compara    comparação com a entrega aceita (compare): marca de ação por linha
                  (change), exclusão pela ausência ou por condição, newestBy.
@@ -717,13 +718,14 @@ SPLIT_BINDING = {
 # A forma de um fechamento semestral que diz se houve movimento no semestre: um
 # indicador derivado de haver entrega aceita do documento mensal dentro do
 # semestre (exists/none), e outro lido de um campo do singleton da entrega mais
-# nova de um terceiro documento, traduzido por map (field/map).
+# nova de um terceiro documento, traduzido por map (field/map). É entregue como um
+# zip (metadata.output zip, filing.archive) com um arquivo, escrito num bloco archivefile.
 # ---------------------------------------------------------------------------
 
 SEMESTRAL_CONTRACT = {
     "apiVersion": APIV,
     "kind": "DocumentContract",
-    "metadata": _meta("zz.fixture.semestral", "SEMESTRAL", periodicity="semiannual"),
+    "metadata": _meta("zz.fixture.semestral", "SEMESTRAL", periodicity="semiannual", output="zip"),
     "parameters": [
         {"name": "semestre", "type": "month", "required": True, "allowedMonths": ["06", "12"], "span": 6,
          "description": "Semestre, pelo último mês dele."},
@@ -740,7 +742,8 @@ SEMESTRAL_CONTRACT = {
                          "yields": {"field": "institution.cnpj8", "map": {"12345678": "1"}}},
          "description": "O plano foi entregue pela mesma raiz."},
     ],
-    "filing": {"period": ["semestre"]},
+    "filing": {"period": ["semestre"],
+               "archive": {"fileName": "{semestre}_SEMESTRAL.ZIP", "files": ["SEMESTRAL.XML"]}},
     "datasets": [
         {"name": "declarante", "description": "Declarante.", "grain": "singleton",
          "fields": [{"name": "cnpj8", "type": "string", "length": 8, "required": True,
@@ -748,9 +751,11 @@ SEMESTRAL_CONTRACT = {
     ],
 }
 
-SEMESTRAL_TEMPLATE = """{# Fixture SEMESTRAL — indicadores derivados das entregas. #}
+SEMESTRAL_TEMPLATE = """{# Fixture SEMESTRAL — indicadores derivados das entregas, num zip. #}
+{% archivefile "SEMESTRAL.XML" %}
 <?xml version="1.0" encoding="UTF-8"?>
 <documento codigoDocumento="SEMESTRAL" cnpj="{{ declarante.cnpj8 }}" semestre="{{ system.semestre }}" movimento="{{ system.movimento }}" mesmaRaiz="{{ system.mesmaRaiz }}" />
+{% endarchivefile %}
 """
 
 SEMESTRAL_BINDING = {
