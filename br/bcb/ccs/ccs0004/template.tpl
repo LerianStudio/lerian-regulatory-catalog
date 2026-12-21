@@ -43,11 +43,11 @@ corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrad
 {%- macro holder_end(c) -%}
 {%- if c.titularFim and c.encerramento and c.encerramento|cut:"-"|integer < c.titularFim|cut:"-"|integer %}{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}Vínculo do titular, intervalo fechado. Com início próprio: do início ao fim do vínculo (ou ao encerramento da conta, se o vínculo segue aberto). Sem ele: da abertura (ou desde sempre, se não informada) ao encerramento.{% endcomment -%}
+{%- comment %}Vínculo do titular, intervalo fechado. O início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta (desde sempre, se não informada). O fim é `holder_end`: o do vínculo ou o encerramento da conta, o que vier primeiro. Cada data se trata por si: só uma informada vale como a da conta na outra.{% endcomment -%}
 {%- macro holder_link(c, from, ref) -%}
 {%- if c.titularInicio %}
 {%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
-{%- elif (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}
+{%- elif (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_link(p, from, ref) -%}
 {%- if p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
