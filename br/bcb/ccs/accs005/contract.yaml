@@ -353,5 +353,26 @@ knownGaps:
       só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele. Informar os
       titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
       por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
+      Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa consultada que é ex-titular com o vínculo
+      encerrado também não é achada: a leitura por CPF/CNPJ (`ext_vinculo_titular`) só acha o titular vigente
+      (vínculo sem `data_fim`), e o vínculo de titular encerrado não a acha como parte (`ext_vinculo_parte` lê
+      os outros papéis). A resposta sai com `SitInfDettPessoa` 02 ainda que o vínculo encerrado caia no
+      período pedido.
       Sem fonte oficial: o Catálogo de Serviços v5.13 trata dos relacionamentos encerrados no período só no
       CCS0004 (observação 4); o texto lido do CCS0002 e do ACCS005 não diz o mesmo.
+  - id: parte-sem-limite-do-encerramento
+    description: >-
+      O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro; o
+      fim de uma parte não é limitado pelo encerramento. Numa resposta sobre um período inteiramente depois do
+      encerramento, o BDV da parte consultada (de vínculo aberto) sai sem o Grupo Vinculado: o titular
+      terminou no encerramento e não está no período. A observação 1 do CCS0002 (`Vol_III_v513.txt:5921-5922`)
+      diz "Se a pessoa consultada não for a titular do Bem/Direito/Valor, o Grupo Vinculado deve conter apenas
+      o titular."; o arquivo desse período não leva o titular. O Midaz sempre saiu assim. Sem fonte oficial: o
+      catálogo não diz o que o encerramento da conta faz com o vínculo do titular nem com o de uma parte.
+  - id: inicio-do-titular-sem-abertura
+    description: >-
+      Sem abertura informada (e sem `titularInicio`), o CCS0002 e o ACCS005 cortam o período do titular pela
+      criação do cadastro; sem ela o titular não entra no período e a resposta sai sem ele. O CCS0004 corta
+      desde sempre, imprime a criação como `DtIniVinc` e, sem criação, recusa (`holder link without a start
+      date`). Os três documentos podem então divergir sobre o mesmo instrumento. No Midaz a criação sempre
+      vem, e o arquivo sai como sempre saiu. Sem fonte oficial para qual comportamento o regulador espera.
