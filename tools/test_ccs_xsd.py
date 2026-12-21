@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Lerian Studio Ltd.
+# Use of this source code is governed by the Elastic License 2.0
+# that can be found in the LICENSE file.
+"""A família CCS: o arquivo que cada cenário de homologação espera passa no XSD oficial do BCB.
+
+Os cenários de `tools/homologation/ccs/<cenario>/` são renderizados pelo motor do Reporter
+(`TestCatalogHomologationBinding`, que compara os bytes de `expected/<documento>.txt`). Este teste cobre a outra
+metade: cada `expected` é validado, como o Reporter o entrega, contra o XSD do documento em
+`br/bcb/ccs/<documento>/schema/`. Juntos, os dois provam que o motor gera exatamente o arquivo esperado e que o
+arquivo esperado é válido para o BCB. Este teste não tem Go nem o código do Reporter.
+
+Codificação: o motor entrega UTF-16BE com BOM (marca `reporter:output-encoding=utf-16be` do template). O `xmllint`
+detecta o UTF-16 pelo BOM e lê o arquivo como está, sem decodificar (um teste abaixo confere isso), então o que se valida são os
+mesmos bytes que o Reporter guarda.
+
+Sem `xmllint` no PATH o teste REPROVA, não é pulado: um validador ausente não pode passar por validação feita.
+
+    python3 tools/test_ccs_xsd.py
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CCS = ROOT / "br" / "bcb" / "ccs"
+SCENARIOS = ROOT / "tools" / "homologation" / "ccs"
+
+# documento -> XSD oficial do documento no catálogo
+DOCUMENTS = {
+    "accs001": CCS / "accs001" / "schema" / "ACCS001.xsd",
+    "accs005": CCS / "accs005" / "schema" / "ACCS005.xsd",
+    "ccs0002": CCS / "ccs0002" / "schema" / "CCS0002.xsd",
+    "ccs0004": CCS / "ccs0004" / "schema" / "CCS0004.xsd",
+}
+
+BOM = b"\xfe\xff"
+
+# O que cada caso diz, lido do arquivo decodificado: protege o `expected` de ser regravado às cegas.
+# (cenário, documento) -> trechos que o arquivo tem de conter
+CASES = {
+    ("a-pessoa-resposta-normal", "ccs0002"): ["<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"],
+    ("a-pessoa-resposta-normal", "accs005"): ["<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"],
+    ("b-pessoa-varias-contas-e-partes", "ccs0002"): ["<TpVincBDV>2</TpVincBDV>", "<TpVincBDV>3</TpVincBDV>", "<TpBDV>6</TpBDV>"],
+    ("c-pessoa-negativa", "ccs0002"): ["<SitInfDettPessoa>02</SitInfDettPessoa>"],
+    ("c-pessoa-negativa", "accs005"): ["<SitInfDettPessoa>02</SitInfDettPessoa>"],
+    ("d-pessoa-liminar-com-conta", "ccs0002"): ["<SitInfDettPessoa>01</SitInfDettPessoa>"],
+    ("d-pessoa-liminar-com-conta", "accs005"): ["<SitInfDettPessoa>01</SitInfDettPessoa>"],
+    ("e-pessoa-liminar-sem-conta", "ccs0002"): ["<SitInfDettPessoa>01</SitInfDettPessoa>"],
+    ("e-pessoa-liminar-sem-conta", "accs005"): ["<SitInfDettPessoa>01</SitInfDettPessoa>"],
+    ("f-pessoa-liminar-de-vinculado", "ccs0002"): ["<SitInfDettVincd>01</SitInfDettVincd>"],
+    ("g-conta-ativa", "ccs0004"): ["<SitCt>1</SitCt>", "<TpVincBDV>2</TpVincBDV>", "<TpVincBDV>3</TpVincBDV>"],
+    ("h-conta-inexistente", "ccs0004"): ["<SitCt>2</SitCt>"],
+    ("i-conta-encerrada", "ccs0004"): ["<SitCt>3</SitCt>", "<DtFimVinc>2026-06-30</DtFimVinc>"],
+    ("j-conta-sob-liminar", "ccs0004"): ["<SitCt>4</SitCt>"],
+    ("l-arquivo-inclusao-encerramento-e-exclusao", "accs001"): [
+        "<TpOpCCS>I</TpOpCCS>",
+        "<TpOpCCS>A</TpOpCCS>",
+        "<TpOpCCS>E</TpOpCCS>",
+    ],
+    ("m-arquivo-evento-entre-meia-noite-e-3h-utc", "accs001"): ["<DtIni>2026-12-09</DtIni>", "<DtFim>2026-12-09</DtFim>"],
+}
+
+
+def expected_files() -> list[tuple[str, str, Path]]:
+    """(cenário, documento, caminho) de cada `expected/<documento>.txt` dos cenários da família."""
+    found = []
+    for path in sorted(SCENARIOS.glob("*/expected/*.txt")):
+        found.append((path.parent.parent.name, path.stem, path))
+    return found
+
+
+def xmllint(schema: Path, file: Path) -> subprocess.CompletedProcess:
+    # Bytes, não texto: a saída do xmllint não é parte do que se compara, e nada aqui converte quebra de linha.
+    return subprocess.run(["xmllint", "--noout", "--schema", str(schema), str(file)], capture_output=True)
+
+
+class CcsExpectedAgainstXsd(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.files = expected_files()
+
+    def test_xmllint_is_installed(self) -> None:
+        # Reprova, não pula: sem o validador, "o XSD aceita" nunca foi verificado (na CI: libxml2-utils).
+        self.assertIsNotNone(shutil.which("xmllint"), "xmllint ausente: instale libxml2-utils")
+
+    def test_the_four_documents_have_scenarios(self) -> None:
+        # Uma pasta renomeada ou apagada não pode fazer o teste passar sobre nada.
+        for document in DOCUMENTS:
+            with self.subTest(document):
+                self.assertTrue(DOCUMENTS[document].is_file(), f"sem o XSD {DOCUMENTS[document]}")
+                mine = [name for _, name, _ in self.files if name == document]
+                self.assertGreaterEqual(len(mine), 2, f"menos de dois cenários de {document} em {SCENARIOS}")
+
+    def test_every_expected_is_declared_by_its_scenario(self) -> None:
+        for scenario, document, path in self.files:
+            with self.subTest(f"{scenario}/{document}"):
+                self.assertIn(document, DOCUMENTS, f"{path} não é de um documento da família")
+                meta = json.loads((SCENARIOS / scenario / "scenario.json").read_text(encoding="utf-8"))
+                self.assertIn(f"br/bcb/ccs/{document}", meta["documents"])
+
+    def test_every_expected_is_utf16be_with_a_bom(self) -> None:
+        for scenario, document, path in self.files:
+            with self.subTest(f"{scenario}/{document}"):
+                data = path.read_bytes()
+                self.assertTrue(data.startswith(BOM), "o Reporter entrega UTF-16BE com BOM")
+                text = data[2:].decode("utf-16-be")
+                self.assertTrue(text.startswith("<?xml"), "o arquivo começa pela declaração XML")
+                self.assertEqual(0, text.count("\r"), "sem CR: o template da família é LF")
+
+    def test_xmllint_reads_the_utf16_file_as_it_is(self) -> None:
+        # Sem decodificar: o xmllint detecta o UTF-16 (pelo BOM) e valida os bytes do Reporter. O controle é um
+        # arquivo cujo conteúdo foi lido de fato: a mesma cópia em UTF-8 com outro nome de elemento raiz é recusada.
+        scenario, document, path = self.files[0]
+        ok = xmllint(DOCUMENTS[document], path)
+        self.assertEqual(0, ok.returncode, ok.stderr.decode(errors="replace"))
+        text = path.read_bytes()[2:].decode("utf-16-be")
+        with tempfile.TemporaryDirectory() as tmp:
+            wrong = Path(tmp) / "outro-documento.xml"
+            wrong.write_bytes(text.replace("<DOC ", "<DOCX ").replace("</DOC>", "</DOCX>").replace("<CCSDOC ", "<CCSDOCX ").replace("</CCSDOC>", "</CCSDOCX>").encode("utf-8"))
+            refused = xmllint(DOCUMENTS[document], wrong)
+        self.assertNotEqual(0, refused.returncode, "o xmllint aceitou um documento de outro elemento raiz")
+
+    def test_every_expected_passes_the_official_xsd(self) -> None:
+        self.assertTrue(self.files, f"nenhum expected em {SCENARIOS}")
+        for scenario, document, path in self.files:
+            with self.subTest(f"{scenario}/{document}"):
+                run = xmllint(DOCUMENTS[document], path)
+                self.assertEqual(0, run.returncode, run.stderr.decode(errors="replace"))
+
+    def test_a_corrupted_copy_is_refused(self) -> None:
+        # Controle negativo: a mesma cópia com a data de movimento fora do formato do XSD (xs:date) tem de ser
+        # recusada por validade de esquema, não por XML malformado, senão o teste acima nunca teria como falhar.
+        for scenario, document, path in self.files:
+            with self.subTest(f"{scenario}/{document}"):
+                data = path.read_bytes()
+                text = data[2:].decode("utf-16-be")
+                start = text.index("<DtMovto>") + len("<DtMovto>")
+                day = text[start : text.index("</DtMovto>")]
+                old = f"<DtMovto>{day}</DtMovto>".encode("utf-16-be")
+                new = "<DtMovto>31/12/2026</DtMovto>".encode("utf-16-be")
+                self.assertEqual(1, data.count(old), "a data de movimento aparece uma vez")
+                with tempfile.TemporaryDirectory() as tmp:
+                    bad = Path(tmp) / "corrompido.xml"
+                    bad.write_bytes(data.replace(old, new))
+                    run = xmllint(DOCUMENTS[document], bad)
+                self.assertNotEqual(0, run.returncode, "o XSD aceitou a cópia corrompida")
+                self.assertIn(b"Schemas validity error", run.stderr, run.stderr.decode(errors="replace"))
+
+    def test_each_case_says_what_it_is_named_for(self) -> None:
+        seen = set()
+        for scenario, document, path in self.files:
+            wanted = CASES.get((scenario, document))
+            if wanted is None:
+                continue
+            seen.add((scenario, document))
+            with self.subTest(f"{scenario}/{document}"):
+                text = path.read_bytes()[2:].decode("utf-16-be")
+                for snippet in wanted:
+                    self.assertIn(snippet, text)
+        self.assertEqual(set(CASES), seen, "um caso listado aqui não tem expected")
+
+
+if __name__ == "__main__":
+    unittest.main()
