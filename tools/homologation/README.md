@@ -1009,3 +1009,58 @@ Mudou o template, o contrato ou o binding de um documento da família: gere o `e
   outubro rodam na data da execução e só entram nos documentos cuja data-base vem
   depois dela (o 4016 de dezembro). No v4.6.0 também não o hold, a tarifa de pacote,
   a cobrança da dívida de tarifa e o encerramento de conta (`{runDay}`).
+
+## CADOC 6209: teste V2 vivo (K5.1 e K5.1b)
+
+Dois cenários, uma organização cada (`cadoc6209-v2-rotas.json` com `validateRoutes` ligado,
+`cadoc6209-v2-sem-rotas.json` desligado), cinco movimentos pela API v2, datados pela chamada.
+Rode sempre contra o Midaz local, nunca o sandbox. Primeiro os dois ensaios (portão: compare a saída com a tabela D3
+antes de seguir); só depois os cenários reais, que lançam de forma irreversível:
+
+    # A cópia do estado é obrigatória em setup e canal-patch v2; ensaio e real em pastas separadas.
+    # 1. ensaios
+    export HOMOLOGATION_STATE_COPY_DIR=~/.claude/projects/-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo/ensaio-state
+    MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-ensaio-rotas.json
+    MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-ensaio-sem-rotas.json
+    # 2. só depois de comparar os ensaios com a D3: os cenários reais
+    export HOMOLOGATION_STATE_COPY_DIR=~/.claude/projects/-Users-drax-Documents-vscode-reporter/cadoc6209/v2-vivo/state
+    MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-rotas.json
+    MIDAZ_URL=http://localhost:3002 python3 tools/homologation/homologate.py setup  tools/homologation/scenario/cadoc6209-v2-sem-rotas.json
+
+- Cada movimento M1..M5 leva `subType` e `metadata.canal`; o estado guarda os dois, e os ids das organizações e dos ledgers. A criação F (aporte) não leva canal de propósito: produto fora é filtrado antes do caso do canal.
+- O Pix de 80,00 fica retido. A confirmação tem `notBefore: 2027-01-04`: antes do dia o setup a adia e diz
+  isso; rodar o mesmo `setup` de novo a partir do dia confirma, sem criar nada outra vez.
+- `ledger` relê as transações pela API e imprime status e operações (tipo, lado, conta, rota; a perna de tarifa marcada).
+- `canal-patch` (nunca roda dentro do setup) faz os PATCHes de `metadata.canal` e grava cada leitura em `patchTests` do estado.
+- Guardas do cenário v2: `midaz` (o Midaz alvo; qualquer outro endereço, o sandbox inclusive, é recusado), `midazVersion`
+  (recusa outra versão; um build de compose responde `dev` em `/version`, e então a prova é `tracer.flow` nas configurações do
+  ledger, que a v4.7.0 e as seguintes têm (prova v4.7.0 ou posterior); o estado guarda uma entrada de `midazVersions` por dia (UTC) e por prova diferente (`runAt`, `reported`, `declared`, `fingerprint`) e `midazVersion` guarda a última; `--allow-midaz-version` aceita de propósito, e na v4.6.0 o estorno é achado pelo pai) e `postBy`
+  (depois desse instante só a confirmação com `notBefore` é lançada; o que ficou sem terminar é nomeado).
+- O aporte F não leva canal (`noCanal`: prova que o produto `fora` é filtrado antes do caso do canal); o `canal-patch` troca o
+  canal de M1 por um valor fora da lista de pares (`k51-patch-teste`), para uma sobra recusar em vez de gerar saída plausível.
+  O `X-TTL` é de 1 h. As listagens de transações usam janela explícita desde 2026-10-01 (`listFrom`). A organização achada pelo
+  nome só é adotada com o mesmo CNPJ. A impressão do `ledger` marca cada `DIFERENÇA` contra a matriz D3 (linhas, status, rota das pernas de tarifa).
+- Uma criação v2 grava o id no estado logo que o Midaz responde, antes de qualquer conferência. Entrada com id nunca
+  é enviada de novo: o setup lê a transação e refaz as conferências. Entrada sem id procura no ledger uma transação com
+  a mesma `metadata.homologacao` e sem pai e a adota (mais de uma: recusa).
+- `HOMOLOGATION_STATE_COPY_DIR=<pasta>` copia o arquivo de estado para lá a cada gravação e mantém `index.json` com os
+  ids das duas organizações e dos dois ledgers (o estado é ignorado pelo git e `git clean -fdx` o apaga). Os dois arquivos
+  são gravados por arquivo temporário e `os.replace`. Num cenário v2, uma cópia que não pode ser gravada (pasta sem
+  permissão, disco cheio, caminho que é um arquivo) para a execução; nos demais cenários só avisa.
+- Ensaio antes do lançamento irreversível: `cadoc6209-v2-ensaio-rotas.json` e `cadoc6209-v2-ensaio-sem-rotas.json` são
+  cópias com outra organização, CNPJ, ledger, prefixo e rótulo de pacote, no mesmo Midaz local. Rode, compare a saída com
+  a tabela D3 (tarifa com validateRoutes desligado, estorno de transação com tarifa, `@external/BRL` com rota, ciclo
+  retido/confirmado/cancelado) e só então rode os cenários reais.
+- Depois de `postBy` nenhum POST novo é enviado, exceto a confirmação com `notBefore`. Uma entrada que já tem id, ou que se acha
+  pela etiqueta `homologacao`, termina só com leituras (o dia dela é o dia em que o Midaz a criou; numa confirmação ou cancelamento já aplicados, o dia em que o Midaz os aplicou; e o `runDate` do estado não
+  muda); uma confirmação, um cancelamento ou um estorno já aplicados no Midaz são registrados. O que precisaria de um POST novo
+  (inclusive uma confirmação, um cancelamento ou um estorno de uma entrada sem id) é pulado e nomeado, e o setup falha ao final.
+- O estado é a guarda depois de 1 h (X-TTL): com lançamentos nele, o setup nunca o apaga (restaure da cópia de segurança); sem
+  lançamentos nele, o setup recusa um ledger que já tem `metadata.homologacao` do cenário. Depois de um timeout de leitura, uma escrita só é repetida quando leva chave de idempotência com `X-TTL` maior que todas as tentativas (cerca de 16 min): os criadores v2 mandam 1 h; os do v1 não mandam `X-TTL` e o Midaz guarda a resposta por só 300 s, então falham em vez de repetir. As rotas achadas por título têm o metadata relido e comparado com o cenário.
+- A tarifa tem duas provas. Com a lista de tarifas gravada pelo Midaz (`fees.recorded` true), vale o item
+  `charged` do valor do pacote (`feeProof: "items"`). Com `TRANSACTION_FEE_ITEMS_ENABLED` desligado, o padrão do Midaz v4.7.0, a lista
+  responde `recorded: false` sem itens e a tarifa é provada pela própria transação (`feeProof: "legs"`, `feeListRecorded: false`):
+  `feeApplied` e `packageAppliedID` do pacote, `feesSkipped` falso, valor igual ao principal mais a tarifa, uma perna de tarifa do
+  pagador (débito, conta e rota do pagador, valor do pacote) e uma da receita (crédito, conta e rota da receita, valor do pacote,
+  `metadata.source` o pagador). As operações são relidas até estabilizar. O estorno de uma tarifa não confere lista de tarifas
+  em nenhum dos modos.
