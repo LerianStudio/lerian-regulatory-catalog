@@ -419,34 +419,84 @@ descrito acima:
 
 ## Diferenças para o `ccs0004.tpl` do br-ccs de hoje
 
-Referência: `reporter-templates/ccs0004.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `3ddbf22b…`).
+Referência: `reporter-templates/ccs0004.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `3ddbf22bcce750aec483c32c381fa258579f00fb6c312a853d3822ee661f002a`).
 
-**Diferença aprovada: o cotitular sai com o código 2.**
+A comparação leu os dois templates e rodou os dois, no motor do Reporter, com os mesmos dados de teste do cadastro do
+Midaz. Cada diferença tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença
+**aprovada** é a que o produto aprovou; a **de mecânica** não muda o arquivo de um dado válido; as **ainda não
+aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
+
+**Diferença aprovada: o cotitular sai com o código 2.** (id: `cotitular-codigo-2`)
 
 - **Hoje**: o papel `PRIMARY_HOLDER` de uma parte relacionada vira `TpVincBDV` 1 (`ccs0004.tpl:71`). O cotitular de
   uma conta conjunta sai no Grupo Pessoa como titular.
 - **Neste documento**: o titular do instrumento é a pessoa de `titulares.documento` e sai com o código 1. Uma parte com
   papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com `TpVincBDV` 2.
   `RESPONSIBLE_PARTY` e `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio
-  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1.
+  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:78-80` (a
+  tradução do papel), `template.tpl:121` (o laço), `template.tpl:112` e `template.tpl:126` (o código impresso).
 - **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
   linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
   (procurador, responsável ou representante)". O `TpVincBDV` é desse tipo no `CCS0004.xsd` (`:296`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
   co-titular e representante, responsável ou procurador (`manual-do-ccs-jul2025.txt:325`).
 
-Outras diferenças:
+Outras diferenças, aprovadas ou de mecânica:
 
-- `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes de gerar, e o template recusa o 2
-  e nunca vê o 4.
-- A agência é escolhida no template, e as linhas guardam todas as agências. Hoje o cliente do CRM
-  escolhe a agência antes de gerar.
-- Os dados vêm dos conjuntos do contrato: partes em conjunto plano, ligadas ao instrumento por
-  `fonte` e `instrumentoId`, e uma `fonte` que prepara várias bases.
-- "Conta consultada não capturada" virou o campo `agencia` obrigatório do alvo; "nenhum instrumento"
-  e "aberta depois do período" viraram `SitCt` 2.
-- A data de encerramento e as datas das partes são dias civis; a abertura continua texto, como o
-  template de hoje lê. A criação do instrumento (`created_at` do Midaz) chega como instante e vale o
-  **dia UTC**, o mesmo que o `|date` do template de hoje escreve; ver a seção "Dia UTC dos instantes".
+- (id: `sitct-2-e-4-pelo-template`) Diferença aprovada: `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes
+  de gerar, e o template recusa o 2 e nunca vê o 4 (`ccs0004.tpl:51`, `ccs0004.tpl:98`; no catálogo,
+  `template.tpl:136-137` e `template.tpl:154-159`).
+- (id: `agencia-escolhida-no-template`) Diferença aprovada: a agência é escolhida no template, e as linhas guardam
+  todas as agências. Hoje o cliente do CRM escolhe a agência antes de gerar (`ccs0004.tpl:53`; no catálogo,
+  `template.tpl:33-37` e `template.tpl:136`).
+- (id: `dados-dos-conjuntos-do-contrato`) Diferença de mecânica: os dados vêm dos conjuntos do contrato: partes em
+  conjunto plano, ligadas ao instrumento por `fonte` e `instrumentoId`, e uma `fonte` que prepara várias bases
+  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:19-33` e `template.tpl:62`).
+- (id: `conta-consultada-e-agencia-do-alvo`) Diferença de mecânica: "Conta consultada não capturada" virou o campo
+  `agencia` obrigatório do alvo; "nenhum instrumento" e "aberta depois do período" viraram `SitCt` 2
+  (`ccs0004.tpl:50`; no catálogo, `template.tpl:33`).
+- (id: `datas-dia-civil`) Diferença de mecânica: a data de encerramento e as datas das partes são dias civis; a
+  abertura continua texto, como o template de hoje lê (`ccs0004.tpl:38-40`; no catálogo, `template.tpl:25-29`).
+- (id: `dia-utc-dos-instantes`) Diferença de mecânica, sem mudança no arquivo: a criação do instrumento (`created_at` do
+  Midaz) chega como instante e vale o **dia UTC**, o mesmo que o `|date` do template de hoje escreve; ver a seção
+  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:82`).
+
+### Diferenças ainda não aprovadas
+
+As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
+declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+poder aceitá-la.
+
+**Diferença ainda não aprovada: a ordem das pessoas segue a chave do conjunto.** (id: `ordem-das-partes`)
+
+- **Hoje**: depois do titular, as pessoas saem na ordem do array `related_parties` do cadastro (`ccs0004.tpl:140`).
+- **Neste documento**: `partes` chega consolidada e ordenada pela chave `[fonte, instrumentoId, parteId]`, e o
+  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:119`; `binding.example.yaml`, `contract.yaml`).
+  Com os mesmos dados, o XML tem as mesmas pessoas em outra ordem sempre que o array não está na ordem do `_id`
+  (conferido: duas partes gravadas com o `_id` maior primeiro). Os dois arquivos validam no `CCS0004.xsd`, que não
+  fixa a ordem entre repetições do mesmo grupo.
+- **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
+
+**Diferença ainda não aprovada: o titular de uma conta sem abertura, criada depois da referência, sai com o início depois dela.** (id: `titular-sem-abertura-criacao-depois-da-referencia`)
+
+- **Hoje**: sem abertura, o início do titular é a criação do cadastro, e o corte do período usa essa data: o titular
+  de uma conta criada depois da referência não entra no período e a resposta sai sem ele
+  (`ccs0004.tpl:74-76`, `ccs0004.tpl:81-83`, `ccs0004.tpl:127`).
+- **Neste documento**: sem `titularInicio`, o corte do titular olha só a abertura: sem abertura ele está sempre no
+  período (`template.tpl:50`), e o `DtIniVinc` sai com a criação do instrumento (`template.tpl:81-86`,
+  `template.tpl:113`), mesmo depois da referência. Conferido: conta sem abertura, criada em 2025-06-01, período de
+  2024: hoje a resposta sai sem o titular; neste documento sai com o titular e `DtIniVinc` 2025-06-01. É a lacuna
+  `inicio-do-titular-sem-abertura` do contrato.
+- **Âncora oficial**: `DtIniVinc` é `[1..1]` (`Vol_III_v513.txt:6065`). Qual comportamento o regulador espera para um
+  titular que começa depois da data de referência: **sem fonte**.
+
+**Diferença ainda não aprovada: a parte sem documento ou sem início recusa a geração.** (id: `parte-sem-documento-ou-inicio`)
+
+- **Hoje**: a parte sem `start_date` fica fora do período e a geração segue (`ccs0004.tpl:85`); a parte sem
+  documento só recusa quando cai no período (`ccs0004.tpl:104`, "bound person document is neither a CPF nor a CNPJ").
+- **Neste documento**: `partes.documento` e `partes.inicio` são obrigatórios no contrato, e a linha que não os traz
+  recusa a geração inteira (RPT-0138), ainda que a parte esteja fora do período.
+- **Âncora oficial**: `CNPJ_CPFPessoa` e `DtIniVinc` são `[1..1]` (`Vol_III_v513.txt:6062`, `:6065`). O que fazer com a
+  parte que não tem um deles: **sem fonte**.
 
 ## Dia UTC dos instantes (exceção temporária)
 
