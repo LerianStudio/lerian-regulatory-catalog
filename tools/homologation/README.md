@@ -784,6 +784,45 @@ o gabarito escrito à mão.
 | `e-renda-ausente-3042` | **Sintético.** SCR 3042 sobre a comparação do `b-comparacao-3042` com um titular PF e um PJ sem renda ou faturamento no CRM: `FatAnual` em branco só nos dois `Cli`, o resto da comparação como no `b`. Um mutante: o template que escreve `0.01` |
 | `e-valor-justo-3040` | **Sintético.** SCR 3040 com o valor justo que o Lender publica, data-base 2027-02: operação a valor justo viva (`VlrJusto` diferente de `VlrContBr`, sem `TJE`), a custo amortizado (sem `VlrJusto`), a valor justo baixada a prejuízo (`VlrContBr` e `VlrJusto` em `0.00`) e a que saiu no mês por cessão (`Inf` 0304 com a data de aceite da cessão como `Cd`, sem `ProvConsttd`, `ClasAtFin`, `VlrContBr`, `VlrJusto` nem `CartProvMin`). Um mutante: o template que escreve `VlrJusto` sem conferir o valor |
 
+## CCS: o arquivo do motor, byte a byte, e o mesmo arquivo no XSD do BCB (`ccs/`)
+
+Mesma forma do `scr/` (cenário com binding: `queries/<documento>/<consulta>.json`, `binding-edits.json`, `expected/<documento>.txt`, `mutants.json`), para os quatro documentos da família: `accs001`, `accs005`, `ccs0002` e `ccs0004`, todos pelo `binding.example.yaml` (CRM do Midaz). Duas provas, uma em cada lado:
+
+| Prova | Onde roda | O que prova |
+|---|---|---|
+| `TestCatalogHomologationBinding` e os mutantes | Reporter, com `REGULATORY_CATALOG_HOMOLOGATION_DIR` apontando para este catálogo | o motor gera de cada `queries/` exatamente os bytes de `expected/` |
+| `tools/test_ccs_xsd.py` | CI do catálogo (`pr-validation.yml`), sem Go nem Reporter | cada `expected/` passa no XSD do documento em `br/bcb/ccs/<documento>/schema/` |
+
+**O gabarito da família CCS é gerado pelo motor, não escrito à mão.** Ao contrário do SIMBA e do SCR, o `expected` daqui é a saída do próprio motor sobre as linhas do cenário, lida por uma pessoa e conferida no XSD. O que impede de regravá-lo às cegas é o teste Python (`CASES`, o que cada caso tem de dizer: `TpVinc` 2 do cotitular, `SitInfDettPessoa` 01 e 02, `SitCt` 1 a 4, `TpOpCCS` I, A e E, o dia UTC) e os mutantes. O gabarito não prova que o template segue a norma; prova que o arquivo é o mesmo de antes e que é válido para o BCB.
+
+**Codificação.** O motor entrega UTF-16BE com BOM (`reporter:output-encoding=utf-16be`), e o `expected` guarda esses bytes. O `xmllint` lê o arquivo como está, sem decodificar: o teste valida os mesmos bytes que o Reporter guarda. Para ler um gabarito: `iconv -f UTF-16 -t UTF-8 expected/ccs0002.txt`. Na falha do teste do Reporter o diff sai com os bytes UTF-16 (um `\x00` antes de cada caractere); a linha do diff é a do arquivo.
+
+**Como ler o `expect` dos mutantes.** O arquivo é XML, sem TAB: o campo é sempre 1, e a linha é a do XML decodificado.
+
+| Cenário | Documentos | O que cobre |
+|---|---|---|
+| `a-pessoa-resposta-normal` | ccs0002, accs005 | resposta por pessoa: titular com cotitular (`TpVinc` 2), procurador (3) e o próprio titular listado como parte, que não se repete |
+| `b-pessoa-varias-contas-e-partes` | ccs0002, accs005 | quatro instrumentos da mesma pessoa: titular, titular de conta encerrada no período, responsável de conta de pagamento (`TpVincBDV` 3, sem agência) e cotitular da conta de outro titular (`TpVincBDV` 2) |
+| `c-pessoa-negativa` | ccs0002, accs005 | só conta encerrada antes do período: `SitInfDettPessoa` 02 |
+| `d-pessoa-liminar-com-conta`, `e-pessoa-liminar-sem-conta` | ccs0002, accs005 | a pessoa consultada sob liminar, com e sem conta: `SitInfDettPessoa` 01 |
+| `f-pessoa-liminar-de-vinculado` | ccs0002, accs005 | o procurador sob liminar: `SitInfDettVincd` 01 |
+| `g-conta-ativa` a `k-conta-com-um-vinculado-sob-liminar` | ccs0004 | resposta por conta: `SitCt` 1 (titular, cotitular e procurador), 2 (agência sem a conta), 3 (encerrada, com `DtFimVinc`), 4 (todos sob liminar) e o vinculado sob liminar omitido |
+| `l-arquivo-inclusao-encerramento-e-exclusao` | accs001 | atualização diária: inclusão (`I`) de titular, cotitular e procurador sem cadastro de titular, encerramento por `A` com `DtFim` e exclusão (`E`) de um início errado do espelho seguida da inclusão do certo |
+| `m-arquivo-evento-entre-meia-noite-e-3h-utc` | accs001 | evento entre 00:00 e 03:00 UTC de 2026-12-09 (21h a 24h de 2026-12-08 em Brasília): conta sem abertura criada às 01:30 UTC sai com `DtIni` 2026-12-09, e conta apagada às 02:15 UTC com `DtFim` 2026-12-09. O mutante troca o fuso do contrato para `America/Sao_Paulo` |
+
+Os casos em que o template sempre gera (negativa, `SitCt` 2 e 4, liminar total) são os de `c`, `d`, `e`, `h` e `j`.
+
+```bash
+# No Reporter: os cenários da família, byte a byte, e os mutantes
+GOWORK=off REGULATORY_CATALOG_HOMOLOGATION_DIR=<este catálogo> \
+  go test -count=1 -tags unit -run 'TestCatalogHomologationBinding' -v ./pkg/reporter/binding/
+
+# No catálogo: o XSD (precisa de xmllint; sem ele o teste reprova)
+python3 tools/test_ccs_xsd.py
+```
+
+Mudou o template, o contrato ou o binding de um documento da família: gere o `expected` de novo com o motor, leia a diferença (`iconv`), confira os mutantes e o `CASES` do teste Python.
+
 ## O que esta ferramenta já encontrou
 
 - **Contrato sem `filing.eventId` não casa o retorno da Receita.** Os contratos 1.0.0
