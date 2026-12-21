@@ -140,9 +140,14 @@ sem cobertura (`apagados-de-vez`). As datas de abertura, encerramento e das part
 
 ## Diferenças para o `accs001.tpl` do br-ccs de hoje
 
-Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b…`).
+Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381`).
 
-**Diferença aprovada: a conta sem registro de titular entra no arquivo.**
+A comparação leu os dois templates e os dois contratos; o ACCS001 não foi renderizado nesta conferência. Cada diferença
+tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o
+produto aprovou; a **de mecânica** não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no
+fim da seção, e não valem como aprovadas.
+
+**Diferença aprovada: a conta sem registro de titular entra no arquivo.** (id: `conta-sem-registro-de-titular`)
 
 - **Hoje**: o instrumento é ligado ao titular pelo `holder_id`, procurado em `holders`. O instrumento
   cujo cadastro de titular não existe não casa com nenhum titular e fica de fora
@@ -156,28 +161,61 @@ Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e45
   desses dados (`:36`). O texto não menciona cadastro de titular da instituição: a titularidade que
   conta é a da conta.
 
-Outras diferenças, de mecânica, sem regra do BCB por trás:
+Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 
-- Os documentos chegam normalizados pelo contrato (`normalize: alphanumeric`: letras maiúsculas e
-  dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
-- As datas de abertura, encerramento e das partes são dia civil (`civilDate`). Hoje o `|date` as
+- (id: `documentos-normalizados`) Os documentos chegam normalizados pelo contrato (`normalize: alphanumeric`: letras
+  maiúsculas e dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
+- (id: `datas-dia-civil`) As datas de abertura, encerramento e das partes são dia civil (`civilDate`). Hoje o `|date` as
   corta em silêncio.
-- A conta passa a ter chave: `[participante, conta, titularDocumento]`. Todo instrumento precisa de
-  número e, na mesma base, só um instrumento **vivo** do mesmo titular por participante e número; senão
-  a geração recusa (`instrumento-sem-conta`). O template de hoje lê por instrumento e não tem essa precondição.
-- O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre instrumentos
-  vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
+- (id: `chave-da-conta`) A conta passa a ter chave: `[participante, conta, titularDocumento]` (`contract.yaml`, conjunto
+  `contas`). O template de hoje lê por instrumento e não tem chave. O que a chave obriga a recusar está em "Diferenças
+  ainda não aprovadas" (`conta-exigida-e-unica`).
+- (id: `titular-na-chave-da-conta`) O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre
+  instrumentos vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
   cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
   consolidação os juntaria e recusaria a geração diária de vez. O mesmo vale para `vinculos`, cuja
   chave é `[participante, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
   mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
   não some do arquivo.
-- **O dia dos instantes do CRM é o mesmo de hoje (dia UTC), por exceção temporária.** Ver a seção
-  "Dia UTC dos instantes" abaixo. Teste: `test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day`.
-- A data de criação do titular chega sem fração de segundo; o desempate entre dois cadastros do mesmo
-  documento criados no mesmo segundo cai no `titularId`.
-- Mecânica sem efeito na saída: `cabecalho.x` no lugar de `plugin_ccs.batch_header.0.x`, e a
-  data de apagamento do titular lida na linha da conta.
+- (id: `dia-utc-dos-instantes`) **O dia dos instantes do CRM é o mesmo de hoje (dia UTC), por exceção temporária.** Ver a
+  seção "Dia UTC dos instantes" abaixo. Teste: `test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day`.
+- (id: `desempate-no-mesmo-segundo`) A data de criação do titular chega sem fração de segundo; o desempate entre dois
+  cadastros do mesmo documento criados no mesmo segundo cai no `titularId` (`template.tpl:38-40`, `template.tpl:265`;
+  hoje o mais novo vence pela fração, `accs001.tpl:48`).
+- (id: `ordem-das-pessoas`) Dentro de cada participante, as pessoas saem na ordem do `titularId`, que é a chave do
+  conjunto `titulares`, e não na ordem em que o CRM entrega os titulares (`accs001.tpl:529`; no catálogo,
+  `template.tpl:262`). A pessoa que só existe em `contas` ou `vinculos` já saía em ordem de documento nos dois
+  (`accs001.tpl:538`; no catálogo, `template.tpl:271`).
+- (id: `mecanica-sem-efeito-na-saida`) Mecânica sem efeito na saída: `cabecalho.x` no lugar de
+  `plugin_ccs.batch_header.0.x`, e a data de apagamento do titular lida na linha da conta.
+
+### Diferenças ainda não aprovadas
+
+As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
+declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+poder aceitá-la.
+
+**Diferença ainda não aprovada: toda conta precisa de número, e só uma conta viva por participante, número e titular.** (id: `conta-exigida-e-unica`)
+
+- **Hoje**: o template lê por instrumento e não usa o número da conta (`accs001.tpl:52`): um instrumento sem número,
+  ou dois instrumentos vivos do mesmo titular com o mesmo número, saem como relacionamentos como quaisquer outros.
+- **Neste documento**: a consolidação de `contas` recusa a geração do dia quando o instrumento não tem número, ou
+  quando dois instrumentos vivos do mesmo titular repartem participante e número na mesma base
+  (`contract.yaml`, conjunto `contas` e lacuna `instrumento-sem-conta`; o template lê `contas` em `template.tpl:53`).
+  Um caso legítimo trava o arquivo inteiro.
+- **Âncora oficial**: o número da conta só entra "quando houver": "número da conta e respectiva agência, quando houver,
+  para os ativos incluídos nos Grupos 1, 2, 3, 5 e 6" (`resolucao-bcb-179-2022-ccs.txt:24`); o detalhamento por conta
+  usa "número da conta, código da agência e CNPJ da instituição" (`resolucao-bcb-179-2022-ccs.txt:14`). O que o BCB
+  espera de duas contas de mesmo número em agências diferentes: **sem fonte**.
+
+**Diferença ainda não aprovada: o instrumento apagado e recriado sem arquivo aceito no meio vira uma linha só.** (id: `instrumento-recriado-sem-arquivo-no-meio`)
+
+- **Hoje**: o template lê um instrumento por vez e emitiria o fim do antigo e o início do novo (`accs001.tpl:52`).
+- **Neste documento**: a consolidação junta os dois numa linha, a do novo (`template.tpl:53`), e o arquivo não traz o
+  `DtFim` do período antigo nem o `DtIni` do novo. O caso está descrito em "O que o modelo não cobre hoje".
+- **Âncora oficial**: a instituição responde "pela exatidão e tempestividade no fornecimento de dados ao CCS, na sua
+  atualização diária" (`resolucao-bcb-179-2022-ccs.txt:36`) e informa as datas de início e de término do relacionamento
+  (`resolucao-bcb-179-2022-ccs.txt:11`).
 
 ## Dia UTC dos instantes (exceção temporária)
 
