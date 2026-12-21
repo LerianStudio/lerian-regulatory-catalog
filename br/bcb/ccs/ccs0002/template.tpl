@@ -61,12 +61,12 @@ vale o dia escrito, os 10 primeiros caracteres.
 {%- macro start_day(c) -%}
 {%- if c.abertura %}{{ c.abertura|slice:":10" }}{% else %}{{ c.criacao }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}Vínculo do titular: o próprio (`titularInicio` e `titularFim`, quando a fonte o guarda com datas suas) ou, sem ele, a vida da conta (da abertura ao encerramento). O fim de um vínculo que segue aberto é o encerramento da conta; vazio é aberto.{% endcomment -%}
+{%- comment %}Vínculo do titular: o início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta; o fim é o próprio (`titularFim`) ou, sem ele, o encerramento da conta, e se a conta encerrou antes do fim do vínculo, o encerramento (o que vier primeiro); vazio é aberto. Cada data se trata por si: só uma informada vale como a da conta na outra.{% endcomment -%}
 {%- macro holder_start(c) -%}
 {%- if c.titularInicio %}{{ c.titularInicio }}{% else %}{{ start_day(c) }}{% endif -%}
 {%- endmacro -%}
 {%- macro holder_end(c) -%}
-{%- if c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
+{%- if c.titularFim and c.encerramento and c.encerramento|cut:"-"|integer < c.titularFim|cut:"-"|integer %}{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
 {%- endmacro -%}
 {%- comment %}Um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto. O titular entra pela mesma regra, com as datas do próprio vínculo quando a fonte as tem.{% endcomment -%}
 {%- macro holder_in_period(c, from, ref) -%}
