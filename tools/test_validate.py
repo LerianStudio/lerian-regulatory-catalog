@@ -8864,6 +8864,23 @@ class CcsFamily(unittest.TestCase):
         '{v}.titularFim|cut:"-"|integer %}}{{{{ {v}.encerramento }}}}{{% elif {v}.titularFim %}}{{{{ {v}.titularFim }}}}'
         '{{% elif {v}.encerramento %}}{{{{ {v}.encerramento }}}}{{% endif -%}}')
 
+    # A recusa de dado do vínculo do titular que sai no arquivo: sem início (só o CCS0004 o imprime vazio) ou com o
+    # `titularInicio` depois do fim. Só a base externa tem `titularInicio`: o Midaz não alcança nenhuma das duas.
+    _HOLDER_INVERTED = ('{% fail "holder link starts after its end or after the account closing" %}{% endif')
+    HOLDER_GUARDS = {
+        "ccs0004": (
+            '{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and '
+            'holder_start(a)|length == 0 %}{% fail "holder link without a start date" %}{% endif -%}',
+            '{%- if a.titularInicio and holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and '
+            'holder_end(a)|length != 0 and a.titularInicio|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}'
+            + _HOLDER_INVERTED + ' -%}'),
+        "ccs0002": (
+            '{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 '
+            'and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and '
+            'c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}' + _HOLDER_INVERTED + ' %}',),
+    }
+    HOLDER_GUARDS["accs005"] = HOLDER_GUARDS["ccs0002"]
+
     def _holder_template_findings(self, doc: str, template: str) -> list[str]:
         """O titular imprime o início e o fim do próprio vínculo, e o corte do período usa os mesmos."""
         var, prints = self.HOLDER_TEMPLATE_PRINTS[doc]
@@ -8884,22 +8901,24 @@ class CcsFamily(unittest.TestCase):
         (start_var, start), (end_var, end) = macro("holder_start"), macro("holder_end")
         if "titularInicio" not in start or f"start_day({start_var})" not in start:
             found.append("holder_start não lê titularInicio com a abertura da conta como fallback")
-        if "titularFim" not in end or f"{end_var}.encerramento" not in end:
-            found.append("holder_end não lê titularFim com o encerramento da conta como fallback")
         if " ".join(end.split()) != self.HOLDER_END_BODY.format(v=end_var):
             found.append("holder_end não limita o fim do vínculo ao encerramento da conta (o que vier primeiro)")
+        for guard in self.HOLDER_GUARDS[doc]:
+            if template.count(guard) != 1:
+                found.append(f"o template não recusa o vínculo do titular sem início ou invertido: falta {guard[:60]}... (uma vez)")
         cut = macro("holder_link" if doc == "ccs0004" else "holder_in_period")[1]
         needles = ("if c.titularInicio %}", "holder_end") if doc == "ccs0004" else ("holder_start", "holder_end")
         for needle in needles:
             if needle not in cut:
                 found.append(f"o corte do período do titular não usa {needle}")
-        if doc == "ccs0004":
-            # os dois ramos (com e sem início próprio) cortam pelo mesmo fim: o do vínculo, limitado ao encerramento
-            if cut.count("holder_end(c)|length == 0 or holder_end(c)|cut:\"-\"|integer >= from") != 2:
-                found.append("o corte do período do titular não usa o mesmo fim (holder_end) com e sem titularInicio")
-            if "c.encerramento" in cut:
-                found.append("o corte do período do titular lê o encerramento da conta em vez de holder_end")
-        elif not re.search(r"\{%- comment %\}DR-22 regra 1: [^\n]*\{% endcomment -%\}\n\{%- macro holder_in_period\(", template):
+        # o corte pelo fim é o do vínculo, limitado ao encerramento (holder_end): nos dois ramos do CCS0004 (com e
+        # sem início próprio) e na única condição dos gêmeos
+        branches = 2 if doc == "ccs0004" else 1
+        if cut.count("holder_end(c)|length == 0 or holder_end(c)|cut:\"-\"|integer >= from") != branches:
+            found.append("o corte do período do titular não usa o fim do vínculo (holder_end) como esperado")
+        if "c.encerramento" in cut:
+            found.append("o corte do período do titular lê o encerramento da conta em vez de holder_end")
+        if doc != "ccs0004" and not re.search(r"\{%- comment %\}DR-22 regra 1: [^\n]*\{% endcomment -%\}\n\{%- macro holder_in_period\(", template):
             found.append("o comentário de holder_in_period perdeu a marca 'DR-22 regra 1' da regra do corte do período")
         return found
 
@@ -8930,6 +8949,14 @@ class CcsFamily(unittest.TestCase):
                 "{{ c.titularFim }}{% elif c.titularFim %}{{ c.encerramento }}")
             mutants["holder_start sem titularInicio"] = template.replace(
                 f"{{%- if {var}.titularInicio %}}{{{{ {var}.titularInicio }}}}{{% else %}}", "{% if true %}")
+            for number, guard in enumerate(self.HOLDER_GUARDS[doc], 1):
+                self.assertEqual(1, template.count(guard))
+                mutants[f"sem a recusa do vínculo do titular ({number})"] = template.replace(guard, "")
+            if doc != "ccs0004":
+                clause = 'holder_end(c)|cut:"-"|integer >= from'
+                self.assertEqual(1, template.count(clause))
+                mutants["corte pelo encerramento da conta em vez do fim do vínculo"] = template.replace(
+                    clause, 'c.encerramento|cut:"-"|integer >= from')
             if doc == "ccs0004":
                 mutants["corte sem titularInicio"] = template.replace("{%- if c.titularInicio %}\n", "{%- if false %}\n")
                 mutants["corte sem titularInicio pelo encerramento da conta"] = template.replace(
