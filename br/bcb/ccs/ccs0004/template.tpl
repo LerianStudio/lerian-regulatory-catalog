@@ -12,6 +12,9 @@ Precedência (negative.Decide do br-ccs): 2 (nenhum instrumento na agência, ou 
 posterior à referência) > 4 (todo vínculo do período sob liminar) > 3/1. Sem vínculo no período e não
 encerrada até a referência é a divergência c4: recusa. 1 e 3 exigem um instrumento só na agência.
 DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a referência.
+Titular: com `titularInicio` (a fonte guarda o vínculo dele com datas próprias) o vínculo é o dele, com o mesmo
+corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrados no período pesquisado); sem ele
+(o Midaz) o titular vale pela vida da conta, e o arquivo sai como sempre saiu.
 {% endcomment -%}
 {%- if alvo.tipo != "by_account" %}{% fail "CCS0004 answers only a by-account detail request" %}{% endif -%}
 {%- set nci = cabecalho.numCtrlIF -%}
@@ -36,9 +39,15 @@ DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a ref
 {%- set d = doc|cut:"."|cut:"/"|cut:"-"|cut:" " -%}
 {%- for i in liminares %}{% if d and i.documento == d %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- comment %}Vínculo do titular: da abertura (ou desde sempre, se não informada) ao encerramento; intervalo fechado.{% endcomment -%}
+{%- comment %}Fim do vínculo do titular: o do próprio vínculo (`titularFim`) ou, sem ele, o encerramento da conta; vazio é aberto.{% endcomment -%}
+{%- macro holder_end(c) -%}
+{%- if c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
+{%- endmacro -%}
+{%- comment %}Vínculo do titular, intervalo fechado. Com início próprio: do início ao fim do vínculo (ou ao encerramento da conta, se o vínculo segue aberto). Sem ele: da abertura (ou desde sempre, se não informada) ao encerramento.{% endcomment -%}
 {%- macro holder_link(c, from, ref) -%}
-{%- if (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}
+{%- if c.titularInicio %}
+{%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
+{%- elif (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_link(p, from, ref) -%}
 {%- if p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
@@ -72,6 +81,9 @@ DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a ref
 {%- macro start_day(a) -%}
 {%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm }}{% endif -%}
 {%- endmacro -%}
+{%- macro holder_start(a) -%}
+{%- if a.titularInicio %}{{ a.titularInicio }}{% else %}{{ start_day(a) }}{% endif -%}
+{%- endmacro -%}
 {%- macro tp_pessoa(d) -%}
 {%- if d|length == 11 %}F{% elif d|length == 14 %}J{% endif -%}
 {%- endmacro -%}
@@ -98,9 +110,9 @@ DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a ref
           <CNPJ_CPFPessoa>{{ hd }}</CNPJ_CPFPessoa>
           <NomPessoa>{{ holder_name(a) }}</NomPessoa>
           <TpVincBDV>1</TpVincBDV>
-          <DtIniVinc>{{ start_day(a) }}</DtIniVinc>
-{%- if sit == 3 %}
-          <DtFimVinc>{{ a.encerramento }}</DtFimVinc>
+          <DtIniVinc>{{ holder_start(a) }}</DtIniVinc>
+{%- if holder_end(a)|length != 0 and holder_end(a)|cut:"-"|integer <= ref %}
+          <DtFimVinc>{{ holder_end(a) }}</DtFimVinc>
 {%- endif %}
         </Grupo_CCS0004_Pessoa>
 {%- endif %}

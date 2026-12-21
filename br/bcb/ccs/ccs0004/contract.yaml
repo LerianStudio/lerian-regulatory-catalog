@@ -22,6 +22,14 @@
 # traz período (CCS0003 obs. 1: "data corrente"; CCS0004 obs. 3). O período é [data início, referência];
 # sem período, [referência, referência]. A pessoa sob liminar é omitida (CCS0004 não tem situação por
 # pessoa, DR-11).
+#
+# O VÍNCULO DO TITULAR. Sem datas próprias do titular (o cadastro do Midaz), ele vale pela vida da conta: da
+# abertura ao encerramento. A fonte que guarda o vínculo do titular com datas suas (a base externa) as traz em
+# `titularInicio` e `titularFim`, e elas valem no lugar das datas da conta, com o mesmo corte de período das
+# partes. Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4 (`Vol_III_v513.txt:6042-6043`):
+# "No caso de requisição para período passado, todos os relacionamentos ativos ou encerrados no período
+# pesquisado devem ser informados"; o grupo Pessoa tem `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1]
+# (`Vol_III_v513.txt:6065-6066`).
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -175,8 +183,9 @@ datasets:
     consolidation:
       key: [fonte, instrumentoId]
       whenKeyRepeats: refuse
-      columns: {contaId: first, titularId: first, titularDocumento: first, agencia: first, abertura: first,
-                encerramento: first, criadoEm: first, tipoConta: first, documentoParticipante: first}
+      columns: {contaId: first, titularId: first, titularDocumento: first, titularInicio: first, titularFim: first,
+                agencia: first, abertura: first, encerramento: first, criadoEm: first, tipoConta: first,
+                documentoParticipante: first}
     fields:
       - name: fonte
         type: string
@@ -198,6 +207,21 @@ datasets:
         type: string
         required: true
         description: Documento do titular gravado no instrumento, decifrado e como gravado.
+      - name: titularInicio
+        type: date
+        required: false
+        description: >-
+          Início do vínculo do PRÓPRIO titular com o instrumento (DtIniVinc), para a fonte que guarda esse vínculo
+          com datas suas (a base externa: `vinculo.data_inicio`). Ausente, o titular vale pela vida da conta, como
+          no cadastro do Midaz: começa na abertura (ou na criação do instrumento, sem abertura). Presente, o corte
+          do período e o DtIniVinc são os desta data.
+      - name: titularFim
+        type: date
+        required: false
+        description: >-
+          Fim do vínculo do próprio titular (DtFimVinc). Ausente, o vínculo termina onde a conta termina: no
+          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa). Só sai
+          no arquivo quando é até a data de referência, como o fim de uma parte.
       - name: agencia
         type: string
         required: false
