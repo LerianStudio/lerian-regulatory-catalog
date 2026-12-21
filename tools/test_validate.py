@@ -8576,11 +8576,13 @@ class CcsFamily(unittest.TestCase):
         """O ACCS005 é o CCS0002 em arquivo: o mapeamento da base externa é o mesmo, e só o `contract:` muda.
 
         Não repete a conferência de `tools/gemeos.py` nas consultas e nos conjuntos (os testes do par de gêmeos a
-        fixam): o que só este teste prende é o que `gemeos.py` não lê, como `apiVersion` e `kind` do arquivo.
+        fixam): compara só o que `gemeos.py` não lê, como `apiVersion`, `kind` e `contractVersion` do arquivo.
         """
         twin, original = (self._person_binding(d) for d in ("accs005", "ccs0002"))
         self.assertEqual("br.bcb.ccs.accs005", twin.pop("contract"))
         self.assertEqual("br.bcb.ccs.ccs0002", original.pop("contract"))
+        for read_by_gemeos in ("queries", "datasets"):
+            twin.pop(read_by_gemeos), original.pop(read_by_gemeos)
         self.assertEqual(original, twin)
 
     def test_the_person_manuals_state_the_cut_and_what_the_external_base_does_not_do(self) -> None:
@@ -8693,8 +8695,7 @@ class CcsFamily(unittest.TestCase):
     def test_the_external_base_reads_the_last_holder_of_an_account_with_no_current_one(self) -> None:
         for doc in self.EXTERNAL_DOCS:
             with self.subTest(doc=doc):
-                self.assertEqual([], self._holder_findings(self._person_binding(doc) if doc != "ccs0004"
-                                                           else self._external_binding()))
+                self.assertEqual([], self._holder_findings(self._external_binding_of(doc)))
 
     def test_the_external_base_holder_reading_is_caught_when_a_rule_is_broken(self) -> None:
         """Cada quebra reprova: a conta some de `contas`, ou sai duas vezes, ou sai sem a pessoa dela."""
@@ -8729,7 +8730,7 @@ class CcsFamily(unittest.TestCase):
         for doc in self.EXTERNAL_DOCS:
             for label, mutate in mutations.items():
                 with self.subTest(doc=doc, label=label):
-                    binding = self._person_binding(doc) if doc != "ccs0004" else self._external_binding()
+                    binding = self._external_binding_of(doc)
                     mutate(binding)
                     self.assertNotEqual([], self._holder_findings(binding))
         # só o CCS0004 tem o conjunto `titulares`: a pessoa do último titular tem de ser lida também
@@ -8796,7 +8797,7 @@ class CcsFamily(unittest.TestCase):
     def test_the_holder_carries_the_start_and_the_end_of_its_own_link_in_the_three_documents(self) -> None:
         for doc in self.EXTERNAL_DOCS:
             with self.subTest(doc=doc):
-                external = self._external_binding() if doc == "ccs0004" else self._person_binding(doc)
+                external = self._external_binding_of(doc)
                 self.assertEqual([], self._holder_dates_findings(self._contract_of(doc), self._reference_of(doc), external))
 
     def test_the_holder_dates_are_caught_when_the_contract_or_the_mappings_drop_the_own_link(self) -> None:
@@ -8842,7 +8843,7 @@ class CcsFamily(unittest.TestCase):
             for label, mutate in mutations.items():
                 with self.subTest(doc=doc, label=label):
                     contract, reference = self._contract_of(doc), self._reference_of(doc)
-                    external = self._external_binding() if doc == "ccs0004" else self._person_binding(doc)
+                    external = self._external_binding_of(doc)
                     mutate(contract, reference, external)
                     self.assertNotEqual([], self._holder_dates_findings(contract, reference, external))
 
