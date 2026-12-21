@@ -9276,11 +9276,8 @@ class CcsFamily(unittest.TestCase):
             for gap in contract["knownGaps"]:
                 if gap["id"] == "titular-anterior-nao-informado":
                     gap["description"] = gap["description"].replace("cotitular", "titular")
-            parts = next(d for d in contract["datasets"] if d["name"] == "partes")
-            role = next(f for f in parts["fields"] if f["name"] == "papel")
             with self.subTest(doc=doc, label="o contrato sem o código do cotitular"):
                 self.assertNotEqual([], self._cotitular_contract_findings(doc, contract))
-            role["description"] = f"PRIMARY_HOLDER é cotitular ({code} 2)"
             contract = self._contract_of(doc)
             parts = next(d for d in contract["datasets"] if d["name"] == "partes")
             next(f for f in parts["fields"] if f["name"] == "papel")["description"] = (
