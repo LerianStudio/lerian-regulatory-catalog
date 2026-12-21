@@ -43,7 +43,7 @@ O domínio é o do BCB. O template calcula o valor para a **agência consultada*
 |---|---|---|---|
 | 2 | Inexistente | Nenhum instrumento da conta na agência consultada, ou toda abertura informada é posterior à data de referência | Só o grupo de conta com `SitCt`; `CNPJBasePart` é o do alvo |
 | 4 | Sob liminar | Há vínculos no período e **todos** estão bloqueados no retrato de liminares da tentativa | Só o grupo de conta com `SitCt`; `CNPJBasePart` é o do alvo |
-| 3 | Encerrada | Um instrumento na agência, encerrado até a data de referência | A conta, o titular com `DtFimVinc` (o do próprio vínculo; sem datas próprias, o encerramento da conta) e as demais partes do período |
+| 3 | Encerrada | Um instrumento na agência, encerrado até a data de referência | A conta, o titular com `DtFimVinc` (o do próprio vínculo ou o encerramento da conta, o que vier primeiro; sem datas próprias, o encerramento da conta) e as demais partes do período |
 | 1 | Ativa | Um instrumento na agência, não encerrado até a data de referência | A conta, o titular e as demais partes do período |
 
 Recusas (a geração falha, não sai arquivo):
@@ -61,11 +61,22 @@ Recusas (a geração falha, não sai arquivo):
 - **Referência**: a data fim do pedido; sem período, a data de movimento da tentativa ("data
   corrente"). O período é `[data início, referência]`; sem período, `[referência, referência]`,
   de intervalo fechado.
-- **Vínculo do titular**: quando a fonte guarda o vínculo dele com datas próprias (`titularInicio` e
-  `titularFim`, a base externa), é o do próprio vínculo, do início ao fim, com o mesmo corte de período das
-  partes; um vínculo que segue aberto numa conta encerrada termina no encerramento da conta. Sem datas
-  próprias (o Midaz), da abertura da conta (ou da criação do instrumento, se a abertura não foi informada)
-  até o encerramento, e o arquivo sai como sempre saiu. **Vínculo de parte**: do início ao fim do vínculo.
+- **Vínculo do titular**: `titularInicio` e `titularFim` são opcionais e valem cada um por si; o que não vem
+  vale como a data da conta, e o corte de período é o das partes nos quatro casos:
+
+  | Informado | Início do vínculo | Fim do vínculo |
+  |---|---|---|
+  | nenhum (o Midaz) | a abertura da conta (ou a criação do instrumento, se a abertura não foi informada) | o encerramento da conta; aberto se a conta não encerrou |
+  | só `titularInicio` | o `titularInicio` | o encerramento da conta; aberto se a conta não encerrou |
+  | só `titularFim` | a abertura da conta (ou a criação do instrumento) | o `titularFim`, ou o encerramento da conta se ele vier antes |
+  | os dois | o `titularInicio` | o `titularFim`, ou o encerramento da conta se ele vier antes |
+
+  Nos casos com `titularFim`, um vínculo que termina depois do encerramento da conta sai com o encerramento
+  como fim: o fim do vínculo do titular é o que vier primeiro, e **sem fonte** (o catálogo não diz o que o
+  encerramento da conta faz com o vínculo da pessoa). O arquivo do Midaz (nenhum dos dois) sai como sempre
+  saiu. **Vínculo de parte**: do início ao fim do vínculo, sem o limite do encerramento: a parte de vínculo
+  aberto, ou que termina depois do encerramento, sai sem `DtFimVinc` (ou com o fim dela, se a referência o
+  alcança) numa conta encerrada, como o Midaz sempre saiu (**sem fonte** para a regra).
   `DtFimVinc` só sai quando o fim é até a referência. Âncora: Catálogo de Serviços do SFN v5.13, Vol. III,
   evento CCS0004, observação 4: "No caso de requisição para período passado, todos os relacionamentos
   ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`); o grupo
@@ -173,7 +184,7 @@ titular fica aberto até a troca do titular**: ao trocar o titular, o vínculo a
 o novo entra aberto; encerrar a conta não encerra o vínculo do titular. É uma regra de dados deste
 modelo, para que a conta nunca fique sem titular vigente. As duas datas do vínculo do titular são as dele
 no arquivo (`DtIniVinc` e `DtFimVinc`); o vínculo do titular que segue aberto numa conta encerrada termina,
-no arquivo, no encerramento da conta. O vínculo de titular com `data_fim` e sem sucessor é lido, com as
+no arquivo, no encerramento da conta, e o que termina depois do encerramento sai também com o encerramento. O vínculo de titular com `data_fim` e sem sucessor é lido, com as
 datas dele, e o limite que sobra está em "O que o mapeamento não faz".
 
 ### `conta_identificacao_anterior`
