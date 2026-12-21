@@ -11,7 +11,9 @@ aprovada, e a ferramenta sai com código diferente de zero até lá). Ele confer
   1. compila, passa no `go vet` e nos testes da lógica de julgamento;
   2. roda todos os cenários dos quatro documentos, sem nenhuma falha (diferença não declarada, declarada que não
      ocorre, id fora do manual) e com todos os controles falhando como devem (fuso, mutante nos dois templates,
-     id inexistente, diferença que não ocorre, ponte contra os goldens do br-ccs).
+     id inexistente, diferença que não ocorre, ponte contra os goldens do br-ccs);
+  3. confere que o lado do catálogo reproduz o `expected` que o repositório entrega para os cenários que o têm, e
+     que um `expected` que ele não reproduz (uma cópia com um byte trocado) faz a execução falhar por esse motivo.
 
 Opcional, como `test_engine_parity.py`: precisa de Go no PATH e dos checkouts, e é pulado sem eles.
 
@@ -36,9 +38,9 @@ BRCCS = os.environ.get("BRCCS_CHECKOUT", "")
 SUMMARY = re.compile(r"(\d+) cenário\(s\) × documento\(s\); (\d+) dependem de diferença não aprovada; (\d+) falhas; (\d+) controles falharam")
 
 
-def _run(mode: str, work: str, timeout: int) -> subprocess.CompletedProcess:
+def _run(mode: str, work: str, timeout: int, *flags: str) -> subprocess.CompletedProcess:
     env = dict(os.environ, CCS_PARITY_WORK=work)
-    return subprocess.run([str(TOOL / "run.sh"), mode], env=env, capture_output=True, text=True, check=False, timeout=timeout)
+    return subprocess.run([str(TOOL / "run.sh"), mode, *flags], env=env, capture_output=True, text=True, check=False, timeout=timeout)
 
 
 @unittest.skipUnless(REPORTER, "REPORTER_CHECKOUT não aponta um checkout do Reporter")
@@ -70,6 +72,40 @@ class CcsParityTool(unittest.TestCase):
         # A prova só fecha sem diferença pendente; enquanto houver, a ferramenta sai com 1, e só por isso.
         self.assertEqual(proc.returncode, 1 if pending else 0, out[-3000:])
         self.assertIn("IGUAL", out)
+
+        # Todo cenário que o repositório entrega com `expected` é reproduzido pelo lado do catálogo (coluna "sim"),
+        # e o controle que prova que isso falha a execução rodou e passou.
+        rows = [line.split("|") for line in Path(self._work, "evidence", "tabela.md").read_text(encoding="utf-8").splitlines()[2:]]
+        shipped = [cells[6].strip() for cells in rows]
+        self.assertTrue(rows)
+        self.assertIn("sim", shipped)
+        self.assertEqual(sorted(set(shipped) - {"sim", "—"}), [], "o lado do catálogo não reproduz o expected do repositório")
+        controls = Path(self._work, "evidence", "controles.md").read_text(encoding="utf-8")
+        self.assertIn("- ok: expected do repositório que o lado do catálogo não reproduz falha a execução", controls)
+
+    @unittest.skipUnless(BRCCS, "BRCCS_CHECKOUT não aponta um checkout do br-ccs")
+    def test_an_expected_file_the_catalog_side_does_not_reproduce_fails_the_run(self) -> None:
+        scenario, doc = "d-pessoa-liminar-com-conta", "ccs0002"
+        catalog = Path(self._work, "catalog-copy")
+        root = Path(__file__).resolve().parent.parent
+        for part in ("br/bcb/ccs", "tools/homologation/ccs"):
+            shutil.copytree(root / part, catalog / part)
+
+        # Sem a troca, o cenário é IGUAL e a execução sai com 0: a única razão da falha abaixo é o expected.
+        expected = catalog / "tools" / "homologation" / "ccs" / scenario / "expected" / f"{doc}.txt"
+        drifted = bytearray(expected.read_bytes())
+        drifted[-1] ^= 0x01
+        expected.write_bytes(bytes(drifted))
+
+        proc = _run("run", os.path.join(self._work, "drift"), 600, "-catalog", str(catalog), "-only", scenario)
+        out = proc.stdout + proc.stderr
+        found = SUMMARY.search(out)
+        self.assertIsNotNone(found, f"a ferramenta não chegou ao resumo:\n{out[-3000:]}")
+        _, pending, failures, controls = (int(n) for n in found.groups())
+        self.assertEqual(proc.returncode, 1, out[-3000:])
+        self.assertEqual((pending, failures, controls), (0, 1, 0), out[-3000:])
+        self.assertIn(f"FALHA {scenario} {doc}: o lado do catálogo não reproduz o expected do repositório", out)
+        self.assertNotIn(f"FALHA {scenario} accs005", out)
 
 
 if __name__ == "__main__":

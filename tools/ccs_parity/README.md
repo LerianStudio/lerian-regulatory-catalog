@@ -22,15 +22,18 @@ pulado.
 - O módulo só compila pelo `run.sh` (que monta o `go.work`): o `go.mod` não tem `require` nem `replace`, e um
   `go mod tidy` nele o quebraria.
 - `-only <cenário>` roda um cenário. A ferramenta sai com 0 só quando todo cenário é igual ou só tem diferença
-  aprovada e todo controle falha como deve; com diferença não aprovada sai com 1, porque a prova ainda não fechou.
+  aprovada, o lado do catálogo reproduz o `expected` de cada cenário que o repositório entrega, e todo controle falha
+  como deve; com diferença não aprovada sai com 1, porque a prova ainda não fechou.
 
 ## O que cada lado é
 
 Uma só fixture de tabelas de origem por cenário (`fixture.go`, `scenarios.go`, `extras.go`): as visões `plugin_ccs`
 do br-ccs e as coleções `plugin_crm` do CRM, com colunas pontuadas. Os cenários de `tools/homologation/ccs/` estão
-aqui com os mesmos dados, e a ferramenta confere que o lado do catálogo reproduz o `expected` do repositório.
-A fixture responde os operadores de filtro `eq`, `in`, `nin`, `isNull` e `notNull`; uma consulta que use outro (`gt`,
-`gte`, `lt`, `lte`, `between`, `startsWith`, `notStartsWith`) é recusada, em vez de deixar toda linha passar.
+aqui com os mesmos dados, e a ferramenta confere que o lado do catálogo reproduz o `expected` do repositório: um
+cenário × documento cujo `expected` o lado do catálogo não reproduz conta como falha da execução, e a mensagem diz
+qual é. A fixture responde os operadores de filtro `eq`, `in`, `nin`, `isNull` e `notNull`; uma consulta que use
+outro (`gt`, `gte`, `lt`, `lte`, `between`, `startsWith`, `notStartsWith`) é recusada, em vez de deixar toda linha
+passar.
 
 - **Hoje.** O br-ccs não renderiza: envia ao Reporter o template `reporter-templates/<doc>.tpl`, que o caminho
   genérico renderiza (`RenderFromBytes`, depois `EncodeOutput`). A ferramenta faz o mesmo, com os dados em memória no
@@ -77,6 +80,8 @@ A ferramenta prova que sabe falhar (`controles.md`):
   `IGUAL` falhar.
 - **id inexistente** e **diferença que não ocorre**: cada uma falha, pelo motivo certo (cada controle negativo exige a
   razão da falha, e um controle cuja renderização falha não passa por falta de resultado).
+- **`expected` que o catálogo não reproduz**: com um byte trocado na cópia do `expected`, o mesmo veredito que falha a
+  execução aponta o cenário × documento.
 - **a ponte é o br-ccs**: com os dados dos goldens do próprio br-ccs, a ponte emite os bytes cujo sha256 o golden fixa.
 
 ## Conta sem número e número repetido

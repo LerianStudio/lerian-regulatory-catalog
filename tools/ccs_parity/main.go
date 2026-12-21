@@ -15,8 +15,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,7 +180,8 @@ type result struct {
 	novo    side
 	verdict verdict
 	// expectedMatch is "sim", "não" or "—" (the scenario is not one the repository
-	// ships): the bytes of the catalog side are the repository's own expected file.
+	// ships): the bytes of the catalog side are the repository's own expected file. A
+	// "não" fails the run (see failures).
 	expectedMatch string
 	zone          string // "difere", "igual" or "recusa"
 	zoneSP        string // what today delivers in America/Sao_Paulo, as the wire form
@@ -248,12 +251,7 @@ func one(c settings, b *bridge, sc scenario, doc string, manual map[string]bool,
 		r.novo = side{Bytes: novoBytes}
 	}
 
-	if want, err := os.ReadFile(filepath.Join(c.catalog, "tools", "homologation", "ccs", sc.name, "expected", doc+".txt")); err == nil {
-		r.expectedMatch = "não"
-		if bytes.Equal(want, r.novo.Bytes) {
-			r.expectedMatch = "sim"
-		}
-	}
+	r.expectedMatch = expectedMatchOf(c.catalog, sc, doc, r.novo.Bytes)
 
 	r.verdict = judge(side{Bytes: o.Bytes, Refusal: o.Refusal}, r.novo, sc.declared[doc], manual)
 
@@ -269,6 +267,45 @@ func one(c settings, b *bridge, sc scenario, doc string, manual map[string]bool,
 	}
 
 	return r
+}
+
+// expectedMatchOf says whether the bytes the catalog side rendered are the expected
+// file the repository ships for the scenario and document: "sim", "não", or "—" when
+// the repository ships none.
+func expectedMatchOf(catalog string, sc scenario, doc string, novo []byte) string {
+	want, err := os.ReadFile(expectedPath(catalog, sc, doc))
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "—"
+	case err != nil, !bytes.Equal(want, novo):
+		return "não"
+	}
+
+	return "sim"
+}
+
+func expectedPath(catalog string, sc scenario, doc string) string {
+	return filepath.Join(catalog, "tools", "homologation", "ccs", sc.name, "expected", doc+".txt")
+}
+
+// failures says why a scenario × document fails the run: a verdict of FALHA, or a
+// catalog side that does not reproduce the repository's own expected file (the
+// pipeline this tool wires by hand and the fixture it re-declares have then drifted
+// from the ones the Reporter's homologation test uses, and the proof would compare
+// a file the Reporter does not generate).
+func (r result) failures() []string {
+	var out []string
+
+	if r.verdict.State == stateFail {
+		out = append(out, r.verdict.Why)
+	}
+
+	if r.expectedMatch == "não" {
+		out = append(out, fmt.Sprintf("o lado do catálogo não reproduz o expected do repositório (tools/homologation/ccs/%s/expected/%s.txt)", r.sc.name, r.doc))
+	}
+
+	return out
 }
 
 func ids(v verdict) string {
@@ -326,10 +363,16 @@ func writeEvidence(c settings, results []result) int {
 				[]byte("lado de hoje: TZ=UTC (-) contra TZ=America/Sao_Paulo (+)\n"+lineDiff(utc, sp)), 0o644))
 		}
 
-		if r.verdict.State == stateFail {
+		if reasons := r.failures(); len(reasons) > 0 {
 			failed++
 
-			fmt.Printf("FALHA %s %s: %s\n%s\n", r.sc.name, r.doc, r.verdict.Why, r.verdict.Diff)
+			for _, why := range reasons {
+				fmt.Printf("FALHA %s %s: %s\n", r.sc.name, r.doc, why)
+			}
+
+			if r.verdict.State == stateFail {
+				fmt.Println(r.verdict.Diff)
+			}
 		}
 	}
 

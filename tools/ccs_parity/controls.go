@@ -103,6 +103,8 @@ func runControls(c settings, b *bridge, results []result, manuals map[string]map
 
 			v = judge(old, novo, nil, manuals["ccs0002"])
 			controls = append(controls, control{name: "o mesmo cenário sem declarar nada é IGUAL (a base dos controles)", ok: v.State == stateEqual, note: v.State})
+
+			controls = append(controls, driftControls(c, sc, "ccs0002", novo.Bytes)...)
 		}
 	}
 
@@ -209,6 +211,52 @@ func mutantControls(c settings, b *bridge, scs []scenario, manuals map[string]ma
 	}
 
 	return out
+}
+
+// driftControls proves the run fails when the catalog side does not reproduce the
+// expected file the repository ships. It stands on what the catalog side rendered,
+// not on the repository's file (which may be the very thing that drifted): written as
+// the expected file of a copy, those bytes are reproduced; with one byte changed,
+// they are not, and the same verdict that fails the run (result.failures) must
+// name the scenario × document and the reason. The reproduced one must not fail.
+func driftControls(c settings, sc scenario, doc string, novo []byte) []control {
+	const name = "expected do repositório que o lado do catálogo não reproduz falha a execução"
+
+	if len(novo) == 0 {
+		return []control{{name: name, ok: false, note: "o lado do catálogo não renderizou bytes"}}
+	}
+
+	root := filepath.Join(c.work, "drift")
+	_ = os.RemoveAll(root)
+
+	drifted := append([]byte{}, novo...)
+	drifted[len(drifted)-1] ^= 0x01
+
+	for dir, content := range map[string][]byte{"same": novo, "drifted": drifted} {
+		to := expectedPath(filepath.Join(root, dir), sc, doc)
+
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return []control{renderFailed(name, err)}
+		}
+
+		if err := os.WriteFile(to, content, 0o644); err != nil {
+			return []control{renderFailed(name, err)}
+		}
+	}
+
+	equal := result{sc: sc, doc: doc, verdict: verdict{State: stateEqual}}
+
+	same, bad := equal, equal
+	same.expectedMatch = expectedMatchOf(filepath.Join(root, "same"), sc, doc, novo)
+	bad.expectedMatch = expectedMatchOf(filepath.Join(root, "drifted"), sc, doc, novo)
+
+	reasons := bad.failures()
+	named := len(reasons) == 1 && strings.Contains(reasons[0], sc.name) && strings.Contains(reasons[0], doc) && strings.Contains(reasons[0], "não reproduz o expected")
+
+	return []control{
+		{name: name, ok: same.expectedMatch == "sim" && len(same.failures()) == 0 && bad.expectedMatch == "não" && named,
+			note: fmt.Sprintf("o expected igual ao renderizado: %s; com um byte trocado: %s %v", same.expectedMatch, bad.expectedMatch, reasons)},
+	}
 }
 
 var goldenTag = regexp.MustCompile(`<(NumCtrlIF|CNPJBaseEntRespons|NumCtrlCCSOr|IdentdDestinatario|NUOp|DtMovto|CNPJBasePart)>([^<]*)<`)

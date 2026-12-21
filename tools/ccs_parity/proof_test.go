@@ -183,3 +183,25 @@ func TestJudgeAReorderThatIsNotAPermutationFails(t *testing.T) {
 		t.Fatalf("got %+v", v)
 	}
 }
+
+func TestAnExpectedFileTheCatalogSideDoesNotReproduceFailsTheRun(t *testing.T) {
+	sc := scenario{name: "x-cenario"}
+
+	for match, wantFail := range map[string]bool{"sim": false, "—": false, "não": true} {
+		r := result{sc: sc, doc: "ccs0002", verdict: verdict{State: stateEqual}, expectedMatch: match}
+
+		got := r.failures()
+		if (len(got) > 0) != wantFail {
+			t.Fatalf("expectedMatch %q: failures = %v, want fail=%v", match, got, wantFail)
+		}
+
+		if wantFail && (!strings.Contains(got[0], "x-cenario") || !strings.Contains(got[0], "ccs0002") || !strings.Contains(got[0], "expected")) {
+			t.Errorf("the reason must say which scenario × document drifted: %q", got[0])
+		}
+	}
+
+	both := result{sc: sc, doc: "d", verdict: fail("diferem", ""), expectedMatch: "não"}
+	if got := both.failures(); len(got) != 2 {
+		t.Errorf("a FALHA verdict and a drifted expected are two reasons, got %v", got)
+	}
+}
