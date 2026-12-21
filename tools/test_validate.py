@@ -7843,11 +7843,12 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
         self.assertEqual([None], [r["contaRemovidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
 
-    # --- ACCS001: a agência na chave da conta, e o marcador do vazio na agência e no número ---
+    # --- ACCS001: a agência na chave da conta e o marcador do vazio só na agência (o número não tem) ---
 
-    # O marcador do vazio na agência e no número da conta. É o texto que o motor escreve no lugar do valor em
-    # branco ANTES de unir as linhas pela chave (`whenBlank`). Nenhum dos dois campos chega ao arquivo: o
-    # template do ACCS001 não lê a agência nem o número da conta.
+    # O marcador do vazio na agência da conta. É o texto que o motor escreve no lugar do valor em branco ANTES de
+    # unir as linhas pela chave (`whenBlank`). A agência não chega ao arquivo: o template do ACCS001 não a lê. O
+    # número da conta NÃO tem marcador: um texto fixo daria a mesma chave a todo instrumento sem número do mesmo
+    # titular, participante e agência, e a dobra de um apagado e um vivo perderia o fim do apagado em silêncio.
     ACCS001_MARKER = "-"
     ACCS001_ACCOUNT_KEY = ["participante", "agencia", "conta", "titularDocumento"]
     ACCS001_BOND_KEY = ["participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel"]
@@ -7859,7 +7860,8 @@ class CcsFamily(unittest.TestCase):
                 (base / "template.tpl").read_text(encoding="utf-8"))
 
     def _accs001_marker_findings(self, contract: dict, binding: dict, template: str) -> list[str]:
-        """O que falta para a agência entrar na chave da conta sem travar o arquivo do dia, nem vazar para ele."""
+        """O que falta para a agência entrar na chave da conta sem travar o arquivo do dia, nem vazar para ele, e o
+        que sobra no número da conta, que não pode ter marcador."""
         found = []
         sets = {d["name"]: d for d in contract["datasets"]}
         for name, key in (("contas", self.ACCS001_ACCOUNT_KEY), ("vinculos", self.ACCS001_BOND_KEY)):
@@ -7877,9 +7879,11 @@ class CcsFamily(unittest.TestCase):
                 elif declared[field].get("required") is not True:
                     found.append(f"{name}.{field} é chave e é obrigatório: o marcador garante o valor")
             mapped = binding["datasets"][name]["fields"]
-            for field in ("agencia", "conta"):
-                if mapped.get(field, {}).get("whenBlank") != self.ACCS001_MARKER:
-                    found.append(f"{name}.{field} do binding não escreve o marcador '{self.ACCS001_MARKER}' no vazio")
+            if mapped.get("agencia", {}).get("whenBlank") != self.ACCS001_MARKER:
+                found.append(f"{name}.agencia do binding não escreve o marcador '{self.ACCS001_MARKER}' no vazio")
+            if "whenBlank" in mapped.get("conta", {}):
+                found.append(f"{name}.conta do binding tem marcador do vazio: o instrumento sem número deixaria de "
+                             "recusar e a dobra do apagado com o vivo perderia o fim do apagado em silêncio")
         vinculos = next(q for q in binding["queries"] if q["name"] == "vinculos")
         if "banking_details.branch" not in vinculos["select"]:
             found.append("a consulta vinculos não lê banking_details.branch")
@@ -7906,6 +7910,12 @@ class CcsFamily(unittest.TestCase):
                 return t
             return apply
 
+        def put_marker(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                b["datasets"][name]["fields"][field]["whenBlank"] = self.ACCS001_MARKER
+                return t
+            return apply
+
         def drop_select(c: dict, b: dict, t: str) -> str:
             next(q for q in b["queries"] if q["name"] == "vinculos")["select"].remove("banking_details.branch")
             return t
@@ -7921,9 +7931,9 @@ class CcsFamily(unittest.TestCase):
             "chave de contas sem a agência": drop_key("contas"),
             "chave de vínculos sem a agência": drop_key("vinculos"),
             "agência de contas sem marcador": drop_marker("contas", "agencia"),
-            "número de contas sem marcador": drop_marker("contas", "conta"),
+            "número de contas com marcador": put_marker("contas", "conta"),
             "agência de vínculos sem marcador": drop_marker("vinculos", "agencia"),
-            "número de vínculos sem marcador": drop_marker("vinculos", "conta"),
+            "número de vínculos com marcador": put_marker("vinculos", "conta"),
             "vínculos sem ler a agência": drop_select,
             "template que imprime a agência": leak,
             "agência chave e coluna dobrada": fold_agency,
@@ -7940,21 +7950,21 @@ class CcsFamily(unittest.TestCase):
         self.assertIn("{{ c.titularRemovidoEm }};", template)
 
     def test_accs001_contas_files_the_same_number_of_two_agencies_apart_and_marks_the_blank_ones(self) -> None:
-        """O mesmo número em duas agências são duas linhas; a conta sem agência ou sem número leva o marcador.
+        """O mesmo número em duas agências são duas linhas; a conta sem agência leva o marcador.
 
         O marcador entra ANTES da união pela chave (como `materialize` o escreve), então a conta de pagamento
-        (sem agência) tem uma chave. A recusa de duas contas vivas na mesma chave é do motor, e quem a prova é o
-        cenário `z-arquivo-duas-contas-sem-numero` da prova byte a byte (`tools/ccs_parity`).
+        (sem agência) tem uma chave. A recusa do instrumento sem número e de duas contas vivas na mesma chave é do
+        motor, e quem a prova são os cenários `t-`, `z-` e `x-` da prova byte a byte (`tools/ccs_parity`).
         """
         contract, binding, _ = self._accs001_files()
         contas = next(d for d in contract["datasets"] if d["name"] == "contas")
         consolidation = contas["consolidation"]
         marker = binding["datasets"]["contas"]["fields"]["agencia"]["whenBlank"]
 
-        def row(agencia, conta: str | None, removido: str | None = None) -> dict:
+        def row(agencia, conta: str, removido: str | None = None) -> dict:
             base = {name: None for name in (f["name"] for f in contas["fields"])}
             return {**base, "participante": "12345678", "titularDocumento": "11111111111", "removidoEm": removido,
-                    "agencia": agencia or marker, "conta": conta or marker}
+                    "agencia": agencia or marker, "conta": conta}
 
         two = self.fold_contas(consolidation, [row("0001", "123"), row("0002", "123")])
         self.assertEqual(["0001", "0002"], sorted(r["agencia"] for r in two),
@@ -7964,8 +7974,12 @@ class CcsFamily(unittest.TestCase):
         self.assertEqual(sorted([marker, "0001"]), sorted(r["agencia"] for r in payment),
                          "a conta sem agência deveria ter a sua linha, com o marcador")
 
-        unnumbered = self.fold_contas(consolidation, [row("0001", None), row("0002", None)])
-        self.assertEqual(2, len(unnumbered), "uma conta sem número por agência deveria sair em uma linha cada")
+        # Por que o número não tem marcador: com um texto fixo no lugar dele, o instrumento sem número apagado e o
+        # vivo do mesmo titular, participante e agência têm a mesma chave e viram UMA linha, a do vivo, sem
+        # recusa: o arquivo do dia perderia o fim do apagado. Sem marcador, a linha sem número é recusada antes.
+        folded = self.fold_contas(consolidation, [row("0001", marker, "2026-12-05"), row("0001", marker)])
+        self.assertEqual([None], [r["removidoEm"] for r in folded],
+                         "com um marcador fixo no número, o apagado e o vivo se dobrariam e o fim do apagado sumiria")
 
         # O que continua unido: o apagado ao lado do vivo da mesma chave.
         same = self.fold_contas(consolidation, [row("0001", "123", "2026-03-01"), row("0001", "123")])
@@ -8006,13 +8020,28 @@ class CcsFamily(unittest.TestCase):
         self.assertNotEqual([], self._accs001_floor_findings(
             contract, binding, manual.replace("Versão mínima do Reporter", "Reporter")))
 
+    def test_accs001_contract_says_an_unnumbered_instrument_refuses_and_why_it_has_no_marker(self) -> None:
+        contract, _, _ = self._accs001_files()
+        gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
+        text = gaps["instrumento-sem-conta"]
+        for needle in ("Um instrumento sem número de conta", "recusam a geração", "não tem marcador de vazio",
+                       "em silêncio", "usar outra coluna quando vazia", "combinar com alerta"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        # o marcador que sobra é o da agência, e a lacuna do Reporter mínimo fala só dele
+        self.assertNotIn("e no número da conta", gaps["motor-sem-marcador-de-vazio"])
+
     def test_the_accs001_manual_states_the_key_the_markers_and_the_two_refusals_left(self) -> None:
         manual = self._manual("accs001")
         needed = {
             "a chave nova": "`[participante, agencia, conta, titularDocumento]`",
             "o marcador": "marcador",
             "o recurso do motor": "`whenBlank`",
+            "a recusa do instrumento sem número": "o instrumento sem número recusa a geração",
             "a recusa que sobra de duas sem número": "duas contas sem número",
+            "por que o número não tem marcador": "O número da conta não tem marcador, de propósito",
+            "a dobra silenciosa do apagado com o vivo": "deixa o fim do apagado de fora do arquivo",
+            "a recusa visível preferida": "Uma recusa visível é preferida a um arquivo com um fim faltando",
             "a recusa que sobra de duas vivas": "duas contas vivas",
             "o que o motor não tem: outra coluna": "usar outra coluna quando vazia",
             "o que o motor não tem: combinar com alerta": "combinar com alerta",
