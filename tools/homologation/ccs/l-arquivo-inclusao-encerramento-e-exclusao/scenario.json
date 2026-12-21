@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A atualizacao diaria de 2026-12-10 sobre um espelho com tres relacionamentos aceitos. Inclusao: Maria abriu uma conta em 2026-12-08, com cotitular (Joao) e procurador (Pedro, sem cadastro de titular), e nenhum deles esta no espelho. Encerramento: a conta de Ana, aceita desde 2020-05-01, foi encerrada em 2026-12-05. Exclusao: o espelho guarda o relacionamento de Outra desde 2026-11-15, mas a conta abriu em 2026-11-01, e o inicio errado e excluido e o certo incluido.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

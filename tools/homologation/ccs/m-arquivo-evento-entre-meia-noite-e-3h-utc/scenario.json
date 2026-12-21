@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Dois eventos entre 00:00 e 03:00 UTC de 2026-12-09, que sao 21h a 24h de 2026-12-08 em Brasilia. Maria tem uma conta sem data de abertura criada as 01:30 UTC de 2026-12-09: o inicio sai 2026-12-09, o dia UTC. A conta de Ana, aceita desde 2020-05-01, foi apagada as 02:15 UTC de 2026-12-09 sem data de encerramento: o fim sai 2026-12-09. O contrato declara o fuso UTC para os instantes do CRM.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

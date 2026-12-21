@@ -1,0 +1,15 @@
+[
+  {
+    "name": "fuso de Sao Paulo no lugar do UTC move o dia dos eventos (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "contract.yaml",
+    "old": "  timezone: UTC",
+    "new": "  timezone: America/Sao_Paulo",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 16,
+      "field": 1
+    }
+  }
+]

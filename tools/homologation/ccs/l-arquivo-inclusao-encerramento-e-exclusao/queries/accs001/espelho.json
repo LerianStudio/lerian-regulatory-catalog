@@ -1,0 +1,22 @@
+[
+  {
+    "cnpj_base_part": "12345678",
+    "config_id": "c0ffee00-0000-4000-8000-000000000001",
+    "document": "55555555555",
+    "document_hash": "h-55555555555",
+    "end_date": null,
+    "person_type": "F",
+    "qualifier": "N",
+    "start_date": "2020-05-01"
+  },
+  {
+    "cnpj_base_part": "12345678",
+    "config_id": "c0ffee00-0000-4000-8000-000000000001",
+    "document": "66666666666",
+    "document_hash": "h-66666666666",
+    "end_date": null,
+    "person_type": "F",
+    "qualifier": "N",
+    "start_date": "2026-11-15"
+  }
+]

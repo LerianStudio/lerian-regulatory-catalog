@@ -1,0 +1,41 @@
+[
+  {
+    "name": "inclusao sai como alteracao (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": "{{ op(\"I\", \"N\", pt, hd, p.1, fe) }}",
+    "new": "{{ op(\"A\", \"N\", pt, hd, p.1, fe) }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 12,
+      "field": 1
+    }
+  },
+  {
+    "name": "encerramento sai como exclusao (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": "{{ op(\"A\", base.5|default:\"N\", base.6, hd, base.3, fe) }}",
+    "new": "{{ op(\"E\", base.5|default:\"N\", base.6, hd, base.3, fe) }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 24,
+      "field": 1
+    }
+  },
+  {
+    "name": "exclusao do inicio errado sai como alteracao (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": "{{ op(\"E\", m.4|default:\"N\", m.5, hd, m.2, m.3) }}",
+    "new": "{{ op(\"A\", m.4|default:\"N\", m.5, hd, m.2, m.3) }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 31,
+      "field": 1
+    }
+  }
+]
