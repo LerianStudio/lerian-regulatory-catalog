@@ -54,7 +54,9 @@ Recusas (a geração falha, não sai arquivo):
 - retrato de liminares não capturado, ou bloqueio sem documento legível;
 - `NumCtrlIF` ou `NUOp` não carimbados, pedido que não é por conta, período incompleto;
 - tipo de conta sem mapa, papel de parte sem mapa, documento que não é CPF nem CNPJ, titular sem
-  documento, e `SitCt` 1 que não listaria nenhuma pessoa.
+  documento, e `SitCt` 1 que não listaria nenhuma pessoa;
+- vínculo de titular que sai no arquivo sem data de início, ou com início depois do fim do vínculo ou do
+  encerramento da conta (base externa; ver "Datas e agência").
 
 ### Datas e agência
 
@@ -62,7 +64,8 @@ Recusas (a geração falha, não sai arquivo):
   corrente"). O período é `[data início, referência]`; sem período, `[referência, referência]`,
   de intervalo fechado.
 - **Vínculo do titular**: `titularInicio` e `titularFim` são opcionais e valem cada um por si; o que não vem
-  vale como a data da conta, e o corte de período é o das partes nos quatro casos:
+  vale como a data da conta. O corte de período do titular usa o início e o fim da tabela, como o das partes
+  usa os delas (com a exceção do início sem abertura, logo abaixo):
 
   | Informado | Início do vínculo | Fim do vínculo |
   |---|---|---|
@@ -77,7 +80,23 @@ Recusas (a geração falha, não sai arquivo):
   saiu. **Vínculo de parte**: do início ao fim do vínculo, sem o limite do encerramento: a parte de vínculo
   aberto, ou que termina depois do encerramento, sai sem `DtFimVinc` (ou com o fim dela, se a referência o
   alcança) numa conta encerrada, como o Midaz sempre saiu (**sem fonte** para a regra).
-  `DtFimVinc` só sai quando o fim é até a referência. Âncora: Catálogo de Serviços do SFN v5.13, Vol. III,
+  `DtFimVinc` só sai quando o fim é até a referência. **Sem abertura** informada (e sem `titularInicio`),
+  o corte de período do titular não tem limite inferior: o início vale desde sempre, e o titular entra em
+  qualquer período que o vínculo não tenha deixado para trás (o fim, se houver, não é anterior ao começo do
+  período), mesmo que a criação do instrumento seja posterior à referência; o `DtIniVinc`
+  sai com a criação do instrumento, que não é a data que cortou o período. O CCS0002 e o ACCS005 cortam pela
+  criação do cadastro nesse caso (sem ela, o titular não entra), então os três documentos podem divergir
+  sobre o mesmo instrumento: o contrato registra a divergência em `inicio-do-titular-sem-abertura`
+  (`knownGaps`), e é **sem fonte** qual deles o regulador espera. **Recusa de dado**: o vínculo do titular
+  que sai no arquivo precisa de uma data de início e de um intervalo possível. Sem nenhuma data de início
+  (sem `titularInicio`, sem abertura e sem criação do instrumento: a base externa sem `data_abertura`), o
+  `DtIniVinc` sairia vazio, e o `CCS0004.xsd` o exige (`Vol_III_v513.txt:6065`, [1..1]); com `titularInicio`
+  depois do fim do vínculo, ou depois do encerramento da conta, o início sairia depois do fim (inclusive
+  quando só há `titularInicio` e a conta encerrou antes dele). Nos dois casos a geração recusa
+  (`holder link without a start date`; `holder link starts after its end or after the account closing`). A
+  recusa só vale para o titular que sai no arquivo: fora do período, ou sob liminar, o vínculo não é
+  impresso e não recusa. O que o regulador espera de um vínculo assim é **sem fonte**. O Midaz não chega a
+  nenhum dos dois casos: não tem `titularInicio`, e a criação do instrumento (`created_at`) vem com ele. Âncora: Catálogo de Serviços do SFN v5.13, Vol. III,
   evento CCS0004, observação 4: "No caso de requisição para período passado, todos os relacionamentos
   ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`); o grupo
   Pessoa tem `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1] (`Vol_III_v513.txt:6065-6066`).
@@ -344,14 +363,21 @@ faz").
   registra o limite em `titular-anterior-nao-informado` (`knownGaps`). Corrigir pede o histórico de titulares
   da conta: um conjunto de vínculos de titular com uma linha por vínculo e um template que deixe de contar uma
   linha de `contas` por instrumento. Este documento não o constrói.
+- **Não limita o vínculo de uma parte ao encerramento da conta.** O fim do vínculo do titular é o do
+  vínculo ou o encerramento da conta, o que vier primeiro; o de uma parte (representante, responsável) é só
+  o dele. Numa conta encerrada, a parte de vínculo aberto, ou que termina depois do encerramento, sai sem
+  `DtFimVinc` (ou com o fim dela), e num período inteiramente depois do encerramento sai só a parte, sem o
+  titular. O Midaz sempre saiu assim. É **sem fonte**: o catálogo não diz o que o encerramento da conta faz
+  com o vínculo de uma parte. O contrato registra o limite em `parte-sem-limite-do-encerramento`
+  (`knownGaps`).
 - **Não lê a agência como filtro**: as linhas levam a conta de todas as agências, e o template escolhe a
   consultada, como no binding de referência.
 
 ## Cenários exercitados
 
 O rascunho deste documento foi exercitado com dados de teste fictícios, gerando o arquivo e as
-linhas de cada cenário e conferindo o XML contra o `CCS0004.xsd` v5.13 (11 de 11 válidos). Os dois
-cenários de recusa não geram arquivo. Os cenários da base externa (as linhas da tabela abaixo que começam
+linhas de cada cenário e conferindo o XML contra o `CCS0004.xsd` v5.13: todos os que geram arquivo
+validam, e os de recusa não geram arquivo. Os cenários da base externa (as linhas da tabela abaixo que começam
 por "Base externa") foram exercitados do mesmo modo contra o motor do Reporter, sem nenhuma base real: os que
 geram arquivo validam no `CCS0004.xsd`, e os de recusa não geram. O caminho do Midaz (as demais linhas da
 tabela) sai com os mesmos bytes de antes da mudança. Esses cenários são a referência do comportamento
@@ -377,6 +403,8 @@ descrito acima:
 | Base externa, titular que saiu antes do período, conta aberta, nenhuma outra pessoa no período | recusa: conta sem vínculo no período e não encerrada (c4) |
 | Base externa, titular trocado, o vigente começa depois da referência, com um representante no período | `SitCt` 1 só com o representante: o titular do período (o anterior) não é informado |
 | Base externa, dois titulares encerrados e nenhum vigente | recusa: a chave de `contas` se repete na mesma fonte |
+| Base externa, conta encerrada, vínculo do titular que começa depois do encerramento (com ou sem fim próprio) | recusa: vínculo do titular com início depois do fim ou do encerramento da conta |
+| Base externa, sem abertura e sem início do vínculo do titular | recusa: vínculo do titular sem data de início |
 | Sob liminar | `SitCt` 4 |
 | Dois instrumentos na agência | recusa: a consulta deve resolver exatamente um instrumento |
 | Retrato de liminares não capturado | recusa: retrato não capturado para a tentativa |
