@@ -1,0 +1,491 @@
+# Contrato do Cadoc 6209 — estatísticas de canais, operações e cartões (ASPB009).
+#
+# QUEM CURA: a Lerian, a partir do "Manual de Procedimentos - Documento 6209",
+# versão 2.0.7 ("M §N" abaixo), e da IN BCB 793/2026 ("IN"), que leva o leiaute à
+# versão 2.0.8: descreve os canais 05 e 08 e cria o canal 99.
+#
+# UM DOCUMENTO, OITO ARQUIVOS. O BCB recebe BACEN.ZIP com os oito TXT na raiz e
+# valida os oito juntos (M §3, §4); retificar é reenviar os oito (M §4.1). Por isso
+# o 6209 é um contrato só, com uma geração e uma aprovação.
+#
+# O QUE O LEDGER RESPONDE E O QUE A INSTITUIÇÃO DECLARA. `operacoes`,
+# `intrabancarias` e `usuarios` são lidos da base. Cada um tem um par declarado
+# (`...Declaradas`/`...Declarados`) com o que a base não guarda; o arquivo leva a
+# SOMA das duas partes na mesma linha. `cartoes`, `caixasEletronicos`,
+# `participantes` e `contatos` são só declarados.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.cadoc-6209
+  country: BR
+  regulator: BCB
+  document: "6209"
+  family: cadoc
+  title: Estatísticas de canais, operações e cartões
+  summary: >-
+    Operações por canal e produto, operações intrabancárias, usuários de canais remotos, cartões, caixas eletrônicos, participantes do conglomerado e contatos, por trimestre, em oito arquivos num BACEN.ZIP.
+  version: 1.0.0
+  status: draft
+  output: zip
+  timezone: America/Sao_Paulo
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  periodicity: quarterly
+  layout:
+    version: "2.0.8"
+    mandatoryFrom: "2027-03-01"     # a primeira data-base entregue por este documento
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/leiautedocumentoscrd
+
+parameters:
+  - name: dataBase
+    type: month
+    required: true
+    closed: true
+    allowedMonths: ["03", "06", "09", "12"]
+    # O BCB aceita retificação de 1T2023 em diante até 30/07/2027 (IN, art. 3).
+    maxMonthsBack: 60
+    description: Último mês do trimestre de referência (AAAA-MM).
+
+  - name: dataGeracao
+    type: date
+    required: true
+    description: Data de geração do arquivo, escrita no cabeçalho dos oito arquivos. Numa retificação, use a data de hoje.
+
+filing:
+  period: [dataBase]
+  # Retificar é gerar de novo e reenviar os oito arquivos: só a geração mais nova do
+  # trimestre é aprovável. O documento não tem campo de remessa.
+  approve: newest
+  archive:
+    fileName: BACEN.ZIP
+    files: [CONGLOME.TXT, USUREMOT.TXT, ESTATCRT.TXT, ESTATATM.TXT, TRANSOPA.TXT, OPEINTRA.TXT, CONTATOS.TXT, DATABASE.TXT]
+
+datasets:
+  - name: institution
+    description: A instituição declarante; num conglomerado, a líder.
+    grain: singleton
+    fields:
+      - name: cnpj
+        type: string
+        length: 14
+        required: true
+        normalize: alphanumeric
+        identifiesInstitution: true
+        pattern: '^[0-9A-Z]{14}$'
+        description: CNPJ da instituição declarante (quatorze posições).
+      - name: cnpj8
+        type: string
+        length: 8
+        required: true
+        prefixOf: cnpj
+        pattern: '^[0-9A-Z]{8}$'
+        description: Raiz do CNPJ, usada no cabeçalho quando não há ISPB.
+      - name: ispb
+        type: string
+        required: false
+        pattern: '^[0-9]{8}$'
+        description: ISPB da instituição (oito dígitos). Sem ele, o cabeçalho leva a raiz do CNPJ.
+      # O mapeamento guarda UM conjunto de números escritos à mão. Este campo diz de
+      # que trimestre eles são, e o template recusa a geração de outro trimestre. Ele
+      # vale também para os conjuntos declarados vazios.
+      - name: conferidoEm
+        type: string
+        required: true
+        pattern: '^[0-9]{4}-(03|06|09|12)$'
+        description: Trimestre (AAAA-MM) a que pertencem os números e textos escritos à mão neste mapeamento, os vazios inclusive.
+
+  # TRANSOPA (M §3.5). Uma linha por canal, produto e acesso ATM.
+  - name: operacoes
+    description: Operações de clientes lidas da base, por canal, produto e acesso ATM (TRANSOPA).
+    grain: [canal, produto, acessoAtm]
+    consolidation:
+      key: [canal, produto, acessoAtm]
+      whenKeyRepeats: combine
+      columns: {quantidade: sum, valor: sum}
+    fields:
+      - name: canal
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
+        description: >-
+          Canal. 01 aplicativo, 02 central de atendimento, 03 internet, 04 correspondente, 05 agência ou posto físico, 06 caixa eletrônico, 07 rede cooperativa, 08 API, 99 outros (processo interno, rotina do sistema, operação feita por colaborador em nome do cliente).
+      - name: produto
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+        description: >-
+          Produto. 01 saque, 02 depósito, 03 ordem de transferência, 04 boleto e convênio, 05 consulta de saldo ou extrato, 06 outras financeiras, 07 outras não financeiras, 08 empréstimo, 09 Pix, 10 saque por Pix.
+      - name: acessoAtm
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04"]
+        description: Acesso ao caixa eletrônico. 01 a 03 no canal 06; 04 em todo outro canal.
+      - name: quantidade
+        type: integer
+        required: true
+        pattern: '^[0-9]{1,12}$'
+        description: Quantidade de operações no trimestre.
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true}
+        pattern: '^[0-9]{1,13}\.[0-9]{2}$'
+        description: Valor das operações no trimestre, em reais. Zero no produto 07.
+
+  - name: operacoesDeclaradas
+    description: Operações que a base não guarda, por canal, produto e acesso ATM. Somam-se às lidas da base (TRANSOPA).
+    grain: [canal, produto, acessoAtm]
+    childOf: {dataset: institution}
+    emptyOnlyWhenDeclared: true
+    fields:
+      - name: canal
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
+        description: Canal, com os códigos de operacoes.
+      - name: produto
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+        description: Produto, com os códigos de operacoes.
+      - name: acessoAtm
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04"]
+        description: Acesso ao caixa eletrônico. 01 a 03 no canal 06; 04 em todo outro canal.
+      - name: quantidade
+        type: integer
+        required: true
+        pattern: '^[0-9]{1,12}$'
+        description: Quantidade que se soma à lida da base.
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true}
+        pattern: '^[0-9]{1,13}\.[0-9]{2}$'
+        description: Valor que se soma ao lido da base, em reais. Zero nos produtos 05 e 07.
+      - name: origem
+        type: string
+        required: true
+        pattern: '^[^\t\r\n]{1,200}$'
+        description: De onde saiu o número (sistema, relatório, empresa). Não vai no arquivo; quem aprova lê aqui.
+
+  # OPEINTRA (M §3.6). Uma linha por operação intrabancária.
+  - name: intrabancarias
+    description: Operações intrabancárias lidas da base, por código (OPEINTRA).
+    grain: [operacao]
+    consolidation:
+      key: [operacao]
+      whenKeyRepeats: combine
+      columns: {quantidade: sum, valor: sum}
+    fields:
+      - name: operacao
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+        description: >-
+          Operação. 01 cheque, 02 boleto, 03 transferência entre clientes, 04 crédito do governo, 05 crédito de outros (folha), 06 arrecadação governamental, 07 outra arrecadação, 08 débito de convênio, 09 débito de relacionamento (tarifa, juros), 10 crédito de relacionamento (empréstimo, rotativo).
+      - name: quantidade
+        type: integer
+        required: true
+        pattern: '^[0-9]{1,12}$'
+        description: Quantidade de operações no trimestre.
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true}
+        pattern: '^[0-9]{1,13}\.[0-9]{2}$'
+        description: Valor das operações no trimestre, em reais, já sem o que foi estornado.
+
+  - name: intrabancariasDeclaradas
+    description: Operações intrabancárias que a base não guarda. Somam-se às lidas da base (OPEINTRA).
+    grain: [operacao]
+    childOf: {dataset: institution}
+    emptyOnlyWhenDeclared: true
+    fields:
+      - name: operacao
+        type: string
+        required: true
+        domain: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+        description: Operação, com os códigos de intrabancarias.
+      - name: quantidade
+        type: integer
+        required: true
+        pattern: '^[0-9]{1,12}$'
+        description: Quantidade que se soma à lida da base.
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true}
+        pattern: '^[0-9]{1,13}\.[0-9]{2}$'
+        description: Valor que se soma ao lido da base, em reais.
+      - name: origem
+        type: string
+        required: true
+        pattern: '^[^\t\r\n]{1,200}$'
+        description: De onde saiu o número. Não vai no arquivo; quem aprova lê aqui.
+
+  # USUREMOT (M §3.2). O arquivo tem uma linha de seis quantidades; aqui, uma linha
+  # por canal e tipo de pessoa, para somar empresas e somar o declarado.
+  - name: usuarios
+    description: Usuários de canais remotos com operação no trimestre, por canal e tipo de pessoa (USUREMOT).
+    grain: [canalRemoto, pessoa]
+    consolidation:
+      key: [canalRemoto, pessoa]
+      whenKeyRepeats: combine
+      columns: {quantidade: sum, cotitulares: sum}
+    fields:
+      - name: canalRemoto
+        type: string
+        required: true
+        domain: ["internet", "home", "office", "mobile"]
+        description: internet (navegador), home (home banking, só PF), office (office banking, só PJ) ou mobile (aplicativo ou SMS).
+      - name: pessoa
+        type: string
+        required: true
+        domain: ["PF", "PJ"]
+        description: PF ou PJ.
+      - name: quantidade
+        type: integer
+        required: true
+        pattern: '^[0-9]{1,9}$'
+        description: Contas com ao menos uma operação no canal, uma pessoa por conta usada. Um cliente com duas contas conta duas vezes. Os cotitulares que usaram o canal vão em usuariosDeclarados.cotitulares.
+      - name: cotitulares
+        type: integer
+        required: false
+        pattern: '^[0-9]{1,9}$'
+        description: Os outros titulares das contas de PF contadas, do CRM, um por conta. Não vai ao arquivo. É o teto de usuariosDeclarados.cotitulares da mesma chave (diagnóstico e teto).
+
+  - name: usuariosDeclarados
+    description: Usuários que a base não mostra (USUREMOT). Quem só consulta ou só recebe alerta por SMS, todo usuário de home e office banking, outra empresa do conglomerado que nenhuma fonte adicional lê, os tomadores sem uso no canal e o cotitular de conta que só existe numa linha declarada. Somam-se aos lidos da base.
+    grain: [canalRemoto, pessoa]
+    childOf: {dataset: institution}
+    emptyOnlyWhenDeclared: true
+    fields:
+      - name: canalRemoto
+        type: string
+        required: true
+        domain: ["internet", "home", "office", "mobile"]
+        description: Canal remoto, com os valores de usuarios.
+      - name: pessoa
+        type: string
+        required: true
+        domain: ["PF", "PJ"]
+        description: PF ou PJ.
+      - name: quantidade
+        type: integer
+        required: true
+        pattern: '^[0-9]{1,9}$'
+        description: Usuários que se somam aos lidos da base (quem só consulta ou só recebe alerta por SMS, home e office banking, outra empresa do conglomerado que nenhuma fonte adicional lê, tomadores sem uso no canal, cotitular de conta que só existe numa linha declarada). Escreva 0 para um canal que existe e não teve uso.
+      - name: cotitulares
+        type: integer
+        required: false
+        pattern: '^[0-9]{1,9}$'
+        description: Cotitulares que usaram o canal. Por conta usada no canal, os titulares que movimentaram essa conta no canal, menos um (o padrão já contou uma pessoa por conta), só de contas que usuarios contou na mesma chave. Não passa de usuarios.cotitulares da mesma chave (o teto do CRM). Na variante de tabela fica vazio, e todos os cotitulares vão em quantidade.
+      - name: origem
+        type: string
+        required: true
+        pattern: '^[^\t\r\n]{1,200}$'
+        description: De onde saiu o número. Não vai no arquivo; quem aprova lê aqui.
+
+  # ESTATCRT (M §3.3).
+  - name: cartoes
+    description: Cartões emitidos e suas operações, por função e bandeira (ESTATCRT).
+    grain: [funcao, bandeira]
+    childOf: {dataset: institution}
+    emptyOnlyWhenDeclared: true
+    fields:
+      - {name: funcao, type: string, required: true, domain: ["S", "E"], description: S saque ou E e-money (pré-pago).}
+      - {name: bandeira, type: string, required: true, domain: ["00", "01", "02", "03", "04", "99"], description: Bandeira. 00 só na função S.}
+      - {name: quantidadeCartoes, type: integer, required: true, pattern: '^[0-9]{1,12}$', description: Cartões no último dia do trimestre.}
+      - {name: quantidade, type: integer, required: true, pattern: '^[0-9]{1,12}$', description: Operações no trimestre.}
+      - name: valor
+        type: decimal
+        required: true
+        format: {scale: 2, scaleIsExact: true}
+        pattern: '^[0-9]{1,13}\.[0-9]{2}$'
+        description: Valor das operações no trimestre, em reais.
+
+  # ESTATATM (M §3.4).
+  - name: caixasEletronicos
+    description: Caixas eletrônicos no último dia do trimestre, por função, localização, compartilhamento e UF (ESTATATM).
+    grain: [funcao, localizacao, compartilhamento, uf]
+    childOf: {dataset: institution}
+    emptyOnlyWhenDeclared: true
+    fields:
+      - {name: funcao, type: string, required: true, domain: ["01", "02", "03", "04", "05", "06", "07", "08"], description: Função do caixa eletrônico (tabela do manual do BCB).}
+      - {name: localizacao, type: string, required: true, domain: ["01", "02", "04"], description: Localização (tabela do manual do BCB).}
+      - {name: compartilhamento, type: string, required: true, domain: ["01", "02", "03"], description: Compartilhamento (tabela do manual do BCB).}
+      - name: uf
+        type: string
+        required: true
+        domain: ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
+        description: UF do caixa eletrônico.
+      - {name: quantidade, type: integer, required: true, pattern: '^[0-9]{1,9}$', description: Quantidade de caixas eletrônicos.}
+
+  # CONGLOME (M §3.1).
+  - name: participantes
+    description: As instituições do conglomerado, a líder inclusive (CONGLOME). Vazio para a instituição que não é de conglomerado.
+    grain: [ispb]
+    childOf: {dataset: institution}
+    emptyOnlyWhenDeclared: true
+    fields:
+      - {name: nome, type: string, required: true, pattern: '^[^\t\r\n]+$', description: Nome da instituição. O arquivo leva os 50 primeiros caracteres.}
+      - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: ISPB ou raiz do CNPJ da instituição.}
+
+  # CONTATOS (M §3.7). Quatro linhas: o diretor, dois técnicos e o e-mail institucional.
+  - name: contatos
+    description: Os quatro contatos da instituição para o 6209 (CONTATOS).
+    grain: [linha]
+    childOf: {dataset: institution}
+    nonEmpty: true
+    fields:
+      - {name: linha, type: string, required: true, domain: ["D", "T1", "T2", "I"], description: "D diretor, T1 e T2 técnicos, I e-mail institucional."}
+      - {name: nome, type: string, required: false, pattern: '^[^\t\r\n]+$', description: "Nome com iniciais maiúsculas, em D, T1 e T2. O arquivo leva os 50 primeiros caracteres."}
+      - {name: cargo, type: string, required: false, pattern: '^[^\t\r\n]+$', description: "Cargo, em T1 e T2. Na linha D o arquivo leva sempre Diretor de SPB."}
+      - {name: telefone, type: string, required: false, pattern: '^[^\t\r\n]{1,50}$', description: "Telefone com DDD, em D, T1 e T2. Até 50 caracteres."}
+      # ASCII sem espaço e sem letra maiúscula: o BCB pede o e-mail em minúsculas.
+      - {name: email, type: string, required: true, pattern: '^[!-@\[-~]{1,50}$', description: "E-mail em minúsculas, até 50 caracteres."}
+
+rules:
+  - id: operacao-acesso-04-fora-do-atm
+    message: "Fora do canal 06 (caixa eletrônico), o acesso ATM é 04."
+    severity: error
+    appliesTo: operacoes
+    where: {field: canal, notIn: ["06"]}
+    check: {notStartsWith: {field: acessoAtm, values: ["01", "02", "03"]}}
+  - id: operacao-acesso-do-atm
+    message: "No canal 06 (caixa eletrônico), o acesso ATM é 01, 02 ou 03."
+    severity: error
+    appliesTo: operacoes
+    where: {field: canal, equals: "06"}
+    check: {notStartsWith: {field: acessoAtm, values: ["04"]}}
+  - id: declarada-acesso-04-fora-do-atm
+    message: "Fora do canal 06 (caixa eletrônico), o acesso ATM é 04."
+    severity: error
+    appliesTo: operacoesDeclaradas
+    where: {field: canal, notIn: ["06"]}
+    check: {notStartsWith: {field: acessoAtm, values: ["01", "02", "03"]}}
+  - id: declarada-acesso-do-atm
+    message: "No canal 06 (caixa eletrônico), o acesso ATM é 01, 02 ou 03."
+    severity: error
+    appliesTo: operacoesDeclaradas
+    where: {field: canal, equals: "06"}
+    check: {notStartsWith: {field: acessoAtm, values: ["04"]}}
+  - id: declarada-uma-linha-por-chave
+    message: "Escreva uma linha por canal, produto e acesso ATM; some os números da mesma chave."
+    severity: error
+    appliesTo: operacoesDeclaradas
+    check: {unique: [canal, produto, acessoAtm]}
+  - id: intrabancaria-uma-linha-por-codigo
+    message: "Escreva uma linha por operação intrabancária; some os números da mesma operação."
+    severity: error
+    appliesTo: intrabancariasDeclaradas
+    check: {unique: [operacao]}
+  - id: usuarios-uma-linha-por-canal
+    message: "Escreva uma linha por canal remoto e tipo de pessoa."
+    severity: error
+    appliesTo: usuariosDeclarados
+    check: {unique: [canalRemoto, pessoa]}
+  - id: usuarios-home-so-pf
+    message: "Home banking é só de pessoa física."
+    severity: error
+    appliesTo: usuarios
+    where: {field: canalRemoto, equals: home}
+    check: {notStartsWith: {field: pessoa, values: ["PJ"]}}
+  - id: usuarios-office-so-pj
+    message: "Office banking é só de pessoa jurídica."
+    severity: error
+    appliesTo: usuarios
+    where: {field: canalRemoto, equals: office}
+    check: {notStartsWith: {field: pessoa, values: ["PF"]}}
+  - id: usuarios-declarados-home-so-pf
+    message: "Home banking é só de pessoa física."
+    severity: error
+    appliesTo: usuariosDeclarados
+    where: {field: canalRemoto, equals: home}
+    check: {notStartsWith: {field: pessoa, values: ["PJ"]}}
+  - id: usuarios-declarados-office-so-pj
+    message: "Office banking é só de pessoa jurídica."
+    severity: error
+    appliesTo: usuariosDeclarados
+    where: {field: canalRemoto, equals: office}
+    check: {notStartsWith: {field: pessoa, values: ["PF"]}}
+  - id: cartoes-uma-linha-por-bandeira
+    message: "Escreva uma linha por função e bandeira."
+    severity: error
+    appliesTo: cartoes
+    check: {unique: [funcao, bandeira]}
+  - id: cartoes-saque-bandeira-00
+    message: "Na função S (saque), a bandeira é 00."
+    severity: error
+    appliesTo: cartoes
+    where: {field: funcao, equals: S}
+    check: {notStartsWith: {field: bandeira, values: ["01", "02", "03", "04", "99"]}}
+  - id: cartoes-emoney-tem-bandeira
+    message: "Na função E (e-money), a bandeira é 01, 02, 03, 04 ou 99."
+    severity: error
+    appliesTo: cartoes
+    where: {field: funcao, equals: E}
+    check: {notStartsWith: {field: bandeira, values: ["00"]}}
+  - id: caixas-uma-linha-por-chave
+    message: "Escreva uma linha por função, localização, compartilhamento e UF."
+    severity: error
+    appliesTo: caixasEletronicos
+    check: {unique: [funcao, localizacao, compartilhamento, uf]}
+  - id: participantes-ispb-unico
+    message: "Cada instituição do conglomerado aparece uma vez."
+    severity: error
+    appliesTo: participantes
+    check: {unique: [ispb]}
+  - id: contatos-linha-unica
+    message: "Escreva uma linha de cada: D, T1, T2 e I."
+    severity: error
+    appliesTo: contatos
+    check: {unique: [linha]}
+  - id: contatos-tem-diretor
+    message: "Falta a linha D, o diretor responsável."
+    severity: error
+    appliesTo: contatos
+    check: {contains: {field: linha, values: ["D"]}}
+  - id: contatos-tem-tecnico-1
+    message: "Falta a linha T1, o primeiro técnico."
+    severity: error
+    appliesTo: contatos
+    check: {contains: {field: linha, values: ["T1"]}}
+  - id: contatos-tem-tecnico-2
+    message: "Falta a linha T2, o segundo técnico."
+    severity: error
+    appliesTo: contatos
+    check: {contains: {field: linha, values: ["T2"]}}
+  - id: contatos-tem-institucional
+    message: "Falta a linha I, o e-mail institucional."
+    severity: error
+    appliesTo: contatos
+    check: {contains: {field: linha, values: ["I"]}}
+
+# O BCB não recusa um trimestre errado: ele sobrescreve os dados aceitos (M §4, item 11).
+warnWhen:
+  - id: trimestre-ja-entregue
+    message: "Já existe uma entrega deste trimestre. Enviar outra ao Banco Central substitui os dados dele. Siga só se é uma retificação."
+    filing: {document: br.bcb.cadoc-6209, covering: dataBase, result: accepted, fallback: approved}
+
+knownGaps:
+  - id: canal-fora-do-ledger
+    description: >-
+      O ledger não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde eles saem (um valor fixo, a rota, a metadata que ela preenche ou outra base).
+  - id: operacoes-fora-do-ledger
+    description: >-
+      Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), tentativas e tipos de boleto, variação do crédito rotativo e uso do limite não são lançamentos do ledger. A instituição os escreve nos conjuntos declarados.
+  - id: usuarios-que-so-consultam
+    description: >-
+      Quem só consulta saldo ou extrato é usuário do canal para o BCB, e o ledger não o mostra. A instituição o escreve em usuariosDeclarados.
+  - id: estorno-maior-que-a-tarifa
+    description: >-
+      Se o estorno de tarifas do trimestre passar das tarifas cobradas, o valor da operação 09 fica negativo e a geração é recusada: o leiaute não tem sinal e o manual não diz o que fazer.
+  - id: conferencia-do-bcb
+    description: >-
+      O Reporter confere o formato dos oito arquivos. As validações de conteúdo do BCB só aparecem no arquivo de resposta do STA, e a entrega só conta quando ele volta sem inconsistência.

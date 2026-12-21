@@ -336,3 +336,20 @@ documents:
       Origem e destino dos recursos de cada lançamento do EXTRATO: a contraparte pelo
       plugin Pix ou TED da transação, pela outra perna interna, ou a própria instituição
       na tarifa.
+
+  - id: br.bcb.cadoc-6209
+    path: br/bcb/cadoc-6209
+    country: BR
+    regulator: BCB
+    document: "6209"
+    family: cadoc
+    title: Estatísticas de canais, operações e cartões
+    version: 1.0.0
+    status: draft
+    periodicity: quarterly
+    appliesTo:
+      institutionTypes: [IP, SCD, SCFI]
+    summary: >-
+      Operações por canal e produto, operações intrabancárias, usuários de canais remotos,
+      cartões, caixas eletrônicos, participantes do conglomerado e contatos, por trimestre, em
+      oito arquivos num BACEN.ZIP.
