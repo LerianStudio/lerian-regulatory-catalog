@@ -8902,8 +8902,7 @@ class CcsFamily(unittest.TestCase):
                 back = (line.replace("holder_start", "start_day") if "Ini" in line
                         else line.replace(f"holder_end({var})", f"{var}.encerramento"))
                 mutants[f"{line} volta à conta"] = template.replace(line, back)
-            mutants["holder_end sem titularFim"] = template.replace("{%- if c.titularFim %}{{ c.titularFim }}{% elif",
-                                                                    "{%- if false %}{% elif")
+            mutants["holder_end sem titularFim"] = template.replace("c.titularFim", "false")
             mutants["holder_start sem titularInicio"] = template.replace(
                 f"{{%- if {var}.titularInicio %}}{{{{ {var}.titularInicio }}}}{{% else %}}", "{% if true %}")
             if doc == "ccs0004":
