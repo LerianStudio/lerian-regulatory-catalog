@@ -26,7 +26,9 @@
 # O VÍNCULO DO TITULAR. Sem datas próprias do titular (o cadastro do Midaz), ele vale pela vida da conta: da
 # abertura ao encerramento. A fonte que guarda o vínculo do titular com datas suas (a base externa) as traz em
 # `titularInicio` e `titularFim`, e elas valem no lugar das datas da conta, com o mesmo corte de período das
-# partes. Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4 (`Vol_III_v513.txt:6042-6043`):
+# partes. O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro, e
+# início e fim valem cada um por si (só um informado vale como a data da conta na outra ponta): sem fonte.
+# Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4 (`Vol_III_v513.txt:6042-6043`):
 # "No caso de requisição para período passado, todos os relacionamentos ativos ou encerrados no período
 # pesquisado devem ser informados"; o grupo Pessoa tem `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1]
 # (`Vol_III_v513.txt:6065-6066`).
@@ -220,8 +222,10 @@ datasets:
         required: false
         description: >-
           Fim do vínculo do próprio titular (DtFimVinc). Ausente, o vínculo termina onde a conta termina: no
-          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa). Só sai
-          no arquivo quando é até a data de referência, como o fim de uma parte.
+          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa).
+          Presente e depois do encerramento da conta, sai o encerramento: o fim do vínculo do titular é o que vier
+          primeiro (sem fonte oficial para esta regra; descreve o comportamento do template). Só sai no arquivo
+          quando é até a data de referência, como o fim de uma parte.
       - name: agencia
         type: string
         required: false
@@ -336,3 +340,14 @@ knownGaps:
       Mais de um instrumento da conta na agência consultada só é respondido quando a resposta não lista pessoas
       (SitCt 2 ou 4); para SitCt 1 ou 3 o template recusa, como o ccs0004.tpl do br-ccs recusa hoje
       (plugin_crm.aliases|length != 1). O XSD admite várias Grupo_CCS0004_Conta, mas CNPJBasePart é um só.
+  - id: titular-anterior-nao-informado
+    description: >-
+      Quem foi titular e deixou de ser, tendo a conta um sucessor, não sai: o contrato guarda um titular por
+      instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). A
+      observação 4 do CCS0004 (`Vol_III_v513.txt:6042-6043`) pede, para período passado, "todos os
+      relacionamentos ativos ou encerrados no período pesquisado": o titular daquele período não é informado se
+      a conta trocou de titular depois, e o arquivo sai só com as demais partes do período (ou recusa, se não
+      há nenhuma). No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior
+      sai só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele. Informar os
+      titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
+      por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
