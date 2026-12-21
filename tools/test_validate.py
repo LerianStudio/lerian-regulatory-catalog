@@ -7943,8 +7943,8 @@ class CcsFamily(unittest.TestCase):
         """O mesmo número em duas agências são duas linhas; a conta sem agência ou sem número leva o marcador.
 
         O marcador entra ANTES da união pela chave (como `materialize` o escreve), então a conta de pagamento
-        (sem agência) tem uma chave. Duas contas sem agência, ou sem número, do mesmo participante e titular
-        repartem a chave e a geração as recusa: o modelo as mostra caindo no mesmo grupo.
+        (sem agência) tem uma chave. A recusa de duas contas vivas na mesma chave é do motor, e quem a prova é o
+        cenário `z-arquivo-duas-contas-sem-numero` da prova byte a byte (`tools/ccs_parity`).
         """
         contract, binding, _ = self._accs001_files()
         contas = next(d for d in contract["datasets"] if d["name"] == "contas")
@@ -7970,11 +7970,6 @@ class CcsFamily(unittest.TestCase):
         # O que continua unido: o apagado ao lado do vivo da mesma chave.
         same = self.fold_contas(consolidation, [row("0001", "123", "2026-03-01"), row("0001", "123")])
         self.assertEqual([None], [r["removidoEm"] for r in same])
-
-        # O que continua recusando: duas contas na mesma chave cabem no mesmo grupo (o motor as recusa quando as
-        # duas estão vivas e a ordem não as distingue).
-        keys = [tuple(r[k] for k in consolidation["key"]) for r in (row(None, None), row(None, None))]
-        self.assertEqual(keys[0], keys[1], "duas contas sem agência e sem número têm a mesma chave")
 
     def test_the_accs001_manual_states_the_key_the_markers_and_the_two_refusals_left(self) -> None:
         manual = self._manual("accs001")
