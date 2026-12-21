@@ -22,6 +22,7 @@ Sem `xmllint` no PATH o teste REPROVA, não é pulado: um validador ausente não
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -68,7 +69,28 @@ CASES = {
         "<TpOpCCS>E</TpOpCCS>",
     ],
     ("m-arquivo-evento-entre-meia-noite-e-3h-utc", "accs001"): ["<DtIni>2026-12-09</DtIni>", "<DtFim>2026-12-09</DtFim>"],
+    # A agência na chave da conta: o mesmo número em duas agências são duas contas, e as três pessoas entram.
+    ("n-arquivo-mesmo-numero-em-duas-agencias", "accs001"): [
+        "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>",
+        "<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>",
+        "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>",
+        "<QtdOpCCS>3</QtdOpCCS>",
+    ],
+    # A conta de pagamento sem agência e a conta sem número têm o marcador na chave, e a pessoa entra no arquivo.
+    ("o-arquivo-conta-de-pagamento-sem-agencia", "accs001"): [
+        "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>",
+        "<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>",
+        "<CNPJ_CPFPessoa>55555555555</CNPJ_CPFPessoa>",
+        "<QtdOpCCS>3</QtdOpCCS>",
+    ],
+    ("p-arquivo-conta-sem-numero", "accs001"): [
+        "<TpOpCCS>I</TpOpCCS>", "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>", "<QtdOpCCS>1</QtdOpCCS>",
+    ],
 }
+
+# O marcador do vazio na agência e no número da conta do ACCS001 (`whenBlank` do binding) é só da chave: nenhum
+# elemento de arquivo algum leva só ele. O template não lê esses dois campos; este teste pega o dia em que ler.
+BLANK_MARKER = re.compile(r"<(\w+)>\s*-\s*</\1>")
 
 
 def expected_files() -> list[tuple[str, str, Path]]:
@@ -168,6 +190,16 @@ class CcsExpectedAgainstXsd(unittest.TestCase):
                 for snippet in wanted:
                     self.assertIn(snippet, text)
         self.assertEqual(set(CASES), seen, "um caso listado aqui não tem expected")
+
+    def test_the_blank_marker_of_the_account_key_never_reaches_a_file(self) -> None:
+        for scenario, document, path in self.files:
+            with self.subTest(f"{scenario}/{document}"):
+                text = path.read_bytes()[2:].decode("utf-16-be")
+                self.assertIsNone(BLANK_MARKER.search(text), "um elemento do arquivo leva só o marcador do vazio")
+
+    def test_the_marker_check_sees_a_marker_in_an_element(self) -> None:
+        self.assertIsNotNone(BLANK_MARKER.search("<DtIni>2026-12-08</DtIni><CNPJ_CPFPessoa> - </CNPJ_CPFPessoa>"))
+        self.assertIsNone(BLANK_MARKER.search("<DtIni>2026-12-08</DtIni>"))
 
 
 if __name__ == "__main__":
