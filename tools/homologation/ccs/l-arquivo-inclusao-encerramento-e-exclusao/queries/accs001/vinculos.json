@@ -1,6 +1,7 @@
 [
   {
     "banking_details.account": "10001-1",
+    "banking_details.branch": "0001",
     "banking_details.closing_date": null,
     "banking_details.opening_date": "2026-12-08",
     "created_at": "2026-12-08T12:00:00Z",
@@ -16,6 +17,7 @@
   },
   {
     "banking_details.account": "10001-1",
+    "banking_details.branch": "0001",
     "banking_details.closing_date": null,
     "banking_details.opening_date": "2026-12-08",
     "created_at": "2026-12-08T12:00:00Z",
@@ -31,6 +33,7 @@
   },
   {
     "banking_details.account": "10001-1",
+    "banking_details.branch": "0001",
     "banking_details.closing_date": null,
     "banking_details.opening_date": "2026-12-08",
     "created_at": "2026-12-08T12:00:00Z",
