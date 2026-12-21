@@ -38,6 +38,7 @@ metadata:
     mandatoryFrom: "2027-03-01"     # a primeira data-base entregue por este documento
   sourceOfTruth:
     layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/leiautedocumentoscrd
+    schema: schema/6209-manual-v2.0.8.pdf   # material de curadoria, não é executado
 
 parameters:
   - name: dataBase

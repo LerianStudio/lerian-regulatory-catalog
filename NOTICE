@@ -14,6 +14,9 @@ da Lerian, e o uso deles segue as condições do próprio Banco Central do Brasi
   br/bcb/cadoc-4016/schema/leiaute-4010-4016.pdf  leiaute dos documentos 4010/4016
   br/bcb/cadoc-4111/schema/4111-instrucoes.pdf  instruções do documento 4111
   br/bcb/cadoc-4111/schema/XSD_4111.xsd         esquema do documento 4111
+  br/bcb/cadoc-6209/schema/6209-manual-v2.0.8.pdf  manual do documento 6209, leiaute v2.0.8
+  br/bcb/cadoc-6209/schema/normas/IN-BCB-335-2022.md  transcrição da IN BCB 335/2022
+  br/bcb/cadoc-6209/schema/normas/IN-BCB-793-2026.md  transcrição da IN BCB 793/2026
   br/bcb/cosif/elenco-contas.pdf                elenco de contas do COSIF
 
 Os arquivos a seguir são documentos públicos publicados pela Receita Federal do
