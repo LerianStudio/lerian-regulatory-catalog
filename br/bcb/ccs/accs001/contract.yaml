@@ -271,16 +271,16 @@ datasets:
       # cada titular tem a sua linha, como no template do br-ccs, que lê um instrumento por vez.
       # A agência é chave porque o mesmo número de conta existe em agências diferentes do mesmo titular e do mesmo
       # participante, e cada uma é um instrumento (o Midaz as aceita). Sem a agência na chave a geração do dia
-      # seria recusada. O binding escreve o marcador `-` (whenBlank) na agência e no número que a fonte deixa
-      # vazios, antes de unir as linhas: uma chave precisa de um valor em toda linha, e a conta de pagamento não
-      # tem agência. Nenhum dos dois campos chega ao arquivo (o template não os lê), então o marcador não aparece
-      # nele.
+      # seria recusada. O binding escreve o marcador `-` (whenBlank) na agência que a fonte deixa vazia, antes de
+      # unir as linhas: uma chave precisa de um valor em toda linha, e a conta de pagamento não tem agência. A
+      # agência não chega ao arquivo (o template não a lê), então o marcador não aparece nele. O número da conta
+      # não tem marcador: um texto fixo daria a mesma chave a todo instrumento sem número, e a dobra de um apagado
+      # e um vivo do mesmo titular, participante e agência perderia o fim do apagado em silêncio.
       key: [participante, agencia, conta, titularDocumento]
       whenKeyRepeats: combine
       # Uma fonte pode repetir a conta do mesmo titular: o instrumento apagado ao lado do que o substituiu
       # (apagado e cadastrado de novo). Vale o vivo e, entre apagados, o apagado por último. Dois vivos do
-      # mesmo titular, da mesma agência e da mesma conta, que a ordem não distingue, recusam a geração: o mesmo
-      # vale para duas contas sem número, ou duas sem agência e sem número, do mesmo participante e titular.
+      # mesmo titular, da mesma agência e da mesma conta, que a ordem não distingue, recusam a geração.
       withinSource:
         prefer: {field: removidoEm, order: descending, empty: first}
       columns:
@@ -309,7 +309,7 @@ datasets:
         required: true
         description: >-
           Número da conta como gravado; chave junto com o participante, a agência e o titular, comparada como a
-          fonte escreve. O instrumento sem número chega com o marcador `-` do binding, que não vai ao arquivo.
+          fonte escreve. Sem marcador: o instrumento sem número recusa a geração.
       - name: titularDocumento
         type: string
         required: true
@@ -378,7 +378,7 @@ datasets:
       - name: conta
         type: string
         required: true
-        description: O número da conta, grafado como em contas (o instrumento sem número chega com o marcador).
+        description: O número da conta, grafado como em contas (o instrumento sem número recusa a geração).
       - name: documento
         type: string
         required: true
@@ -440,16 +440,17 @@ knownGaps:
       para ela.
   - id: instrumento-sem-conta
     description: >-
-      Dois casos raros recusam a geração do dia (a chave é a da consolidação, que roda mesmo com uma base só
-      porque o contrato declara withinSource): dois instrumentos VIVOS do mesmo titular com o mesmo participante,
-      a mesma agência e o mesmo número na mesma base; e dois instrumentos do mesmo titular e participante, na
-      mesma agência, sem número (ou sem agência e sem número). O motor ainda não tem "usar outra coluna quando
-      vazia" (o id do instrumento no lugar do número) nem "combinar com alerta" duas linhas vivas de mesma
-      chave. O template de hoje lê por instrumento e não tem essa precondição. O instrumento sem número sozinho
-      na sua agência, e o mesmo número em duas agências, passam.
+      Um instrumento sem número de conta, ou dois instrumentos VIVOS do mesmo titular com o mesmo participante,
+      a mesma agência e o mesmo número na mesma base, recusam a geração (a chave é a da consolidação, que roda
+      mesmo com uma base só porque o contrato declara withinSource). O número da conta não tem marcador de vazio
+      de propósito: um texto fixo daria a mesma chave a todo instrumento sem número do mesmo titular,
+      participante e agência, e a dobra de um apagado e um vivo deixaria o fim do apagado de fora do arquivo, em
+      silêncio. O motor ainda não tem "usar outra coluna quando vazia" (o id do instrumento no lugar do número)
+      nem "combinar com alerta" duas linhas vivas de mesma chave. O template de hoje lê por instrumento e não
+      tem essa precondição. O mesmo número em duas agências passa.
   - id: motor-sem-marcador-de-vazio
     description: >-
-      O binding de referência escreve o marcador `-` na agência e no número da conta com `whenBlank`, e a agência é
+      O binding de referência escreve o marcador `-` na agência da conta com `whenBlank`, e a agência é
       obrigatória e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do contrato). O `whenBlank` existe no
       Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao carregá-lo
       (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento é a

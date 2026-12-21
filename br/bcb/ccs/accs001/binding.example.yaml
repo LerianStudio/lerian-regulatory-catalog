@@ -22,10 +22,14 @@
 #     datados também a data de movimento, como em buildBatchRenderFilters.
 #
 # A chave da conta leva a agência (participante, agência, conta e titular). Uma chave precisa de um valor em
-# toda linha, e a conta de pagamento não tem agência e o instrumento pode estar sem número: o `whenBlank: "-"`
-# escreve o marcador `-` no lugar do vazio, antes de o motor unir as linhas pela chave. O marcador só serve à
-# chave: o template não lê a agência nem o número da conta, então ele não chega ao arquivo. Com ele, o mesmo
-# número em duas agências são duas contas, e a conta sem agência ou sem número, sozinha na sua combinação, passa.
+# toda linha, e a conta de pagamento não tem agência: o `whenBlank: "-"` da agência escreve o marcador `-` no
+# lugar do vazio, antes de o motor unir as linhas pela chave. O marcador só serve à chave: o template não lê a
+# agência, então ele não chega ao arquivo. Com ele, o mesmo número em duas agências são duas contas, e a conta
+# de pagamento sem agência tem a sua chave.
+#
+# O número da conta NÃO tem marcador. Um texto fixo no lugar do número dá a mesma chave a todo instrumento sem
+# número do mesmo titular, participante e agência, e a união dobra o apagado e o vivo numa linha só, em silêncio:
+# o arquivo do dia sairia sem o fim do apagado. Sem marcador, o instrumento sem número recusa a geração.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
@@ -183,7 +187,7 @@ datasets:
     fields:
       participante: {from: query, column: regulatory_fields.participant_document}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
-      conta: {from: query, column: banking_details.account, whenBlank: "-"}
+      conta: {from: query, column: banking_details.account}
       titularDocumento: {from: query, column: document}
       titularRemovidoEm: {from: query, column: titular_deleted_at}
       # opening_date é texto no Midaz (AAAA-MM-DD ou RFC 3339): lido como o dia escrito; um instante fora da
@@ -199,7 +203,7 @@ datasets:
     fields:
       participante: {from: query, column: regulatory_fields.participant_document}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
-      conta: {from: query, column: banking_details.account, whenBlank: "-"}
+      conta: {from: query, column: banking_details.account}
       documento: {from: query, column: related_parties.document}
       inicio: {from: query, column: related_parties.start_date, civilDate: true}
       fim: {from: query, column: related_parties.end_date, civilDate: true}
