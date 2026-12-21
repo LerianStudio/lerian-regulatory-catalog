@@ -36,6 +36,37 @@ func find(scs []scenario, name string) (scenario, bool) {
 	return scenario{}, false
 }
 
+// both renders one document on the two sides, for a control to judge. A render that
+// fails, or a side that refuses, is not a result a negative control may build on: it
+// would "fail as it should" for a reason that is not the one under test.
+func both(b *bridge, catalog, brccs string, sc scenario, doc string) (side, side, error) {
+	o, err := renderOld(context.Background(), b, brccs, sc, doc)
+	if err != nil {
+		return side{}, side{}, fmt.Errorf("lado de hoje: %w", err)
+	}
+
+	if o.Refusal != "" {
+		return side{}, side{}, fmt.Errorf("lado de hoje recusou: %s", o.Refusal)
+	}
+
+	n, err := renderCatalog(catalog, sc, doc)
+	if err != nil {
+		return side{}, side{}, fmt.Errorf("lado do catálogo: %w", err)
+	}
+
+	return side{Bytes: o.Bytes}, side{Bytes: n}, nil
+}
+
+func renderFailed(name string, err error) control {
+	return control{name: name, ok: false, note: "o controle não chegou a rodar: " + err.Error()}
+}
+
+// the reasons a negative control must give: the control passes only for the reason it tests.
+const (
+	reasonUndeclared = "os arquivos diferem fora das diferenças declaradas"
+	reasonNotOccurs  = "não ocorre como declarada"
+)
+
 func runControls(c settings, b *bridge, results []result, manuals map[string]map[string]bool) int {
 	var controls []control
 
@@ -60,26 +91,30 @@ func runControls(c settings, b *bridge, results []result, manuals map[string]map
 	// 3. A declared difference with an id the manual does not list fails; so does one
 	// that does not occur.
 	if sc, ok := find(scs, "d-pessoa-liminar-com-conta"); ok {
-		o, _ := renderOld(context.Background(), b, c.brccs, sc, "ccs0002")
-		n, _ := renderCatalog(c.catalog, sc, "ccs0002")
-		old, novo := side{Bytes: o.Bytes}, side{Bytes: n}
+		old, novo, err := both(b, c.catalog, c.brccs, sc, "ccs0002")
+		if err != nil {
+			controls = append(controls, renderFailed("controles de declaração (cenário d, ccs0002)", err))
+		} else {
+			v := judge(old, novo, []declared{{ID: "id-que-nao-existe", De: "<TpVinc>1</TpVinc>", Para: "<TpVinc>2</TpVinc>", N: 1}}, manuals["ccs0002"])
+			controls = append(controls, control{name: "id declarado que o manual não lista falha", ok: v.State == stateFail && strings.Contains(v.Why, "id-que-nao-existe") && strings.Contains(v.Why, "não está na seção"), note: v.Why})
 
-		v := judge(old, novo, []declared{{ID: "id-que-nao-existe", De: "<TpVinc>1</TpVinc>", Para: "<TpVinc>2</TpVinc>", N: 1}}, manuals["ccs0002"])
-		controls = append(controls, control{name: "id declarado que o manual não lista falha", ok: v.State == stateFail && strings.Contains(v.Why, "id-que-nao-existe"), note: v.Why})
+			v = judge(old, novo, []declared{{ID: "cotitular-codigo-2", De: "<TpVinc>1</TpVinc>", Para: "<TpVinc>2</TpVinc>", N: 1}}, manuals["ccs0002"])
+			controls = append(controls, control{name: "diferença declarada que não ocorre falha", ok: v.State == stateFail && strings.Contains(v.Why, reasonNotOccurs), note: v.Why})
 
-		v = judge(old, novo, []declared{{ID: "cotitular-codigo-2", De: "<TpVinc>1</TpVinc>", Para: "<TpVinc>2</TpVinc>", N: 1}}, manuals["ccs0002"])
-		controls = append(controls, control{name: "diferença declarada que não ocorre falha", ok: v.State == stateFail && strings.Contains(v.Why, "não ocorre"), note: v.Why})
-
-		v = judge(old, novo, nil, manuals["ccs0002"])
-		controls = append(controls, control{name: "o mesmo cenário sem declarar nada é IGUAL (a base dos controles)", ok: v.State == stateEqual, note: v.State})
+			v = judge(old, novo, nil, manuals["ccs0002"])
+			controls = append(controls, control{name: "o mesmo cenário sem declarar nada é IGUAL (a base dos controles)", ok: v.State == stateEqual, note: v.State})
+		}
 	}
 
 	// 4. A difference nobody declared fails: the catalog scenario with its declaration removed.
 	if sc, ok := find(scs, "a-pessoa-resposta-normal"); ok {
-		o, _ := renderOld(context.Background(), b, c.brccs, sc, "ccs0002")
-		n, _ := renderCatalog(c.catalog, sc, "ccs0002")
-		v := judge(side{Bytes: o.Bytes}, side{Bytes: n}, nil, manuals["ccs0002"])
-		controls = append(controls, control{name: "diferença não declarada falha", ok: v.State == stateFail, note: v.Why})
+		old, novo, err := both(b, c.catalog, c.brccs, sc, "ccs0002")
+		if err != nil {
+			controls = append(controls, renderFailed("diferença não declarada falha", err))
+		} else {
+			v := judge(old, novo, nil, manuals["ccs0002"])
+			controls = append(controls, control{name: "diferença não declarada falha", ok: v.State == stateFail && strings.Contains(v.Why, reasonUndeclared), note: v.Why})
+		}
 	}
 
 	// 5. The bridge is br-ccs: with the header of br-ccs's own goldens it emits the bytes the goldens pin.
@@ -147,17 +182,15 @@ func mutantControls(c settings, b *bridge, scs []scenario, manuals map[string]ma
 
 	_ = os.WriteFile(tpl, bytes.Replace(raw, []byte(literal), []byte(mutated), 1), 0o644)
 
-	o, _ := renderOld(context.Background(), b, c.brccs, sc, "ccs0002")
-	n, err := renderCatalog(filepath.Join(root, "catalog"), sc, "ccs0002")
-	note := "o catálogo mutado renderiza"
+	const nameCatalog = "mutante no template do catálogo (DomSist MES01 → MES02) faz o cenário IGUAL falhar"
 
-	if err != nil {
-		note = "o catálogo mutado recusou: " + refusalOf(err)
+	if old, novo, err := both(b, filepath.Join(root, "catalog"), c.brccs, sc, "ccs0002"); err != nil {
+		out = append(out, renderFailed(nameCatalog, err))
+	} else {
+		v := judge(old, novo, nil, manuals["ccs0002"])
+		out = append(out, control{name: nameCatalog,
+			ok: v.State == stateFail && strings.Contains(v.Why, reasonUndeclared) && strings.Contains(v.Diff, "MES02"), note: v.Why})
 	}
-
-	v := judge(side{Bytes: o.Bytes}, side{Bytes: n}, nil, manuals["ccs0002"])
-	out = append(out, control{name: "mutante no template do catálogo (DomSist MES01 → MES02) faz o cenário IGUAL falhar",
-		ok: err == nil && v.State == stateFail && strings.Contains(v.Diff, "MES02"), note: note + "; " + v.Why})
 
 	// today's template
 	tpl = filepath.Join(root, "brccs", "reporter-templates", "ccs0002.tpl")
@@ -165,11 +198,15 @@ func mutantControls(c settings, b *bridge, scs []scenario, manuals map[string]ma
 	raw, _ = os.ReadFile(tpl)
 	_ = os.WriteFile(tpl, bytes.Replace(raw, []byte(literal), []byte(mutated), 1), 0o644)
 
-	o, _ = renderOld(context.Background(), b, filepath.Join(root, "brccs"), sc, "ccs0002")
-	n, _ = renderCatalog(c.catalog, sc, "ccs0002")
-	v = judge(side{Bytes: o.Bytes, Refusal: o.Refusal}, side{Bytes: n}, nil, manuals["ccs0002"])
-	out = append(out, control{name: "mutante no template de hoje (DomSist MES01 → MES02) faz o cenário IGUAL falhar",
-		ok: v.State == stateFail && strings.Contains(v.Diff, "MES02"), note: v.Why})
+	const nameToday = "mutante no template de hoje (DomSist MES01 → MES02) faz o cenário IGUAL falhar"
+
+	if old, novo, err := both(b, c.catalog, filepath.Join(root, "brccs"), sc, "ccs0002"); err != nil {
+		out = append(out, renderFailed(nameToday, err))
+	} else {
+		v := judge(old, novo, nil, manuals["ccs0002"])
+		out = append(out, control{name: nameToday,
+			ok: v.State == stateFail && strings.Contains(v.Why, reasonUndeclared) && strings.Contains(v.Diff, "MES02"), note: v.Why})
+	}
 
 	return out
 }

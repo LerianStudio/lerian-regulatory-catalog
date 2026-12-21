@@ -75,7 +75,8 @@ A ferramenta prova que sabe falhar (`controles.md`):
   CRM; o contrato do catálogo declara UTC por exceção de paridade.
 - **mutante**: um literal trocado numa cópia do template do catálogo, e noutra do template de hoje, faz um cenário
   `IGUAL` falhar.
-- **id inexistente** e **diferença que não ocorre**: cada uma falha.
+- **id inexistente** e **diferença que não ocorre**: cada uma falha, pelo motivo certo (cada controle negativo exige a
+  razão da falha, e um controle cuja renderização falha não passa por falta de resultado).
 - **a ponte é o br-ccs**: com os dados dos goldens do próprio br-ccs, a ponte emite os bytes cujo sha256 o golden fixa.
 
 ## Conta sem número e número repetido
