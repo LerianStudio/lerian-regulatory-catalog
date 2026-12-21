@@ -312,8 +312,9 @@ datasets:
         type: string
         required: true
         description: >-
-          Papel como gravado (PRIMARY_HOLDER, LEGAL_REPRESENTATIVE, RESPONSIBLE_PARTY); o template o
-          traduz em TpVinc e recusa o BDV impresso com um papel fora da lista.
+          Papel como gravado. O template o traduz em TpVinc: PRIMARY_HOLDER é cotitular (TpVinc 2), porque o
+          titular do instrumento é `titularDocumento` e sai com 1 pelo próprio documento;
+          RESPONSIBLE_PARTY e LEGAL_REPRESENTATIVE são 3. Recusa o BDV impresso com um papel fora da lista.
       - name: inicio
         type: date
         required: true
@@ -356,7 +357,8 @@ knownGaps:
       instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). Numa
       resposta sobre período passado, o titular daquele período não é informado se a conta trocou de titular
       depois. No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior sai
-      só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele. Informar os
+      só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como
+      cotitular (TpVinc 2), não como titular. Informar os
       titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
       por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
       Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa consultada que é ex-titular com o vínculo
