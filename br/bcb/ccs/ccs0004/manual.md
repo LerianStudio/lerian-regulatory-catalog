@@ -327,6 +327,14 @@ faz").
   tem o conjunto das identificações anteriores.
 - **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
   `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa a geração (papel de parte sem mapa).
+  O `PRIMARY_HOLDER` de uma parte sai como cotitular (código 2), não como titular (ver a seção de diferenças).
+- **O cotitular não chega pela base externa.** No DER, `PRIMARY_HOLDER` é o titular: `ext_titular` lê o vínculo
+  vigente e `ext_partes` deixa esse papel de fora (`tipo_vinculo nin [PRIMARY_HOLDER]`). Um segundo `PRIMARY_HOLDER`
+  vigente na mesma conta repete a chave de `contas` e recusa a geração, e um papel de cotitular com outro nome não
+  tem mapa e recusa o arquivo quando a parte sai no período (papel de parte sem mapa). O código 2 sai, então, só da
+  parte `PRIMARY_HOLDER` do cadastro do Midaz (`related_parties`), que o mapeamento lê junto com a base externa. O
+  catálogo não define um papel de cotitular para a base externa (**sem fonte**): ele não inventa um nome de papel
+  nem traduz outro valor em 2.
 - **Conta sem titular vigente.** `ext_titular` lê só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`); a
   conta que não tem um sai pelo titular encerrado (`ext_titular_encerrado`), como o Midaz mantém o titular
   no instrumento. Sem essa leitura a conta não chegaria a `contas`, e o arquivo a daria como a conta sem
@@ -410,6 +418,23 @@ descrito acima:
 | Retrato de liminares não capturado | recusa: retrato não capturado para a tentativa |
 
 ## Diferenças para o `ccs0004.tpl` do br-ccs de hoje
+
+Referência: `reporter-templates/ccs0004.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `3ddbf22b…`).
+
+**Diferença aprovada: o cotitular sai com o código 2.**
+
+- **Hoje**: o papel `PRIMARY_HOLDER` de uma parte relacionada vira `TpVincBDV` 1 (`ccs0004.tpl:71`). O cotitular de
+  uma conta conjunta sai no Grupo Pessoa como titular.
+- **Neste documento**: o titular do instrumento é a pessoa de `titulares.documento` e sai com o código 1. Uma parte com
+  papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com `TpVincBDV` 2.
+  `RESPONSIBLE_PARTY` e `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio
+  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1.
+- **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
+  linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
+  (procurador, responsável ou representante)". O `TpVincBDV` é desse tipo no `CCS0004.xsd` (`:296`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
+  co-titular e representante, responsável ou procurador (`manual-do-ccs-jul2025.txt:325`).
+
+Outras diferenças:
 
 - `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes de gerar, e o template recusa o 2
   e nunca vê o 4.
