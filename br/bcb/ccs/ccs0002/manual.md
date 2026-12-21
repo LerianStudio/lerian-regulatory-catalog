@@ -31,6 +31,32 @@ O que continua sendo do br-ccs, e não deste documento: a decisão da resposta n
 com o espelho do CCS, o limite de tamanho do SISMSG e o reenvio como ACCS005, o `NUOp` e o
 `NumCtrlIF`.
 
+## Diferenças para o `ccs0002.tpl` do br-ccs de hoje
+
+Referência: `reporter-templates/ccs0002.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `de3c9944…`).
+
+**Diferença aprovada: o cotitular sai com o código 2.**
+
+- **Hoje**: o papel `PRIMARY_HOLDER` de uma parte relacionada vira `TpVinc` 1 (`ccs0002.tpl:66`). O cotitular de uma
+  conta conjunta sai como titular no Grupo Vinculado do titular e, quando ele é a pessoa consultada, com
+  `TpVincBDV` 1.
+- **Neste documento**: o titular do instrumento é a pessoa de `contas.titularDocumento` e sai com o código 1 (o
+  `TpVincBDV` do titular consultado e o `TpVinc` do titular no Grupo Vinculado de quem não é titular). Uma parte
+  com papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com 2: o `TpVinc` dela no
+  Grupo Vinculado do titular e, quando ela é a pessoa consultada, o `TpVincBDV`. `RESPONSIBLE_PARTY` e
+  `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
+  cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
+  consultada o caso é o do titular, com `TpVincBDV` 1.
+- **Observações 1 e 2 do CCS0002**: continuam valendo. "Se a pessoa consultada não for a titular do
+  Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular." (`Vol_III_v513.txt:5921-5922`): quando a
+  consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro cotitular.
+  Quando a consultada é a titular, o Grupo Vinculado leva todas as pessoas vinculadas, o cotitular entre elas, "exceto o
+  vínculo de titularidade" (`Vol_III_v513.txt:5923-5925`).
+- **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
+  linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
+  (procurador, responsável ou representante)". O `TpVincBDV` e o `TpVinc` são desse mesmo tipo no `CCS0002.xsd` (`:297`, `:375`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
+  co-titular e representante, responsável ou procurador (`manual-do-ccs-jul2025.txt:325`).
+
 ## Dia UTC dos instantes (exceção temporária)
 
 - **O que sai.** A criação do cadastro da conta (`created_at` do Midaz, `contas.criacao`) chega do Mongo
@@ -378,6 +404,14 @@ vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
   limite em `parte-sem-limite-do-encerramento` (`knownGaps`).
 - **Não traduz o papel do vínculo.** `tipo_vinculo` sai como está: `PRIMARY_HOLDER`,
   `LEGAL_REPRESENTATIVE` e `RESPONSIBLE_PARTY`. Outro valor recusa o arquivo (papel de parte sem mapa).
+  O `PRIMARY_HOLDER` de uma parte sai como cotitular (código 2), não como titular (ver a seção de diferenças).
+- **O cotitular não chega pela base externa.** No DER, `PRIMARY_HOLDER` é o titular: `ext_titular` lê o vínculo
+  vigente e `ext_partes` deixa esse papel de fora (`tipo_vinculo nin [PRIMARY_HOLDER]`). Um segundo `PRIMARY_HOLDER`
+  vigente na mesma conta repete a chave de `contas` e recusa a geração, e um papel de cotitular com outro nome não
+  tem mapa e recusa o arquivo quando a parte sai no período (papel de parte sem mapa). O código 2 sai, então, só da
+  parte `PRIMARY_HOLDER` do cadastro do Midaz (`related_parties`), que o mapeamento lê junto com a base externa. O
+  catálogo não define um papel de cotitular para a base externa (**sem fonte**): ele não inventa um nome de papel
+  nem traduz outro valor em 2.
 - **Não tem a data de criação do cadastro da conta.** `criacao` sai da data de abertura da conta; sem
   abertura, a conta fica sem data de início.
 - **Não lê o número antigo.** A tabela `conta_identificacao_anterior` não é lida: ela só se alcançaria pelo
