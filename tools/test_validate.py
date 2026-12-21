@@ -264,6 +264,14 @@ def every_layout_form(bundle: dict) -> dict:
     return data
 
 
+def read_through_plain(bundle: dict) -> dict:
+    """O PLANO com o valor lido por `c._plain.valor` no lugar de `c.valor` (o campo sem formatação)."""
+    doc = bundle[PLANO]
+    assert "{{ c.valor }}" in doc["template"], "o PLANO mudou: ajuste o replace"
+    doc["template"] = doc["template"].replace("{{ c.valor }}", "{{ c._plain.valor }}")
+    return bundle
+
+
 def relayout(bundle: dict, edit: Callable[[str], str]) -> dict:
     """O PLANO como zip, com o template trocado por `edit(template)`."""
     archived(bundle)
@@ -2117,6 +2125,10 @@ MUTATIONS: list[Mutation] = [
              lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=ascii #}{% comment %}"
                                         "{# reporter:output-encoding=utf-8 #}{% endcomment %}" + b[PLANO]["template"]}),
              "tem 2 marcadores output-encoding", engine=True),
+    Mutation("plain-campo-nao-declarado", "um campo lido depois de `_plain` que o contrato não declara",
+             lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
+                 "{{ c.valor }}", "{{ c._plain.naoDeclarado }}")}),
+             "template usa saldos.naoDeclarado", engine=True),
     # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
     # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
     # resolveSplit, filing_event_id.go, filing_excludes.go).
@@ -6610,6 +6622,17 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(every_layout_form(fixtures.bundle())))
         self.assertEqual(code, 0, out)
         self.assertNotIn("template.tpl", out)
+
+    def test_a_field_read_through_plain_is_the_field(self) -> None:
+        """`c._plain.valor` é o campo `valor`: passa, e nenhuma recusa nomeia o template."""
+        for label, data in (
+            ("sozinho", read_through_plain(fixtures.bundle())),
+            ("em toda forma de leiaute", read_through_plain(every_layout_form(fixtures.bundle()))),
+        ):
+            with self.subTest(label):
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("template usa", out)
 
     def test_filing_file_name_is_valid(self) -> None:
         """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.

@@ -426,7 +426,8 @@ def check_template(doc_dir: Path, contract: dict) -> None:
     ninguém definiu, e o cliente não tem onde amarrá-lo — a célula sai vazia num
     arquivo que parece completo. O caminho inverso é mais brando: um campo
     declarado que nenhum template usa é provavelmente contrato adiantado, então
-    avisa em vez de reprovar.
+    avisa em vez de reprovar. `x._plain.campo` é lido como o campo `campo`: o valor sem
+    a formatação que o contrato declara.
     """
     template = doc_dir / "template.tpl"
     if not template.exists():
@@ -435,6 +436,9 @@ def check_template(doc_dir: Path, contract: dict) -> None:
 
     body = template.read_text(encoding="utf-8")
     body = re.sub(r"\{#.*?#\}", "", body, flags=re.DOTALL)  # comentários não contam
+    # `linha._plain.campo` é o mesmo campo, sem a marca que o motor põe no valor formatado
+    # (contract.PlainKey): o nome conferido é o do campo.
+    body = body.replace("._plain.", ".")
 
     datasets, parameters = declared_names(contract)
     children = {
