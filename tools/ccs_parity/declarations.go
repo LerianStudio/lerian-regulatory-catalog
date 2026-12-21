@@ -134,7 +134,7 @@ func declare(scs []scenario) []scenario {
 		Para: "      <Repet_ACCS001_Pessoa>\n        <CNPJBasePart>12345678</CNPJBasePart><Grupo_ACCS001_Pessoa>\n          <TpOpCCS>I</TpOpCCS>\n" +
 			"          <QualifdrOpCCS>N</QualifdrOpCCS>\n          <TpPessoa>F</TpPessoa>\n          <CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>\n" +
 			"          <DtIni>2026-12-08</DtIni>\n        </Grupo_ACCS001_Pessoa>\n      </Repet_ACCS001_Pessoa>\n      <QtdOpCCS>1</QtdOpCCS>"})
-	set("t-arquivo-conta-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
+	set("z-arquivo-duas-contas-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "repeats a key"})
 	set("u-arquivo-numero-repetido", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "repeats a key"})
 
 	return scs

@@ -66,7 +66,7 @@ func extras() []scenario {
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
 
 	out = append(out, scenario{name: "t-arquivo-conta-sem-numero", docs: []string{"accs001"}, system: sys,
-		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 uma conta sem numero: hoje a linha sai, e o catalogo recusa a geracao do dia.",
+		desc: "Sintetico. Maria abriu em 2026-12-08 uma conta sem numero, a unica da agencia dela: o marcador fixo no lugar do numero da a chave da conta, e o arquivo sai como hoje.",
 		st: fileStores(nil, nil, nil, hs,
 			alias("c1", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
@@ -77,6 +77,33 @@ func extras() []scenario {
 			alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)),
 			alias("c2", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
+
+	out = append(out, scenario{name: "x-arquivo-mesmo-numero-em-duas-agencias", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. Maria abriu em 2026-12-08 duas contas com o mesmo numero em duas agencias (0001 e 0002): a agencia na chave da conta as mantem separadas, e o arquivo sai como hoje.",
+		st: fileStores(nil, nil, nil, hs,
+			alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil),
+				party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)),
+			alias("c2", hMaria, docMaria, "0002", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil),
+				party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2026-12-08T00:00:00Z", nil)))})
+
+	out = append(out, scenario{name: "y-arquivo-conta-de-pagamento-sem-agencia", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. Maria abriu em 2026-12-08 uma conta de pagamento sem agencia, com o mesmo numero de uma conta de Ana em outra agencia (0001): o marcador fixo no lugar da agencia da chave a conta de pagamento, e o arquivo sai como hoje.",
+		st: fileStores(nil, nil, nil, hs,
+			alias("c1", hMaria, docMaria, nil, "10001-1", "PAYMENT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil),
+				party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)),
+			alias("c2", hAna, docAna, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docAna, "Ana Costa", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
+
+	out = append(out, scenario{name: "z-arquivo-duas-contas-sem-numero", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 duas contas sem numero na mesma agencia: hoje as duas linhas saem, e o catalogo recusa a geracao do dia, porque o marcador fixo as deixa com a mesma chave.",
+		st: fileStores(nil, nil, nil, hs,
+			alias("c1", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)),
+			alias("c2", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
 
 	// The parties of the instrument stored with the procurator before the co-holder: the
