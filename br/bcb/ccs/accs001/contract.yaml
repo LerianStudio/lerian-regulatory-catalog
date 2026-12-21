@@ -447,6 +447,13 @@ knownGaps:
       vazia" (o id do instrumento no lugar do número) nem "combinar com alerta" duas linhas vivas de mesma
       chave. O template de hoje lê por instrumento e não tem essa precondição. O instrumento sem número sozinho
       na sua agência, e o mesmo número em duas agências, passam.
+  - id: motor-sem-marcador-de-vazio
+    description: >-
+      O binding de referência escreve o marcador `-` na agência e no número da conta com `whenBlank`, e a agência é
+      obrigatória e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do contrato). O `whenBlank` existe no
+      Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao carregá-lo
+      (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento é a
+      4.16.0-beta.5.
   - id: instrumento-recriado-sem-arquivo-no-meio
     description: >-
       O mesmo titular apaga o instrumento de uma conta e o cadastra de novo (mesmo participante e número), e

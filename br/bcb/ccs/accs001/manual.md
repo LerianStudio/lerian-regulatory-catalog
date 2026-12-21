@@ -90,6 +90,12 @@ O binding de referência (`binding.example.yaml`) lê duas fontes:
 O CRM é lido **com os apagados**: o apagamento lógico do titular ou do instrumento é o fim do
 relacionamento. Instrumento sem participante não entra.
 
+**Versão mínima do Reporter: 4.16.0-beta.5.** O binding de referência escreve o marcador `-` na agência e no número
+da conta com `whenBlank`, e o contrato 0.2.0 faz da agência um campo obrigatório e parte da chave. O `whenBlank`
+existe no motor a partir do Reporter 4.16.0-beta.5. Um Reporter anterior (a 4.16.0-rc.2, por exemplo) recusa o
+binding ao carregá-lo, por chave desconhecida, e o ACCS001 0.2.0 não gera nele; a lacuna `motor-sem-marcador-de-vazio`
+do contrato registra o mesmo limite.
+
 ## Modelo de dados lido pelo documento (DER)
 
 ```mermaid
