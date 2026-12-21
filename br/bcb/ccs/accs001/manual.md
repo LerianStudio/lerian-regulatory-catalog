@@ -219,9 +219,12 @@ poder aceitá-la.
   (a) duas contas vivas do mesmo titular, com o mesmo participante, a mesma agência e o mesmo número na mesma base; e
   (b) duas contas sem número (o marcador `-` é o mesmo) do mesmo participante, na mesma agência e do mesmo titular, ou
   duas sem agência e sem número. Não recusam mais: o mesmo número em duas agências, a conta de pagamento sem agência e
-  a conta sem número que é a única da sua agência, do seu participante e do seu titular. O caso (a) com as duas sem
-  agência não acontece no Midaz, que já recusa criar a conta repetida. Os dois casos que restam travam o arquivo
-  inteiro.
+  a conta sem número que é a única da sua agência, do seu participante e do seu titular. O Midaz só barra o caso (a)
+  em parte: ele recusa criar a conta que outro instrumento vivo da organização já tem, com o mesmo `bank_id` e o
+  mesmo número, e a agência igual ou vazia em um dos lados (`validate-instrument-bank-account.go:112-120`). Mas
+  não confere nada quando o `bank_id` ou o número está em branco (`validate-instrument-bank-account.go:25`), e então
+  o caso (a) com o `bank_id` em branco e o caso (b) podem existir (leitura do Midaz em `origin/develop@c6e4310cb`).
+  Os dois casos que restam travam o arquivo inteiro.
 - **Por que ainda recusam**: o motor do Reporter não tem "usar outra coluna quando vazia" (o id do instrumento no
   lugar do número que falta) nem "combinar com alerta" duas linhas vivas de mesma chave: o `whenBlank` escreve um
   texto fixo, e a união de duas linhas vivas da mesma chave é recusada (`consolidate_within.go`). Sem um dos dois, o
