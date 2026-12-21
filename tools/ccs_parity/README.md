@@ -87,19 +87,27 @@ A ferramenta prova que sabe falhar (`controles.md`):
 
 ## A agência na chave da conta, a conta sem número e o número repetido
 
-O ACCS001 une as contas pela chave `[participante, agência, conta, titular]`, e o binding escreve o marcador fixo `-`
-(`whenBlank`) na agência e no número que a fonte deixa vazios, antes de unir as linhas. Nenhum dos dois campos vai ao
-arquivo, e a prova mostra o arquivo igual ao de hoje nos casos que passaram a gerar:
+O ACCS001 une as contas pela chave `[participante, agência, conta, titular]`. O binding escreve o marcador fixo `-`
+(`whenBlank`) só na agência que a fonte deixa vazia, antes de unir as linhas; a agência não vai ao arquivo, e a prova
+mostra o arquivo igual ao de hoje nos dois casos que geram. O número da conta **não** tem marcador: um texto fixo daria
+a mesma chave a todo instrumento sem número do mesmo titular, participante e agência, e a união de um apagado com um
+vivo deixaria o fim do apagado de fora do arquivo, sem recusar nada.
 
 | Cenário | O que é | Estado |
 |---|---|---|
-| `p-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | `IGUAL` (antes: recusa, `no 'conta'`) |
 | `n-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` (antes: recusa, `repeats a key`) |
 | `o-arquivo-conta-de-pagamento-sem-agencia` | uma conta sem agência ao lado do mesmo número em outra agência | `IGUAL` |
 | `u-arquivo-numero-repetido` | duas contas vivas com a mesma chave | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
-| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
+| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | recusa (`no 'conta'`); `DEPENDE DE DIFERENÇA NÃO APROVADA` |
+| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa (`no 'conta'`); `DEPENDE DE DIFERENÇA NÃO APROVADA` |
+| `x-arquivo-sem-numero-apagada-e-viva` | dois instrumentos sem número diferentes, do mesmo titular, participante e agência, um apagado e um vivo | recusa (`no 'conta'`); `DEPENDE DE DIFERENÇA NÃO APROVADA` |
 
-Os dois que ainda recusam (`conta-exigida-e-unica`, ainda não aprovada) o fazem porque o motor não tem "usar outra
-coluna quando vazia" nem "combinar com alerta" duas linhas vivas de mesma chave. A ferramenta registra o que o lado de
-hoje imprime nesses dois casos e que o catálogo recusa; por isso a execução sai com 1 enquanto eles dependerem da
-diferença não aprovada.
+Os quatro que recusam (`conta-exigida-e-unica`, ainda não aprovada) o fazem porque o motor não tem "usar outra coluna
+quando vazia" nem "combinar com alerta" duas linhas vivas de mesma chave, e o marcador fixo no número esconderia a perda
+em vez de recusar. A ferramenta registra o que o lado de hoje imprime nesses casos e que o catálogo recusa; por isso a
+execução sai com 1 enquanto eles dependerem da diferença não aprovada.
+
+O `x-` é o caso que decide: com o espelho do BCB trazendo o relacionamento aceito desde 2020-05-01 de um instrumento
+sem número apagado em 2026-12-05, e outro instrumento sem número aberto em 2026-12-08 na mesma agência, o arquivo de
+hoje traz o fim do apagado (`A` com `DtFim`) e o início do novo (`I`). Num binding com o marcador no número, o catálogo
+dobrava os dois instrumentos e gerava o arquivo com `QtdOpCCS` 0, sem recusa e sem o fim do apagado.
