@@ -43,7 +43,7 @@ corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrad
 {%- macro holder_end(c) -%}
 {%- if c.titularFim and c.encerramento and c.encerramento|cut:"-"|integer < c.titularFim|cut:"-"|integer %}{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}Vínculo do titular, intervalo fechado. O início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta (desde sempre, se não informada). O fim é `holder_end`: o do vínculo ou o encerramento da conta, o que vier primeiro. Cada data se trata por si: só uma informada vale como a da conta na outra.{% endcomment -%}
+{%- comment %}Vínculo do titular, intervalo fechado. O início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta (desde sempre, se não informada). O fim é `holder_end`: o do vínculo ou o encerramento da conta, o que vier primeiro. Cada data se trata por si: só uma informada vale como a da conta na outra. Sem início (base externa sem abertura nem `titularInicio`) ou com `titularInicio` depois do fim, a recusa de dado em `conta` (o `titularInicio` só existe no mapeamento da base externa).{% endcomment -%}
 {%- macro holder_link(c, from, ref) -%}
 {%- if c.titularInicio %}
 {%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
@@ -97,7 +97,7 @@ corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrad
 {%- if hd|length == 0 %}{% fail "relationship instrument without a referenced holder" %}{% endif -%}
 {%- if tp|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif -%}
 {%- if sit == 1 and visible_persons(a, hd, from, ref)|length == 0 %}{% fail "by-account response would list no person" %}{% endif -%}
-{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and tp_pessoa(hd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif -%}
+{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and tp_pessoa(hd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif -%}{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and holder_start(a)|length == 0 %}{% fail "holder link without a start date" %}{% endif -%}{%- if a.titularInicio and holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and holder_end(a)|length != 0 and a.titularInicio|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif -%}
 {%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}{% if tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% if tp_pessoa(pd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif %}{% endif %}{% endif %}{% endfor %}
       <CNPJBasePart>{{ a.documentoParticipante|cut:"."|cut:"/"|cut:"-"|cut:" "|slice:":8" }}</CNPJBasePart>
       <NumCtrlCCSOr>{{ cabecalho.numCtrlCCSOr }}</NumCtrlCCSOr>
