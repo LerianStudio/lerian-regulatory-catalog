@@ -39,9 +39,9 @@ corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrad
 {%- set d = doc|cut:"."|cut:"/"|cut:"-"|cut:" " -%}
 {%- for i in liminares %}{% if d and i.documento == d %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- comment %}Fim do vínculo do titular: o do próprio vínculo (`titularFim`) ou, sem ele, o encerramento da conta; vazio é aberto.{% endcomment -%}
+{%- comment %}Fim do vínculo do titular: o do próprio vínculo (`titularFim`) ou, sem ele, o encerramento da conta; se a conta encerrou antes do fim do vínculo, o encerramento (o que vier primeiro); vazio é aberto.{% endcomment -%}
 {%- macro holder_end(c) -%}
-{%- if c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
+{%- if c.titularFim and c.encerramento and c.encerramento|cut:"-"|integer < c.titularFim|cut:"-"|integer %}{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
 {%- endmacro -%}
 {%- comment %}Vínculo do titular, intervalo fechado. Com início próprio: do início ao fim do vínculo (ou ao encerramento da conta, se o vínculo segue aberto). Sem ele: da abertura (ou desde sempre, se não informada) ao encerramento.{% endcomment -%}
 {%- macro holder_link(c, from, ref) -%}
