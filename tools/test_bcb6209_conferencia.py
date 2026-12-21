@@ -153,11 +153,10 @@ QUEBRAS_DO_CONTATOS = [q for q in QUEBRAS if q[1] == "CONTATOS.TXT"] + [
 
 def valores_do_contatos(conteudo: bytes) -> set[str]:
     """Os valores que nenhuma mensagem leva: nome, telefone e e-mail de toda linha, e o cargo de toda linha
-    menos o texto exato `Diretor de SPB`; sem espaços nas pontas e sem vazios."""
+    menos o texto exato `Diretor de SPB`; sem espaços nas pontas e sem vazios. Toda linha depois do cabeçalho
+    conta, de qualquer largura: uma linha curta ou longa demais também carrega valores."""
     valores = set()
     for linha in conteudo.decode("iso-8859-1").split("\r\n")[1:]:
-        if len(linha) != 206:
-            continue
         nome, cargo, telefone, email = (linha[6 + 50 * i:56 + 50 * i].strip() for i in range(4))
         valores.update({nome, telefone, email})
         if cargo != "Diretor de SPB":
@@ -352,6 +351,13 @@ class ConferenciaTest(unittest.TestCase):
                 for texto in report.errors + report.warnings:
                     for valor in proibidos:
                         self.assertNotIn(valor, texto)
+        # toda linha conta, de qualquer largura
+        curta = contato("T", "Pessoa Exemplo Cinco", "Analista Exemplo Cinco", "(00) 0000-0005", "cinco@exemplo.test")[:-7]
+        larga = contato("T", "Pessoa Exemplo Seis", "Analista Exemplo Seis", "(00) 0000-0006", "seis@exemplo.test") + "XX"
+        valores = valores_do_contatos(arquivo("CONTATOS", curta, larga))
+        for valor in ("Pessoa Exemplo Cinco", "Analista Exemplo Cinco", "(00) 0000-0005", "Pessoa Exemplo Seis",
+                      "(00) 0000-0006", "seis@exemplo.test"):
+            self.assertIn(valor, valores)
         # o cargo errado do diretor é proibido, o texto do manual não
         d = certo()
         d["CONTATOS.TXT"] = d["CONTATOS.TXT"].replace(b("Diretor de SPB".ljust(50)), b("Gerente Exemplo Um".ljust(50)))
@@ -361,7 +367,7 @@ class ConferenciaTest(unittest.TestCase):
     # ------------------------------------------------------------ biblioteca padrão
     def test_so_biblioteca_padrao(self) -> None:
         permitidos = {"__future__", "argparse", "ast", "collections", "contextlib", "datetime", "io", "pathlib", "re",
-                      "sys", "tempfile", "unittest", "warnings", "zipfile", "zlib", "bcb6209_conferencia"}
+                      "lzma", "sys", "tempfile", "unittest", "warnings", "zipfile", "zlib", "bcb6209_conferencia"}
         for nome in ("bcb6209_conferencia.py", "test_bcb6209_conferencia.py"):
             with self.subTest(nome):
                 arvore = ast.parse((TOOLS / nome).read_text(encoding="utf-8"))
@@ -503,7 +509,9 @@ class LinhaDeComandoTest(unittest.TestCase):
         dados = bytearray(monta_zip(certo(), zipfile.ZIP_STORED))
         i = dados.index(b"Participante")
         dados[i] ^= 0x01
-        self.assert_exit_2(self.grava(bytes(dados)))
+        err = self.assert_exit_2(self.grava(bytes(dados)))
+        # o CRC é conferido pela própria leitura da entrada (zf.read), sem um testzip antes
+        self.assertIn("Bad CRC-32", err)
 
     def test_fluxo_deflate_corrompido(self) -> None:
         dados = bytearray(monta_zip(certo(), zipfile.ZIP_DEFLATED))
@@ -512,6 +520,36 @@ class LinhaDeComandoTest(unittest.TestCase):
         inicio = 30 + tamanho_nome + tamanho_extra
         dados[inicio:inicio + 4] = b"\xff" * 4
         self.assert_exit_2(self.grava(bytes(dados)))
+
+    def test_lzma_corrompido(self) -> None:
+        dados = bytearray(monta_zip(certo(), zipfile.ZIP_LZMA))
+        inicio = 30 + int.from_bytes(dados[26:28], "little") + int.from_bytes(dados[28:30], "little")
+        casos = {"propriedades": (inicio + 4, inicio + 9), "dados": (inicio + 9, inicio + 25)}
+        for nome, (de, ate) in casos.items():
+            with self.subTest(nome):
+                ruim = bytearray(dados)
+                ruim[de:ate] = b"\xff" * (ate - de)
+                self.assert_exit_2(self.grava(bytes(ruim)))
+
+    def test_arquivo_que_acaba_no_meio_da_entrada_sai_com_2(self) -> None:
+        # O zipfile levanta EOFError quando o arquivo acaba antes do fim da entrada. O Python 3.12 recusa por
+        # antecipação (BadZipFile, entradas sobrepostas) todo zip que se possa montar assim, então a leitura
+        # é trocada por um EOFError com o texto real do zipfile.
+        zip_certo = self.grava_zip()
+        aviso = "Compressed file ended before the end-of-stream marker was reached"
+        with mock.patch.object(conf.zipfile.ZipFile, "read", side_effect=EOFError(aviso)):
+            err = self.assert_exit_2(zip_certo)
+        self.assertIn("EOFError: " + aviso, err)
+
+    def test_caminho_com_controle_sai_escapado(self) -> None:
+        err = self.assert_exit_2(self.pasta / "a\x07b\x1b[31m\nc.zip")
+        self.assertIn("a\\x07b\\x1b[31m\\nc.zip", err)
+
+    def test_texto_de_excecao_com_controle_sai_escapado(self) -> None:
+        zip_certo = self.grava_zip()
+        with mock.patch.object(conf.zipfile, "ZipFile", side_effect=ValueError("ruim\x07\x1b[31m\nfim")):
+            err = self.assert_exit_2(zip_certo)
+        self.assertIn("ValueError: ruim\\x07\\x1b[31m\\nfim", err)
 
     def test_nome_repetido(self) -> None:
         buffer = io.BytesIO()
@@ -541,7 +579,14 @@ class LinhaDeComandoTest(unittest.TestCase):
         self.assert_exit_2(self.grava(bytes(dados)))
 
     def test_esperado_inexistente(self) -> None:
-        self.assert_exit_2(self.grava_zip(), "--esperado", self.pasta / "nao-existe")
+        faltando = self.pasta / "nao-existe"
+        err = self.assert_exit_2(self.grava_zip(), "--esperado", faltando)
+        self.assertTrue(err.startswith(f"não consegui ler --esperado {faltando}: "), err)
+
+    def test_esperado_inexistente_com_controle_no_caminho(self) -> None:
+        err = self.assert_exit_2(self.grava_zip(), "--esperado", self.pasta / "x\x07y")
+        self.assertIn("--esperado ", err)
+        self.assertIn("x\\x07y", err)
 
     def test_esperado_sem_um_dos_oito(self) -> None:
         pasta = self.grava_esperado()
@@ -568,8 +613,11 @@ class LinhaDeComandoTest(unittest.TestCase):
         esperado["TRANSOPA.TXT"] = esperado["TRANSOPA.TXT"].replace(b(TRANSOPA_3), b(TRANSOPA_3[:-1] + "9"))
         out = self.assert_exit_1("TRANSOPA.TXT: difere do esperado: 1 faltam e 1 sobram",
                                  self.grava_zip(), "--esperado", self.grava_esperado(esperado))
-        self.assertIn(repr(TRANSOPA_3), out)
-        self.assertIn(repr(TRANSOPA_3[:-1] + "9"), out)
+        # nenhum texto de registro, só os números das linhas (a linha 1 é o cabeçalho)
+        self.assertNotIn(TRANSOPA_3, out)
+        self.assertNotIn(TRANSOPA_3[:-1] + "9", out)
+        self.assertIn("faltam, nas linhas do esperado: 4", out)
+        self.assertIn("sobram, nas linhas do zip: 4", out)
 
     def test_esperado_so_a_data_do_cabecalho_muda(self) -> None:
         esperado = {n: c.replace(b(DATA), b"20270101", 1) for n, c in certo().items()}
@@ -605,6 +653,30 @@ class LinhaDeComandoTest(unittest.TestCase):
         for valor in valores_do_contatos(certo()["CONTATOS.TXT"]) | valores_do_contatos(esperado["CONTATOS.TXT"]):
             self.assertNotIn(valor, out + err)
 
+    def test_contatos_sob_o_cabecalho_do_transopa_nao_vaza_no_zip(self) -> None:
+        d = certo()
+        linhas = b"\r\n".join(d["CONTATOS.TXT"].split(b"\r\n")[1:])
+        d["TRANSOPA.TXT"] = d["TRANSOPA.TXT"].split(b"\r\n")[0] + b"\r\n" + linhas
+        proibidos = valores_do_contatos(certo()["CONTATOS.TXT"])
+        self.assertTrue(proibidos)
+        code, out, err = self.roda(self.grava_zip(d), "--esperado", self.grava_esperado())
+        self.assertEqual(1, code)
+        self.assertIn("TRANSOPA.TXT: difere do esperado: 3 faltam e 4 sobram", out)
+        for valor in proibidos:
+            self.assertNotIn(valor, out + err)
+
+    def test_contatos_sob_o_cabecalho_do_transopa_nao_vaza_no_esperado(self) -> None:
+        esperado = certo()
+        linhas = b"\r\n".join(esperado["CONTATOS.TXT"].split(b"\r\n")[1:])
+        esperado["TRANSOPA.TXT"] = esperado["TRANSOPA.TXT"].split(b"\r\n")[0] + b"\r\n" + linhas
+        proibidos = valores_do_contatos(certo()["CONTATOS.TXT"])
+        self.assertTrue(proibidos)
+        code, out, err = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertEqual(1, code)
+        self.assertIn("TRANSOPA.TXT: difere do esperado: 4 faltam e 3 sobram", out)
+        for valor in proibidos:
+            self.assertNotIn(valor, out + err)
+
     def test_registro_repetido_de_um_lado_so(self) -> None:
         esperado = certo()
         esperado["TRANSOPA.TXT"] += b"\r\n" + b(TRANSOPA_1)
@@ -636,6 +708,7 @@ class LinhaDeComandoTest(unittest.TestCase):
             contato("T", "Pessoa Exemplo Dois", "Analista Exemplo Um", "(00) 0000-0002", "Dois@exemplo.test"),
             contato("I", "Pessoa Exemplo Quatro", email="institucional@exemplo.test"),
             contato("T", " Pessoa Exemplo Tres", "Analista Exemplo Dois", "(00) 0000-0003", "tres@exemplo.test"),
+            contato("D", "", "Analista Exemplo Oito", "(00) 0000-0008", "oito@exemplo.test"),
         )
         esperado = certo()
         esperado["CONTATOS.TXT"] = arquivo(
@@ -652,6 +725,10 @@ class LinhaDeComandoTest(unittest.TestCase):
         code, out, err = self.roda(self.grava_zip(d), "--esperado", self.grava_esperado(esperado))
         self.assertEqual(1, code)
         self.assertIn("CONTATOS.TXT", out)
+        for regra in ("um diretor, dois técnicos e um e-mail institucional", "e-mail fora do formato ou com maiúscula",
+                      "a linha I leva só o e-mail", "nome, cargo e telefone são obrigatórios", "Diretor de SPB",
+                      "campo alinhado à direita"):
+            self.assertIn(regra, out)
         for valor in proibidos:
             self.assertNotIn(valor, out + err)
         self.assertFalse(re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", out + err))

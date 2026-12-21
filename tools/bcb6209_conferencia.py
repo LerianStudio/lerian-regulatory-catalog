@@ -63,6 +63,7 @@ caractere de controle: o código do caractere sai em hexadecimal.
 from __future__ import annotations
 
 import argparse
+import lzma
 import re
 import sys
 import zipfile
@@ -320,18 +321,15 @@ def read_zip(path: Path) -> dict[str, bytes]:
             for name in sorted(set(names)):
                 if names.count(name) > 1:
                     raise ReadError(f"o nome {name!r} aparece mais de uma vez no zip")
-            bad = zf.testzip()
-            if bad is not None:
-                raise ReadError(f"a entrada {bad!r} está corrompida")
             return {name: zf.read(name) for name in names}
-    except (OSError, EOFError, RuntimeError, ValueError, zipfile.BadZipFile, zlib.error) as exc:
+    except (OSError, EOFError, RuntimeError, ValueError, lzma.LZMAError, zipfile.BadZipFile, zlib.error) as exc:
         raise ReadError(_safe(f"{type(exc).__name__}: {exc}")) from exc
 
 
 def read_expected(folder: Path) -> dict[str, bytes]:
     """Os oito TXT da pasta; outros arquivos da pasta não contam."""
     if not folder.is_dir():
-        raise ReadError("a pasta não existe", "--esperado")
+        raise ReadError("a pasta não existe", f"--esperado {_safe(str(folder))}")
     files: dict[str, bytes] = {}
     for name in FILES:
         file = folder / (name + ".TXT")
@@ -342,11 +340,30 @@ def read_expected(folder: Path) -> dict[str, bytes]:
     return files
 
 
+def _lines(records: list[str], surplus: Counter) -> list[int]:
+    """Os números das linhas (a 1 é o cabeçalho) dos registros que sobram do outro lado."""
+    left = Counter(surplus)
+    numbers = []
+    for number, record in enumerate(records, start=2):
+        if left[record] > 0:
+            left[record] -= 1
+            numbers.append(number)
+    return numbers
+
+
+def _listing(label: str, numbers: list[int]) -> str:
+    shown = ", ".join(str(n) for n in numbers[:20])
+    return f"\n  {label}: {shown}" + (", ..." if len(numbers) > 20 else "")
+
+
 def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report) -> None:
-    """Cabeçalho sem a data de geração, e os registros como conjunto com repetição, sem ordem."""
+    """Cabeçalho sem a data de geração, e os registros como conjunto com repetição, sem ordem.
+
+    A saída leva só contagens e números de linha, nunca o texto de um registro: decidir pelo nome do arquivo ou
+    pelo cabeçalho não basta (um TRANSOPA.TXT pode guardar linhas do CONTATOS) e o D29 proíbe os valores."""
     for name in FILES:
         file = name + ".TXT"
-        if file not in files or file not in expected:
+        if file not in files:
             continue
         got = files[file].decode("iso-8859-1").split("\r\n")
         want = expected[file].decode("iso-8859-1").split("\r\n")
@@ -357,10 +374,10 @@ def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report)
         if not missing and not extra:
             continue
         text = f"{file}: difere do esperado: {sum(missing.values())} faltam e {sum(extra.values())} sobram"
-        if name != "CONTATOS" and got[0].startswith(name) and want[0].startswith(name):
-            for label, counter in (("faltam", missing), ("sobram", extra)):
-                for record in list(counter.elements())[:5]:
-                    text += f"\n  {label}: {record!r}"
+        if missing:
+            text += _listing("faltam, nas linhas do esperado", _lines(want[1:], missing))
+        if extra:
+            text += _listing("sobram, nas linhas do zip", _lines(got[1:], extra))
         report.error(text)
 
 
