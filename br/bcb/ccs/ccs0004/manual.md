@@ -498,6 +498,17 @@ poder aceitá-la.
 - **Âncora oficial**: `CNPJ_CPFPessoa` e `DtIniVinc` são `[1..1]` (`Vol_III_v513.txt:6062`, `:6065`). O que fazer com a
   parte que não tem um deles: **sem fonte**.
 
+**Diferença ainda não aprovada: a resposta negativa termina com uma quebra de linha.** (id: `quebra-de-linha-final-da-negativa`)
+
+- **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
+  escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
+  bytes (UTF-16BE com BOM).
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:166`), e nenhum passo do
+  Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
+  (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
+  manual do CCS0002 lista para a resposta negativa por pessoa.
+- **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
+
 ## Dia UTC dos instantes (exceção temporária)
 
 - **O que sai.** A criação do instrumento (`created_at` do Midaz, `contas.criadoEm`) chega do Mongo como
