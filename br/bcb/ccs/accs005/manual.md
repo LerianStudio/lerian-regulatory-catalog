@@ -123,9 +123,14 @@ enviá-lo) é do br-ccs e do canal de envio, não deste documento
 
 ## Diferenças para o `accs005.tpl` do br-ccs de hoje
 
-Referência: `reporter-templates/accs005.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `c9146147…`).
+Referência: `reporter-templates/accs005.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `c914614716e408c5d35e6c8d67aa44eccc840be010bcfc41eb3ff0f2ce65ee47`).
 
-**Diferença aprovada: o cotitular sai com o código 2.**
+A comparação leu os dois templates e rodou os dois, no motor do Reporter, com os mesmos dados de teste. Cada diferença
+tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar; o manual do CCS0002 usa o mesmo
+identificador para a mesma diferença. A diferença **aprovada** é a que o produto aprovou; a **de mecânica** não muda o
+arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
+
+**Diferença aprovada: o cotitular sai com o código 2.** (id: `cotitular-codigo-2`)
 
 - **Hoje**: o papel `PRIMARY_HOLDER` de uma parte relacionada vira `TpVinc` 1 (`accs005.tpl:63`). O cotitular de uma
   conta conjunta sai como titular no Grupo Vinculado do titular e, quando ele é a pessoa consultada, com
@@ -136,7 +141,9 @@ Referência: `reporter-templates/accs005.tpl` do br-ccs (`origin/develop@07a3e45
   Grupo Vinculado do titular e, quando ela é a pessoa consultada, o `TpVincBDV`. `RESPONSIBLE_PARTY` e
   `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
   cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
-  consultada o caso é o do titular, com `TpVincBDV` 1.
+  consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:30-32` (a tradução do papel),
+  `template.tpl:144` (o laço), `template.tpl:151` e `template.tpl:168` (o código impresso) e `template.tpl:134` e
+  `template.tpl:181` (o código 1 do titular).
 - **Observações 2 e 3 do ACCS005**: continuam valendo. "se a pessoa consultada não for a titular do
   Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular;" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:582-583`):
   quando a consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro
@@ -146,6 +153,132 @@ Referência: `reporter-templates/accs005.tpl` do br-ccs (`origin/develop@07a3e45
   linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
   (procurador, responsável ou representante)". O `TpVincBDV` e o `TpVinc` são desse mesmo tipo no `ACCS005.xsd` (`:59`, `:82`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
   co-titular e representante, responsável ou procurador (`manual-do-ccs-jul2025.txt:325`).
+
+**Diferença aprovada: o `NumRemessaArq` vazio recusa a geração.** (id: `numremessaarq-obrigatorio`)
+
+- **Hoje**: o template imprime o `NumRemessaArq` do cabeçalho do pedido sem conferir que ele existe
+  (`accs005.tpl:140`); um número vazio sai como `<NumRemessaArq></NumRemessaArq>`.
+- **Neste documento**: o template recusa a geração sem o número (`template.tpl:14`, "file remittance number not
+  stamped for this detail request"), e o contrato o valida em 12 dígitos (`cabecalho.numRemessaArq`).
+- **Âncora oficial**: o `NumRemessaArq` do `BCARQ` é obrigatório: `<NumRemessaArq> Número Remessa Arquivo X`
+  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:147`). Ver também "Número de remessa (`NumRemessaArq`)".
+
+**Diferença de mecânica, sem mudança no arquivo: o dia dos instantes é o UTC de hoje.** (id: `dia-utc-dos-instantes`)
+
+- **Hoje**: o `|date` escreve o dia do `created_at` no fuso do processo do worker do Reporter, UTC quando o pod não
+  define TZ (`accs005.tpl:88`).
+- **Neste documento**: `metadata.timezone: UTC` corta o instante no mesmo dia (`template.tpl:50`). É exceção
+  temporária, e o fuso é **sem fonte**: ver a seção "Dia UTC dos instantes (exceção temporária)".
+
+**Diferença de mecânica, sem mudança no arquivo: os dados vêm dos conjuntos do contrato.** (id: `dados-dos-conjuntos-do-contrato`)
+
+- **Hoje**: o template lê as visões do br-ccs e o CRM aninhado, `plugin_ccs.*` e `plugin_crm.aliases` com as
+  `related_parties` dentro de cada instrumento (`accs005.tpl:19-37`, `accs005.tpl:147`, `accs005.tpl:179`).
+- **Neste documento**: lê os conjuntos `alvo`, `cabecalho`, `liminares`, `contas` e `partes`, com as datas como
+  `AAAA-MM-DD` comparadas como inteiros e as partes num conjunto plano ligado à conta (`template.tpl:10-21`,
+  `template.tpl:33-48`). Com os mesmos dados de um dado válido, o XML sai igual.
+- **Âncora oficial**: mecânica, sem regra do BCB por trás.
+
+**Diferença aprovada: o template lê as contas candidatas sem filtro de período, e só o BDV que sai recusa por dado.** (id: `contas-candidatas-sem-filtro-de-periodo`)
+
+- **Hoje**: o br-ccs entrega só os instrumentos que ele decidiu, e o template recusa por dado qualquer instrumento
+  recebido: tipo de conta sem mapa, agência ou conta que o tipo exige, papel sem mapa, pessoa consultada ausente do
+  instrumento ou repetida nele (`accs005.tpl:106-120`).
+- **Neste documento**: `contas` e `partes` trazem todas as candidatas, sem filtro de período (seção "Quem pede e o
+  que fica fora"). As recusas de dado valem só para o BDV que sai, isto é, o que cai no período
+  (`template.tpl:76-89`, a condição em `template.tpl:78`): uma conta fora do período não imprime e não recusa. A
+  recusa "consulted person not found in relationship instruments" (`accs005.tpl:116`) deixa de existir, porque o
+  instrumento sem a pessoa consultada não imprime BDV. O arquivo de uma resposta que sai é o mesmo.
+- **Âncora oficial**: mecânica de leitura, sem regra do BCB por trás.
+
+**Diferença de mecânica, sem equivalente hoje: o vínculo do titular com datas próprias existe só na base externa.** (id: `vinculo-do-titular-base-externa`)
+
+- **Hoje**: não existe base externa. O titular vale pela vida da conta: começa na abertura e termina no
+  encerramento (`accs005.tpl:87-93`).
+- **Neste documento**: `titularInicio` e `titularFim`, que só o mapeamento da base externa preenche, valem no lugar
+  das datas da conta (`template.tpl:52-62`), com a recusa `holder link starts after its end or after the account
+  closing` (`template.tpl:80`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
+- **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
+
+### Diferenças ainda não aprovadas
+
+As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
+declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+poder aceitá-la.
+
+**Diferença ainda não aprovada: sem relacionamento no período, o arquivo sai com a situação 02.** (id: `negativa-sem-relacionamento`)
+
+- **Hoje**: o template recusa sem nenhum instrumento (`accs005.tpl:37`, "no relationship instruments for this
+  request") e com instrumentos mas nenhum BDV no período (`accs005.tpl:134`, "no relationship in the requested
+  period"). O br-ccs não tem emissor negativo do ACCS005: a resposta por arquivo só se pede quando a mensagem
+  CCS0002 não coube, e a negativa do CCS0002 sai da mensagem.
+- **Neste documento**: o template não recusa: emite um `Repet_CCS0005_BDV` com um `Grupo_CCS0005_BDV` só com o
+  `SitInfDettPessoa` 02 (`template.tpl:105-110`), para que a geração termine e as linhas existam. O XML validou no
+  `ACCS005.xsd`. Este ramo não é esperado em uso: o ACCS005 só é pedido quando o CCS0002 não coube.
+- **Âncora oficial**: a repetição de BDV é obrigatória no arquivo e a situação é opcional
+  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:601`, `:603`); o domínio `SitInfDett` tem 02 "Relacionamento
+  Inexistente" (`Dom20260508.xls`, aba `Dicionário_de_Domínios`, linha 7131). Se o ACCS005 pode levar a situação 02
+  como resposta: **sem fonte**.
+
+**Diferença ainda não aprovada: sem relacionamento no período e a pessoa consultada sob liminar, o arquivo sai com a situação 01.** (id: `negativa-sob-liminar`)
+
+- **Hoje**: os mesmos dois casos recusam (`accs005.tpl:37`, `accs005.tpl:134`). Com BDV no período e a pessoa
+  consultada bloqueada, o template de hoje já emite o 01 em cada BDV (`accs005.tpl:152-153`): isso não muda.
+- **Neste documento**: sem BDV no período, o template emite o 01 quando a pessoa consultada está no retrato de
+  liminares, e o 02 quando não está (`template.tpl:108`). Com BDV no período e a pessoa bloqueada, emite o 01 em cada
+  BDV, como hoje (`template.tpl:115-117`).
+- **Âncora oficial**: a observação 4 do ACCS005: "caso a IF esteja impedida de enviar informações sobre a pessoa
+  consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
+  preenchido e o Grupo Participante não deve ser informado" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`).
+  O valor 01 é o "Liminar" do domínio `SitInfDett` (`Dom20260508.xls`, aba `Dicionário_de_Domínios`, linha 7130).
+
+**Diferença ainda não aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
+
+- **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
+  `related_parties` do cadastro (`accs005.tpl:147`, `accs005.tpl:179`).
+- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pelo número da conta e as
+  partes por conta, documento, papel e início (`template.tpl:111`, `template.tpl:142`; chaves em `contract.yaml`).
+  Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
+  (conferido: duas contas gravadas com o número maior primeiro, e dois vinculados com o documento maior primeiro).
+  O `ACCS005.xsd` não fixa a ordem entre repetições do mesmo grupo.
+- **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
+
+**Diferença ainda não aprovada: duas contas com o mesmo número, ou uma conta sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
+
+- **Hoje**: cada instrumento sai como um BDV: o mesmo número em agências diferentes sai duas vezes, e a conta de
+  outros investimentos (`TpBDV` 4) sem número sai sem `CtCli` (`accs005.tpl:106-120`).
+- **Neste documento**: `contas` tem uma linha por número de conta (chave `[conta]`), e a consolidação recusa a
+  geração quando a chave se repete na mesma fonte, com o mesmo número em agências diferentes, ou em duas contas sem
+  número (RPT-0138; lacunas `chave-de-conta-entre-fontes` e `conta-sem-numero` do contrato). Uma conta sem número,
+  sozinha, passa.
+- **Âncora oficial**: no arquivo, `AgIF` e `CtCli` não são obrigatórios (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:607-608`),
+  e as observações 5 a 7 do CCS0002, que o template toma para o mesmo Grupo BDV, tornam a conta opcional fora dos
+  tipos 1, 2, 3 e 5 (`Vol_III_v513.txt:5932-5936`). O que o BCB espera de duas contas de mesmo número: **sem fonte**.
+
+**Diferença ainda não aprovada: o titular sem nome recusa o BDV.** (id: `titular-sem-nome`)
+
+- **Hoje**: o titular sem nome sai com `<NomPessoa>` vazio (`accs005.tpl:172`, `accs005.tpl:221`).
+- **Neste documento**: o template recusa (`relationship instrument without the holder's name`,
+  `template.tpl:80`) quando o BDV sai; `contas.titularNome` é opcional no contrato.
+- **Âncora oficial**: `NomPessoa` e `NomPessoaVincd` são obrigatórios no arquivo
+  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:610`, `:619`). O que a instituição faz com um titular sem nome:
+  **sem fonte**.
+
+**Diferença ainda não aprovada: a parte sem documento ou sem início recusa a geração.** (id: `parte-sem-documento-ou-inicio`)
+
+- **Hoje**: a parte sem `start_date` não entra no período e a geração segue (`accs005.tpl:95`); a parte sem
+  documento sai com o documento vazio.
+- **Neste documento**: `partes.documento` e `partes.inicio` são obrigatórios no contrato, e a linha que não os traz
+  recusa a geração inteira (RPT-0138), ainda que a parte esteja fora do período.
+- **Âncora oficial**: `CNPJ_CPFPessoaVincd` e `DtIniVinc` são obrigatórios no arquivo
+  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:618`, `:620`). O que fazer com a parte que não tem um deles: **sem fonte**.
+
+**Diferença ainda não aprovada: a abertura que não é data sai como veio.** (id: `abertura-que-nao-e-data`)
+
+- **Hoje**: o `|date` recusa um texto de abertura que não é data (`accs005.tpl:88`, `accs005.tpl:92`).
+- **Neste documento**: `abertura` é texto livre, e o template imprime os 10 primeiros caracteres (`template.tpl:50`);
+  um texto que não é data sai como veio, e a comparação do período vira um número sem sentido.
+- **Âncora oficial**: mecânica, **sem fonte**. O Midaz grava a abertura como texto livre.
 
 ## Dia UTC dos instantes (exceção temporária)
 
