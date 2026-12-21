@@ -49,7 +49,7 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- macro start_day(c) -%}
 {%- if c.abertura %}{{ c.abertura|slice:":10" }}{% else %}{{ c.criacao }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}Vínculo do titular: o início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta; o fim é o próprio (`titularFim`) ou, sem ele, o encerramento da conta, e se a conta encerrou antes do fim do vínculo, o encerramento (o que vier primeiro); vazio é aberto. Cada data se trata por si: só uma informada vale como a da conta na outra.{% endcomment -%}
+{%- comment %}Vínculo do titular: o início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta; o fim é o próprio (`titularFim`) ou, sem ele, o encerramento da conta, e se a conta encerrou antes do fim do vínculo, o encerramento (o que vier primeiro); vazio é aberto. Cada data se trata por si: só uma informada vale como a da conta na outra. Com `titularInicio` depois do fim, a recusa de dado abaixo (o `titularInicio` só existe no mapeamento da base externa).{% endcomment -%}
 {%- macro holder_start(c) -%}
 {%- if c.titularInicio %}{{ c.titularInicio }}{% else %}{{ start_day(c) }}{% endif -%}
 {%- endmacro -%}
@@ -77,7 +77,7 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- set hd = c.titularDocumento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
 {%- if bdv_in_period(c, hd, cd, from, ref)|length != 0 %}
 {%- if tp_bdv(c)|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif %}
-{%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}
+{%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif %}
 {%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if not c.agencia or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
 {%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
 {%- for p in partes %}{% if p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}
