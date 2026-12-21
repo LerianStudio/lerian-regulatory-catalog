@@ -134,13 +134,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   closing` (`template.tpl:89`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
 - **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
 
-### Diferenças ainda não aprovadas
-
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
-
-**Diferença ainda não aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
+**Diferença aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
 
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
@@ -150,6 +144,23 @@ poder aceitá-la.
   (conferido: duas contas gravadas com o número maior primeiro, e dois vinculados com o documento maior primeiro).
   Os dois arquivos validam no `CCS0002.xsd`, que não fixa a ordem entre repetições do mesmo grupo.
 - **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
+
+**Diferença aprovada: a resposta negativa termina com uma quebra de linha.** (id: `quebra-de-linha-final-da-negativa`)
+
+- **Hoje**: o emissor Go escreve o arquivo até `</DOC>`, sem quebra de linha, e o arquivo de referência tem 1.302
+  bytes (UTF-16BE com BOM).
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:205`), e nenhum passo do
+  Reporter a retira: o arquivo tem dois bytes a mais (o `\n`). Os templates de hoje que respondem com contas terminam
+  do mesmo modo.
+- **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
+
+### Diferenças ainda não aprovadas
+
+As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
+declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+poder aceitá-la.
 
 **Diferença ainda não aprovada: duas contas com o mesmo número, ou uma conta sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
 
@@ -186,15 +197,6 @@ poder aceitá-la.
 - **Neste documento**: `abertura` é texto livre, e o template imprime os 10 primeiros caracteres (`template.tpl:62`);
   um texto que não é data sai como veio, e a comparação do período vira um número sem sentido.
 - **Âncora oficial**: mecânica, **sem fonte**. O Midaz grava a abertura como texto livre.
-
-**Diferença ainda não aprovada: a resposta negativa termina com uma quebra de linha.** (id: `quebra-de-linha-final-da-negativa`)
-
-- **Hoje**: o emissor Go escreve o arquivo até `</DOC>`, sem quebra de linha, e o arquivo de referência tem 1.302
-  bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:205`), e nenhum passo do
-  Reporter a retira: o arquivo tem dois bytes a mais (o `\n`). Os templates de hoje que respondem com contas terminam
-  do mesmo modo.
-- **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
 
 ## Dia UTC dos instantes (exceção temporária)
 

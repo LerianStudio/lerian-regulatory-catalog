@@ -200,13 +200,19 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   closing` (`template.tpl:80`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
 - **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
 
-### Diferenças ainda não aprovadas
+**Diferença aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
 
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
+- **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
+  `related_parties` do cadastro (`accs005.tpl:147`, `accs005.tpl:179`).
+- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pelo número da conta e as
+  partes por conta, documento, papel e início (`template.tpl:111`, `template.tpl:142`; chaves em `contract.yaml`).
+  Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
+  (conferido: duas contas gravadas com o número maior primeiro, e dois vinculados com o documento maior primeiro).
+  O `ACCS005.xsd` não fixa a ordem entre repetições do mesmo grupo.
+- **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
 
-**Diferença ainda não aprovada: sem relacionamento no período, o arquivo sai com a situação 02.** (id: `negativa-sem-relacionamento`)
+**Diferença aprovada: sem relacionamento no período, o arquivo sai com a situação 02.** (id: `negativa-sem-relacionamento`)
 
 - **Hoje**: o template recusa sem nenhum instrumento (`accs005.tpl:37`, "no relationship instruments for this
   request") e com instrumentos mas nenhum BDV no período (`accs005.tpl:134`, "no relationship in the requested
@@ -219,8 +225,9 @@ poder aceitá-la.
   (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:601`, `:603`); o domínio `SitInfDett` tem 02 "Relacionamento
   Inexistente" (`Dom20260508.xls`, aba `Dicionário_de_Domínios`, linha 7131). Se o ACCS005 pode levar a situação 02
   como resposta: **sem fonte**.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
 
-**Diferença ainda não aprovada: sem relacionamento no período e a pessoa consultada sob liminar, o arquivo sai com a situação 01.** (id: `negativa-sob-liminar`)
+**Diferença aprovada: sem relacionamento no período e a pessoa consultada sob liminar, o arquivo sai com a situação 01.** (id: `negativa-sob-liminar`)
 
 - **Hoje**: os mesmos dois casos recusam (`accs005.tpl:37`, `accs005.tpl:134`). Com BDV no período e a pessoa
   consultada bloqueada, o template de hoje já emite o 01 em cada BDV (`accs005.tpl:152-153`): isso não muda.
@@ -231,17 +238,13 @@ poder aceitá-la.
   consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
   preenchido e o Grupo Participante não deve ser informado" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`).
   O valor 01 é o "Liminar" do domínio `SitInfDett` (`Dom20260508.xls`, aba `Dicionário_de_Domínios`, linha 7130).
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
 
-**Diferença ainda não aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
+### Diferenças ainda não aprovadas
 
-- **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
-  `related_parties` do cadastro (`accs005.tpl:147`, `accs005.tpl:179`).
-- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pelo número da conta e as
-  partes por conta, documento, papel e início (`template.tpl:111`, `template.tpl:142`; chaves em `contract.yaml`).
-  Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
-  (conferido: duas contas gravadas com o número maior primeiro, e dois vinculados com o documento maior primeiro).
-  O `ACCS005.xsd` não fixa a ordem entre repetições do mesmo grupo.
-- **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
+As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
+declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+poder aceitá-la.
 
 **Diferença ainda não aprovada: duas contas com o mesmo número, ou uma conta sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
 
