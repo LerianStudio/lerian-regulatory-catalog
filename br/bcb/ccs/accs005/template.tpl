@@ -56,7 +56,7 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- macro holder_end(c) -%}
 {%- if c.titularFim and c.encerramento and c.encerramento|cut:"-"|integer < c.titularFim|cut:"-"|integer %}{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}Um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto. O titular entra pela mesma regra, com as datas do próprio vínculo quando a fonte as tem.{% endcomment -%}
+{%- comment %}DR-22 regra 1: um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto. O titular entra pela mesma regra, com as datas do próprio vínculo quando a fonte as tem.{% endcomment -%}
 {%- macro holder_in_period(c, from, ref) -%}
 {%- if holder_start(c)|length != 0 and holder_start(c)|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
