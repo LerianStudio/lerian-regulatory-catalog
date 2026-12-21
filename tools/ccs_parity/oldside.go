@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -34,7 +33,6 @@ type oldOutcome struct {
 	Bytes   []byte // the encoded file, when there is one
 	Refusal string // the refusal, when there is none
 	Path    string // "template" or "emissor de negativa do br-ccs"
-	Resolve *bridgeResponse
 }
 
 type bridgeResponse struct {
@@ -192,15 +190,6 @@ func plainRows(t table) []map[string]any {
 	return out
 }
 
-func holderRows(t table) []map[string]any {
-	out := make([]map[string]any, 0, len(t))
-	for _, r := range t {
-		out = append(out, nest(r, ""))
-	}
-
-	return out
-}
-
 func asString(v any) string {
 	if v == nil {
 		return ""
@@ -313,8 +302,6 @@ func todayData(sc scenario, keep func(account string) bool) map[string]map[strin
 			}
 
 			data[ds][name] = rows
-		case "plugin_crm.holders":
-			data[ds][name] = holderRows(t)
 		default:
 			data[ds][name] = plainRows(t)
 		}
@@ -364,7 +351,7 @@ func renderOld(ctx context.Context, b *bridge, brccs string, sc scenario, doc st
 	}
 
 	if res.Error != "" {
-		return oldOutcome{Refusal: res.Error, Path: "br-ccs", Resolve: res}, nil
+		return oldOutcome{Refusal: res.Error, Path: "br-ccs"}, nil
 	}
 
 	if res.Outcome == "negative" && doc != "accs005" {
@@ -373,7 +360,7 @@ func renderOld(ctx context.Context, b *bridge, brccs string, sc scenario, doc st
 			return oldOutcome{}, err
 		}
 
-		return oldOutcome{Bytes: raw, Path: "emissor de negativa do br-ccs", Resolve: res}, nil
+		return oldOutcome{Bytes: raw, Path: "emissor de negativa do br-ccs"}, nil
 	}
 
 	keep := func(account string) bool {
@@ -400,10 +387,10 @@ func renderOld(ctx context.Context, b *bridge, brccs string, sc scenario, doc st
 
 	out, err := renderToday(ctx, tpl, todayData(sc, keep))
 	if err != nil {
-		return oldOutcome{Refusal: refusalOf(err), Path: path, Resolve: res}, nil
+		return oldOutcome{Refusal: refusalOf(err), Path: path}, nil
 	}
 
-	return oldOutcome{Bytes: out, Path: path, Resolve: res}, nil
+	return oldOutcome{Bytes: out, Path: path}, nil
 }
 
 // linkedTo reports whether the person is the holder or a related party of the instrument.
@@ -426,5 +413,3 @@ func linkedTo(sc scenario, document, account string) bool {
 
 	return false
 }
-
-var errNoFixture = errors.New("scenario without a fixture")
