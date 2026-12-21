@@ -43,6 +43,18 @@ AVISO (quem aprova decide):
 O home banking de PJ e o office banking de PF não têm posição no registro do USUREMOT
 (§3.2): a conferência da largura do registro é a regra deles.
 
+Uso:
+  python3 tools/bcb6209_conferencia.py BACEN.ZIP [--trimestre 2027-03] [--identificador 12345678] [--lider SIM] [--esperado pasta]
+
+  --trimestre     a data-base do DATABASE tem de ser a do trimestre (AAAA-MM, mês 03, 06, 09 ou 12);
+  --identificador o ISPB (ou a raiz do CNPJ) dos oito cabeçalhos tem de ser este;
+  --lider SIM     a instituição lidera um conglomerado: o CONGLOME tem registro;
+  --lider NÃO     a instituição não participa de conglomerado: o CONGLOME só tem o cabeçalho (NAO vale);
+  --esperado      a pasta com os oito TXT esperados, comparados só nos registros (e no cabeçalho sem a
+                  data de geração), como conjunto de registros, sem importar a ordem.
+
+Saída: 0 sem erro; 1 com erro; 2 quando não consegue ler o zip, a pasta --esperado ou a chamada.
+
 O relatório diz o arquivo, o registro e a regra. Ele nunca escreve o conteúdo do
 CONTATOS (nome, telefone, e-mail e cargo são de pessoas), nem valor de cabeçalho, nem
 caractere de controle: o código do caractere sai em hexadecimal.
@@ -50,8 +62,14 @@ caractere de controle: o código do caractere sai em hexadecimal.
 
 from __future__ import annotations
 
+import argparse
 import re
+import sys
+import zipfile
+import zlib
+from collections import Counter
 from datetime import date, datetime
+from pathlib import Path
 
 # Os oito arquivos da raiz do zip, na ordem de filing.archive.files (FC1).
 FILES = ["CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE"]
@@ -279,3 +297,112 @@ def _set_rules(name: str, values: list[dict[str, str]], ident: str, empty: bool,
     if name in ("TRANSOPA", "USUREMOT") and empty:
         extra = "; um TRANSOPA vazio também pode ser erro de escopo do mapeamento" if name == "TRANSOPA" else ""
         report.warn(f"{file}: não tem registro; confirme que não houve operação no trimestre{extra}")
+
+
+class ReadError(Exception):
+    """Uma entrada que o conferidor não consegue ler (saída 2)."""
+
+    def __init__(self, reason: str, subject: str | None = None) -> None:
+        super().__init__(reason)
+        self.subject = subject
+
+
+def _safe(text: str) -> str:
+    """O texto sem caractere de controle: o código sai em hexadecimal."""
+    return CONTROL.sub(lambda m: "\\x%02x" % ord(m.group()), text).replace("\n", "\\n").replace("\r", "\\r")
+
+
+def read_zip(path: Path) -> dict[str, bytes]:
+    """Lê toda entrada do zip, pasta inclusive (a regra da raiz as vê)."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+            for name in sorted(set(names)):
+                if names.count(name) > 1:
+                    raise ReadError(f"o nome {name!r} aparece mais de uma vez no zip")
+            bad = zf.testzip()
+            if bad is not None:
+                raise ReadError(f"a entrada {bad!r} está corrompida")
+            return {name: zf.read(name) for name in names}
+    except (OSError, EOFError, RuntimeError, ValueError, zipfile.BadZipFile, zlib.error) as exc:
+        raise ReadError(_safe(f"{type(exc).__name__}: {exc}")) from exc
+
+
+def read_expected(folder: Path) -> dict[str, bytes]:
+    """Os oito TXT da pasta; outros arquivos da pasta não contam."""
+    if not folder.is_dir():
+        raise ReadError("a pasta não existe", "--esperado")
+    files: dict[str, bytes] = {}
+    for name in FILES:
+        file = folder / (name + ".TXT")
+        try:
+            files[name + ".TXT"] = file.read_bytes()
+        except OSError as exc:
+            raise ReadError(f"{name}.TXT não está na pasta ({type(exc).__name__})", "--esperado") from exc
+    return files
+
+
+def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report) -> None:
+    """Cabeçalho sem a data de geração, e os registros como conjunto com repetição, sem ordem."""
+    for name in FILES:
+        file = name + ".TXT"
+        if file not in files or file not in expected:
+            continue
+        got = files[file].decode("iso-8859-1").split("\r\n")
+        want = expected[file].decode("iso-8859-1").split("\r\n")
+        if got[0][:8] + got[0][16:] != want[0][:8] + want[0][16:]:
+            report.error(f"{file}: o cabeçalho difere do esperado")
+        missing = Counter(want[1:]) - Counter(got[1:])
+        extra = Counter(got[1:]) - Counter(want[1:])
+        if not missing and not extra:
+            continue
+        text = f"{file}: difere do esperado: {sum(missing.values())} faltam e {sum(extra.values())} sobram"
+        if name != "CONTATOS" and got[0].startswith(name) and want[0].startswith(name):
+            for label, counter in (("faltam", missing), ("sobram", extra)):
+                for record in list(counter.elements())[:5]:
+                    text += f"\n  {label}: {record!r}"
+        report.error(text)
+
+
+def _quarter(text: str) -> str:
+    if not re.fullmatch(r"[0-9]{4}-(03|06|09|12)", text):
+        raise argparse.ArgumentTypeError("use AAAA-MM com o mês 03, 06, 09 ou 12")
+    return text
+
+
+def _identifier(text: str) -> str:
+    if not re.fullmatch(r"[0-9A-Z]{8}", text):
+        raise argparse.ArgumentTypeError("use oito letras maiúsculas ou dígitos")
+    return text
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("arquivo", type=Path, help="o BACEN.ZIP")
+    parser.add_argument("--trimestre", type=_quarter, help="a data-base pedida, AAAA-MM (03, 06, 09 ou 12)")
+    parser.add_argument("--identificador", type=_identifier, help="o ISPB ou a raiz do CNPJ dos cabeçalhos")
+    parser.add_argument("--lider", choices=["SIM", "NÃO", "NAO"], help="a instituição lidera um conglomerado (SIM) ou não (NÃO)")
+    parser.add_argument("--esperado", type=Path, help="pasta com os oito TXT esperados, comparados só nos registros")
+    args = parser.parse_args(argv)
+
+    try:
+        files = read_zip(args.arquivo)
+        expected = read_expected(args.esperado) if args.esperado else None
+    except ReadError as exc:
+        subject = exc.subject or _safe(str(args.arquivo))
+        print(f"não consegui ler {subject}: {exc}", file=sys.stderr)
+        return 2
+    lider = "NÃO" if args.lider == "NAO" else args.lider
+    report = conferir(files, args.trimestre, args.identificador, lider)
+    if expected is not None:
+        compare(files, expected, report)
+    for text in report.errors:
+        print(f"ERRO: {text}")
+    for text in report.warnings:
+        print(f"AVISO: {text}")
+    print(f"{len(report.errors)} erro(s), {len(report.warnings)} aviso(s).")
+    return 1 if report.errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

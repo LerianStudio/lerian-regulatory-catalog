@@ -14,10 +14,16 @@ quebra uma coisa e exige a mensagem dela.
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import re
+import tempfile
 import unittest
+import warnings
+import zipfile
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 import bcb6209_conferencia as conf
 
@@ -366,6 +372,289 @@ class ConferenciaTest(unittest.TestCase):
                     elif isinstance(no, ast.ImportFrom) and no.level == 0:
                         modulos.add((no.module or "").split(".")[0])
                 self.assertEqual(set(), modulos - permitidos)
+
+
+def monta_zip(arquivos: dict[str, bytes], metodo: int = zipfile.ZIP_DEFLATED) -> bytes:
+    buffer = io.BytesIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with zipfile.ZipFile(buffer, "w", metodo) as zf:
+            for nome, conteudo in arquivos.items():
+                zf.writestr(nome, conteudo)
+    return buffer.getvalue()
+
+
+class LinhaDeComandoTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pasta = Path(tmp.name)
+
+    # ------------------------------------------------------------ apoio
+    def grava(self, conteudo: bytes, nome: str = "BACEN.ZIP") -> Path:
+        caminho = self.pasta / nome
+        caminho.write_bytes(conteudo)
+        return caminho
+
+    def grava_zip(self, arquivos: dict[str, bytes] | None = None, metodo: int = zipfile.ZIP_DEFLATED) -> Path:
+        return self.grava(monta_zip(certo() if arquivos is None else arquivos, metodo))
+
+    def grava_esperado(self, arquivos: dict[str, bytes] | None = None, nome: str = "esperado") -> Path:
+        pasta = self.pasta / nome
+        pasta.mkdir(exist_ok=True)
+        for arq, conteudo in (certo() if arquivos is None else arquivos).items():
+            (pasta / arq).write_bytes(conteudo)
+        return pasta
+
+    def roda(self, *args: object, hoje: date = HOJE) -> tuple[int, str, str]:
+        saida, erro = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(saida), contextlib.redirect_stderr(erro), \
+                mock.patch.object(conf, "today", return_value=hoje):
+            code = conf.main([str(a) for a in args])
+        return code, saida.getvalue(), erro.getvalue()
+
+    def assert_exit_2(self, *args: object) -> str:
+        code, out, err = self.roda(*args)
+        self.assertEqual(2, code)
+        self.assertEqual("", out)
+        self.assertTrue(err.startswith("não consegui ler"), err)
+        self.assertFalse(re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", err), repr(err))
+        return err
+
+    def assert_exit_1(self, fragmento: str, *args: object) -> str:
+        code, out, err = self.roda(*args)
+        self.assertEqual(1, code, out + err)
+        self.assertIn(fragmento, out)
+        return out
+
+    # ------------------------------------------------------------ saída 0
+    def test_zip_certo_sai_com_zero(self) -> None:
+        code, out, err = self.roda(self.grava_zip(), "--trimestre", "2027-03", "--identificador", ID, "--lider", "SIM")
+        self.assertEqual(0, code)
+        self.assertEqual("", err)
+        self.assertEqual("0 erro(s), 0 aviso(s).", out.splitlines()[-1])
+
+    def test_so_aviso_sai_com_zero(self) -> None:
+        d = certo()
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA")
+        code, out, _ = self.roda(self.grava_zip(d))
+        self.assertEqual(0, code)
+        self.assertTrue(any(l.startswith("AVISO: ") for l in out.splitlines()))
+        self.assertEqual("0 erro(s), 1 aviso(s).", out.splitlines()[-1])
+
+    def test_aviso_de_data_sai_com_zero(self) -> None:
+        code, out, _ = self.roda(self.grava_zip(), hoje=date(2027, 4, 16))
+        self.assertEqual(0, code)
+        self.assertIn("AVISO: ", out)
+        self.assertIn("não é a de hoje", out)
+
+    def test_lider_nao_sem_acento(self) -> None:
+        d = certo()
+        d["CONGLOME.TXT"] = arquivo("CONGLOME")
+        code, out, _ = self.roda(self.grava_zip(d), "--lider", "NAO")
+        self.assertEqual(0, code, out)
+
+    # ------------------------------------------------------------ cada opção chega ao conferidor
+    def test_opcoes_mudam_o_resultado(self) -> None:
+        zip_certo = self.grava_zip()
+        vazio = certo()
+        vazio["CONGLOME.TXT"] = arquivo("CONGLOME")
+        zip_vazio = self.grava(monta_zip(vazio), "VAZIO.ZIP")
+        self.assert_exit_1("não é a do trimestre pedido", zip_certo, "--trimestre", "2027-06")
+        self.assert_exit_1("não é o da instituição", zip_certo, "--identificador", "11111111")
+        self.assert_exit_1("o CONGLOME não tem registro", zip_vazio, "--lider", "SIM")
+        self.assert_exit_1("o CONGLOME tem registro", zip_certo, "--lider", "NAO")
+        self.assert_exit_1("o CONGLOME tem registro", zip_certo, "--lider", "NÃO")
+
+    # ------------------------------------------------------------ saída 1
+    def test_zip_com_erro_sai_com_um(self) -> None:
+        d = certo()
+        d["OPEINTRA.TXT"] = d["OPEINTRA.TXT"].replace(b"2027109", b"2027111")
+        out = self.assert_exit_1("ERRO: OPEINTRA.TXT registro 1", self.grava_zip(d))
+        self.assertTrue(out.splitlines()[0].startswith("ERRO: "))
+        self.assertEqual("1 erro(s), 0 aviso(s).", out.splitlines()[-1])
+
+    def test_zip_com_pasta_sai_com_um(self) -> None:
+        pasta = {"BACEN/": b""}
+        pasta.update({"BACEN/" + n: c for n, c in certo().items()})
+        out = self.assert_exit_1("CONGLOME.TXT: não está na raiz do zip", self.grava_zip(pasta))
+        self.assertIn("que não é um dos oito arquivos na raiz", out)
+
+    def test_arquivo_a_mais_sai_com_um(self) -> None:
+        d = certo()
+        d["__MACOSX/._CONGLOME.TXT"] = b"x"
+        self.assert_exit_1("'__MACOSX/._CONGLOME.TXT', que não é um dos oito", self.grava_zip(d))
+
+    # ------------------------------------------------------------ saída 2
+    def test_caminho_que_nao_existe(self) -> None:
+        self.assert_exit_2(self.pasta / "nao-existe.zip")
+
+    def test_caminho_que_e_pasta(self) -> None:
+        self.assert_exit_2(self.pasta)
+
+    def test_bytes_que_nao_sao_zip(self) -> None:
+        self.assert_exit_2(self.grava(b"isto nao e um zip" * 20))
+
+    def test_zip_cortado_ao_meio(self) -> None:
+        dados = monta_zip(certo())
+        self.assert_exit_2(self.grava(dados[:len(dados) // 2]))
+
+    def test_erro_de_crc(self) -> None:
+        dados = bytearray(monta_zip(certo(), zipfile.ZIP_STORED))
+        i = dados.index(b"Participante")
+        dados[i] ^= 0x01
+        self.assert_exit_2(self.grava(bytes(dados)))
+
+    def test_fluxo_deflate_corrompido(self) -> None:
+        dados = bytearray(monta_zip(certo(), zipfile.ZIP_DEFLATED))
+        tamanho_nome = int.from_bytes(dados[26:28], "little")
+        tamanho_extra = int.from_bytes(dados[28:30], "little")
+        inicio = 30 + tamanho_nome + tamanho_extra
+        dados[inicio:inicio + 4] = b"\xff" * 4
+        self.assert_exit_2(self.grava(bytes(dados)))
+
+    def test_nome_repetido(self) -> None:
+        buffer = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+                for nome, conteudo in certo().items():
+                    zf.writestr(nome, conteudo)
+                zf.writestr("CONGLOME.TXT", certo()["CONGLOME.TXT"])
+        err = self.assert_exit_2(self.grava(buffer.getvalue()))
+        self.assertIn("CONGLOME.TXT", err)
+
+    def test_deflate64(self) -> None:
+        dados = bytearray(monta_zip(certo(), zipfile.ZIP_STORED))
+        local, central = dados.index(b"PK\x03\x04"), dados.index(b"PK\x01\x02")
+        dados[local + 8:local + 10] = b"\x09\x00"
+        dados[central + 10:central + 12] = b"\x09\x00"
+        self.assert_exit_2(self.grava(bytes(dados)))
+
+    def test_nome_com_marca_utf8_e_bytes_invalidos(self) -> None:
+        dados = bytearray(monta_zip({"ab.TXT": b"x"}, zipfile.ZIP_STORED))
+        dados = bytearray(bytes(dados).replace(b"ab.TXT", b"\xff\xfe.TXT"))
+        local, central = dados.index(b"PK\x03\x04"), dados.index(b"PK\x01\x02")
+        dados[local + 7] |= 0x08
+        dados[central + 9] |= 0x08
+        self.assertEqual(0x800, int.from_bytes(dados[local + 6:local + 8], "little") & 0x800)
+        self.assert_exit_2(self.grava(bytes(dados)))
+
+    def test_esperado_inexistente(self) -> None:
+        self.assert_exit_2(self.grava_zip(), "--esperado", self.pasta / "nao-existe")
+
+    def test_esperado_sem_um_dos_oito(self) -> None:
+        pasta = self.grava_esperado()
+        (pasta / "TRANSOPA.TXT").unlink()
+        err = self.assert_exit_2(self.grava_zip(), "--esperado", pasta)
+        self.assertIn("TRANSOPA.TXT", err)
+
+    def test_argumento_recusado(self) -> None:
+        zip_certo = self.grava_zip()
+        for args in (("--trimestre", "1T2027"), ("--trimestre", "2027-02"), ("--identificador", "1234"),
+                     ("--lider", "TALVEZ")):
+            with self.subTest(args), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    conf.main([str(zip_certo), *args])
+                self.assertEqual(2, ctx.exception.code)
+
+    # ------------------------------------------------------------ --esperado
+    def test_esperado_igual_sai_com_zero(self) -> None:
+        code, out, _ = self.roda(self.grava_zip(), "--esperado", self.grava_esperado())
+        self.assertEqual(0, code, out)
+
+    def test_esperado_com_registro_diferente(self) -> None:
+        esperado = certo()
+        esperado["TRANSOPA.TXT"] = esperado["TRANSOPA.TXT"].replace(b(TRANSOPA_3), b(TRANSOPA_3[:-1] + "9"))
+        out = self.assert_exit_1("TRANSOPA.TXT: difere do esperado: 1 faltam e 1 sobram",
+                                 self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertIn(repr(TRANSOPA_3), out)
+        self.assertIn(repr(TRANSOPA_3[:-1] + "9"), out)
+
+    def test_esperado_so_a_data_do_cabecalho_muda(self) -> None:
+        esperado = {n: c.replace(b(DATA), b"20270101", 1) for n, c in certo().items()}
+        code, out, _ = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertEqual(0, code, out)
+
+    def test_esperado_com_identificador_diferente_no_cabecalho(self) -> None:
+        esperado = certo()
+        esperado["USUREMOT.TXT"] = esperado["USUREMOT.TXT"].replace(b(DATA + ID), b(DATA) + b"87654321")
+        out = self.assert_exit_1("USUREMOT.TXT: o cabeçalho difere do esperado",
+                                 self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertNotIn("87654321", out)
+        self.assertNotIn(ID, out)
+
+    def test_esperado_com_contatos_no_lugar_do_transopa(self) -> None:
+        d = certo()
+        d["TRANSOPA.TXT"] = d["CONTATOS.TXT"]
+        proibidos = valores_do_contatos(d["CONTATOS.TXT"])
+        code, out, err = self.roda(self.grava_zip(d), "--esperado", self.grava_esperado())
+        self.assertEqual(1, code)
+        self.assertIn("TRANSOPA.TXT: difere do esperado: 3 faltam e 4 sobram", out)
+        self.assertNotIn(TRANSOPA_1, out)
+        self.assertTrue(proibidos)
+        for valor in proibidos:
+            self.assertNotIn(valor, out + err)
+
+    def test_esperado_com_linha_do_contatos_diferente(self) -> None:
+        esperado = certo()
+        esperado["CONTATOS.TXT"] = esperado["CONTATOS.TXT"].replace(b"tres@exemplo.test", b"seis@exemplo.test")
+        code, out, err = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertEqual(1, code)
+        self.assertIn("CONTATOS.TXT: difere do esperado: 1 faltam e 1 sobram", out)
+        for valor in valores_do_contatos(certo()["CONTATOS.TXT"]) | valores_do_contatos(esperado["CONTATOS.TXT"]):
+            self.assertNotIn(valor, out + err)
+
+    def test_registro_repetido_de_um_lado_so(self) -> None:
+        esperado = certo()
+        esperado["TRANSOPA.TXT"] += b"\r\n" + b(TRANSOPA_1)
+        zip_certo = self.grava_zip()
+        self.assertEqual([], conf.conferir(certo(), hoje=HOJE).errors)
+        out = self.assert_exit_1("TRANSOPA.TXT: difere do esperado: 1 faltam e 0 sobram",
+                                 zip_certo, "--esperado", self.grava_esperado(esperado))
+        self.assertNotIn("0 faltam e 1 sobram", out)
+
+    def test_registros_em_outra_ordem_sai_com_zero(self) -> None:
+        esperado = certo()
+        esperado["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_3, TRANSOPA_1, TRANSOPA_2)
+        code, out, _ = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertEqual(0, code, out)
+        self.assertNotIn("difere do esperado", out)
+
+    def test_esperado_ignora_outros_arquivos_da_pasta(self) -> None:
+        pasta = self.grava_esperado()
+        (pasta / "BACEN.ZIP").write_bytes(b"qualquer")
+        code, out, _ = self.roda(self.grava_zip(), "--esperado", pasta)
+        self.assertEqual(0, code, out)
+
+    # ------------------------------------------------------------ privacidade
+    def test_contatos_nunca_aparece_na_saida(self) -> None:
+        d = certo()
+        d["CONTATOS.TXT"] = arquivo(
+            "CONTATOS",
+            contato("D", "Pessoa Exemplo Um", "Gerente Exemplo Um", "(00) 0000-0001", "um@exemplo.test"),
+            contato("T", "Pessoa Exemplo Dois", "Analista Exemplo Um", "(00) 0000-0002", "Dois@exemplo.test"),
+            contato("I", "Pessoa Exemplo Quatro", email="institucional@exemplo.test"),
+            contato("T", " Pessoa Exemplo Tres", "Analista Exemplo Dois", "(00) 0000-0003", "tres@exemplo.test"),
+        )
+        esperado = certo()
+        esperado["CONTATOS.TXT"] = arquivo(
+            "CONTATOS",
+            contato("D", "Outra Pessoa Cinco", "Diretor de SPB", "(00) 0000-0005", "cinco@exemplo.test"),
+            contato("T", "Outra Pessoa Seis", "Analista Exemplo Seis", "(00) 0000-0006", "seis@exemplo.test"),
+            contato("T", "Outra Pessoa Sete", "Analista Exemplo Sete", "(00) 0000-0007", "sete@exemplo.test"),
+            contato("I", email="outro@exemplo.test"),
+        )
+        proibidos = valores_do_contatos(d["CONTATOS.TXT"]) | valores_do_contatos(esperado["CONTATOS.TXT"])
+        self.assertTrue(proibidos)
+        self.assertNotIn("", proibidos)
+        self.assertIn("Gerente Exemplo Um", proibidos)
+        code, out, err = self.roda(self.grava_zip(d), "--esperado", self.grava_esperado(esperado))
+        self.assertEqual(1, code)
+        self.assertIn("CONTATOS.TXT", out)
+        for valor in proibidos:
+            self.assertNotIn(valor, out + err)
+        self.assertFalse(re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", out + err))
 
 
 if __name__ == "__main__":
