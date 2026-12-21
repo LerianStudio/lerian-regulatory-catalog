@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/LerianStudio/lib-observability/v4/log"
@@ -34,7 +35,66 @@ func contains(list []any, v any) bool {
 	return false
 }
 
-func match(r row, filters map[string]model.FilterCondition) bool {
+// modeledOperators are the filter operators the fixture answers. Any other operator
+// the Reporter's FilterCondition carries (gt, gte, lt, lte, between, startsWith,
+// notStartsWith, or one added later) would select nothing here the way a source
+// does, so a unit that sets one is refused instead of letting every row through.
+var modeledOperators = map[string]bool{"eq": true, "in": true, "nin": true, "isNull": true, "notNull": true}
+
+// setOperators names, by their wire name, the operators a condition sets. It reads
+// the type, so an operator the Reporter adds is seen here without a change.
+func setOperators(c model.FilterCondition) []string {
+	var out []string
+
+	v := reflect.ValueOf(c)
+	t := v.Type()
+
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name == "" || name == "-" || v.Field(i).IsZero() {
+			continue
+		}
+
+		out = append(out, name)
+	}
+
+	return out
+}
+
+// refuseUnmodeled fails for an operator the fixture does not answer; allowed is the
+// subset of modeledOperators the field accepts.
+func refuseUnmodeled(field string, c model.FilterCondition, allowed map[string]bool) error {
+	for _, op := range setOperators(c) {
+		if !allowed[op] {
+			return fmt.Errorf("filter on %q uses the operator %q, which the fixture does not model", field, op)
+		}
+	}
+
+	return nil
+}
+
+// checkFilters refuses a unit whose filters use an operator the fixture does not
+// model, whether or not a row is there to meet it.
+func checkFilters(filters map[string]model.FilterCondition) error {
+	for field, c := range filters {
+		allowed := modeledOperators
+		if field == "related_parties.document" {
+			allowed = map[string]bool{"in": true}
+		}
+
+		if err := refuseUnmodeled(field, c, allowed); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func match(r row, filters map[string]model.FilterCondition) (bool, error) {
+	if err := checkFilters(filters); err != nil {
+		return false, err
+	}
+
 	for field, c := range filters {
 		v, has := r[field]
 		if field == "related_parties.document" {
@@ -50,34 +110,34 @@ func match(r row, filters map[string]model.FilterCondition) bool {
 			}
 
 			if !ok {
-				return false
+				return false, nil
 			}
 
 			continue
 		}
 
 		if c.IsNull && has && v != nil {
-			return false
+			return false, nil
 		}
 
 		if c.NotNull && (!has || v == nil) {
-			return false
+			return false, nil
 		}
 
 		if len(c.Equals) > 0 && !contains(c.Equals, v) {
-			return false
+			return false, nil
 		}
 
 		if len(c.In) > 0 && !contains(c.In, v) {
-			return false
+			return false, nil
 		}
 
 		if len(c.NotIn) > 0 && contains(c.NotIn, v) {
-			return false
+			return false, nil
 		}
 	}
 
-	return true
+	return true, nil
 }
 
 func project(r row, columns []string) row {
@@ -90,9 +150,13 @@ func project(r row, columns []string) row {
 }
 
 // read answers one derived read from the fixture, as a source would: the filters
-// of the unit select the rows, the columns it names are projected, and an expanded
+// of the unit select the rows (an operator the fixture does not model is an error), the columns it names are projected, and an expanded
 // array yields one row per item with the item's columns prefixed.
-func (s stores) read(unit extraction.Unit) []row {
+func (s stores) read(unit extraction.Unit) ([]row, error) {
+	if err := checkFilters(unit.Filters); err != nil {
+		return nil, fmt.Errorf("%s: %w", unit.Query, err)
+	}
+
 	cols := append([]string{}, unit.Columns...)
 	for _, c := range unit.Computes {
 		cols = append(cols, c.As)
@@ -107,7 +171,12 @@ func (s stores) read(unit extraction.Unit) []row {
 	rows := []row{}
 
 	for _, r := range s[unit.DataSource+"."+unit.Table] {
-		if !match(r, unit.Filters) {
+		ok, err := match(r, unit.Filters)
+		if err != nil {
+			return nil, err
+		}
+
+		if !ok {
 			continue
 		}
 
@@ -132,7 +201,7 @@ func (s stores) read(unit extraction.Unit) []row {
 		rows = append(rows, project(r, cols))
 	}
 
-	return rows
+	return rows, nil
 }
 
 // catalogStores is the fixture as the catalog reads it. The CCS0004 of the catalog
@@ -266,7 +335,12 @@ func renderCatalog(catalog string, sc scenario, doc string) ([]byte, error) {
 			}
 		}
 
-		rows[unit.Query] = st.read(bound)
+		read, err := st.read(bound)
+		if err != nil {
+			return nil, err
+		}
+
+		rows[unit.Query] = read
 	}
 
 	staged, err := extraction.RunQueryStage(cd.mapped, cd.plan, rows, nil, nil, func(*binding.Query, int) error { return nil })

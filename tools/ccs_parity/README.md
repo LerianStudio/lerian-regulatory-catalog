@@ -29,6 +29,8 @@ pulado.
 Uma só fixture de tabelas de origem por cenário (`fixture.go`, `scenarios.go`, `extras.go`): as visões `plugin_ccs`
 do br-ccs e as coleções `plugin_crm` do CRM, com colunas pontuadas. Os cenários de `tools/homologation/ccs/` estão
 aqui com os mesmos dados, e a ferramenta confere que o lado do catálogo reproduz o `expected` do repositório.
+A fixture responde os operadores de filtro `eq`, `in`, `nin`, `isNull` e `notNull`; uma consulta que use outro (`gt`,
+`gte`, `lt`, `lte`, `between`, `startsWith`, `notStartsWith`) é recusada, em vez de deixar toda linha passar.
 
 - **Hoje.** O br-ccs não renderiza: envia ao Reporter o template `reporter-templates/<doc>.tpl`, que o caminho
   genérico renderiza (`RenderFromBytes`, depois `EncodeOutput`). A ferramenta faz o mesmo, com os dados em memória no
