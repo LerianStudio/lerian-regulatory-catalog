@@ -90,8 +90,8 @@ O binding de referência (`binding.example.yaml`) lê duas fontes:
 O CRM é lido **com os apagados**: o apagamento lógico do titular ou do instrumento é o fim do
 relacionamento. Instrumento sem participante não entra.
 
-**Versão mínima do Reporter: 4.16.0-beta.5.** O binding de referência escreve o marcador `-` na agência e no número
-da conta com `whenBlank`, e o contrato 0.2.0 faz da agência um campo obrigatório e parte da chave. O `whenBlank`
+**Versão mínima do Reporter: 4.16.0-beta.5.** O binding de referência escreve o marcador `-` na agência da conta
+com `whenBlank`, e o contrato 0.2.0 faz da agência um campo obrigatório e parte da chave. O `whenBlank`
 existe no motor a partir do Reporter 4.16.0-beta.5. Um Reporter anterior (a 4.16.0-rc.2, por exemplo) recusa o
 binding ao carregá-lo, por chave desconhecida, e o ACCS001 0.2.0 não gera nele; a lacuna `motor-sem-marcador-de-vazio`
 do contrato registra o mesmo limite.
@@ -124,7 +124,7 @@ erDiagram
 |---|---|---|
 | `holders` | `_id`, `document`, `type`, `created_at`, `deleted_at` | `titulares.titularId`, `documento`, `tipo`, `criadoEm`, `removidoEm` |
 | `aliases` | `regulatory_fields.participant_document` | `contas.participante` (só os 8 primeiros caracteres vão ao arquivo) |
-| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, junto com o participante, a agência e o titular; sem número, o marcador `-`) |
+| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, junto com o participante, a agência e o titular; sem número, a geração é recusada) |
 | `aliases` | `banking_details.branch` | `contas.agencia` e `vinculos.agencia` (chave; sem agência, o marcador `-`; não vai ao arquivo) |
 | `aliases` | `document` | `contas.titularDocumento` |
 | `aliases` ⨝ `holders` | `holders.deleted_at` | `contas.titularRemovidoEm` (encerra o relacionamento) |
@@ -149,13 +149,14 @@ sem cobertura (`apagados-de-vez`). As datas de abertura, encerramento e das part
 Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381`).
 
 A comparação leu os dois templates e os dois contratos e, na prova byte a byte (`tools/ccs_parity/`), renderizou o
-ACCS001 dos dois lados, com os mesmos dados, em oito cenários: a atualização diária com inclusão, encerramento e
-exclusão e o evento entre 00:00 e 03:00 UTC saem iguais, byte a byte; o mesmo número de conta em duas agências, a conta
-de pagamento sem agência e a conta sem número, a única da sua agência, saem iguais ao arquivo de hoje (a agência na
-chave e o marcador do vazio não aparecem no arquivo); a conta sem registro de titular sai igual depois da diferença
-aprovada `conta-sem-registro-de-titular`; e as duas contas vivas com a mesma chave e as duas contas sem número na mesma
-agência saem no arquivo de hoje e são recusadas pelo catálogo (`conta-exigida-e-unica`, ainda não aprovada). As outras
-diferenças desta seção vêm só da leitura: nenhum dos oito cenários faz uma delas mudar o arquivo. Cada diferença tem um
+ACCS001 dos dois lados, com os mesmos dados, em nove cenários: a atualização diária com inclusão, encerramento e
+exclusão e o evento entre 00:00 e 03:00 UTC saem iguais, byte a byte; o mesmo número de conta em duas agências e a conta
+de pagamento sem agência saem iguais ao arquivo de hoje (a agência na chave e o marcador do vazio não aparecem no
+arquivo); a conta sem registro de titular sai igual depois da diferença aprovada `conta-sem-registro-de-titular`; e
+quatro casos saem no arquivo de hoje e são recusados pelo catálogo (`conta-exigida-e-unica`, ainda não aprovada): duas
+contas vivas com a mesma chave, uma conta sem número, duas contas sem número na mesma agência e um instrumento sem
+número apagado ao lado de outro, vivo, do mesmo titular, participante e agência. As outras diferenças desta seção vêm só
+da leitura: nenhum dos nove cenários faz uma delas mudar o arquivo. Cada diferença tem um
 identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o produto aprovou; a **de mecânica**
 não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim da seção, e não valem como
 aprovadas.
@@ -183,12 +184,15 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 - (id: `chave-da-conta`) A conta passa a ter chave: `[participante, agencia, conta, titularDocumento]` (`contract.yaml`,
   conjunto `contas`). O template de hoje lê por instrumento e não tem chave. A agência é chave porque o mesmo número de
   conta existe em agências diferentes do mesmo titular e do mesmo participante, e cada uma é um instrumento. Uma chave
-  precisa de um valor em toda linha: a conta de pagamento não tem agência e o instrumento pode estar sem número, e o
-  binding escreve o marcador `-` no lugar do vazio (`whenBlank`, `binding.example.yaml`), antes de o motor unir as
-  linhas. O marcador só serve à chave: o template não lê a agência nem o número da conta (`template.tpl:53`, `:59`), e
-  ele não aparece no arquivo. Com a agência na chave e o marcador, o mesmo número em duas agências, a conta sem agência
-  e a conta sem número, sozinha na sua combinação, saem como no arquivo de hoje. O que a chave ainda obriga a recusar
-  está em "Diferenças ainda não aprovadas" (`conta-exigida-e-unica`).
+  precisa de um valor em toda linha, e a conta de pagamento não tem agência: o binding escreve o marcador `-` no lugar
+  da agência vazia (`whenBlank`, `binding.example.yaml`), antes de o motor unir as linhas. O marcador só serve à chave:
+  o template não lê a agência (`template.tpl:53`, `:59`), e ele não aparece no arquivo. Com a agência na chave e o
+  marcador, o mesmo número em duas agências e a conta sem agência saem como no arquivo de hoje. **O número da conta não
+  tem marcador, de propósito.** Um texto fixo no lugar do número dá a mesma chave a todo instrumento sem número do
+  mesmo titular, participante e agência, e a união de um instrumento apagado com um vivo (`withinSource.prefer`,
+  `whenKeyRepeats: combine`) fica com a linha do vivo e deixa o fim do apagado de fora do arquivo, sem recusar nada.
+  Por isso o instrumento sem número recusa a geração, como as duas contas vivas de mesma chave: o que a chave obriga a
+  recusar está em "Diferenças ainda não aprovadas" (`conta-exigida-e-unica`).
 - (id: `titular-na-chave-da-conta`) O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre
   instrumentos vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
   cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
@@ -214,31 +218,34 @@ As diferenças abaixo existem nos dois templates e não constam da lista aprovad
 declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
 poder aceitá-la.
 
-**Diferença ainda não aprovada: dois casos raros ainda recusam a geração do dia: duas contas vivas na mesma chave e duas contas sem número.** (id: `conta-exigida-e-unica`)
+**Diferença ainda não aprovada: toda conta precisa de número, e só uma conta viva por participante, agência, número e titular.** (id: `conta-exigida-e-unica`)
 
-- **Hoje**: o template lê por instrumento e não usa o número da conta nem a agência (`accs001.tpl:52`): dois
-  instrumentos vivos do mesmo titular com o mesmo número e a mesma agência, ou dois instrumentos do mesmo titular sem
-  número, saem como relacionamentos como quaisquer outros.
-- **Neste documento**: a consolidação de `contas` recusa a geração do dia em dois casos, porque duas linhas vivas
-  repartem a chave `[participante, agencia, conta, titularDocumento]` e a ordem não as distingue
-  (`contract.yaml`, conjunto `contas` e lacuna `instrumento-sem-conta`; o template lê `contas` em `template.tpl:53`):
-  (a) duas contas vivas do mesmo titular, com o mesmo participante, a mesma agência e o mesmo número na mesma base; e
-  (b) duas contas sem número (o marcador `-` é o mesmo) do mesmo participante, na mesma agência e do mesmo titular, ou
-  duas sem agência e sem número. Não recusam mais: o mesmo número em duas agências, a conta de pagamento sem agência e
-  a conta sem número que é a única da sua agência, do seu participante e do seu titular. O Midaz só barra o caso (a)
-  em parte: ele recusa criar a conta que outro instrumento vivo da organização já tem, com o mesmo `bank_id` e o
-  mesmo número, e a agência igual ou vazia em um dos lados (`validate-instrument-bank-account.go:112-120`). Mas
-  não confere nada quando o `bank_id` ou o número está em branco (`validate-instrument-bank-account.go:25`), e então
-  o caso (a) com o `bank_id` em branco e o caso (b) podem existir (leitura do Midaz em `origin/develop@c6e4310cb`).
-  Os dois casos que restam travam o arquivo inteiro.
-- **Por que ainda recusam**: o motor do Reporter não tem "usar outra coluna quando vazia" (o id do instrumento no
-  lugar do número que falta) nem "combinar com alerta" duas linhas vivas de mesma chave: o `whenBlank` escreve um
-  texto fixo, e a união de duas linhas vivas da mesma chave é recusada (`consolidate_within.go`). Sem um dos dois, o
-  catálogo não distingue as duas contas.
+- **Hoje**: o template lê por instrumento e não usa o número da conta nem a agência (`accs001.tpl:52`): um instrumento
+  sem número, duas contas sem número, ou dois instrumentos vivos do mesmo titular com o mesmo número e a mesma agência,
+  saem como relacionamentos como quaisquer outros. Um instrumento sem número apagado ao lado de outro, vivo, do mesmo
+  titular, participante e agência sai com o fim do apagado e o início do novo.
+- **Neste documento**: a consolidação de `contas` recusa a geração do dia em dois casos. (a) Um instrumento sem número:
+  o `conta` é obrigatório e é chave, e a linha sem ele é recusada (`contract.yaml`, conjunto `contas` e lacuna
+  `instrumento-sem-conta`; o template lê `contas` em `template.tpl:53`). Isso vale também para duas contas sem número,
+  e para uma sem número apagada ao lado de uma viva. (b) Duas contas vivas do mesmo titular, com o mesmo participante,
+  a mesma agência e o mesmo número na mesma base: a ordem não as distingue. Não recusam: o mesmo número em duas
+  agências e a conta de pagamento sem agência. O Midaz só barra o caso (b) em parte: ele recusa criar a conta que outro
+  instrumento vivo da organização já tem, com o mesmo `bank_id` e o mesmo número, e a agência igual ou vazia em um dos
+  lados (`validate-instrument-bank-account.go:112-120`). Mas não confere nada quando o `bank_id` ou o número está em
+  branco (`validate-instrument-bank-account.go:25`), e então o caso (b) com o `bank_id` em branco e o caso (a) podem
+  existir (leitura do Midaz em `origin/develop@c6e4310cb`). Os dois casos travam o arquivo inteiro.
+- **Por que não há marcador fixo para o número**: um texto fixo (o `whenBlank`) no lugar do número daria a mesma chave
+  a todo instrumento sem número do mesmo titular, participante e agência. Dois instrumentos sem número diferentes, um
+  apagado e um vivo, se dobrariam numa linha só (o vivo vence), e o arquivo do dia sairia sem o fim do apagado, sem
+  nenhuma recusa. Uma recusa visível é preferida a um arquivo com um fim faltando.
+- **O que falta no motor**: ele não tem "usar outra coluna quando vazia" (o id do instrumento no lugar do número que
+  falta) nem "combinar com alerta" duas linhas vivas de mesma chave: a união de duas linhas vivas da mesma chave é
+  recusada (`consolidate_within.go`). Com um dos dois, o catálogo distinguiria os instrumentos sem número e a recusa
+  deixaria de ser necessária.
 - **Âncora oficial**: o número da conta e a agência só entram "quando houver": "número da conta e respectiva agência,
   quando houver, para os ativos incluídos nos Grupos 1, 2, 3, 5 e 6" (`resolucao-bcb-179-2022-ccs.txt:24`); o
   detalhamento por conta usa "número da conta, código da agência e CNPJ da instituição"
-  (`resolucao-bcb-179-2022-ccs.txt:14`). O que o BCB espera de duas contas sem número, ou de duas contas vivas de mesmo
+  (`resolucao-bcb-179-2022-ccs.txt:14`). O que o BCB espera de uma conta sem número, ou de duas contas vivas de mesmo
   número e agência: **sem fonte**.
 
 **Diferença ainda não aprovada: o instrumento apagado e recriado sem arquivo aceito no meio vira uma linha só.** (id: `instrumento-recriado-sem-arquivo-no-meio`)
@@ -300,8 +307,8 @@ poder aceitá-la.
   novo: o arquivo não traz o `DtFim` do período antigo nem o `DtIni` do novo, e o espelho segue com o
   período antigo em aberto. O template de hoje emitiria os dois. Com um arquivo aceito entre os dois
   eventos o resultado é o certo, e apagado e recriado no mesmo dia nenhum dos templates emite nada.
-- **Duas contas na mesma chave** (`instrumento-sem-conta`). Duas contas vivas do mesmo titular, com o mesmo
-  participante, agência e número, ou duas contas sem número na mesma agência, recusam a geração do dia (ver
+- **Instrumento sem número ou duas contas na mesma chave** (`instrumento-sem-conta`). Um instrumento sem número, ou
+  duas contas vivas do mesmo titular, com o mesmo participante, agência e número, recusam a geração do dia (ver
   `conta-exigida-e-unica`). O motor ainda não tem "usar outra coluna quando vazia" nem "combinar com alerta".
 - **Cadastro em modo envelope** (`busca-cifrada-envelope`): o Reporter não decifra o documento e a
   geração falha.
