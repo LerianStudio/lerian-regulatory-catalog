@@ -9580,25 +9580,24 @@ class CcsFamily(unittest.TestCase):
     UNAPPROVED_HEADING = "### Diferenças ainda não aprovadas"
     TWIN_DIFFS = {
         "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
-        "vinculo-do-titular-base-externa", "dia-utc-dos-instantes",
+        "vinculo-do-titular-base-externa", "dia-utc-dos-instantes", "ordem-das-contas-e-partes",
     }
     TWIN_UNAPPROVED = {
-        "ordem-das-contas-e-partes", "conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio",
-        "abertura-que-nao-e-data",
+        "conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio", "abertura-que-nao-e-data",
     }
-    # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). A negativa do CCS0002 tem emissor hoje e o
-    # produto a aprovou; a do ACCS005 não tem, e fica entre as não aprovadas.
+    # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
+    # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa.
     TODAY_DIFF_IDS = {
-        "ccs0002": (TWIN_DIFFS | {"negativa-sem-relacionamento", "negativa-sob-liminar"},
-                    TWIN_UNAPPROVED | {"quebra-de-linha-final-da-negativa"}),
-        "accs005": (TWIN_DIFFS | {"numremessaarq-obrigatorio"},
-                    TWIN_UNAPPROVED | {"negativa-sem-relacionamento", "negativa-sob-liminar"}),
+        "ccs0002": (TWIN_DIFFS | {"negativa-sem-relacionamento", "negativa-sob-liminar",
+                                  "quebra-de-linha-final-da-negativa"},
+                    TWIN_UNAPPROVED),
+        "accs005": (TWIN_DIFFS | {"numremessaarq-obrigatorio", "negativa-sem-relacionamento", "negativa-sob-liminar"},
+                    TWIN_UNAPPROVED),
         "ccs0004": (
             {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
              "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo", "datas-dia-civil",
-             "dia-utc-dos-instantes"},
-            {"ordem-das-partes", "titular-sem-abertura-criacao-depois-da-referencia", "parte-sem-documento-ou-inicio",
-             "quebra-de-linha-final-da-negativa"}),
+             "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa"},
+            {"titular-sem-abertura-criacao-depois-da-referencia", "parte-sem-documento-ou-inicio"}),
         "accs001": (
             {"conta-sem-registro-de-titular", "documentos-normalizados", "datas-dia-civil", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
