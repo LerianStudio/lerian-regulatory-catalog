@@ -65,8 +65,8 @@ func extras() []scenario {
 			alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
 
-	out = append(out, scenario{name: "p-arquivo-conta-sem-numero", docs: []string{"accs001"}, system: sys,
-		desc: "Sintetico. Maria abriu em 2026-12-08 uma conta sem numero, a unica da agencia dela: o marcador fixo no lugar do numero da a chave da conta, e o arquivo sai como hoje.",
+	out = append(out, scenario{name: "t-arquivo-conta-sem-numero", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 uma conta sem numero, a unica da agencia dela: hoje a linha sai, e o catalogo recusa a geracao do dia, porque o numero da conta nao tem marcador de vazio.",
 		st: fileStores(nil, nil, nil, hs,
 			alias("c1", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
@@ -99,10 +99,18 @@ func extras() []scenario {
 				party(docAna, "Ana Costa", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
 
 	out = append(out, scenario{name: "z-arquivo-duas-contas-sem-numero", docs: []string{"accs001"}, system: sys,
-		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 duas contas sem numero na mesma agencia: hoje as duas linhas saem, e o catalogo recusa a geracao do dia, porque o marcador fixo as deixa com a mesma chave.",
+		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria abriu em 2026-12-08 duas contas sem numero na mesma agencia: hoje as duas linhas saem, e o catalogo recusa a geracao do dia, porque o numero da conta nao tem marcador de vazio.",
 		st: fileStores(nil, nil, nil, hs,
 			alias("c1", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)),
+			alias("c2", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
+				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
+
+	out = append(out, scenario{name: "x-arquivo-sem-numero-apagada-e-viva", docs: []string{"accs001"}, system: sys,
+		desc: "Sintetico. O produto ainda nao aprovou a recusa. Maria tem no espelho o relacionamento aceito desde 2020-05-01, de um instrumento sem numero da agencia 0001 apagado em 2026-12-05, e em 2026-12-08 abriu outro instrumento sem numero na mesma agencia: hoje o arquivo traz o fim do apagado e o inicio do novo, e o catalogo recusa a geracao do dia em vez de juntar os dois instrumentos e deixar o fim do apagado de fora.",
+		st: fileStores(
+			table{mirrored(docMaria, "F", "2020-05-01", nil)}, nil, nil, hs,
+			with(alias("c1", hMaria, docMaria, "0001", "", "DEPOSIT", "2020-05-01", nil, "2020-05-01T12:00:00Z"), "deleted_at", "2026-12-05T10:00:00Z"),
 			alias("c2", hMaria, docMaria, "0001", "", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z",
 				party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)))})
 
