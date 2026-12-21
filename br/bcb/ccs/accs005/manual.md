@@ -251,10 +251,29 @@ titular fica aberto até a troca do titular**: ao trocar o titular, o vínculo a
 o novo entra aberto; encerrar a conta não encerra o vínculo do titular. É uma regra de dados deste
 modelo, para que a conta nunca fique sem titular vigente. As duas datas do vínculo do titular são as dele no
 arquivo; o vínculo do titular que segue aberto numa conta encerrada termina, no arquivo, no encerramento da
-conta. O vínculo de titular com `data_fim` e sem sucessor é lido, com as datas dele, e o limite que sobra
-está em "O que o mapeamento não faz". Na leitura, os
+conta, e o que termina depois do encerramento sai também com o encerramento. O vínculo de titular com
+`data_fim` e sem sucessor é lido, com as datas dele, e o limite que sobra está em "O que o mapeamento não
+faz". Na leitura, os
 vínculos trazem junto, por junção na fonte, as colunas da conta e da pessoa (`conta` por `conta_id`
 e `pessoa` por `pessoa_id`), para que os filtros valham sobre elas.
+
+### O vínculo do titular no arquivo
+
+`titularInicio` e `titularFim` são opcionais e valem cada um por si; o que não vem vale como a data da
+conta, e o corte de período é o das partes nos quatro casos:
+
+| Informado | Início do vínculo | Fim do vínculo |
+|---|---|---|
+| nenhum (o Midaz) | a abertura da conta (ou a criação do cadastro, sem abertura) | o encerramento da conta; aberto se a conta não encerrou |
+| só `titularInicio` | o `titularInicio` | o encerramento da conta; aberto se a conta não encerrou |
+| só `titularFim` | a abertura da conta (ou a criação do cadastro) | o `titularFim`, ou o encerramento da conta se ele vier antes |
+| os dois | o `titularInicio` | o `titularFim`, ou o encerramento da conta se ele vier antes |
+
+Um vínculo que termina depois do encerramento da conta sai com o encerramento como fim: o fim do vínculo
+do titular é o que vier primeiro, e **sem fonte** (o catálogo não diz o que o encerramento da conta faz com o
+vínculo da pessoa). O arquivo do Midaz (nenhum dos dois) sai como sempre saiu. O vínculo de **parte** não leva
+o limite do encerramento: sai do início ao fim dele, e o vínculo aberto numa conta encerrada sai sem fim,
+como o Midaz sempre saiu (**sem fonte** para a regra).
 
 ### `conta_identificacao_anterior`
 
