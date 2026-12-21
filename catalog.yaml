@@ -395,7 +395,7 @@ documents:
     document: ACCS001
     family: ccs
     title: ACCS001 — Atualização diária de relacionamentos (arquivo)
-    version: 0.1.0
+    version: 0.2.0
     status: draft
     periodicity: daily
     appliesTo:

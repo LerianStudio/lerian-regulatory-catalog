@@ -35,7 +35,7 @@ metadata:
   summary: >-
     Arquivo diário do CCS com as inclusões, alterações e exclusões de relacionamento de clientes por
     participante, calculado entre o espelho aceito pelo BCB e o cadastro de contas e vínculos da instituição.
-  version: 0.1.0
+  version: 0.2.0
   status: draft
   output: xml
   # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
@@ -260,24 +260,30 @@ datasets:
 
   - name: contas
     description: >-
-      Uma linha por conta (instrumento) por participante e titular, viva ou não, com as datas que delimitam o
-      relacionamento. Lida de mais de uma base durante uma migração: a mesma conta do mesmo titular nas duas é
-      uma linha só.
-    grain: [participante, conta, titularDocumento]
+      Uma linha por conta (instrumento) por participante, agência e titular, viva ou não, com as datas que
+      delimitam o relacionamento. Lida de mais de uma base durante uma migração: a mesma conta, na mesma agência
+      e do mesmo titular, nas duas é uma linha só.
+    grain: [participante, agencia, conta, titularDocumento]
     consolidation:
       # O titular é chave porque o Midaz só confere a unicidade da conta entre instrumentos VIVOS: o apagado do
       # titular D1 e o vivo de D2 repartem participante e conta. Sem o titular na chave a dobra os juntaria,
       # a coluna do titular veria D1 e D2 e a geração diária inteira seria recusada, para sempre. Com ele,
       # cada titular tem a sua linha, como no template do br-ccs, que lê um instrumento por vez.
-      key: [participante, conta, titularDocumento]
+      # A agência é chave porque o mesmo número de conta existe em agências diferentes do mesmo titular e do mesmo
+      # participante, e cada uma é um instrumento (o Midaz as aceita). Sem a agência na chave a geração do dia
+      # seria recusada. O binding escreve o marcador `-` (whenBlank) na agência e no número que a fonte deixa
+      # vazios, antes de unir as linhas: uma chave precisa de um valor em toda linha, e a conta de pagamento não
+      # tem agência. Nenhum dos dois campos chega ao arquivo (o template não os lê), então o marcador não aparece
+      # nele.
+      key: [participante, agencia, conta, titularDocumento]
       whenKeyRepeats: combine
       # Uma fonte pode repetir a conta do mesmo titular: o instrumento apagado ao lado do que o substituiu
       # (apagado e cadastrado de novo). Vale o vivo e, entre apagados, o apagado por último. Dois vivos do
-      # mesmo titular e da mesma conta, que a ordem não distingue, recusam a geração.
+      # mesmo titular, da mesma agência e da mesma conta, que a ordem não distingue, recusam a geração: o mesmo
+      # vale para duas contas sem número, ou duas sem agência e sem número, do mesmo participante e titular.
       withinSource:
         prefer: {field: removidoEm, order: descending, empty: first}
       columns:
-        agencia: first
         titularRemovidoEm: first
         abertura: first
         criadaEm: first
@@ -293,12 +299,17 @@ datasets:
           chave compara o valor COMO A FONTE O ESCREVE: as duas bases têm de grafá-lo igual.
       - name: agencia
         type: string
-        required: false
-        description: Agência como gravada. Não é chave (instrumentos sem agência existem, DR-33) e não vai ao arquivo.
+        required: true
+        description: >-
+          Agência como gravada; chave junto com o participante, a conta e o titular, comparada como a fonte escreve.
+          O instrumento sem agência (a conta de pagamento, DR-33) chega com o marcador `-` do binding, que não
+          vai ao arquivo.
       - name: conta
         type: string
         required: true
-        description: Número da conta como gravado; chave junto com o participante e o titular, comparada como a fonte escreve.
+        description: >-
+          Número da conta como gravado; chave junto com o participante, a agência e o titular, comparada como a
+          fonte escreve. O instrumento sem número chega com o marcador `-` do binding, que não vai ao arquivo.
       - name: titularDocumento
         type: string
         required: true
@@ -341,9 +352,9 @@ datasets:
     # mesmo início, consta nos dois. Sem o titular na chave a dobra ficaria com a linha do vivo e o vínculo da
     # era de D1 (com o fim pelo apagamento) sumiria do arquivo em silêncio. Com ele, cada era tem a sua linha,
     # como no template do br-ccs, que lê um instrumento por vez.
-    grain: [participante, conta, titularDocumento, documento, inicio, papel]
+    grain: [participante, agencia, conta, titularDocumento, documento, inicio, papel]
     consolidation:
-      key: [participante, conta, titularDocumento, documento, inicio, papel]
+      key: [participante, agencia, conta, titularDocumento, documento, inicio, papel]
       whenKeyRepeats: combine
       withinSource:
         prefer: {field: contaRemovidoEm, order: descending, empty: first}
@@ -360,10 +371,14 @@ datasets:
         required: true
         normalize: alphanumeric
         description: O participante da conta, grafado como em contas.
+      - name: agencia
+        type: string
+        required: true
+        description: A agência da conta, grafada como em contas (o instrumento sem agência chega com o marcador).
       - name: conta
         type: string
         required: true
-        description: O número da conta, grafado como em contas.
+        description: O número da conta, grafado como em contas (o instrumento sem número chega com o marcador).
       - name: documento
         type: string
         required: true
@@ -418,16 +433,20 @@ knownGaps:
       holders e aliases por organization_id in [{query: conglomerado, column: crm_organization_id}].
   - id: chave-da-conta-como-escrita
     description: >-
-      A consolidação compara participante, conta e titular como cada fonte os escreve (a normalização do campo vem
-      depois). Uma conta, ou o documento do titular, grafado diferente nas duas bases vira duas linhas: o
+      A consolidação compara participante, agência, conta e titular como cada fonte os escreve (a normalização do
+      campo vem depois). Uma conta, uma agência ou o documento do titular grafado diferente nas duas bases vira
+      duas linhas: o
       relacionamento sai certo pela união dos períodos, mas a precedência da primeira fonte (first) não vale
       para ela.
   - id: instrumento-sem-conta
     description: >-
-      Um instrumento sem número de conta, ou dois instrumentos VIVOS do mesmo titular com o mesmo participante e
-      número na mesma base, recusam a geração (a conta é a chave da consolidação, que roda mesmo com uma base
-      só porque o contrato declara withinSource). O template de hoje lê por instrumento e não tem essa
-      precondição.
+      Dois casos raros recusam a geração do dia (a chave é a da consolidação, que roda mesmo com uma base só
+      porque o contrato declara withinSource): dois instrumentos VIVOS do mesmo titular com o mesmo participante,
+      a mesma agência e o mesmo número na mesma base; e dois instrumentos do mesmo titular e participante, na
+      mesma agência, sem número (ou sem agência e sem número). O motor ainda não tem "usar outra coluna quando
+      vazia" (o id do instrumento no lugar do número) nem "combinar com alerta" duas linhas vivas de mesma
+      chave. O template de hoje lê por instrumento e não tem essa precondição. O instrumento sem número sozinho
+      na sua agência, e o mesmo número em duas agências, passam.
   - id: instrumento-recriado-sem-arquivo-no-meio
     description: >-
       O mesmo titular apaga o instrumento de uma conta e o cadastra de novo (mesmo participante e número), e

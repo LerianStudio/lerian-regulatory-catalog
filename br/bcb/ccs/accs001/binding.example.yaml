@@ -20,12 +20,18 @@
 #     com o conglomerado, então não muda o arquivo);
 #   - o escopo de cada visão do br-ccs é o config_id do lote, e o dos dois retratos
 #     datados também a data de movimento, como em buildBatchRenderFilters.
+#
+# A chave da conta leva a agência (participante, agência, conta e titular). Uma chave precisa de um valor em
+# toda linha, e a conta de pagamento não tem agência e o instrumento pode estar sem número: o `whenBlank: "-"`
+# escreve o marcador `-` no lugar do vazio, antes de o motor unir as linhas pela chave. O marcador só serve à
+# chave: o template não lê a agência nem o número da conta, então ele não chega ao arquivo. Com ele, o mesmo
+# número em duas agências são duas contas, e a conta sem agência ou sem número, sozinha na sua combinação, passa.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.ccs.accs001
-contractVersion: 0.1.0
+contractVersion: 0.2.0
 
 queries:
   # ---------------------------------------------------------------------------
@@ -110,9 +116,10 @@ queries:
       - table: holders
         match: {holder_id: _id}
         columns: {titular_deleted_at: deleted_at}
-    select: [regulatory_fields.participant_document, banking_details.account, related_parties.document,
-             related_parties.start_date, related_parties.end_date, related_parties.role, document, titular_deleted_at,
-             banking_details.opening_date, created_at, banking_details.closing_date, deleted_at]
+    select: [regulatory_fields.participant_document, banking_details.branch, banking_details.account,
+             related_parties.document, related_parties.start_date, related_parties.end_date, related_parties.role,
+             document, titular_deleted_at, banking_details.opening_date, created_at, banking_details.closing_date,
+             deleted_at]
 
 datasets:
   cabecalho:
@@ -175,8 +182,8 @@ datasets:
       query: contas
     fields:
       participante: {from: query, column: regulatory_fields.participant_document}
-      agencia: {from: query, column: banking_details.branch}
-      conta: {from: query, column: banking_details.account}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
+      conta: {from: query, column: banking_details.account, whenBlank: "-"}
       titularDocumento: {from: query, column: document}
       titularRemovidoEm: {from: query, column: titular_deleted_at}
       # opening_date é texto no Midaz (AAAA-MM-DD ou RFC 3339): lido como o dia escrito; um instante fora da
@@ -191,7 +198,8 @@ datasets:
       query: vinculos
     fields:
       participante: {from: query, column: regulatory_fields.participant_document}
-      conta: {from: query, column: banking_details.account}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
+      conta: {from: query, column: banking_details.account, whenBlank: "-"}
       documento: {from: query, column: related_parties.document}
       inicio: {from: query, column: related_parties.start_date, civilDate: true}
       fim: {from: query, column: related_parties.end_date, civilDate: true}
