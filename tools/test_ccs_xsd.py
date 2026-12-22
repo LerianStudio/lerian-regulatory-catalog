@@ -69,6 +69,9 @@ CASES = {
         "<TpVincBDV>3</TpVincBDV>",
         "<DtIniVinc>2024-03-01</DtIniVinc>",
     ],
+    # A mesma conta, sem parte alguma e com o titular sob liminar: o vínculo do titular conta desde sempre para decidir a
+    # resposta, e ela é SitCt 4, sem pessoa.
+    ("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar", "ccs0004"): ["<SitCt>4</SitCt>"],
     ("l-arquivo-inclusao-encerramento-e-exclusao", "accs001"): [
         "<TpOpCCS>I</TpOpCCS>",
         "<TpOpCCS>A</TpOpCCS>",

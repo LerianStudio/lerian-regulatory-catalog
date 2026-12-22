@@ -1,0 +1,10 @@
+[
+  {
+    "answer_nuop": "12345678202612100000001",
+    "destinatario_cnpj_base": "00038166",
+    "detail_request_id": "7d1c2b3a-0000-4000-8000-00000000d001",
+    "issuer_cnpj_base": "12345678",
+    "num_ctrl_ccs_or": "CCS20261210000000042",
+    "num_ctrl_if": "IF20261210000001"
+  }
+]

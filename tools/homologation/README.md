@@ -819,6 +819,7 @@ Mesma forma do `scr/` (cenário com binding: `queries/<documento>/<consulta>.jso
 | `an-pessoa-duas-contas-sem-numero-em-agencias-diferentes` | ccs0002, accs005 | duas contas sem número, uma em cada agência: duas chaves, dois BDVs sem `CtCli`. Um mutante: a agência da conta não chega ao arquivo |
 | `ar-pessoa-abertura-vazia` | ccs0002, accs005 | a abertura vazia vale a criação da conta (`DtIni` 2020-01-02), como hoje. Um mutante: a abertura vazia deixa de cair na criação |
 | `y-conta-sem-abertura-criada-depois-da-referencia` | ccs0004 | conta sem abertura criada em 2025-06-01 e pedido de 2024: o titular não entra no período (o corte usa a criação, a mesma data que o `DtIniVinc` imprime) e a resposta sai com `SitCt` 1 só com o procurador, cujo vínculo o cadastro data em 2024-03-01. Um mutante: o corte volta a olhar só a abertura, e o titular sai com `DtIniVinc` 2025-06-01 |
+| `az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar` | ccs0004 | a mesma conta (sem abertura, criada em 2025-06-01, pedido de 2024) sem parte alguma e com o titular sob liminar: para decidir a resposta o vínculo do titular sem abertura conta desde sempre, como no br-ccs de hoje, e o arquivo é `SitCt` 4. Sem mutante: o corte trocado recusa a geração (c4) em vez de mudar o arquivo, e o mutante teria de gerar |
 
 Os casos em que o template sempre gera (negativa, `SitCt` 2 e 4, liminar total) são os de `c`, `d`, `e`, `h` e `j`.
 
