@@ -115,7 +115,7 @@ func instruments() []scenario {
 				alias("c9", hJoao, docJoao, "0001", "20002-2", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z"))},
 
 		{name: "fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", docs: []string{"accs001"}, system: sys,
-			desc: "Sintetico. Joao e parte do mesmo instrumento de Maria duas vezes, em papeis e periodos que nao se tocam, e o cadastro entrega a parte mais tardia antes da mais antiga: o representante de 2026-12-07 a 2026-12-08 e depois o cotitular de 2026-12-02 a 2026-12-03. O arquivo de hoje escreve os periodos na ordem do cadastro, e o catalogo, na ordem do documento, do inicio e do papel.",
+			desc: "Sintetico. Joao e parte do mesmo instrumento de Maria duas vezes, em papeis e periodos que nao se tocam, e o cadastro entrega a parte mais tardia antes da mais antiga: o representante de 2026-12-07 a 2026-12-08 e depois o cotitular de 2026-12-02 a 2026-12-03. Os ids das partes seguem a ordem do cadastro, e o arquivo de hoje e o do catalogo escrevem os periodos nessa ordem, o do representante primeiro.",
 			st: fileStores(nil, nil, nil, hs,
 				alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-01", nil, "2026-12-01T12:00:00Z",
 					party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-01T00:00:00Z", nil),
@@ -123,7 +123,7 @@ func instruments() []scenario {
 					party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z")))},
 
 		{name: "fk-arquivo-parte-repetida-no-mesmo-instrumento", docs: []string{"accs001"}, system: sys,
-			desc: "Sintetico. O cadastro de um instrumento de Maria traz o cotitular Joao duas vezes, com o mesmo papel e o mesmo inicio: o arquivo de hoje escreve Joao uma vez, e o catalogo recusa a geracao (RPT-0138) porque a combinacao chegou mais de uma vez.",
+			desc: "Sintetico. O cadastro de um instrumento de Maria traz o cotitular Joao duas vezes, com o mesmo papel e o mesmo inicio: as duas partes tem ids diferentes, e o arquivo de hoje escreve Joao uma vez, e o catalogo tambem.",
 			st: fileStores(nil, nil, nil, hs,
 				alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z",
 					party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil),
