@@ -117,7 +117,8 @@ Recusas (a geração falha, não sai arquivo):
 - **Agência**: comparada pela forma canônica, sem espaços e como número (`0001` é `1`). Instrumento
   sem agência, ou com agência não numérica, nunca casa: a AgIF do BCB é numérica.
 - **TpBDV**: `DEPOSIT` 1, `SAVINGS` 2, `INVESTMENT` 3, `OTHER_FINANCIAL_INVESTMENTS` 4, `NON_RESIDENT`
-  5, `PAYMENT` 6. **TpVincBDV**: o titular e `PRIMARY_HOLDER` são 1; `RESPONSIBLE_PARTY` e
+  5, `PAYMENT` 6. **TpVincBDV**: o titular do instrumento é 1; uma parte com papel
+  `PRIMARY_HOLDER` é o cotitular, 2; `RESPONSIBLE_PARTY` e
   `LEGAL_REPRESENTATIVE` são 3.
 
 ## O que o cliente configura
