@@ -30,8 +30,8 @@ import (
 var documents = []string{"ccs0002", "accs005", "ccs0004", "accs001"}
 
 type settings struct {
-	catalog, brccs, out, work, only, bridgePath, oldOut string
-	oldOnly                                             bool
+	catalog, brccs, out, work, only, bridgePath, oldOut, export string
+	oldOnly                                                     bool
 }
 
 func main() {
@@ -45,6 +45,7 @@ func main() {
 	flag.StringVar(&c.bridgePath, "bridge", "", "internal: the built br-ccs bridge")
 	flag.StringVar(&c.oldOut, "old-out", "", "internal: write only what today delivers, as JSON, to this file")
 	flag.BoolVar(&c.oldOnly, "old-only", false, "internal: render only the side of today")
+	flag.StringVar(&c.export, "export", "", "write the homologation scenario of each selected scenario (the rows its queries return and the file the engine generates) under this directory, and stop")
 	flag.Parse()
 
 	must(pongo.RegisterAll())
@@ -54,6 +55,12 @@ func main() {
 
 	if c.catalog == "" {
 		c.catalog = filepath.Clean(filepath.Join(toolDir, "..", ".."))
+	}
+
+	if c.export != "" {
+		must(exportHomologation(c))
+
+		return
 	}
 
 	if c.brccs == "" {

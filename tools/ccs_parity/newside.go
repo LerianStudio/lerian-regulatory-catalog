@@ -301,6 +301,10 @@ func renderCatalog(catalog string, sc scenario, doc string) ([]byte, error) {
 	return renderCatalogWith(catalog, sc, doc, "binding.example.yaml")
 }
 
+// capture, when set, receives the rows each query of the binding returned from the fixture: what a
+// homologation scenario ships under queries/.
+var capture map[string][]map[string]any
+
 // renderCatalogWith is renderCatalog for one of the example bindings of the document.
 func renderCatalogWith(catalog string, sc scenario, doc, bindingFile string) ([]byte, error) {
 	cd, err := loadCatalogDoc(catalog, doc, bindingFile)
@@ -346,6 +350,10 @@ func renderCatalogWith(catalog string, sc scenario, doc, bindingFile string) ([]
 		}
 
 		rows[unit.Query] = read
+
+		if capture != nil {
+			capture[unit.Query] = read
+		}
 	}
 
 	staged, err := extraction.RunQueryStage(cd.mapped, cd.plan, rows, nil, nil, func(*binding.Query, int) error { return nil })
