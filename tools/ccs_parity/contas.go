@@ -77,6 +77,58 @@ func accountKeys() []scenario {
 			"Sintetico. A pessoa consultada (Maria) e titular de uma conta de outros investimentos sem agencia e sem numero: o BDV sai sem AgIF e sem CtCli.",
 			both, crm(personPlugin(docMaria, noBlock), baseHolders, numberless("b1", nil, "2020-01-02"))),
 
+		person("ga-pessoa-duas-contas-com-a-mesma-agencia-e-o-mesmo-numero",
+			"Sintetico. A pessoa consultada (Maria) e titular de duas contas vivas com a mesma agencia (0001) e o mesmo numero (12345-6), a primeira com um cotitular (Joao) e a segunda com um procurador (Pedro): saem dois BDVs, cada um com as pessoas da sua conta.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), cotitular()),
+				alias("b2", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z", titularP(), procurad()))),
+
+		person("gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero",
+			"Sintetico. A pessoa consultada (Maria) e titular de duas contas de pagamento sem agencia com o mesmo numero (12345-6), a primeira com um procurador (Pedro) e a segunda com um cotitular (Joao): saem dois BDVs sem AgIF, cada um com as pessoas da sua conta.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, nil, "12345-6", "PAYMENT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), procurad()),
+				alias("b2", hMaria, docMaria, nil, "12345-6", "PAYMENT", "2021-03-04", nil, "2021-03-04T12:00:00Z", titularP(), cotitular()))),
+
+		person("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero",
+			"Sintetico. A conta de Maria (0001, 12345-6, com o procurador Pedro) foi apagada em 2026-12-05 e cadastrada de novo com o mesmo numero em 2026-12-08, agora com o cotitular Joao: so a conta viva sai, e nenhuma pessoa da apagada vai para ela.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				with(alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), procurad()),
+					"deleted_at", "2026-12-05T10:00:00Z"),
+				alias("b2", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z", titularP(), cotitular()))),
+
+		person("gd-pessoa-parte-vinculada-repetida-na-conta",
+			"Sintetico. A conta de Maria (consultada) lista Joao duas vezes como responsavel, com o mesmo papel e o mesmo inicio: o arquivo de hoje o escreve duas vezes no grupo vinculado.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
+					party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2022-01-01T00:00:00Z", nil),
+					party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2022-01-01T00:00:00Z", nil)))),
+
+		person("ge-pessoa-consultada-parte-repetida-na-conta",
+			"Sintetico. A pessoa consultada (Pedro) consta duas vezes como procurador da conta de Maria, com o mesmo papel e o mesmo inicio: a geracao recusa, nos dois lados, porque a pessoa consultada aparece mais de uma vez no instrumento.",
+			both, crm(personPlugin(docPedro, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
+					party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2022-01-01T00:00:00Z", nil),
+					party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2022-01-01T00:00:00Z", nil)))),
+
+		person("gf-pessoa-contas-lidas-fora-da-ordem-dos-ids",
+			"Sintetico. A pessoa consultada (Maria) e titular de dois depositos, b1 (20002-2, aberto em 2020-01-02) e b2 (10001-1, aberto em 2021-03-04), e o CRM os entrega na ordem contraria a dos ids (b2 e depois b1): o arquivo de hoje escreve os BDVs na ordem em que o br-ccs entrega os instrumentos, e o catalogo, na ordem dos ids.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("b2", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z", titularP(), procurad()),
+				alias("b1", hMaria, docMaria, "0001", "20002-2", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), cotitular()))),
+
+		person("gg-pessoa-parte-de-um-instrumento-e-titular-de-outro",
+			"Sintetico. A pessoa consultada (Joao) e cotitular do instrumento b1 de Maria, o mais antigo, e titular do b2, mais novo: o arquivo de hoje escreve os BDVs na ordem em que o br-ccs entrega os instrumentos (os do titular antes, os de que e parte depois), e o catalogo, na ordem dos ids.",
+			both, crm(personPlugin(docJoao, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), cotitular()),
+				alias("b2", hJoao, docJoao, "0001", "20002-2", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z",
+					party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2021-03-04T00:00:00Z", nil), procurad()))),
+
+		person("gh-pessoa-partes-com-ids-fora-da-ordem-da-lista",
+			"Sintetico. A conta de Maria lista o procurador Pedro antes do responsavel Joao, mas o id da parte de Joao e menor que o de Pedro (as partes foram acrescentadas por replicas com relogios diferentes): o arquivo de hoje escreve os vinculados na ordem da lista, e o catalogo, na ordem dos ids das partes.",
+			both, withPartyIds(crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), procurad(),
+					party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2021-03-01T00:00:00Z", nil))), "b1", 0, 2, 1)),
+
 		opened("ap-pessoa-abertura-que-nao-e-data",
 			"Sintetico. A abertura da conta de Maria esta escrita como 2026-02-30, que nao e uma data: os dois lados recusam a geracao.", "2026-02-30"),
 

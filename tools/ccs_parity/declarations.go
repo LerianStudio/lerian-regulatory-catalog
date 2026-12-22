@@ -64,6 +64,15 @@ func coHolderListedUntil(doc, account, holderName, start, end, coHolder string) 
 	return declared{ID: "cotitular-codigo-2", De: de, Para: strings.Replace(de, "<TpVinc>1</TpVinc>", "<TpVinc>2</TpVinc>", 1), N: 1}
 }
 
+// coHolderLinked is the co-holder listed among the linked people of the holder, wherever the list puts him: the
+// TpVinc 1 the file of today prints for him is 2 in the catalog (CCS0002 and ACCS005).
+func coHolderLinked(doc, coHolder string) declared {
+	l := layouts[doc]
+	de := "<TpVinc>1</TpVinc>\n" + sp(l.vinc) + "<CNPJ_CPFPessoaVincd>" + coHolder + "</CNPJ_CPFPessoaVincd>"
+
+	return declared{ID: "cotitular-codigo-2", De: de, Para: strings.Replace(de, "<TpVinc>1</TpVinc>", "<TpVinc>2</TpVinc>", 1), N: 1}
+}
+
 // coHolderConsulted is the bond of the consulted person, a co-holder of the
 // instrument: TpVincBDV 1 today, 2 in the catalog (CCS0002 and ACCS005).
 func coHolderConsulted(doc, account string) declared {
@@ -120,7 +129,7 @@ func declare(scs []scenario) []scenario {
 
 	for _, doc := range []string{"ccs0002", "accs005"} {
 		set("a-pessoa-resposta-normal", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
-		set("b-pessoa-varias-contas-e-partes", doc, bdvOrder(doc, 2, 0, 1, 3),
+		set("b-pessoa-varias-contas-e-partes", doc,
 			coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao), coHolderConsulted(doc, "313131"))
 		set("f-pessoa-liminar-de-vinculado", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
 		set("n-pessoa-partes-dentro-e-fora-do-periodo", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
@@ -128,8 +137,8 @@ func declare(scs []scenario) []scenario {
 		set("q-pessoa-instante-entre-meia-noite-e-3h-utc", doc, coHolderListed(doc, "123456", "Maria Silva", "2026-03-02", docJoao))
 	}
 
-	set("v-pessoa-partes-fora-de-ordem", "ccs0002", partOrder("ccs0002", 1, 0), coHolderListed("ccs0002", "123456", "Maria Silva", "2020-01-02", docJoao))
-	set("v-pessoa-partes-fora-de-ordem", "accs005", partOrder("accs005", 1, 0), coHolderListed("accs005", "123456", "Maria Silva", "2020-01-02", docJoao))
+	set("v-pessoa-partes-fora-de-ordem", "ccs0002", coHolderLinked("ccs0002", docJoao))
+	set("v-pessoa-partes-fora-de-ordem", "accs005", coHolderLinked("accs005", docJoao))
 	set("w-conta-partes-fora-de-ordem", "ccs0004", partOrder("ccs0004", 0, 2, 1), coHolderOfAccount("Joao Souza"))
 	set("c-pessoa-negativa", "ccs0002", endsWithLineBreak())
 	set("e-pessoa-liminar-sem-conta", "ccs0002", endsWithLineBreak())
@@ -163,7 +172,14 @@ func declare(scs []scenario) []scenario {
 		set("aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia", doc, coHolderListed(doc, "123456", "Maria Silva", "2021-03-04", docJoao))
 		set("ak-pessoa-parte-em-duas-contas-de-mesmo-numero", doc, coHolderConsulted(doc, "123456"))
 		set("bd-pessoa-datas-em-instante-fora-da-meia-noite-utc", doc, coHolderListedUntil(doc, "123456", "Maria Silva", "2026-01-10", "2026-03-05", docJoao))
-		set("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", doc, declared{ID: "conta-repetida-ou-sem-numero", Side: "novo", Message: "arrived more than once"})
+		set("ga-pessoa-duas-contas-com-a-mesma-agencia-e-o-mesmo-numero", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
+		set("gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero", doc, coHolderLinked(doc, docJoao))
+		set("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero", doc, coHolderListed(doc, "123456", "Maria Silva", "2026-12-08", docJoao))
+		set("gf-pessoa-contas-lidas-fora-da-ordem-dos-ids", doc, bdvOrder(doc, 1, 0), coHolderListed(doc, "200022", "Maria Silva", "2020-01-02", docJoao))
+		set("gg-pessoa-parte-de-um-instrumento-e-titular-de-outro", doc, coHolderConsulted(doc, "100011"))
+		set("gh-pessoa-partes-com-ids-fora-da-ordem-da-lista", doc, partOrder(doc, 1, 0))
+		set("ge-pessoa-consultada-parte-repetida-na-conta", doc,
+			declared{Side: "ambos", Message: "consulted person listed more than once in a relationship instrument", MessageNovo: "consulted person listed more than once in a relationship instrument"})
 
 		for _, name := range []string{"ap-pessoa-abertura-que-nao-e-data", "at-pessoa-parte-em-conta-de-abertura-que-nao-e-data"} {
 			set(name, doc, declared{Side: "ambos", Message: "alias without id", MessageNovo: "not a date"})
@@ -213,10 +229,7 @@ func declare(scs []scenario) []scenario {
 
 	for _, doc := range []string{"ccs0002", "accs005"} {
 		set("bi-pessoa-parte-sem-documento-no-periodo", doc, declared{ID: partyDiffID, Side: "novo", Message: noDocument})
-
-		for _, name := range []string{"bm-pessoa-duas-partes-sem-documento-fora-do-periodo", "bn-pessoa-duas-partes-sem-documento-uma-no-periodo"} {
-			set(name, doc, declared{ID: "parte-sem-documento-na-chave", Side: "novo", Message: "arrived more than once"})
-		}
+		set("bn-pessoa-duas-partes-sem-documento-uma-no-periodo", doc, declared{ID: partyDiffID, Side: "novo", Message: noDocument})
 
 		set("bo-pessoa-parte-sem-inicio", doc, declared{ID: partyDiffID, Side: "novo", Message: noStart})
 		set("bq-pessoa-titular-sem-nome", doc, declared{ID: "titular-sem-nome", Side: "novo", Message: unnamedHolder})
@@ -238,7 +251,6 @@ func declare(scs []scenario) []scenario {
 		set("cm-pessoa-parte-sob-liminar-com-sublinhado", doc, protectedLinked(doc, "3", "444444_44444", "Pedro Lima", "2022-01-01"))
 		set("cn-pessoa-titular-sob-liminar-em-minusculas", doc, protectedLinked(doc, "1", "12abc34501de35", "Empresa Alfa Ltda", "2020-01-02"))
 		set("cp-pessoa-parte-igual-ao-titular-em-minusculas", doc, holderListedTwice(doc, "1", "12abc34501de35", "Empresa Alfa Ltda", "2020-01-02"))
-		set("cu-pessoa-parte-repetida-gravada-de-duas-formas", doc, declared{ID: documentsNormalized, Side: "novo", Message: "arrived more than once"})
 	}
 
 	for _, doc := range []string{"ccs0002", "accs005"} {
