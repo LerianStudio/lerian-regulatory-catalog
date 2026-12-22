@@ -388,15 +388,10 @@ func externalAccountScenarios() []scenario {
 			"2026-01-01", "2026-12-31", []row{externalNumbered("e1", "123456")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", nil, nil, "0001", "12345-6", "DEPOSIT", nil)}),
 
-		underInjunctionAccount(externalAccountScenario("et-conta-parte-sob-liminar-em-minusculas-na-base-externa",
+		underInjunction(externalAccountScenario("et-conta-parte-sob-liminar-em-minusculas-na-base-externa",
 			"Sintetico. A conta 12345-6 da base externa tem Maria como titular e a empresa Alfa (CNPJ alfanumerico 12ABC34501DE35 no retrato de liminares) como responsavel, com o documento gravado em minusculas na base: a parte sob liminar e omitida da lista.",
 			"2026-01-01", "2026-12-31", []row{externalNumbered("e1", "123456")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-alfa", "RESPONSIBLE_PARTY", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}), docAlfa),
 	}
-}
-
-// underInjunctionAccount is underInjunction for a by-account scenario.
-func underInjunctionAccount(sc scenario, docs ...string) scenario {
-	return underInjunction(sc, docs...)
 }
