@@ -230,11 +230,8 @@ func bridgeRequest(sc scenario) map[string]any {
 
 	var holders, aliases []map[string]any
 
-	docOf := map[string]string{}
-
 	for _, h := range sc.st["plugin_crm.holders"] {
 		holders = append(holders, map[string]any{"id": h["_id"], "document": h["document"]})
-		docOf[asString(h["_id"])] = asString(h["document"])
 	}
 
 	for _, a := range sc.st["plugin_crm.aliases"] {
