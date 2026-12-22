@@ -231,6 +231,23 @@ motor gera e o `scenario.json`) de um cenário daqui, sem o br-ccs; o `expected`
 o teste do Reporter confere os mesmos bytes. Os mutantes e o `binding-edits.json` ficam por conta de quem escreve o cenário: uma exportação nova cria o `binding-edits.json`
 com `[]` só quando ele não existe, e nunca sobrescreve o que uma pessoa escreveu.
 
+## A abertura escrita com fração de segundo
+
+O cliente que escreve a abertura com o `toISOString` do JavaScript manda `2026-12-08T00:00:00.000Z`. O arquivo de hoje
+escreve o dia escrito. O motor cerca todo texto que a limpeza de zeros reescreveria (uma fração que termina em zero), e
+o `|date` não lê o texto cercado: o catálogo recusava o dia que hoje sai. O catálogo lê o dia de um campo derivado
+(`aberturaDia`, `contaAberturaDia`: os 10 primeiros caracteres da abertura, cortados pelo motor do texto sem a cerca), e o
+`pattern` da abertura confere a hora e o fuso que o corte deixa de fora, nos limites do `time.Parse` do Go que o `|date`
+usa. Antes da correção, os cenários `ca-` e `cc-` falhavam nos quatro documentos com "the input is not a date".
+
+| Cenário | Dado | Estado |
+|---|---|---|
+| `ca-arquivo-abertura-escrita-com-fracao-zero`, `ca-pessoa-...`, `ca-conta-...` | `2026-12-08T00:00:00.000Z` | `IGUAL` nos quatro documentos |
+| `cb-arquivo-abertura-escrita-com-fracao-nao-zero`, `cb-pessoa-...`, `cb-conta-...` | `2026-12-08T00:00:00.123Z` (o motor não a cerca) | `IGUAL` nos quatro documentos |
+| `cc-arquivo-abertura-escrita-com-fracao-zero-e-fuso`, `cc-pessoa-...`, `cc-conta-...` | `2026-12-08T00:00:00.000-03:00` | `IGUAL` nos quatro documentos |
+| `cf-arquivo-abertura-escrita-sem-fuso` | `2026-12-08T10:00:00`, só no ACCS001 | `IGUAL`: o `|date` de hoje lê o instante sem fuso e o `pattern` do ACCS001 o aceita |
+| `ce-arquivo-abertura-com-hora-que-nao-existe`, `cd-pessoa-abertura-com-hora-que-nao-existe-so-no-template` | `2026-12-08T25:00:00Z` | `IGUAL (OS DOIS RECUSAM)`: hoje pelo `|date`; o catálogo, pelo `pattern` da abertura |
+
 ## A busca da conta e a agência
 
 O br-ccs procura a conta no CRM assim (`internal/integration/adapters/http/crm/client.go`, `AliasesByBranchAccount`):
