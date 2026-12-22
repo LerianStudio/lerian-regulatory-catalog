@@ -1043,6 +1043,13 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "having-com-dois-valores-que-compara",
+        "o motor executa o having com um valor só por condição, mesmo num operador que compara",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["1", "2"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
         "having-com-valor-de-parametro",
         "o motor compara o having com um número escrito, não com um parâmetro",
         lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "lt", "values": [{"parameter": "dataBase", "at": "end"}]}]}),
