@@ -95,7 +95,7 @@ CASES = {
         "<DtFim>2026-12-09</DtFim>",
         "<QtdOpCCS>5</QtdOpCCS>",
     ],
-    # A agência na chave da conta: o mesmo número em duas agências são duas contas, e as três pessoas entram.
+    # O mesmo número em duas agências são duas contas, e as três pessoas entram.
     ("n-arquivo-mesmo-numero-em-duas-agencias", "accs001"): [
         "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>",
         "<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>",
@@ -122,9 +122,9 @@ CASES[("fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", "accs001")] = [
     "<DtIni>2026-12-07</DtIni>\n          <DtFim>2026-12-08</DtFim>", "<DtIni>2026-12-02</DtIni>\n          <DtFim>2026-12-03</DtFim>",
     "<QtdOpCCS>3</QtdOpCCS>"]
 
-# A agência na chave da conta do CCS0002 e do ACCS005 (os dois leem os mesmos cenários de pessoa): o mesmo número em
-# duas agências são dois BDVs, cada um com as pessoas da sua conta; a conta sem agência não imprime AgIF; a conta sem
-# número, sozinha na agência, sai sem CtCli; e a abertura vazia vale a criação da conta.
+# A conta pelo id do instrumento no CCS0002 e no ACCS005 (os dois leem os mesmos cenários de pessoa): o mesmo número em
+# duas agências, na mesma agência ou sem agência são dois BDVs, cada um com as pessoas da sua conta; a conta sem agência não
+# imprime AgIF; a conta sem número sai sem CtCli, uma ou duas; e a abertura vazia vale a criação da conta.
 for _doc in ("ccs0002", "accs005"):
     CASES[("ai-pessoa-mesmo-numero-em-duas-agencias", _doc)] = [
         "<AgIF>0001</AgIF>", "<AgIF>0002</AgIF>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"]
@@ -137,6 +137,18 @@ for _doc in ("ccs0002", "accs005"):
         "<TpBDV>4</TpBDV>", "<AgIF>0001</AgIF>", "<AgIF>0002</AgIF>"]
     CASES[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<TpBDV>4</TpBDV>"]
     CASES[("ar-pessoa-abertura-vazia", _doc)] = ["<DtIni>2020-01-02</DtIni>"]
+    CASES[("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", _doc)] = ["<TpBDV>4</TpBDV>", "<AgIF>0001</AgIF>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
+    CASES[("ga-pessoa-duas-contas-com-a-mesma-agencia-e-o-mesmo-numero", _doc)] = [
+        "<AgIF>0001</AgIF>", "<CtCli>123456</CtCli>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
+    CASES[("gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero", _doc)] = [
+        "<TpBDV>6</TpBDV>", "<CtPgto>123456</CtPgto>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
+    CASES[("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero", _doc)] = [
+        "<AgIF>0001</AgIF>", "<CtCli>123456</CtCli>", "<TpVinc>2</TpVinc>", "<DtIni>2026-12-08</DtIni>"]
+    CASES[("gd-pessoa-parte-vinculada-repetida-na-conta", _doc)] = ["<CNPJ_CPFPessoaVincd>33333333333</CNPJ_CPFPessoaVincd>", "<TpVinc>3</TpVinc>"]
+    CASES[("gf-pessoa-contas-lidas-fora-da-ordem-dos-ids", _doc)] = ["<CtCli>100011</CtCli>", "<CtCli>200022</CtCli>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"]
+    CASES[("gh-pessoa-partes-com-ids-fora-da-ordem-da-lista", _doc)] = [
+        "<CNPJ_CPFPessoaVincd>33333333333</CNPJ_CPFPessoaVincd>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
+    CASES[("bm-pessoa-duas-partes-sem-documento-fora-do-periodo", _doc)] = ["<TpVinc>3</TpVinc>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
 
 # O que o caso NÃO pode imprimir: o número da conta que não há, a agência que não há, e o marcador dela.
 ABSENT = {}
@@ -145,6 +157,10 @@ for _doc in ("ccs0002", "accs005"):
     ABSENT[("al-pessoa-uma-conta-sem-numero", _doc)] = ["<CtCli>", "<CtPgto>"]
     ABSENT[("an-pessoa-duas-contas-sem-numero-em-agencias-diferentes", _doc)] = ["<CtCli>", "<CtPgto>"]
     ABSENT[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<CtCli>", "<CtPgto>", "<AgIF>"]
+    ABSENT[("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", _doc)] = ["<CtCli>", "<CtPgto>"]
+    ABSENT[("gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero", _doc)] = ["<AgIF>"]
+    ABSENT[("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero", _doc)] = ["<CNPJ_CPFPessoaVincd>44444444444<", "<DtIni>2020-01-02</DtIni>"]
+    ABSENT[("bm-pessoa-duas-partes-sem-documento-fora-do-periodo", _doc)] = ["Sem Documento", "<CNPJ_CPFPessoaVincd></CNPJ_CPFPessoaVincd>"]
 
 # A parte sem documento fora do período não trava a geração nem vai ao arquivo: sai a parte com documento (Pedro, o
 # procurador), e nem o nome da parte sem documento nem um documento vazio aparecem. Na pessoa consultada que é parte
