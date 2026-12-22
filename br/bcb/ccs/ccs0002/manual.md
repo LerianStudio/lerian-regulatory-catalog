@@ -156,7 +156,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
 - **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pela agência e pelo
   número da conta (a conta sem agência vem antes das demais, porque o marcador `-` ordena antes dos dígitos) e as
-  partes por agência, conta, documento, papel e início (e, no empate, pelo id da parte) (`template.tpl:125`, `template.tpl:154`; chaves em `contract.yaml`).
+  partes por agência, conta, documento, papel e início (`template.tpl:125`, `template.tpl:154`; chaves em `contract.yaml`).
   Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
   (conferido: duas contas gravadas com o número maior primeiro, uma conta de pagamento sem agência gravada depois
   das contas com agência, e dois vinculados com o documento maior primeiro).
