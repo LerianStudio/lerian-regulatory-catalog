@@ -88,9 +88,9 @@ def registrar(nome, funcao, base=None, canal=False, pares=None, derivado=False, 
                     "retira": list(retira or [])}
 
 
-def bloco(nome, pares=None):
-    """O texto YAML de um bloco: `# bloco <nome>` e o corpo. `pares` é a lista valor cru -> código do canal. O
-    bloco derivado se escreve sobre a referência do repositório (`pares` não conta para ele)."""
+def _bloco_cru(nome, pares=None):
+    """O texto de um bloco como os geradores o escrevem, sem o ajuste de largura. É dele que um bloco com base parte:
+    a troca de texto procura a linha em fluxo que a referência tem."""
     if nome not in BLOCOS:
         raise KeyError("bloco desconhecido: %s" % nome)
     if BLOCOS[nome]["derivado"]:
@@ -103,6 +103,17 @@ def bloco(nome, pares=None):
     if not corpo.endswith("\n"):
         corpo += "\n"
     return "# bloco %s\n%s" % (nome, corpo)
+
+
+def bloco(nome, pares=None):
+    """O texto YAML de um bloco: `# bloco <nome>` e o corpo, com toda linha em até cem bytes (o comentário refeito e o
+    mapa em fluxo escrito em estilo de bloco). `pares` é a lista valor cru -> código do canal. O bloco derivado se
+    escreve sobre a referência do repositório (`pares` não conta para ele) e sai como o gerador o escreveu."""
+    texto = _bloco_cru(nome, pares)
+    if BLOCOS[nome]["derivado"]:
+        return texto
+    cabecalho, corpo = texto.split("\n", 1)
+    return cabecalho + "\n" + _na_largura(corpo)
 
 
 # ---------------------------------------------------------------- corte do texto
@@ -539,7 +550,7 @@ registrar("canal-rota", _corpo_canal_rota, canal=True, pares=PARES_DE_ROTA)
 
 def _corpo_canal_lender(pares):
     """As liberações leem o canal da metadata da transação; o resto fica na forma do cliente (o bloco da base)."""
-    base = consultas_do_texto(bloco("canal-coluna", pares))
+    base = consultas_do_texto(_bloco_cru("canal-coluna", pares))
     c = _consultas_da_referencia()
     saida = OrderedDict()
     # a leitura das liberações da base (`liberacoes_lidas`) perde o valor cru da coluna: ele vem da metadata
@@ -1061,6 +1072,14 @@ def _em_bloco(linha):
     achado = _FLUXO.match(linha)
     if _bytes(linha) <= _LARGURA:
         return [linha]
+    fim_de_linha = re.match(r"^(?P<codigo>.*?\S) {2,}# (?P<texto>.*)$", linha)
+    if fim_de_linha and not linha.lstrip().startswith("#"):
+        codigo, texto = fim_de_linha.group("codigo"), fim_de_linha.group("texto")
+        if _bytes(codigo + "  # " + texto) <= _LARGURA:
+            return [codigo + "  # " + texto]
+        # o comentário do fim da linha sobe para a linha de cima, no recuo da linha
+        recuo = " " * (len(linha) - len(linha.lstrip(" ")))
+        return _quebrar(texto, recuo + "# ", recuo + "# ") + _em_bloco(codigo)
     regua = re.match(r"^( *# )(-{10,})( .*)$", linha)
     if regua:
         return [regua.group(1) + "-" * (len(regua.group(2)) - (_bytes(linha) - _LARGURA)) + regua.group(3)]
@@ -1085,12 +1104,12 @@ def _bytes(texto):
     return len(texto.encode("utf-8"))
 
 
-def _quebrar(texto, primeiro, seguinte):
+def _quebrar(texto, primeiro, seguinte, largura=_LARGURA):
     """Quebra o texto em linhas de até cem bytes (a conta do `awk` que confere o manual), só entre palavras."""
     linhas, atual, vazia = [], primeiro, True
     for palavra in texto.split():
         candidata = atual + palavra if vazia else atual + " " + palavra
-        if _bytes(candidata) > _LARGURA and not vazia:
+        if _bytes(candidata) > largura and not vazia:
             linhas.append(atual)
             atual = seguinte + palavra
         else:
@@ -1098,6 +1117,16 @@ def _quebrar(texto, primeiro, seguinte):
         vazia = False
     linhas.append(atual)
     return linhas
+
+
+def _quebrar_sem_marca(texto, prefixo):
+    """Quebra o comentário em linhas de cem bytes, sem deixar que uma linha comece em `# bloco`: o manual e o teste
+    de deriva tomam essa abertura por cabeçalho de bloco. Se a quebra cai ali, estreita a largura e quebra de novo."""
+    for largura in range(_LARGURA, _LARGURA - 20, -1):
+        linhas = _quebrar(texto, prefixo, prefixo, largura)
+        if not any(l.startswith("# bloco") for l in linhas):
+            return linhas
+    raise ValueError("não achei uma quebra do comentário sem a abertura `# bloco`: %r" % texto[:60])
 
 
 def _comentarios_na_largura(linhas):
@@ -1123,7 +1152,7 @@ def _comentarios_na_largura(linhas):
         if any(_bytes(g) > _LARGURA for g in grupo):
             prefixo = achado.group("recuo") + "# "
             texto = " ".join(_COMENTARIO.match(g).group("texto") for g in grupo)
-            saida.extend(_quebrar(texto, prefixo, prefixo))
+            saida.extend(_quebrar_sem_marca(texto, prefixo))
         else:
             saida.extend(grupo)
         i = j
@@ -1293,7 +1322,7 @@ def _cadeia_da_marca(saida, trilho, respostas, comentario_do_trilho):
 
 
 def _devolucao_pix_btg(valor):
-    base = consultas_do_texto(bloco("canal-coluna"))
+    base = consultas_do_texto(_bloco_cru("canal-coluna"))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [(MARCA_BRUTA, "transferType")], "pix_btg")
     conta = valor == "conta"
@@ -1344,7 +1373,7 @@ def _comentario_da_documentacao(trilho):
 
 
 def _devolucao_pix_jd():
-    base = consultas_do_texto(bloco("canal-coluna"))
+    base = consultas_do_texto(_bloco_cru("canal-coluna"))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [("marcaFluxo", "flow"), ("marcaDirecao", "direction")], "pix_jd")
     saida["pix_jd_do_09"] = (
@@ -1401,7 +1430,7 @@ def _devolucao_pix_jd():
 
 
 def _devolucao_pix_lerian():
-    base = consultas_do_texto(bloco("canal-coluna"))
+    base = consultas_do_texto(_bloco_cru("canal-coluna"))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [("marcaDevolucao", "refund_id")], "pix_lerian", so_devolucoes=True)
     saida["pix_lerian_do_09"] = (
@@ -1447,7 +1476,7 @@ def _devolucao_pix_revert_conta(pares, rotas):
     A referência já deixa a reversão e a transação desfeita fora (é o valor `fora`); esta cadeia lê as reversões das
     rotas de transação do Pix recebido e as soma ao 09 pela abertura de um `running` (a única união do motor: ele não
     une linhas de duas consultas). A leitura parte do texto de `lancamentos` do bloco da base e muda só o que é dela."""
-    base = consultas_do_texto(bloco("canal-coluna", pares))
+    base = consultas_do_texto(_bloco_cru("canal-coluna", pares))
     saida = OrderedDict()
     _, corpo = _comentarios_e_corpo(base["lancamentos"])
     leitura = _renomear("\n".join(corpo), "lancamentos", "devolucoes_pix_revertidas")
@@ -1543,7 +1572,7 @@ def _canal_do_03(codigo):
     `case` do canal da base fica como está, sob outro nome (`canalDoContrato`), e uma composição depois dele responde
     o código declarado só nas linhas do 03 de uma rota `bruto` ou `liquido`. O `case` que lê a chave do empréstimo
     fica atrás de um `case` em `produto`: só o 03 a lê, e todo outro produto leva `naoTed`."""
-    base = consultas_do_texto(bloco("canal-coluna"))
+    base = consultas_do_texto(_bloco_cru("canal-coluna"))
     texto = base["operacoes_por_mes"]
     cabeca, aggregate = texto.split("    aggregate:\n", 1)
     saida = OrderedDict()

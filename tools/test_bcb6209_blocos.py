@@ -131,6 +131,12 @@ VARIANTES = {
 }
 
 
+def corrido(texto: str) -> str:
+    """O texto com o comentário de várias linhas emendado numa linha só: o gerador quebra o comentário em cem bytes,
+    e o teste de uma frase não pode depender de onde a linha quebra."""
+    return re.sub(r"\n *# ?", " ", texto)
+
+
 def ler_referencia() -> str:
     return REFERENCIA.read_text(encoding="utf-8")
 
@@ -399,8 +405,8 @@ class Variantes(unittest.TestCase):
         texto = gerador.bloco("canal-rota")
         self.assertTrue(texto.startswith("# bloco canal-rota\n"))
         self.assertTrue(gerador.BLOCOS["canal-rota"]["canal"])
-        self.assertIn("rotas por fluxo", texto)
-        self.assertIn("rotas por canal", texto)
+        self.assertIn("rotas por fluxo", corrido(texto))
+        self.assertIn("rotas por canal", corrido(texto))
         q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
         for n in ("operacoes_por_mes", "liberacoes_trimestre", "uso_por_mes", "uso_de_liberacoes"):
             caso = [c for c in q[n]["compute"] if c["as"] == "canal"][0]["case"]
@@ -1222,7 +1228,7 @@ class OpcoesDoMapeamento(unittest.TestCase):
         self.assertEqual("canal-coluna", gerador.BLOCOS[nome]["base"])
         self.assertFalse(gerador.BLOCOS[nome]["canal"])
         self.assertIn("O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre "
-                      "lançamentos", texto)
+                      "lançamentos", corrido(texto))
         q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
         leitura = q["devolucoes_pix_revertidas"]
         self.assertEqual("operation", leitura["table"])
@@ -1276,7 +1282,7 @@ class OpcoesDoMapeamento(unittest.TestCase):
         self.assertEqual("canal-coluna", gerador.BLOCOS["canal-do-03"]["base"])
         self.assertFalse(gerador.BLOCOS["canal-do-03"]["canal"])
         self.assertIn("O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre "
-                      "lançamentos", texto)
+                      "lançamentos", corrido(texto))
         # a chave do empréstimo só se lê nas linhas do 03; o resto do produto leva `naoTed`, o produto que não está
         # na lista recusa
         limite = [c for c in q["operacoes_com_canal"]["compute"] if c["as"] == "emprestimoDo03"][0]["case"]
@@ -1342,6 +1348,27 @@ class Manual(unittest.TestCase):
         # nenhuma linha `# bloco` fora de um bloco bem formado
         marcas = [l for l in texto.split("\n") if l.startswith("# bloco")]
         self.assertEqual(len(achados), len(marcas), "linha `# bloco` mal formada no manual")
+
+    # Blocos que o manual ainda não traz: a cópia do conglomerado e a variante de tabela entram com a seção deles.
+    FORA_DO_MANUAL_POR_ORA = ("conglomerado", "variante-tabela")
+
+    def test_manual_traz_todo_bloco(self):
+        texto = MANUAL.read_text(encoding="utf-8")
+        nomes = [n for n, _ in self.blocos_do_manual(texto)]
+        for nome in gerador.BLOCOS:
+            if nome in self.FORA_DO_MANUAL_POR_ORA:
+                continue
+            self.assertEqual(1, nomes.count(nome), "o bloco `%s` tem de estar no manual uma vez" % nome)
+
+    def test_bloco_do_manual_cabe_em_cem_bytes(self):
+        for nome in gerador.BLOCOS:
+            if nome in self.FORA_DO_MANUAL_POR_ORA:
+                continue
+            linhas = gerador.bloco(nome).split("\n")
+            longas = [l for l in linhas if len(l.encode("utf-8")) > 100]
+            self.assertEqual([], longas, nome)
+            # só a primeira linha abre com `# bloco`: o teste de deriva toma uma outra por cabeçalho torto
+            self.assertEqual(["# bloco %s" % nome], [l for l in linhas if l.startswith("# bloco")], nome)
 
     def test_conferencia_acusa_bloco_desconhecido_ou_torto(self):
         amostra = "texto\n\n```yaml\n# bloco nao-existe\nqueries:\n```\n"
