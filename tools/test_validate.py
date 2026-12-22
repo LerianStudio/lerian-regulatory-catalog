@@ -113,6 +113,15 @@ def warning(bundle: dict, index: int) -> dict:
     return bundle[SPLIT]["contract"]["warnWhen"][index]
 
 
+def warning_over_its_own_document(bundle: dict, kind: str) -> dict:
+    """SPLIT com um aviso (`warnWhen`) que lê as entregas do próprio documento, na forma `kind`.
+
+    `filing` é o aviso 1 e `noFiling` o 0. O teste do validador e o do motor chamam este mesmo construtor.
+    """
+    warning(bundle, {"filing": 1, "noFiling": 0}[kind])[kind]["document"] = "zz.fixture.split"
+    return bundle
+
+
 def with_reference(contract: dict) -> dict:
     """O contrato com duas substituições (S e R) e o recibo do que a substituição substitui."""
     parameter(contract, "tipoRemessa")["domain"] = ["I", "S", "R"]
@@ -219,6 +228,21 @@ def nifs_by_hand(bundle: dict, rows: list, **entry) -> dict:
     dataset(bundle[FECHADO]["contract"], "nifs")["fields"].append(
         {"name": "pais", "type": "string", "required": False, "length": 2, "description": "País."})
     bundle[FECHADO]["binding"]["datasets"]["nifs"] = {"rows": rows, **entry}
+    return bundle
+
+
+def open_top_level_set_empty_only_when_declared(bundle: dict, non_empty: object = None) -> dict:
+    """PLANO com `saldos`, conjunto aberto de topo, `emptyOnlyWhenDeclared: true` em vez de `nonEmpty: true`.
+
+    É a forma dos conjuntos de topo do plano (operacoes, intrabancarias, usuarios). Com `non_empty`
+    dado (False), o `nonEmpty` fica escrito ao lado. O teste do validador e o do motor chamam este
+    mesmo construtor.
+    """
+    saldos = dataset(bundle[PLANO]["contract"], "saldos")
+    saldos.pop("nonEmpty", None)
+    saldos["emptyOnlyWhenDeclared"] = True
+    if non_empty is not None:
+        saldos["nonEmpty"] = non_empty
     return bundle
 
 
@@ -7122,10 +7146,20 @@ class ValidatorSuite(unittest.TestCase):
 
     def test_a_warning_over_its_own_document_is_valid(self) -> None:
         """Um aviso pode olhar as entregas do próprio documento (já existe uma deste período), nas duas formas."""
-        for index, kind in ((1, "filing"), (0, "noFiling")):
+        for kind in ("filing", "noFiling"):
             with self.subTest(forma=kind):
-                data = fixtures.bundle()
-                warning(data, index)[kind]["document"] = "zz.fixture.split"
+                code, out = _run(self._write(warning_over_its_own_document(fixtures.bundle(), kind)))
+                self.assertEqual(code, 0, out)
+
+    def test_a_top_level_open_set_empty_only_when_declared_is_valid(self) -> None:
+        """Um conjunto aberto de topo com `emptyOnlyWhenDeclared: true`, e com `nonEmpty: false` ao lado: valida.
+
+        Verde desde o início (o comportamento já existia): a recusa de todo conjunto de topo
+        deixava os demais testes verdes.
+        """
+        for label, non_empty in (("sem nonEmpty", None), ("nonEmpty: false ao lado", False)):
+            with self.subTest(forma=label):
+                data = open_top_level_set_empty_only_when_declared(fixtures.bundle(), non_empty)
                 code, out = _run(self._write(data))
                 self.assertEqual(code, 0, out)
 
