@@ -420,6 +420,14 @@ func externalScenarios() []scenario {
 				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2020-01-01", "2024-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v3", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2026-03-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
 
+		// The ended holder link has no start of its own and an end before the opening of the account: the opening stands
+		// for the start, which would come out after the end.
+		withPeriod(externalScenario("hp-titular-encerrado-sem-inicio-com-fim-antes-da-abertura-da-conta",
+			"Sintetico. O vinculo de titular de Maria na conta 99999-9 da base externa nao tem data de inicio e terminou em 2025-03-01, e a conta foi aberta em 2025-06-01: o inicio que a abertura da conta da ao vinculo ficaria depois do fim. Pedro e o representante legal da conta desde 2025-06-15, e o pedido e dele, do periodo de 2025: o BDV dele levaria o vinculo de Maria com o fim antes do inicio. A geracao e recusada.",
+			docPedro, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", nil, "2025-03-01", "0003", "99999-9", "DEPOSIT", "2025-06-01"),
+				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2025-06-15", nil, "0003", "99999-9", "DEPOSIT", "2025-06-01")}), "2025-01-01", "2025-12-31"),
+
 		externalScenario("fl-representante-com-dois-vinculos-no-periodo",
 			"Sintetico. Pedro tem dois vinculos de representante da conta 99999-9 da base externa, os dois no periodo pedido: a pessoa consultada aparece mais de uma vez no instrumento, e a geracao e recusada.",
 			docPedro, nil, []row{externalAccount("e1")},
@@ -537,6 +545,11 @@ func externalAccountScenarios() []scenario {
 			"2026-01-01", "2026-12-31", []row{externalNumbered("e1", "123456")},
 			[]row{with(externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2026-03-31", "0001", "12345-6", "DEPOSIT", "2020-01-02"), "conta_encerramento", "2025-06-30"),
 				with(externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", "2025-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"), "conta_encerramento", "2025-06-30")}),
+
+		externalAccountScenario("hq-conta-titular-encerrado-sem-inicio-com-fim-antes-da-abertura-da-conta",
+			"Sintetico. O vinculo de titular de Maria na conta 12345-6 da base externa nao tem data de inicio e terminou em 2025-03-01, e a conta foi aberta em 2025-06-01: o inicio que a abertura da conta da ao vinculo ficaria depois do fim. O pedido e do periodo de 2025. A geracao e recusada.",
+			"2025-01-01", "2025-12-31", []row{externalNumbered("e1", "123456")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", nil, "2025-03-01", "0001", "12345-6", "DEPOSIT", "2025-06-01")}),
 
 		externalAccountScenario("fq-conta-titular-sem-data-de-inicio-e-sem-abertura",
 			"Sintetico. Maria e a titular vigente da conta 12345-6 da base externa, sem data de inicio no vinculo e sem abertura na conta: o titular conta como do periodo e o DtIniVinc sairia vazio. A geracao e recusada.",

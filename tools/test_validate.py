@@ -10732,13 +10732,14 @@ class CcsFamily(unittest.TestCase):
         "ccs0004": (
             '{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and '
             'holder_start(a)|length == 0 %}{% fail "holder link without a start date" %}{% endif -%}',
-            '{%- if a.titularInicio and holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and '
-            'holder_end(a)|length != 0 and a.titularInicio|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}'
+            '{%- if (a.titularInicio or a.titularFim) and holder_link(a, from, ref)|length != 0 and '
+            'under_injunction(hd)|length == 0 and holder_end(a)|length != 0 and '
+            'holder_start(a)|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}'
             + _HOLDER_INVERTED + ' -%}'),
         "ccs0002": (
-            '{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 '
-            'and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and '
-            'c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}' + _HOLDER_INVERTED + ' %}',),
+            '{%- if (c.titularInicio or c.titularFim) and holder_in_period(c, from, ref)|length != 0 and '
+            'under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and '
+            'holder_start(c)|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}' + _HOLDER_INVERTED + ' %}',),
     }
     HOLDER_GUARDS["accs005"] = HOLDER_GUARDS["ccs0002"]
 
@@ -10817,6 +10818,13 @@ class CcsFamily(unittest.TestCase):
             for number, guard in enumerate(self.HOLDER_GUARDS[doc], 1):
                 self.assertEqual(1, template.count(guard))
                 mutants[f"sem a recusa do vínculo do titular ({number})"] = template.replace(guard, "")
+            # a recusa do vínculo invertido vale também com só o fim próprio (`titularFim`), e compara o início que o
+            # arquivo imprime (holder_start): voltar a exigir `titularInicio` deixa passar o fim antes da abertura da conta
+            inverted = self.HOLDER_GUARDS[doc][-1]
+            mutants["recusa do invertido só com titularInicio"] = template.replace(
+                inverted, inverted.replace(f"({var}.titularInicio or {var}.titularFim)", f"{var}.titularInicio"))
+            mutants["recusa do invertido sem o início que o arquivo imprime"] = template.replace(
+                inverted, inverted.replace(f"holder_start({var})|cut", f"{var}.titularInicio|cut"))
             if doc != "ccs0004":
                 clause = 'holder_end(c)|cut:"-"|integer >= from'
                 self.assertEqual(1, template.count(clause))

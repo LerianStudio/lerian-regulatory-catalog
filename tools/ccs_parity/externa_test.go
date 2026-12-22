@@ -517,6 +517,24 @@ func TestAHolderLinkWithNoStartDateIsRefused(t *testing.T) {
 	}
 }
 
+const invertedHolderRefusal = "holder link starts after its end or after the account closing"
+
+// An ended holder link of the account base with no start of its own takes the opening of the account as its start, and
+// a link that ended before the account opened would print the start after the end: the generation is refused, as it is
+// when the link brings the inverted dates itself.
+func TestAnEndedHolderLinkWithNoStartThatEndsBeforeTheAccountOpeningIsRefused(t *testing.T) {
+	for doc, name := range map[string]string{
+		"ccs0002": "hp-titular-encerrado-sem-inicio-com-fim-antes-da-abertura-da-conta",
+		"accs005": "hp-titular-encerrado-sem-inicio-com-fim-antes-da-abertura-da-conta",
+		"ccs0004": "hq-conta-titular-encerrado-sem-inicio-com-fim-antes-da-abertura-da-conta",
+	} {
+		out, err := renderExternalOrRefusal(t, name, doc)
+		if err == nil || !strings.Contains(err.Error(), invertedHolderRefusal) {
+			t.Errorf("%s %s: the generation must be refused (%q), got err=%v and the file\n%s", name, doc, invertedHolderRefusal, err, out)
+		}
+	}
+}
+
 // The ended holder link ends, for the template, at the closing of the account: the guard compares that day, and a
 // link recorded as ending after the closing is outside a period that begins after the closing.
 func TestAHolderLinkRecordedAsEndingAfterTheAccountClosingIsNotRefusedForALaterPeriod(t *testing.T) {
