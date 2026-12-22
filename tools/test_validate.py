@@ -10742,7 +10742,8 @@ class CcsFamily(unittest.TestCase):
         '{{% elif {v}.encerramento %}}{{{{ {v}.encerramento }}}}{{% endif -%}}')
 
     # A recusa de dado do vínculo do titular que sai no arquivo: sem início (só o CCS0004 o imprime vazio) ou com o
-    # `titularInicio` depois do fim. Só a base externa tem `titularInicio`: o Midaz não alcança nenhuma das duas.
+    # início depois do fim, com data própria no vínculo (`titularInicio` ou `titularFim`). Só a base externa tem essas
+    # datas: o Midaz não alcança nenhuma das duas recusas.
     _HOLDER_INVERTED = ('{% fail "holder link starts after its end or after the account closing" %}{% endif')
     HOLDER_GUARDS = {
         "ccs0004": (

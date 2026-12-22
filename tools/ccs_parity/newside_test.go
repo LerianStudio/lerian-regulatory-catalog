@@ -211,16 +211,16 @@ func TestTheScopeLookupAnswersForTheParticipantTheRequestNames(t *testing.T) {
 	st := stores{"plugin_crm.aliases": table{stored}}
 
 	for name, c := range map[string]struct {
-		named string
+		named any
 		st    stores
 		want  string
 	}{
-		"named, no instrument":          {"11111111", stores{}, "11111111"},
-		"named, another instrument":     {"11111111", st, "11111111"},
-		"none named, the instrument":    {"", st, "87654321"},
-		"none named, no instrument":     {"", stores{}, "99999999"},
-		"named as the issuer":           {"99999999", stores{}, "99999999"},
-		"a column that is not a string": {"", stores{}, "99999999"},
+		"named, no instrument":       {"11111111", stores{}, "11111111"},
+		"named, another instrument":  {"11111111", st, "11111111"},
+		"none named, the instrument": {"", st, "87654321"},
+		"none named, no instrument":  {"", stores{}, "99999999"},
+		"named as the issuer":        {"99999999", stores{}, "99999999"},
+		"a null column":              {nil, stores{}, "99999999"},
 	} {
 		h := maps.Clone(header)
 		h["participant_cnpj_base"] = c.named
