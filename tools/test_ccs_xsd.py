@@ -101,8 +101,33 @@ CASES = {
     ],
 }
 
-# O marcador do vazio na agência da conta do ACCS001 (`whenBlank` do binding) é só da chave: nenhum elemento de
-# arquivo algum leva só ele. O template não lê a agência; este teste pega o dia em que ler.
+# A agência na chave da conta do CCS0002 e do ACCS005 (os dois leem os mesmos cenários de pessoa): o mesmo número em
+# duas agências são dois BDVs, cada um com as pessoas da sua conta; a conta sem agência não imprime AgIF; a conta sem
+# número, sozinha na agência, sai sem CtCli; e a abertura vazia vale a criação da conta.
+for _doc in ("ccs0002", "accs005"):
+    CASES[("ai-pessoa-mesmo-numero-em-duas-agencias", _doc)] = [
+        "<AgIF>0001</AgIF>", "<AgIF>0002</AgIF>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"]
+    CASES[("aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia", _doc)] = [
+        "<TpBDV>6</TpBDV>", "<CtPgto>123456</CtPgto>", "<AgIF>0001</AgIF>", "<TpVinc>2</TpVinc>"]
+    CASES[("ak-pessoa-parte-em-duas-contas-de-mesmo-numero", _doc)] = [
+        "<AgIF>0001</AgIF>", "<AgIF>0002</AgIF>", "<TpVincBDV>3</TpVincBDV>", "<TpVincBDV>2</TpVincBDV>"]
+    CASES[("al-pessoa-uma-conta-sem-numero", _doc)] = ["<TpBDV>4</TpBDV>", "<AgIF>0001</AgIF>"]
+    CASES[("an-pessoa-duas-contas-sem-numero-em-agencias-diferentes", _doc)] = [
+        "<TpBDV>4</TpBDV>", "<AgIF>0001</AgIF>", "<AgIF>0002</AgIF>"]
+    CASES[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<TpBDV>4</TpBDV>"]
+    CASES[("ar-pessoa-abertura-vazia", _doc)] = ["<DtIni>2020-01-02</DtIni>"]
+
+# O que o caso NÃO pode imprimir: o número da conta que não há, a agência que não há, e o marcador dela.
+ABSENT = {}
+for _doc in ("ccs0002", "accs005"):
+    ABSENT[("aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia", _doc)] = ["<AgIF>-", "<AgIF></AgIF>"]
+    ABSENT[("al-pessoa-uma-conta-sem-numero", _doc)] = ["<CtCli>", "<CtPgto>"]
+    ABSENT[("an-pessoa-duas-contas-sem-numero-em-agencias-diferentes", _doc)] = ["<CtCli>", "<CtPgto>"]
+    ABSENT[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<CtCli>", "<CtPgto>", "<AgIF>"]
+
+# O marcador do vazio na agência da conta (`whenBlank` do binding: ACCS001, CCS0002 e ACCS005) é só da chave: nenhum
+# elemento de arquivo algum leva só ele. O ACCS001 não lê a agência, e os outros dois a imprimem só depois de tirar o
+# marcador (`branch(c)`); este teste pega o dia em que um deles o deixar passar.
 BLANK_MARKER = re.compile(r"<(\w+)>\s*-\s*</\1>")
 
 
@@ -203,6 +228,19 @@ class CcsExpectedAgainstXsd(unittest.TestCase):
                 for snippet in wanted:
                     self.assertIn(snippet, text)
         self.assertEqual(set(CASES), seen, "um caso listado aqui não tem expected")
+
+    def test_each_case_leaves_out_what_it_must_not_print(self) -> None:
+        seen = set()
+        for scenario, document, path in self.files:
+            unwanted = ABSENT.get((scenario, document))
+            if unwanted is None:
+                continue
+            seen.add((scenario, document))
+            with self.subTest(f"{scenario}/{document}"):
+                text = path.read_bytes()[2:].decode("utf-16-be")
+                for snippet in unwanted:
+                    self.assertNotIn(snippet, text)
+        self.assertEqual(set(ABSENT), seen, "um caso listado aqui não tem expected")
 
     def test_the_blank_marker_of_the_account_key_never_reaches_a_file(self) -> None:
         for scenario, document, path in self.files:
