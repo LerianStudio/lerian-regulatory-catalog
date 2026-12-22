@@ -9,6 +9,10 @@ import "strings"
 // What each scenario declares. A difference is declared by the id it has in the
 // manual of the document; the tool reads from the manual whether it is approved.
 
+// refusedByTheOpeningPattern is what the engine says when the opening does not fit the contract's pattern: a day, or
+// an instant with a zone.
+const refusedByTheOpeningPattern = "requires the whole value to match"
+
 func sp(n int) string { return strings.Repeat(" ", n) }
 
 func joinLines(indent int, lines ...string) string {
@@ -130,6 +134,7 @@ func declare(scs []scenario) []scenario {
 	set("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar", "ccs0004", endsWithLineBreak())
 	set("ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa", "ccs0004",
 		declared{Side: "ambos", Message: "by-account response would list no person", MessageNovo: "by-account response would list no person"})
+	set("bc-conta-abertura-instante-sem-fuso", "ccs0004", declared{Side: "ambos", Message: "alias without id", MessageNovo: refusedByTheOpeningPattern})
 	set("h-conta-inexistente", "ccs0004", endsWithLineBreak())
 	set("j-conta-sob-liminar", "ccs0004", endsWithLineBreak())
 
@@ -147,13 +152,15 @@ func declare(scs []scenario) []scenario {
 		set("ak-pessoa-parte-em-duas-contas-de-mesmo-numero", doc, coHolderConsulted(doc, "123456"))
 		set("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", doc, declared{ID: "conta-repetida-ou-sem-numero", Side: "novo", Message: "arrived more than once"})
 
-		for _, name := range []string{"ap-pessoa-abertura-que-nao-e-data", "aq-pessoa-abertura-com-texto-qualquer", "at-pessoa-parte-em-conta-de-abertura-que-nao-e-data"} {
+		for _, name := range []string{"ap-pessoa-abertura-que-nao-e-data", "at-pessoa-parte-em-conta-de-abertura-que-nao-e-data"} {
 			set(name, doc, declared{Side: "ambos", Message: "alias without id", MessageNovo: "not a date"})
 		}
 
-		for _, name := range []string{"au-pessoa-abertura-que-nao-e-data-so-no-template", "av-pessoa-abertura-com-texto-qualquer-so-no-template"} {
-			set(name, doc, declared{Side: "ambos", Message: "not a date", MessageNovo: "not a date"})
-		}
+		set("aq-pessoa-abertura-com-texto-qualquer", doc, declared{Side: "ambos", Message: "alias without id", MessageNovo: refusedByTheOpeningPattern})
+		set("bb-pessoa-abertura-instante-sem-fuso", doc, declared{Side: "ambos", Message: "alias without id", MessageNovo: refusedByTheOpeningPattern})
+
+		set("au-pessoa-abertura-que-nao-e-data-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: "not a date"})
+		set("av-pessoa-abertura-com-texto-qualquer-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: refusedByTheOpeningPattern})
 	}
 
 	set("t-arquivo-conta-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})

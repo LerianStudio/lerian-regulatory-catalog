@@ -87,6 +87,13 @@ func extras() []scenario {
 	alone.st["plugin_ccs.detail_request_header"] = table{requestHeader("by_account", "2024-01-01", "2024-12-31")}
 	out = append(out, alone)
 
+	zoneless := account("bc-conta-abertura-instante-sem-fuso",
+		"Sintetico. A abertura da conta (agencia 0001, 12345-6) esta escrita como instante sem fuso (2026-12-08T10:00:00), e o pedido e de 2026-12: o cliente do CRM do br-ccs so aceita um dia ou um instante com fuso (RFC 3339) e recusa o cadastro, e o catalogo recusa a abertura que o contrato nao aceita. Os dois lados recusam a geracao.",
+		"0001", noBlock,
+		alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2026-12-08T10:00:00", nil, "2026-12-08T12:00:00Z",
+			titularP(), cotitular()))
+	out = append(out, zoneless)
+
 	out = append(out, scenario{name: "s-arquivo-conta-sem-registro-de-titular", docs: []string{"accs001"}, system: sys,
 		desc: "Sintetico. Maria abriu uma conta em 2026-12-08, e o cadastro de titular dela nao existe: o instrumento aponta um titular que o cadastro nao tem.",
 		st: fileStores(nil, nil, nil, table{holder(hJoao, docJoao, "Joao Souza")},

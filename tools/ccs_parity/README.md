@@ -180,9 +180,10 @@ o do br-ccs, e é ele que lê a abertura, o encerramento e as datas das partes e
 
 | Cenário | Dado | Estado |
 |---|---|---|
-| `ap-pessoa-abertura-que-nao-e-data`, `aq-pessoa-abertura-com-texto-qualquer` | `2026-02-30`, `hoje`, na conta da pessoa | `IGUAL (OS DOIS RECUSAM)`: hoje o cliente do CRM, o catálogo o `\|date` |
+| `ap-pessoa-abertura-que-nao-e-data`, `aq-pessoa-abertura-com-texto-qualquer` | `2026-02-30`, `hoje`, na conta da pessoa | `IGUAL (OS DOIS RECUSAM)`: hoje o cliente do CRM; o catálogo, o `\|date` (`2026-02-30`) e o `pattern` da abertura (`hoje`) |
+| `bb-pessoa-abertura-instante-sem-fuso`, `bc-conta-abertura-instante-sem-fuso` | `2026-12-08T10:00:00`, instante sem fuso, por pessoa (CCS0002 e ACCS005) e por conta (CCS0004) | `IGUAL (OS DOIS RECUSAM)`: hoje o cliente do CRM só aceita um dia ou RFC 3339; o catálogo, o `pattern` da abertura (o `\|date` do Reporter lê o instante sem fuso, e sozinho não recusaria) |
 | `at-pessoa-parte-em-conta-de-abertura-que-nao-e-data` | `2026-02-30`, em conta de que a pessoa é parte | `IGUAL (OS DOIS RECUSAM)` |
-| `au-pessoa-abertura-que-nao-e-data-so-no-template`, `av-pessoa-abertura-com-texto-qualquer-so-no-template` | os mesmos textos, com o lado de hoje rodando só o template (sem a leitura do cliente do CRM) | `IGUAL (OS DOIS RECUSAM)`: os dois pelo `\|date`, "the input is not a date" |
+| `au-pessoa-abertura-que-nao-e-data-so-no-template`, `av-pessoa-abertura-com-texto-qualquer-so-no-template` | os mesmos textos, com o lado de hoje rodando só o template (sem a leitura do cliente do CRM) | `IGUAL (OS DOIS RECUSAM)`: hoje pelo `\|date`, "the input is not a date"; o catálogo, no `au` o mesmo e no `av` o `pattern` da abertura |
 | `ar-pessoa-abertura-vazia` | abertura vazia, criada em 2020-01-02 | `IGUAL SÓ COM DIFERENÇAS APROVADAS`: vale a criação, nos dois |
 | `as-pessoa-abertura-que-nao-e-data-em-conta-de-outro-titular` | a abertura ruim é de uma conta de que a pessoa consultada não faz parte | `IGUAL SÓ COM DIFERENÇAS APROVADAS`: nenhum lado a lê |
 

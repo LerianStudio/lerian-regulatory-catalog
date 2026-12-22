@@ -83,6 +83,9 @@ func accountKeys() []scenario {
 		opened("aq-pessoa-abertura-com-texto-qualquer",
 			"Sintetico. A abertura da conta de Maria esta escrita como um texto que nao e data (hoje): os dois lados recusam a geracao.", "hoje"),
 
+		opened("bb-pessoa-abertura-instante-sem-fuso",
+			"Sintetico. A abertura da conta de Maria esta escrita como instante sem fuso (2026-12-08T10:00:00): o `|date` do Reporter le o instante, mas o cliente do CRM do br-ccs so aceita um dia ou um instante com fuso (RFC 3339), e recusa o cadastro. Os dois lados recusam a geracao.", "2026-12-08T10:00:00"),
+
 		onlyTemplate("au-pessoa-abertura-que-nao-e-data-so-no-template",
 			"Sintetico. A abertura da conta de Maria esta escrita como 2026-02-30, e o arquivo de hoje roda sem a decisao do br-ccs que vem antes dele: o `|date` do template e que recusa, e o catalogo recusa do mesmo jeito.", "2026-02-30"),
 
