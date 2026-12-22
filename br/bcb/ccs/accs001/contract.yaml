@@ -24,12 +24,13 @@
 #
 # A IDENTIDADE DE UMA CONTA É O ID DO INSTRUMENTO: cada instrumento do cadastro (o `_id` do alias
 # no CRM) é uma linha de `contas`, e cada parte relacionada de um instrumento é uma linha de
-# `vinculos`, como o arquivo de hoje do br-ccs, que lê um instrumento por vez. O número da conta
+# `vinculos` (a identidade da parte é o id dela, o `_id` da parte relacionada), como o arquivo de hoje do br-ccs, que lê
+# um instrumento por vez. O número da conta
 # não identifica o instrumento: o instrumento sem número, dois instrumentos vivos de mesmo número
 # e o instrumento apagado e cadastrado de novo com o mesmo número são todos instrumentos
 # diferentes, e cada um tem a sua linha (o arquivo é por pessoa e participante; o número da conta
 # não é impresso). Uma segunda base como fonte adicional (`also`) só entra se expuser um id estável
-# por instrumento, e só com a premissa de que uma conta vive numa base só: o mesmo instrumento nas
+# por instrumento (e, em `vinculos`, um id estável por parte), e só com a premissa de que uma conta vive numa base só: o mesmo instrumento nas
 # duas bases com ids diferentes seriam duas linhas, e a precedência da primeira fonte não valeria
 # para ele.
 
@@ -395,14 +396,17 @@ datasets:
     # O id do instrumento é a primeira parte da chave, como em contas: o mesmo vínculo (a mesma parte, com o mesmo
     # papel e início) no instrumento apagado e no que o substituiu, com o mesmo número, são duas linhas, cada uma
     # com o contexto do seu instrumento (e o fim pelo apagamento do antigo), como no template do br-ccs, que lê um
-    # instrumento por vez. O titular continua na chave, depois do id, como em contas, e as linhas de um mesmo
-    # instrumento saem ordenadas pelo documento da parte, pelo início e pelo papel, e não na ordem em que o
-    # cadastro lista as partes (lacuna `ordem-das-partes-no-instrumento`). A mesma parte, com o mesmo papel e
-    # início, duas vezes no MESMO instrumento, repete a chave e recusa a geração (lacuna
-    # `parte-repetida-no-instrumento`).
-    grain: [instrumentoId, participante, agencia, conta, titularDocumento, documento, inicio, papel]
+    # instrumento por vez. O titular continua na chave, depois do id, como em contas.
+    # O id da parte (`parteId`, o `_id` da parte relacionada, que o Midaz grava para cada parte) vem logo depois do
+    # titular: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao MESMO instrumento são duas partes,
+    # com dois ids e duas linhas, e o template, que une os períodos por pessoa e participante, a escreve uma vez,
+    # como o de hoje. O Midaz não impede o caso: confere cada parte sozinha e o PATCH acrescenta partes com ids novos,
+    # sem chave de idempotência. As linhas de um mesmo instrumento saem na ordem dos ids das partes, que é a da lista
+    # do cadastro (UUID v7, gerado ao acrescentar a parte); o documento, o início e o papel ficam na chave depois do
+    # id (lacuna `ordem-das-partes-no-instrumento`).
+    grain: [instrumentoId, participante, agencia, conta, titularDocumento, parteId, documento, inicio, papel]
     consolidation:
-      key: [instrumentoId, participante, agencia, conta, titularDocumento, documento, inicio, papel]
+      key: [instrumentoId, participante, agencia, conta, titularDocumento, parteId, documento, inicio, papel]
       whenKeyRepeats: combine
       columns:
         fim: first
@@ -427,6 +431,14 @@ datasets:
         description: >-
           O número da conta, grafado como em contas (o instrumento sem número chega com o marcador, e o id do
           instrumento o distingue dos outros).
+      - name: parteId
+        type: string
+        required: true
+        description: >-
+          Id da parte relacionada na fonte, o `_id` dela dentro do instrumento (o Midaz grava um por parte). Chave,
+          depois do titular: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao mesmo instrumento são
+          duas partes com dois ids, duas linhas, e o template escreve a pessoa uma vez, como o de hoje. Uma fonte
+          adicional (`also`) precisa expor um id estável por parte.
       - name: documento
         type: string
         required: true
@@ -502,8 +514,8 @@ knownGaps:
     description: >-
       Só vale para uma fonte adicional (`also`), que esta versão do catálogo não traz mapeada. A consolidação
       compara participante, agência, conta, titular e id do instrumento como cada fonte os escreve (a normalização
-      do campo vem depois), e a identidade da conta é o id: uma base precisa expor um id estável por instrumento, e
-      vale a premissa de que uma conta vive numa base só. O mesmo instrumento nas duas bases com ids diferentes, ou
+      do campo vem depois), e a identidade da conta é o id: uma base precisa expor um id estável por instrumento
+      (e, em `vinculos`, um id estável por parte relacionada, o `parteId`), e vale a premissa de que uma conta vive numa base só. O mesmo instrumento nas duas bases com ids diferentes, ou
       com a agência ou o documento do titular grafado diferente, vira duas linhas: o relacionamento sai certo pela
       união dos períodos por pessoa e participante, mas a precedência da primeira fonte (first) não vale para ele.
   - id: motor-sem-marcador-de-vazio
@@ -517,14 +529,6 @@ knownGaps:
       é a 4.16.0-beta.5. Nenhuma release publicou a família ccs: as mudanças do documento depois do 0.2.0 (as datas
       como instantes, a abertura como texto, o id do instrumento na chave) saem sob a mesma versão, e os quatro
       documentos da família saem juntos em 0.2.0.
-  - id: parte-repetida-no-instrumento
-    description: >-
-      Um instrumento cujo cadastro traz a mesma pessoa ligada duas vezes, com o mesmo papel e o mesmo início,
-      repete a chave de `vinculos` (o id do instrumento é o mesmo nas duas linhas) e recusa a geração do dia
-      (RPT-0138), enquanto o arquivo de hoje do br-ccs, que lê o instrumento por vez, sai com a pessoa uma vez. O
-      contrato não declara preferência entre as linhas de uma fonte (`withinSource`): duas linhas que nada
-      distingue não têm uma preferida. O id da própria parte relacionada, que o Midaz grava, distinguiria as duas
-      linhas, e o contrato ainda não o lê.
   - id: ordem-dos-periodos-por-id-do-instrumento
     description: >-
       O motor ordena as linhas de `contas` e de `vinculos` pela chave como texto, e o id do instrumento é a primeira
@@ -548,12 +552,14 @@ knownGaps:
       não aprovada pelo produto (ver o manual).
   - id: ordem-das-partes-no-instrumento
     description: >-
-      As linhas de `vinculos` de um mesmo instrumento saem ordenadas pelo documento da parte, pelo início e pelo papel
-      (a chave). O template de hoje as escreve na ordem em que o cadastro lista as partes do instrumento
-      (`accs001.tpl:58`, `:63`, o laço de `related_parties` e o seu contador). A mesma pessoa ligada duas vezes ao mesmo
-      instrumento, em períodos que não se tocam, com a parte de início mais tardio listada antes da de início mais
-      cedo, tem as duas operações em ordem trocada. O id da própria parte, que o Midaz grava, daria a ordem de
-      cadastro das partes, e o contrato ainda não o lê. Ainda não aprovada pelo produto (ver o manual).
+      As linhas de `vinculos` de um mesmo instrumento saem na ordem dos ids das partes (`parteId`, logo depois do titular
+      na chave). O template de hoje as escreve na ordem em que o cadastro lista as partes do instrumento
+      (`accs001.tpl:58`, `:63`, o laço de `related_parties` e o seu contador). O Midaz gera o id de cada parte (UUID v7) ao
+      cadastrá-la ou ao acrescentá-la ao instrumento, no fim da lista, então a ordem dos ids é a da lista e o arquivo sai como o
+      de hoje. Só difere quando a lista do cadastro está fora da ordem dos ids (réplicas com relógios diferentes acrescentando
+      partes ao mesmo instrumento, ou um cadastro gravado fora da API do Midaz): a mesma pessoa ligada duas vezes ao mesmo
+      instrumento, em períodos que não se tocam, tem as duas operações em ordem trocada. Ainda não aprovada pelo produto (ver o
+      manual).
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem

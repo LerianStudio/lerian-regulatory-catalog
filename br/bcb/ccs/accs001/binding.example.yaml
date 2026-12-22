@@ -131,8 +131,8 @@ queries:
         match: {holder_id: _id}
         columns: {titular_deleted_at: deleted_at}
     select: [_id, regulatory_fields.participant_document, banking_details.branch, banking_details.account,
-             related_parties.document, related_parties.start_date, related_parties.end_date, related_parties.role,
-             document, titular_deleted_at, banking_details.opening_date, created_at, banking_details.closing_date,
+             related_parties._id, related_parties.document, related_parties.start_date, related_parties.end_date,
+             related_parties.role, document, titular_deleted_at, banking_details.opening_date, created_at, banking_details.closing_date,
              deleted_at]
 
 datasets:
@@ -219,6 +219,7 @@ datasets:
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account, whenBlank: "-"}
       instrumentoId: {from: query, column: _id}
+      parteId: {from: query, column: related_parties._id}
       documento: {from: query, column: related_parties.document}
       inicio: {from: query, column: related_parties.start_date}
       fim: {from: query, column: related_parties.end_date}
