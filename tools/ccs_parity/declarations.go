@@ -231,6 +231,29 @@ func declare(scs []scenario) []scenario {
 	set("bu-conta-parte-sem-documento-fora-do-periodo-no-fluxo-do-br-ccs", "ccs0004", declared{ID: partyDiffID, Side: "antigo", Message: clientRefusal})
 	set("bx-conta-parte-sem-inicio-no-fluxo-do-br-ccs", "ccs0004", declared{Side: "ambos", Message: clientRefusal, MessageNovo: noStart})
 
+	// The documents of the people of a relationship reach the template canonical (documentos-normalizados): a person
+	// under injunction written in another form is found, and the file of today prints her name and document.
+	for _, doc := range []string{"ccs0002", "accs005"} {
+		set("ck-pessoa-parte-sob-liminar-em-minusculas", doc, protectedLinked(doc, "3", "12abc34501de35", "Empresa Alfa Ltda", "2022-01-01"))
+		set("cl-pessoa-parte-sob-liminar-com-tab-e-nbsp", doc, protectedLinked(doc, "3", "\t"+docPedro+nbsp, "Pedro Lima", "2022-01-01"))
+		set("cm-pessoa-parte-sob-liminar-com-sublinhado", doc, protectedLinked(doc, "3", "444444_44444", "Pedro Lima", "2022-01-01"))
+		set("cn-pessoa-titular-sob-liminar-em-minusculas", doc, protectedLinked(doc, "1", "12abc34501de35", "Empresa Alfa Ltda", "2020-01-02"))
+		set("cp-pessoa-parte-igual-ao-titular-em-minusculas", doc, holderListedTwice(doc, "1", "12abc34501de35", "Empresa Alfa Ltda", "2020-01-02"))
+		set("cu-pessoa-parte-repetida-gravada-de-duas-formas", doc, declared{ID: documentsNormalized, Side: "novo", Message: "arrived more than once"})
+	}
+
+	for _, doc := range []string{"ccs0002", "accs005"} {
+		set("cx-pessoa-parte-sem-liminar-gravada-com-sublinhado", doc, printedCanonical("CNPJ_CPFPessoaVincd", "444444_44444", docPedro))
+	}
+
+	set("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002", printedCanonical("CNPJ_CPFPessoaVincd", "12abc34501de35", "12ABC34501DE35"))
+	set("cy-conta-parte-sem-liminar-gravada-em-minusculas", "ccs0004", printedCanonical("CNPJ_CPFPessoa", "12abc34501de35", "12ABC34501DE35"))
+	set("cz-conta-parte-sem-liminar-gravada-com-sublinhado", "ccs0004", declared{ID: documentsNormalized, Side: "antigo", Message: bothRefuseDoc})
+	set("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004", protectedPerson("J", "12abc34501de35", "Empresa Alfa Ltda", "3", "2022-01-01"))
+	set("cr-conta-parte-sob-liminar-com-tab-e-nbsp", "ccs0004", declared{ID: documentsNormalized, Side: "antigo", Message: bothRefuseDoc})
+	set("cs-conta-parte-sob-liminar-com-sublinhado", "ccs0004", declared{ID: documentsNormalized, Side: "antigo", Message: bothRefuseDoc})
+	set("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004", protectedPerson("J", "12abc34501de35", "Empresa Alfa Ltda", "1", "2020-01-02"))
+
 	return scs
 }
 

@@ -120,6 +120,7 @@ func allScenarios() []scenario {
 	out = append(out, dates()...)
 	out = append(out, fractions()...)
 	out = append(out, emptyParticipants()...)
+	out = append(out, writtenDocuments()...)
 	out = append(out, accountKeys()...)
 	out = append(out, instruments()...)
 	out = append(out, accountLookups()...)

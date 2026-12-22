@@ -256,3 +256,19 @@ func TestAPartyWithNoDocumentRefusesTheUnionOfTheTwoSourcesWhateverItsPeriod(t *
 		}
 	}
 }
+
+// The documents of the account base reach the template canonical like the Midaz's (`normalize` is the contract's, and
+// it holds whichever source the row came from): a person under injunction that the base wrote in lower case is found.
+func TestAPersonUnderInjunctionWrittenInLowerCaseByTheAccountBaseIsFound(t *testing.T) {
+	for doc := range bdvTag {
+		out := renderExternal(t, "es-parte-sob-liminar-em-minusculas-na-base-externa", doc)
+		if !strings.Contains(out, "<SitInfDettVincd>01</SitInfDettVincd>") || strings.Contains(out, "Empresa Alfa") || strings.Contains(strings.ToLower(out), "12abc34501de35") {
+			t.Errorf("%s: want the party under injunction as SitInfDettVincd 01, with no name nor document\n%s", doc, out)
+		}
+	}
+
+	out := renderExternal(t, "et-conta-parte-sob-liminar-em-minusculas-na-base-externa", "ccs0004")
+	if !strings.Contains(out, "<NomPessoa>Maria Silva</NomPessoa>") || strings.Contains(out, "Empresa Alfa") || strings.Contains(strings.ToLower(out), "12abc34501de35") {
+		t.Errorf("ccs0004: want only the holder, the party under injunction omitted\n%s", out)
+	}
+}

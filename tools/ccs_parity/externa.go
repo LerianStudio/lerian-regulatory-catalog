@@ -16,8 +16,8 @@ const externalBinding = "binding.base-externa.example.yaml"
 // binding joins in from `conta` and `pessoa` already beside it, as the source answers
 // the read.
 func externalLink(id, account, person, kind string, start, end any, branch any, number string, accountType string, opening any) row {
-	docs := map[string]string{"p-maria": docMaria, "p-joao": docJoao, "p-pedro": docPedro, "p-sem-documento": "", "p-sem-documento-2": ""}
-	names := map[string]string{"p-maria": "Maria Silva", "p-joao": "Joao Souza", "p-pedro": "Pedro Lima", "p-sem-documento": "Sem Documento Um", "p-sem-documento-2": "Sem Documento Dois"}
+	docs := map[string]string{"p-maria": docMaria, "p-joao": docJoao, "p-pedro": docPedro, "p-sem-documento": "", "p-sem-documento-2": "", "p-alfa": docAlfaWritten}
+	names := map[string]string{"p-maria": "Maria Silva", "p-joao": "Joao Souza", "p-pedro": "Pedro Lima", "p-sem-documento": "Sem Documento Um", "p-sem-documento-2": "Sem Documento Dois", "p-alfa": "Empresa Alfa Ltda"}
 
 	return row{"id": id, "conta_id": account, "pessoa_id": person, "tipo_vinculo": kind, "data_inicio": start, "data_fim": end,
 		"excluido_em": nil, "conta_instituicao": partBase, "conta_excluida": nil, "conta_migrada": nil,
@@ -161,8 +161,19 @@ func externalScenarios() []scenario {
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-sem-documento", "RESPONSIBLE_PARTY", "2020-02-01", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v3", "e1", "p-sem-documento-2", "RESPONSIBLE_PARTY", "2020-02-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
+
+		// The documents of the people are written by the account base as they came, as the Midaz writes them, and the
+		// contract makes them canonical before the injunction is looked up, whichever source the row came from.
+		underInjunction(externalScenario("es-parte-sob-liminar-em-minusculas-na-base-externa",
+			"Sintetico. Maria e a titular da conta 99999-9 da base externa, e a empresa Alfa (CNPJ alfanumerico 12ABC34501DE35 no retrato de liminares) e a responsavel dela, com o documento gravado em minusculas na base: a parte sob liminar sai como SitInfDettVincd 01, sem o nome nem o documento.",
+			docMaria, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-alfa", "RESPONSIBLE_PARTY", "2022-01-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}), docAlfa),
 	}
 }
+
+// docAlfaWritten is the alphanumeric CNPJ of docAlfa as the account base wrote it, in lower case.
+const docAlfaWritten = "12abc34501de35"
 
 // externalPeople are the people the account base keeps (the table `pessoa`).
 func externalPeople() table {
@@ -172,6 +183,7 @@ func externalPeople() table {
 		{"id": "p-pedro", "documento": docPedro, "nome": "Pedro Lima"},
 		{"id": "p-sem-documento", "documento": "", "nome": "Sem Documento Um"},
 		{"id": "p-sem-documento-2", "documento": "", "nome": "Sem Documento Dois"},
+		{"id": "p-alfa", "documento": docAlfaWritten, "nome": "Empresa Alfa Ltda"},
 	}
 }
 
@@ -218,5 +230,16 @@ func externalAccountScenarios() []scenario {
 			"Sintetico. A conta 12345-6 da base externa so tem o vinculo de Maria, encerrado em 2024-08-31, sem sucessor, e o pedido e do periodo de 2024: a resposta traz a titular da epoca (a leitura do titular encerrado a le), como sempre, e nao e recusada.",
 			oldStart, oldEnd, []row{externalNumbered("e1", "123456")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2024-08-31", "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		underInjunctionAccount(externalAccountScenario("et-conta-parte-sob-liminar-em-minusculas-na-base-externa",
+			"Sintetico. A conta 12345-6 da base externa tem Maria como titular e a empresa Alfa (CNPJ alfanumerico 12ABC34501DE35 no retrato de liminares) como responsavel, com o documento gravado em minusculas na base: a parte sob liminar e omitida da lista.",
+			"2026-01-01", "2026-12-31", []row{externalNumbered("e1", "123456")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-alfa", "RESPONSIBLE_PARTY", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}), docAlfa),
 	}
+}
+
+// underInjunctionAccount is underInjunction for a by-account scenario.
+func underInjunctionAccount(sc scenario, docs ...string) scenario {
+	return underInjunction(sc, docs...)
 }
