@@ -64,6 +64,7 @@ declarações ao arquivo de hoje e exige igualdade exata. Estados por cenário e
 | `IGUAL` | nada declarado e os bytes são os mesmos |
 | `IGUAL SÓ COM DIFERENÇAS APROVADAS` | igual depois das declarações, e todas aprovadas |
 | `DEPENDE DE DIFERENÇA NÃO APROVADA` | igual depois das declarações, e alguma ainda não aprovada (os ids vão na tabela) |
+| `IGUAL (OS DOIS RECUSAM)` | os dois lados recusam a geração, cada um com a mensagem que o cenário declara (`Side: "ambos"`, sem id): não há arquivo a comparar nem diferença a listar |
 | `FALHA` | diferença não declarada, declarada que não ocorre como declarada, ou id que o manual não lista |
 
 Diferença medida que nenhum manual lista **não** se esconde no template nem se declara aprovada: entra na subseção
@@ -104,9 +105,9 @@ dia, e o arquivo sai igual nos cenários abaixo (`datas.go`).
 | `ah-arquivo-partes-em-instante-fora-da-meia-noite-utc` | vínculos `2026-12-08T03:00:00Z` e `2026-12-02T03:00:00Z` a `2026-12-09T01:00:00Z` | `IGUAL` (antes: recusa); o controle de fuso difere, como nos outros instantes entre 00:00 e 03:00 UTC |
 | `aa-arquivo-datas-escritas-de-varias-formas` | os formatos acima num arquivo só (o do `expected`) | `IGUAL` |
 
-Um texto que não é data (`2026-02-30`, `2026-12-08 10:00:00`) recusa nos dois lados com "the input is not a date": a
-ferramenta marca esse caso como falha da execução (os dois lados recusam, não há arquivo a comparar), e não há cenário
-dele aqui.
+Um texto que não é data (`2026-02-30`, `2026-12-08 10:00:00`) recusa nos dois lados com "the input is not a date". Os
+dois lados recusam, e não há arquivo a comparar: a ferramenta só o aceita quando o cenário declara as duas recusas (ver
+"A abertura que não é data" abaixo), e não há cenário disso para o ACCS001.
 
 ## A agência na chave da conta, a conta sem número e o número repetido
 
@@ -134,3 +135,51 @@ O `x-` é o caso que decide: com o espelho do BCB trazendo o relacionamento acei
 sem número apagado em 2026-12-05, e outro instrumento sem número aberto em 2026-12-08 na mesma agência, o arquivo de
 hoje traz o fim do apagado (`A` com `DtFim`) e o início do novo (`I`). Num binding com o marcador no número, o catálogo
 dobrava os dois instrumentos e gerava o arquivo com `QtdOpCCS` 0, sem recusa e sem o fim do apagado.
+
+## A agência na chave da conta do CCS0002 e do ACCS005, a conta sem número e o número repetido
+
+O CCS0002 e o ACCS005 unem as contas pela chave `[agencia, conta]` e ligam cada parte à conta pela agência e pelo número
+(`[agencia, conta, documento, papel, inicio]`). O binding escreve o marcador fixo `-` (`whenBlank`) na agência vazia, em
+`contas` e em `partes`, antes de unir as linhas; o template trata o marcador como vazio (`branch(c)`) e não o imprime. O
+número da conta **não** tem marcador: um texto fixo daria a mesma chave a toda conta sem número da mesma agência.
+
+| Cenário | O que é | Estado |
+|---|---|---|
+| `ai-pessoa-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências da mesma pessoa, cada conta com as suas pessoas | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa, `arrived more than once`) |
+| `aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia` | conta de pagamento sem agência ao lado do mesmo número em outra agência | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa) |
+| `ak-pessoa-parte-em-duas-contas-de-mesmo-numero` | a pessoa consultada é parte de duas contas de mesmo número em agências diferentes | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa) |
+| `al-pessoa-uma-conta-sem-numero`, `ao-pessoa-conta-sem-numero-e-sem-agencia` | uma conta sem número (com e sem agência) | `IGUAL` (antes e depois) |
+| `an-pessoa-duas-contas-sem-numero-em-agencias-diferentes` | duas contas sem número, uma em cada agência | `IGUAL` (antes: recusa) |
+| `am-pessoa-duas-contas-sem-numero-na-mesma-agencia` | duas contas sem número na mesma agência | recusa (`arrived more than once`); `DEPENDE DE DIFERENÇA NÃO APROVADA` (`conta-repetida-ou-sem-numero`) |
+
+O que ainda recusa (duas contas com a mesma agência e o mesmo número, duas sem agência com o mesmo número, duas sem número
+na mesma agência) fica em `conta-repetida-ou-sem-numero`, ainda não aprovada: o motor não tem "usar outra coluna quando
+vazia" nem "combinar com alerta", e um marcador fixo no número esconderia a perda em vez de recusar. A ordem das contas
+segue a chave, então a conta sem agência (o marcador `-` ordena antes dos dígitos) sai primeiro: `ordem-das-contas-e-partes`,
+já aprovada.
+
+A **união entre fontes** (o Midaz e a base externa, `binding.base-externa.example.yaml`) não tem lado de hoje: o br-ccs
+de hoje lê só o Midaz. `externa.go` renderiza o lado do catálogo com a base externa ao lado do Midaz, e
+`externa_test.go` confere a união (a mesma conta nas duas fontes é uma conta; o mesmo número em agências diferentes são
+duas; a conta de pagamento sem agência se une pelo marcador e não imprime `AgIF`; a mesma conta com agência numa fonte e
+sem na outra são duas; a parte da base externa se liga à conta da sua agência). `CCS_PARITY_CATALOG=<outra cópia do
+catálogo>` roda o mesmo teste sobre uma cópia, para ver um mutante reprovar.
+
+## A abertura que não é data
+
+A abertura da conta é texto livre no Midaz. O arquivo de hoje a escreve com `|date`, e o catálogo passou a escrever com o
+mesmo filtro (`template.tpl`, macro `start_day`): um texto que não é data recusa a geração nos dois, e a abertura vazia vale
+a criação da conta, nos dois. O br-ccs de hoje recusa antes do template, ao ler o cadastro: o cliente do CRM só aceita um dia ou
+um instante RFC 3339 e recusa o cadastro inteiro (`ErrIncompleteAlias`, `client.go:172-182`); a ponte reproduz essa leitura.
+
+| Cenário | Dado | Estado |
+|---|---|---|
+| `ap-pessoa-abertura-que-nao-e-data`, `aq-pessoa-abertura-com-texto-qualquer` | `2026-02-30`, `hoje`, na conta da pessoa | `IGUAL (OS DOIS RECUSAM)`: hoje o cliente do CRM, o catálogo o `\|date` |
+| `at-pessoa-parte-em-conta-de-abertura-que-nao-e-data` | `2026-02-30`, em conta de que a pessoa é parte | `IGUAL (OS DOIS RECUSAM)` |
+| `au-pessoa-abertura-que-nao-e-data-so-no-template`, `av-pessoa-abertura-com-texto-qualquer-so-no-template` | os mesmos textos, com o lado de hoje rodando só o template (sem a leitura do cliente do CRM) | `IGUAL (OS DOIS RECUSAM)`: os dois pelo `\|date`, "the input is not a date" |
+| `ar-pessoa-abertura-vazia` | abertura vazia, criada em 2020-01-02 | `IGUAL SÓ COM DIFERENÇAS APROVADAS`: vale a criação, nos dois |
+| `as-pessoa-abertura-que-nao-e-data-em-conta-de-outro-titular` | a abertura ruim é de uma conta de que a pessoa consultada não faz parte | `IGUAL SÓ COM DIFERENÇAS APROVADAS`: nenhum lado a lê |
+
+`-export <diretório> -only <cenário>` escreve o cenário de homologação (as linhas que cada consulta devolve, o arquivo que o
+motor gera e o `scenario.json`) de um cenário daqui, sem o br-ccs; o `expected` de `tools/homologation/ccs/` é esse arquivo, e
+o teste do Reporter confere os mesmos bytes. Os mutantes e o `binding-edits.json` ficam por conta de quem escreve o cenário.
