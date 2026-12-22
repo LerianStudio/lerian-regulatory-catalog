@@ -45,18 +45,20 @@ func catalogRoot(t *testing.T) string {
 	return root
 }
 
-func renderExternal(t *testing.T, name, doc string) string {
+// renderExternalOrRefusal renders a scenario of the account base and answers the file, or the refusal of the
+// generation.
+func renderExternalOrRefusal(t *testing.T, name, doc string) (string, error) {
 	t.Helper()
 	registerTags(t)
 
-	for _, sc := range externalScenarios() {
+	for _, sc := range append(externalScenarios(), externalAccountScenarios()...) {
 		if sc.name != name {
 			continue
 		}
 
 		raw, err := renderCatalogWith(catalogRoot(t), sc, doc, externalBinding)
 		if err != nil {
-			t.Fatalf("%s %s: %v", name, doc, err)
+			return "", err
 		}
 
 		text, err := decodeUTF16(raw)
@@ -64,12 +66,36 @@ func renderExternal(t *testing.T, name, doc string) string {
 			t.Fatal(err)
 		}
 
-		return text
+		return text, nil
 	}
 
 	t.Fatalf("no scenario %s", name)
 
-	return ""
+	return "", nil
+}
+
+func renderExternal(t *testing.T, name, doc string) string {
+	t.Helper()
+
+	text, err := renderExternalOrRefusal(t, name, doc)
+	if err != nil {
+		t.Fatalf("%s %s: %v", name, doc, err)
+	}
+
+	return text
+}
+
+// heldAccountRefusal is what the generation says when the request depends on a holder link that ended in the
+// requested period and the answer would not carry it.
+const heldAccountRefusal = "holder link that ended in the requested period"
+
+func requireRefusal(t *testing.T, name, doc string) {
+	t.Helper()
+
+	out, err := renderExternalOrRefusal(t, name, doc)
+	if err == nil || !strings.Contains(err.Error(), heldAccountRefusal) {
+		t.Errorf("%s %s: the generation must be refused (%q), got err=%v and the file\n%s", name, doc, heldAccountRefusal, err, out)
+	}
 }
 
 var bdvTag = map[string]string{"ccs0002": "<Grupo_CCS0002_BDV>", "accs005": "<Grupo_CCS0005_BDV>"}
@@ -149,5 +175,70 @@ func TestAnAccountWithNoNumberRefusesTheUnionOfTheTwoSources(t *testing.T) {
 
 	if checked != 4 {
 		t.Errorf("checked %d scenario x document pairs, want 4", checked)
+	}
+}
+
+func TestAConsultedPersonWhoWasHolderOnlyByALinkEndedInThePeriodIsRefused(t *testing.T) {
+	for doc := range bdvTag {
+		requireRefusal(t, "eh-ex-titular-por-vinculo-encerrado-no-periodo", doc)
+	}
+}
+
+func TestAHolderLinkEndedBeforeThePeriodDoesNotRefuseAndTheAnswerIsAsBefore(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "ei-ex-titular-por-vinculo-encerrado-antes-do-periodo", doc)
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<AgIF>0001</AgIF>") || strings.Contains(out, "<AgIF>0003</AgIF>") {
+			t.Errorf("%s: %d BDVs, want only the Midaz deposit of the branch 0001\n%s", doc, got, out)
+		}
+	}
+}
+
+func TestACurrentHolderInTheAccountBaseIsAnsweredAsBefore(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "ej-titular-vigente-na-base-externa", doc)
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<AgIF>0003</AgIF>") || !strings.Contains(out, "<TpVincBDV>1</TpVincBDV>") {
+			t.Errorf("%s: %d BDVs, want the one account of the branch 0003 with Maria as holder\n%s", doc, got, out)
+		}
+	}
+}
+
+func TestAHolderLinkEndedInThePeriodThatTheAccountAnswersIsNotRefused(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "ep-ex-titular-que-a-conta-responde-por-outro-vinculo", doc)
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<TpVincBDV>1</TpVincBDV>") ||
+			!strings.Contains(out, "<DtIni>2026-02-01</DtIni>") || !strings.Contains(out, "<DtFim>2026-06-30</DtFim>") {
+			t.Errorf("%s: %d BDVs, want the account of the branch 0003 answered with Maria as holder from 2026-02-01 to 2026-06-30\n%s", doc, got, out)
+		}
+	}
+}
+
+func TestAConsultedPersonUnderInjunctionIsAnsweredEvenWithAHolderLinkEndedInThePeriod(t *testing.T) {
+	for doc := range bdvTag {
+		out := renderExternal(t, "ek-ex-titular-sob-liminar-por-vinculo-encerrado-no-periodo", doc)
+		if !strings.Contains(out, "<SitInfDettPessoa>01</SitInfDettPessoa>") {
+			t.Errorf("%s: want SitInfDettPessoa 01, the person is under injunction\n%s", doc, out)
+		}
+	}
+}
+
+func TestAnAccountThatChangedHolderIsRefusedForAPeriodThatHadTheEarlierHolder(t *testing.T) {
+	requireRefusal(t, "el-conta-trocou-de-titular-pedido-do-periodo-antigo", "ccs0004")
+}
+
+func TestAnAccountWhoseCurrentHolderStartsAfterTheReferenceIsRefusedWhenTheEarlierHolderHadTheLinkInThePeriod(t *testing.T) {
+	requireRefusal(t, "eo-conta-trocou-de-titular-o-vigente-comeca-depois-da-referencia-com-representante", "ccs0004")
+}
+
+func TestAnAccountThatChangedHolderIsAnsweredAsBeforeForACurrentPeriod(t *testing.T) {
+	out := renderExternal(t, "em-conta-trocou-de-titular-pedido-do-periodo-atual", "ccs0004")
+	if !strings.Contains(out, "<SitCt>1</SitCt>") || !strings.Contains(out, "<NomPessoa>Joao Souza</NomPessoa>") || strings.Contains(out, "Maria Silva") {
+		t.Errorf("want SitCt 1 with Joao as the only holder\n%s", out)
+	}
+}
+
+func TestTheOnlyEndedHolderOfAnAccountWithNoSuccessorIsStillAnswered(t *testing.T) {
+	out := renderExternal(t, "en-conta-sem-titular-vigente-pedido-do-periodo-antigo", "ccs0004")
+	if !strings.Contains(out, "<SitCt>1</SitCt>") || !strings.Contains(out, "<NomPessoa>Maria Silva</NomPessoa>") || !strings.Contains(out, "<DtFimVinc>2024-08-31</DtFimVinc>") {
+		t.Errorf("want SitCt 1 with Maria and the end of her link\n%s", out)
 	}
 }
