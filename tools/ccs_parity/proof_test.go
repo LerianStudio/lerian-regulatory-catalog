@@ -131,6 +131,22 @@ func TestJudgeATemporaryNextToAnApprovedOneIsTemporary(t *testing.T) {
 	}
 }
 
+// The evidence line names each approved difference once: a temporary one is listed as temporary only, not also as
+// approved.
+func TestTheEvidenceLineListsATemporaryDifferenceOnce(t *testing.T) {
+	v := verdict{State: statePending, IDs: []string{"pendente"}, Approved: []string{"aprovada", "temporaria"}, Temporary: []string{"temporaria"}}
+
+	want := "pendente, (aprovadas: aprovada), (temporárias: temporaria)"
+	if got := ids(v); got != want {
+		t.Errorf("ids = %q, want %q", got, want)
+	}
+
+	only := verdict{State: statePending, IDs: []string{"pendente"}, Approved: []string{"temporaria"}, Temporary: []string{"temporaria"}}
+	if got, want := ids(only), "pendente, (temporárias: temporaria)"; got != want {
+		t.Errorf("ids = %q, want %q", got, want)
+	}
+}
+
 func TestJudgeADeclaredPendingDifferenceDependsOnIt(t *testing.T) {
 	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "pendente", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
 	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" {

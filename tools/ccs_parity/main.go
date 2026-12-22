@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/LerianStudio/reporter/v2/pkg/reporter/pongo"
@@ -322,8 +323,20 @@ func (r result) failures() []string {
 
 func ids(v verdict) string {
 	out := append([]string{}, v.IDs...)
-	if v.State == statePending && len(v.Approved) > 0 {
-		out = append(out, "(aprovadas: "+strings.Join(v.Approved, ", ")+")")
+
+	if v.State == statePending {
+		// A temporary difference is in Approved too: it is listed once, with the temporary ones.
+		var final []string
+
+		for _, id := range v.Approved {
+			if !slices.Contains(v.Temporary, id) {
+				final = append(final, id)
+			}
+		}
+
+		if len(final) > 0 {
+			out = append(out, "(aprovadas: "+strings.Join(final, ", ")+")")
+		}
 	}
 
 	if len(v.Temporary) > 0 && !(v.State == stateTemporary && len(v.Temporary) == len(v.IDs)) {
