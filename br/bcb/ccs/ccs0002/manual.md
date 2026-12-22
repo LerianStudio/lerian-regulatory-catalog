@@ -147,7 +147,7 @@ quando sobra uma.
   completa, com o titular da época, ainda não existe e é pré-requisito para adotar a base externa.
 - **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
 
-**Diferença aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
+**Diferença aprovada: a ordem das contas e dos vinculados segue os ids do instrumento e da parte.** (id: `ordem-das-contas-e-partes`)
 
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
@@ -162,7 +162,7 @@ quando sobra uma.
   também saem na ordem dos ids dela (`conta.id` e `vinculo.id`), e o que ela entrega fora dessa ordem é da mesma natureza.
   Os dois arquivos validam no `CCS0002.xsd`, que não fixa a ordem entre repetições do mesmo grupo.
 - **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
-- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-22: a ordem pelos ids do instrumento (`instrumentoId`) e da parte (`parteId`). A ordem pela chave do conjunto, por agência e número, tinha sido aprovada em 2026-12-21, e a chave mudou.
 
 **Diferença aprovada: a resposta negativa termina com uma quebra de linha.** (id: `quebra-de-linha-final-da-negativa`)
 

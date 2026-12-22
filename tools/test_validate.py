@@ -11307,9 +11307,10 @@ class CcsFamily(unittest.TestCase):
         "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
         "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio", "documentos-normalizados",
     }
-    # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
-    # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa, e em
-    # 2026-12-22 os documentos normalizados pelo contrato: nenhum documento da família tem diferença sem aprovação.
+    # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a negativa
+    # (situação 02 e situação 01) e a quebra de linha final da negativa, e em 2026-12-22 a ordem das contas e das partes
+    # pelos ids do instrumento e da parte e os documentos normalizados pelo contrato: nenhum documento da família tem
+    # diferença sem aprovação.
     TODAY_DIFF_IDS = {
         "ccs0002": (TWIN_DIFFS | {"negativa-sem-relacionamento", "negativa-sob-liminar",
                                   "quebra-de-linha-final-da-negativa"},
