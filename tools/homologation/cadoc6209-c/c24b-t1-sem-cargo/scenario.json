@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. A linha T1 sem cargo: recusa. O cargo é do técnico responsável (M p.23).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Nas linhas T1 e T2 de contatos, o cargo é obrigatório."
+    ]
+  }
+}

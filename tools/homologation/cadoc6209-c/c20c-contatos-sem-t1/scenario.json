@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Contatos sem a linha T1: recusa. O arquivo leva o diretor, dois técnicos e o e-mail institucional (M p.23, Obs.).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "contatos-tem-tecnico-1"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "linha": "D",
+    "nome": "Maria Exemplo",
+    "telefone": "11 0000-0000",
+    "email": "diretoria@instituicao.example"
+  },
+  {
+    "linha": "T1",
+    "nome": "João Exemplo de Albuquerque Cavalcanti Pereira da Silva Neto",
+    "cargo": "Analista de Sistemas Sênior, responsável pelo envio das informações",
+    "telefone": "11 0000-0001 ramal 21",
+    "email": "joao@instituicao.example"
+  },
+  {
+    "linha": "T2",
+    "nome": "Ana Exemplo",
+    "cargo": "Analista",
+    "telefone": "11 0000-0002",
+    "email": "ana@instituicao.example"
+  },
+  {
+    "linha": "I",
+    "email": "spb@instituicao.example"
+  }
+]

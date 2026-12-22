@@ -1,0 +1,22 @@
+{
+  "description": "Sintético. Nome com travessão (U+2014), que o ISO-8859-1 não tem: a geração recusa e diz o arquivo, a linha e a coluna. Os arquivos são ISO-8859-1 (M p.25, item 2).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "CONTATOS.TXT",
+      "iso-8859-1",
+      "line 2, column 13",
+      "U+2014"
+    ]
+  }
+}

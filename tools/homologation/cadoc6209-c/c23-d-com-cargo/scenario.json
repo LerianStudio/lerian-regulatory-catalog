@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. A linha D com cargo escrito: recusa. O cargo da linha D é sempre Diretor de SPB, e o arquivo já o escreve (M p.23).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Na linha D de contatos, o cargo é Diretor de SPB."
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "e-mail de 51",
+    "document": "br/bcb/cadoc-6209",
+    "file": "contract.yaml",
+    "old": "pattern: '^[!-@\\[-~]{1,50}$'",
+    "new": "pattern: '^[!-@\\[-~]{1,51}$'",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "accepted": true
+    }
+  }
+]
