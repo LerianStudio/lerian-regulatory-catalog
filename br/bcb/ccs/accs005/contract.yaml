@@ -92,9 +92,11 @@ datasets:
       - name: documentoConsultado
         type: string
         required: true
+        normalize: alphanumeric
         description: >-
           CPF/CNPJ consultado, como o br-ccs o grava (11 dígitos, ou CNPJ de 14 posições, alfanumérico desde a
-          migração 000068). Dado pessoal: fica no snapshot da geração.
+          migração 000068). Dado pessoal: fica no snapshot da geração. O br-ccs já o grava canônico; o `normalize` só
+          iguala a forma de quem compara (`documentos-normalizados`).
       - name: dataMovimento
         type: date
         required: true
@@ -165,7 +167,10 @@ datasets:
       - name: documento
         type: string
         required: false
-        description: CPF/CNPJ bloqueado, legível, só dígitos; vazio na linha de retrato vazio.
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ bloqueado, legível; vazio na linha de retrato vazio. O retrato o traz canônico, e o `normalize` o deixa
+          na mesma forma do documento de quem é conferido (`documentos-normalizados`).
       - name: hashDocumento
         type: string
         required: false
@@ -224,8 +229,10 @@ datasets:
       - name: titularDocumento
         type: string
         required: true
+        normalize: alphanumeric
         description: >-
-          CPF/CNPJ do titular, decifrado, como gravado; o template e o br-ccs comparam só os dígitos. Duas
+          CPF/CNPJ do titular, decifrado, como gravado; chega canônico (`normalize: alphanumeric`: letras em
+          maiúsculas, só letras e dígitos), na forma do retrato de liminares (`documentos-normalizados`). Duas
           fontes com titulares diferentes para a mesma conta recusam a geração.
       - name: titularNome
         type: string
@@ -315,8 +322,10 @@ datasets:
       - name: documento
         type: string
         required: false
+        normalize: alphanumeric
         description: >-
-          CPF/CNPJ da parte, decifrado, como gravado (CNPJ_CPFPessoaVincd depois dos dígitos). Opcional: o template só
+          CPF/CNPJ da parte, decifrado, como gravado; chega canônico (`normalize: alphanumeric`), na forma do retrato de
+          liminares, e é o que sai em CNPJ_CPFPessoaVincd (`documentos-normalizados`). Opcional: o template só
           recusa a geração por uma parte sem documento quando a imprimiria (no período, como vinculada do titular
           consultado). O documento faz parte da chave da parte, sem marcador no lugar dele: ver `parte-sem-documento-na-chave`.
       - name: nome

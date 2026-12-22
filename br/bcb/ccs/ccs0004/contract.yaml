@@ -171,7 +171,10 @@ datasets:
       - name: documento
         type: string
         required: false
-        description: CPF/CNPJ bloqueado, só dígitos (ou vazio).
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ bloqueado (ou vazio). O retrato o traz canônico, e o `normalize` o deixa na mesma forma do documento de
+          quem é conferido (`documentos-normalizados`).
       - name: documentoHash
         type: string
         required: false
@@ -208,7 +211,10 @@ datasets:
       - name: titularDocumento
         type: string
         required: true
-        description: Documento do titular gravado no instrumento, decifrado e como gravado.
+        normalize: alphanumeric
+        description: >-
+          Documento do titular gravado no instrumento, decifrado e como gravado; chega canônico (`normalize: alphanumeric`:
+          letras em maiúsculas, só letras e dígitos), na forma do retrato de liminares (`documentos-normalizados`).
       - name: titularInicio
         type: date
         required: false
@@ -285,7 +291,10 @@ datasets:
       - name: documento
         type: string
         required: false
-        description: CPF/CNPJ do titular, decifrado e como gravado (o template tira pontuação).
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ do titular, decifrado e como gravado; chega canônico (`normalize: alphanumeric`), na forma do retrato de
+          liminares (`documentos-normalizados`).
       - name: nome
         type: string
         required: false
@@ -316,8 +325,10 @@ datasets:
       - name: documento
         type: string
         required: false
+        normalize: alphanumeric
         description: >-
-          CPF/CNPJ da parte, decifrado e como gravado. Opcional: a parte sem documento é uma linha como as outras (a
+          CPF/CNPJ da parte, decifrado e como gravado; chega canônico (`normalize: alphanumeric`), na forma do retrato de
+          liminares (`documentos-normalizados`). Opcional: a parte sem documento é uma linha como as outras (a
           chave é o id dela), e o template recusa a geração só quando a imprimiria, no período
           (`bound person document is neither a CPF nor a CNPJ`).
       - name: nome
