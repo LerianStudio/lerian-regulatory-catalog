@@ -168,6 +168,7 @@ datasets:
     from:
       query: contas_dados
     fields:
+      fonte: {from: constant, value: midaz}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       contaId: {from: query, column: account_id}

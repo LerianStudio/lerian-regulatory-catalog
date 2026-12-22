@@ -432,6 +432,7 @@ datasets:
     from:
       query: contas_dados
     fields:
+      fonte: {from: constant, value: midaz}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       contaId: {from: query, column: account_id}
@@ -455,6 +456,7 @@ datasets:
       - from:
           query: ext_titular
         fields:
+          fonte: {from: constant, value: base-externa}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           contaId: {from: query, column: conta_id}
@@ -471,6 +473,7 @@ datasets:
       - from:
           query: ext_titular_encerrado
         fields:
+          fonte: {from: constant, value: base-externa}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           contaId: {from: query, column: conta_id}

@@ -49,9 +49,9 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro party_in_period(p, from, ref) -%}
 {%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
-{%- comment %}As linhas de `partes` que são da pessoa consultada na conta `c` (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), que guarda uma linha por vínculo com as datas dele, contam só as linhas no período: o representante com um vínculo antigo e um vigente tem um vínculo no pedido que cobre só o vigente. Na conta do Midaz contam todas as linhas, como no template de hoje, que recusa a pessoa repetida seja qual for o período.{% endcomment -%}
+{%- comment %}As linhas de `partes` que são da pessoa consultada na conta `c` (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Na conta da fonte que guarda o titular com datas próprias (`fonte` `base-externa`, que guarda uma linha por vínculo com as datas dele; o `titularInicio` pode vir vazio e não muda a fonte), contam só as linhas no período: o representante com um vínculo antigo e um vigente tem um vínculo no pedido que cobre só o vigente. Na conta do Midaz contam todas as linhas, como no template de hoje, que recusa a pessoa repetida seja qual for o período.{% endcomment -%}
 {%- macro party_of(p, c, cd, from, ref) -%}
-{%- if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd and (not c.titularInicio or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}
+{%- if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd and (c.fonte != "base-externa" or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}
 {%- endmacro -%}
 {%- comment %}As partes de uma conta: as linhas de `partes` com a mesma agência e o mesmo número de conta (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Não `where`: uma conta sem número não casaria.{% endcomment -%}
 {%- macro party_hits(c, cd, from, ref) -%}
@@ -86,9 +86,9 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro party_cd_in_period(c, cd, from, ref) -%}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- comment %}A pessoa consultada que é o titular da conta é julgada pelo vínculo de titular. Na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), o titular que terminou antes do período e que é hoje parte da mesma conta (o ex-titular que ficou como representante, sem sucessor) é julgado pelo vínculo que cai no período, o de parte: sem isso a resposta sairia 02 com um vínculo dela no período. Sem `titularInicio` (o Midaz) vale sempre o vínculo de titular, como hoje.{% endcomment -%}
+{%- comment %}A pessoa consultada que é o titular da conta é julgada pelo vínculo de titular. Na conta da fonte que guarda o titular com datas próprias (`fonte` `base-externa`; decide a fonte, e não haver data no vínculo, porque o `titularInicio` pode vir vazio), o titular que terminou antes do período e que é hoje parte da mesma conta (o ex-titular que ficou como representante, sem sucessor) é julgado pelo vínculo que cai no período, o de parte: sem isso a resposta sairia 02 com um vínculo dela no período. Na conta do Midaz vale sempre o vínculo de titular, como hoje.{% endcomment -%}
 {%- macro as_holder(c, hd, cd, from, ref) -%}
-{%- if cd and hd == cd and (not c.titularInicio or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}
+{%- if cd and hd == cd and (c.fonte != "base-externa" or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro bdv_in_period(c, hd, cd, from, ref) -%}
 {%- if as_holder(c, hd, cd, from, ref)|length != 0 %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}

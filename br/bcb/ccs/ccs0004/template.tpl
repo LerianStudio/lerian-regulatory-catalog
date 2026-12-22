@@ -98,9 +98,9 @@ a criação só escolhe quem o arquivo imprime.
 {%- macro tp_pessoa(d) -%}
 {%- if d|length == 11 %}F{% elif d|length == 14 %}J{% endif -%}
 {%- endmacro -%}
-{%- comment %}Uma parte entra na lista das outras pessoas se não é o titular (`pd != hd`). A parte com o documento do titular, na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), entra também quando o vínculo de titular não está no período: o ex-titular que ficou como representante, sem sucessor, é listado pelo vínculo de parte que cai no período, e o titular vigente nunca some da lista. Com o vínculo de titular no período ele sai uma vez, como titular, como no cadastro do Midaz (que não tem `titularInicio`: vale sempre `pd != hd`).{% endcomment -%}
+{%- comment %}Uma parte entra na lista das outras pessoas se não é o titular (`pd != hd`). A parte com o documento do titular, na conta da fonte que guarda o titular com datas próprias (`fonte` `base-externa`; decide a fonte, e não haver data no vínculo, porque o `titularInicio` pode vir vazio), entra também quando o vínculo de titular não está no período: o ex-titular que ficou como representante, sem sucessor, é listado pelo vínculo de parte que cai no período, e o titular vigente nunca some da lista. Com o vínculo de titular no período ele sai uma vez, como titular, como no cadastro do Midaz (que não tem datas próprias do titular: vale sempre `pd != hd`).{% endcomment -%}
 {%- macro other_person(a, pd, hd, from, ref) -%}
-{%- if pd != hd or (a.titularInicio and holder_link(a, from, ref)|length == 0) %}s{% endif -%}
+{%- if pd != hd or (a.fonte == "base-externa" and holder_link(a, from, ref)|length == 0) %}s{% endif -%}
 {%- endmacro -%}
 {%- comment %}Pessoas que a resposta lista: o titular e cada outra parte, no período e fora de liminar.{% endcomment -%}
 {%- macro visible_persons(a, hd, from, ref) -%}

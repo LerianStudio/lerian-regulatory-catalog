@@ -190,6 +190,7 @@ datasets:
       key: [agencia, conta]
       whenKeyRepeats: combine
       columns:
+        fonte: first
         contaId: first
         titularId: first
         titularDocumento: equal
@@ -222,6 +223,15 @@ datasets:
         description: >-
           Id da conta na fonte (account_id do ledger no Midaz, o id da tabela numa fonte legada). Não vai ao
           arquivo; com várias fontes vale o da primeira.
+      - name: fonte
+        type: string
+        required: true
+        description: >-
+          De que cadastro veio a conta: `midaz` ou `base-externa`. O template decide por ela, e não por haver data
+          no vínculo, como o titular da conta é julgado: na `base-externa` a fonte guarda uma linha por vínculo, cada
+          um com as datas dele (`titularInicio` e `titularFim`, que podem vir vazias: a abertura da conta vale pelo
+          início que falta), e a pessoa é julgada por cada um dos vínculos dela; no `midaz` o titular vale pela vida
+          da conta. Não vai ao arquivo. Com a mesma conta nas duas fontes vale a da primeira (a do Midaz).
       - name: titularId
         type: string
         required: false
