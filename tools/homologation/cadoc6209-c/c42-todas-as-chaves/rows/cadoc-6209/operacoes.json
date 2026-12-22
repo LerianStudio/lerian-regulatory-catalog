@@ -32,31 +32,31 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11"
-  },
-  {
-    "canal": "01",
-    "produto": "06",
-    "acessoAtm": "04",
-    "quantidade": 1,
-    "valor": "1.11"
-  },
-  {
-    "canal": "01",
-    "produto": "07",
-    "acessoAtm": "04",
-    "quantidade": 1,
     "valor": "0.00"
   },
   {
     "canal": "01",
-    "produto": "08",
+    "produto": "06",
     "acessoAtm": "04",
     "quantidade": 1,
     "valor": "1.11"
   },
   {
     "canal": "01",
+    "produto": "07",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "0.00"
+  },
+  {
+    "canal": "01",
+    "produto": "08",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "01",
     "produto": "09",
     "acessoAtm": "04",
     "quantidade": 1,
@@ -102,31 +102,31 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11"
-  },
-  {
-    "canal": "02",
-    "produto": "06",
-    "acessoAtm": "04",
-    "quantidade": 1,
-    "valor": "1.11"
-  },
-  {
-    "canal": "02",
-    "produto": "07",
-    "acessoAtm": "04",
-    "quantidade": 1,
     "valor": "0.00"
   },
   {
     "canal": "02",
-    "produto": "08",
+    "produto": "06",
     "acessoAtm": "04",
     "quantidade": 1,
     "valor": "1.11"
   },
   {
     "canal": "02",
+    "produto": "07",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "0.00"
+  },
+  {
+    "canal": "02",
+    "produto": "08",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "02",
     "produto": "09",
     "acessoAtm": "04",
     "quantidade": 1,
@@ -172,7 +172,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11"
+    "valor": "0.00"
   },
   {
     "canal": "03",
@@ -242,7 +242,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11"
+    "valor": "0.00"
   },
   {
     "canal": "04",
@@ -312,7 +312,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11"
+    "valor": "0.00"
   },
   {
     "canal": "05",
@@ -438,21 +438,21 @@
     "produto": "05",
     "acessoAtm": "01",
     "quantidade": 1,
-    "valor": "1.11"
+    "valor": "0.00"
   },
   {
     "canal": "06",
     "produto": "05",
     "acessoAtm": "02",
     "quantidade": 1,
-    "valor": "1.11"
+    "valor": "0.00"
   },
   {
     "canal": "06",
     "produto": "05",
     "acessoAtm": "03",
     "quantidade": 1,
-    "valor": "1.11"
+    "valor": "0.00"
   },
   {
     "canal": "06",
@@ -556,6 +556,111 @@
     "canal": "06",
     "produto": "10",
     "acessoAtm": "03",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "07",
+    "produto": "02",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "07",
+    "produto": "04",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "07",
+    "produto": "06",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "07",
+    "produto": "08",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "07",
+    "produto": "10",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "08",
+    "produto": "02",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "08",
+    "produto": "04",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "08",
+    "produto": "06",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "08",
+    "produto": "08",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "08",
+    "produto": "10",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "99",
+    "produto": "02",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "99",
+    "produto": "04",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "99",
+    "produto": "06",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "99",
+    "produto": "08",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "1.11"
+  },
+  {
+    "canal": "99",
+    "produto": "10",
+    "acessoAtm": "04",
     "quantidade": 1,
     "valor": "1.11"
   }

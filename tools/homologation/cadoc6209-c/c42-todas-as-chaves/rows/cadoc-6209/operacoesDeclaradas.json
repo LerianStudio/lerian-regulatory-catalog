@@ -20,19 +20,19 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
-    "origem": "teste de todas as chaves"
-  },
-  {
-    "canal": "01",
-    "produto": "07",
-    "acessoAtm": "04",
-    "quantidade": 1,
     "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
     "canal": "01",
+    "produto": "07",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "0.00",
+    "origem": "teste de todas as chaves"
+  },
+  {
+    "canal": "01",
     "produto": "09",
     "acessoAtm": "04",
     "quantidade": 1,
@@ -60,7 +60,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -100,7 +100,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -140,7 +140,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -180,7 +180,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -252,7 +252,7 @@
     "produto": "05",
     "acessoAtm": "01",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -260,7 +260,7 @@
     "produto": "05",
     "acessoAtm": "03",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -340,7 +340,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -380,7 +380,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {
@@ -420,7 +420,7 @@
     "produto": "05",
     "acessoAtm": "04",
     "quantidade": 1,
-    "valor": "1.11",
+    "valor": "0.00",
     "origem": "teste de todas as chaves"
   },
   {

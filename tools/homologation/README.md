@@ -878,7 +878,7 @@ cadoc6209-c/<cenario>/
 | `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
 | `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição |
 | `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 (M p.6; p.8, nota 2) |
-| `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (80 lidas, 55 declaradas, cabeçalho 95) e as 1.944 de ESTATATM (M p.11-19) |
+| `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (95 lidas, 55 declaradas, cabeçalho 110; produtos 05 e 07 com valor zero) e as 1.944 de ESTATATM (M p.11-19) |
 | `c43-texto-com-cara-de-numero` | gera | texto com cara de número sai como foi escrito (M p.6, p.23) |
 | `c45-rotativo-declarado` | gera | o rotativo do exemplo do manual, declarado: OPEINTRA 10 com 24 e 3.860,00 (M p.35-36) |
 | `c46-banco-completo` | gera | cartões por bandeira e caixas de cada função, só declarados (M p.9-13) |
