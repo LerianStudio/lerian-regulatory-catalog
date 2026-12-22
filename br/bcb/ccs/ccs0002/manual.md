@@ -38,7 +38,8 @@ Referência: `reporter-templates/ccs0002.tpl` do br-ccs (`origin/develop@07a3e45
 A comparação leu os dois templates e rodou os dois, no motor do Reporter, com os mesmos dados de teste. Cada diferença
 tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar; o manual do ACCS005 usa o mesmo
 identificador para a mesma diferença. A diferença **aprovada** é a que o produto aprovou; a **de mecânica** não muda o
-arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
+arquivo de um dado válido. Nenhuma diferença deste documento está sem aprovação, e a prova byte a byte só sai com erro
+quando sobra uma.
 
 **Diferença aprovada: o cotitular sai com o código 2.** (id: `cotitular-codigo-2`)
 
@@ -207,13 +208,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 - **Aprovação**: aprovado pelo produto em 2026-12-21: recusar só quando o dado ruim iria para o arquivo. A parte sem início
   segue recusando.
 
-### Diferenças ainda não aprovadas
-
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
-
-**Diferença ainda não aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
+**Diferença aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`ccs0002.tpl:162`) e do titular (`:55`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:51-53`, `:165`, `:192`); a pessoa consultada é comparada como o br-ccs a grava (`:46`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
 - **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:110`, `:186`, `:270`, `:387`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:184`, `template.tpl:187`), titular × liminar (`template.tpl:214`), pessoa consultada × titular (`template.tpl:91`) e parte × titular (`pd != hd`, `template.tpl:185`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
@@ -221,7 +216,8 @@ poder aceitá-la.
   - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico (maiúsculas, só letras e dígitos), e não como gravado (`cw`, `cx`). Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: saem as duas, como hoje, porque cada parte é uma linha pelo id dela e o documento não é chave (`cu`, `IGUAL`).
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
 - **Âncora oficial**: as observações 3 e 4 do CCS0002 (`Vol_III_v513.txt:5926-5931`): na 4, "Caso a IF esteja impedida de enviar informações sobre a pessoa vinculada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Vinculado deve ser preenchido e o Grupo Pessoa Vinculada não deve ser informado." A forma em que o documento de uma pessoa se compara com o do retrato de liminares, e o que o arquivo traz para um documento que não é CPF nem CNPJ: **sem fonte**.
-- **Aprovação**: ainda não aprovada; a aprovação é do produto. O arquivo de hoje, nesses casos, informa o Grupo Pessoa Vinculada de quem está sob liminar.
+- **Aprovação**: aprovado pelo produto em 2026-12-22: o contrato normaliza os documentos antes da conferência de liminar, e o
+  arquivo muda, nesses casos, em relação ao de hoje, que informa o Grupo Pessoa Vinculada de quem está sob liminar.
 
 **Sem diferença: a conta é o id do instrumento, e a parte é o id dela.** O template de hoje lê um instrumento por vez
 (`ccs0002.tpl:99-113`) e escreve cada parte da lista, sem chave (`ccs0002.tpl:161`): duas contas da mesma agência com o mesmo

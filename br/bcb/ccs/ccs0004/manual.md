@@ -462,8 +462,8 @@ Referência: `reporter-templates/ccs0004.tpl` do br-ccs (`origin/develop@07a3e45
 
 A comparação leu os dois templates e rodou os dois, no motor do Reporter, com os mesmos dados de teste do cadastro do
 Midaz. Cada diferença tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença
-**aprovada** é a que o produto aprovou; a **de mecânica** não muda o arquivo de um dado válido; as **ainda não
-aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
+**aprovada** é a que o produto aprovou; a **de mecânica** não muda o arquivo de um dado válido. Nenhuma diferença
+deste documento está sem aprovação, e a prova byte a byte só sai com erro quando sobra uma.
 
 **Diferença aprovada: o cotitular sai com o código 2.** (id: `cotitular-codigo-2`)
 
@@ -556,13 +556,7 @@ vazio não passa no `CCS0004.xsd` (`minLength` 1 do tipo `Nome`, `CCS0004.xsd:50
 geração aqui, como os documentos por pessoa fazem, é uma regra que este documento ainda não tem: **sem fonte** para o
 que o regulador espera de um titular sem nome (`NomPessoa` é `[1..1]`, `Vol_III_v513.txt:6063`).
 
-### Diferenças ainda não aprovadas
-
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
-
-**Diferença ainda não aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
+**Diferença aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento do titular (`ccs0004.tpl:60`) e da parte (`:141`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:56-58`, `:127`, `:142`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela** (`TpPessoa` J, 14 caracteres: o teste de tamanho de `tp_pessoa` não a barra; cenários `cq` e `ct`). Gravada com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, o documento não tem 11 nem 14 caracteres e **o template de hoje recusa a geração** (`bound person document is neither a CPF nor a CNPJ`, `ccs0004.tpl:103-104`; cenários `cr` e `cs`): aí o arquivo não sai, e o nome não vai ao BCB.
 - **Neste documento**: o contrato declara `normalize: alphanumeric` em `liminares.documento`, `contas.titularDocumento`, `titulares.documento` e `partes.documento` (`contract.yaml:174`, `:218`, `:299`, `:334`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template têm a mesma forma: titular × liminar (`template.tpl:78`, `template.tpl:121`), parte × liminar (`template.tpl:135`) e parte × titular (`pd != hd`, `template.tpl:102`). `contas.titularDocumento` (a decisão de `SitCt` 4, `template.tpl:78`) e `titulares.documento` (o que se imprime, `template.tpl:81`) são o mesmo documento do titular e chegam na mesma forma. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
@@ -570,7 +564,8 @@ poder aceitá-la.
   - **Documento mal formado**: a pessoa sob liminar gravada em outra forma é omitida do arquivo (`cq`, `ct`), e a geração que hoje recusa o documento com tab, espaço sem quebra ou sublinhado passa a responder, com a pessoa sob liminar omitida (`cr`, `cs`). A parte sem liminar sai com o `CNPJ_CPFPessoa` canônico, e não como gravado (`cy`), e o documento sem liminar com sublinhado, que hoje recusa a geração, é respondido com o documento canônico (`cz`). Duas partes da mesma pessoa gravadas em formas diferentes seguem como hoje (a chave de `partes` é o id da parte), `cv`.
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar é omitida (cenário `et` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
 - **Âncora oficial**: a observação 2 do CCS0004 trata da liminar sobre a conta ("Se existir liminar na Instituição que impeça a prestação de informação sobre a conta solicitada, o campo Situação Conta deve ser preenchido…", `Vol_III_v513.txt:6037-6039`); o texto não trata da pessoa vinculada sob liminar nem da forma do documento: **sem fonte**. A omissão da pessoa sob liminar é a regra do template de hoje (a regra de "Pessoa sob liminar", acima).
-- **Aprovação**: ainda não aprovada; a aprovação é do produto. O arquivo de hoje, no caso das minúsculas, informa nome e documento de quem está sob liminar.
+- **Aprovação**: aprovado pelo produto em 2026-12-22: o contrato normaliza os documentos antes da conferência de liminar, e o
+  arquivo muda, em relação ao de hoje, que no caso das minúsculas informa nome e documento de quem está sob liminar.
 
 ## Dia UTC dos instantes (exceção temporária)
 
