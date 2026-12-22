@@ -108,21 +108,97 @@ func externalScenarios() []scenario {
 		// an alias of the Midaz. A party of the account base is never a party of the Midaz account that happens to
 		// have its id: the party joins the account of its own source.
 		externalScenario("fw-parte-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz",
-			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem outra conta, de id m1 tambem (agencia 0002), da qual Maria e so representante legal, com Joao como responsavel e nenhum vinculo de titular lido: o id repetido nao faz de Joao um vinculado da conta do Midaz, e o arquivo traz um BDV so, o da conta de Maria no Midaz, sem Joao.",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem outra conta, de id m1 tambem (agencia 0002), da qual Maria e so representante legal, com Joao como responsavel e nenhum vinculo de titular lido: o id repetido nao faz de Joao um vinculado da conta do Midaz, e o arquivo traz um BDV so, o da conta de Maria no Midaz, sem Joao. A agencia e o numero da base externa sao outros, entao nao e a mesma conta nas duas bases, e a base externa nao tem linha de `contas` (nenhum vinculo de titular lido) para a consolidacao recusar: com o titular lido, o mesmo cenario e recusado por ela (`hc-`).",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
 			[]row{externalLink("v1", "m1", "p-maria", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0002", "77777-7", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "m1", "p-joao", "RESPONSIBLE_PARTY", "2022-01-01", nil, "0002", "77777-7", "DEPOSIT", "2020-01-02")}),
 
-		// The same id in both sources is one account, the one of the first source, with the parties of the first source.
+		// The same id, branch and number in both sources is one account, the one of the first source, and a party only the
+		// account base has for it has no BDV to come out in: the generation is refused, not answered without the party.
 		externalScenario("fx-mesma-conta-nas-duas-fontes-com-parte-so-na-base-externa",
-			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), e a base externa tem Pedro como procurador dela, que o Midaz nao tem: a conta e uma so, a do Midaz, e as partes dela sao as do Midaz, entao Pedro nao sai. Vale a premissa de que uma conta vive numa base so.",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), e a base externa tem Pedro como procurador dela, que o Midaz nao tem: a conta e uma so, a do Midaz, e o BDV dela nao tem onde levar Pedro: a mesma conta esta nas duas bases, e a geracao e recusada, em vez de Pedro sair da resposta em silencio. Vale a premissa de que uma conta vive numa base so.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
 			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
 				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// A holder link that ended, of an account of the account base whose id is the same string as the `_id` of an
+		// alias of the Midaz. The link belongs to the account of its own source, never to the Midaz account that has the
+		// id: it must not make the generation refuse for an account the link does not touch.
+		externalScenario("ha-titular-encerrado-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem outra conta, de id m1 tambem (agencia 0003, 99999-9), em que Maria foi titular ate 2025-12-31 e Pedro foi titular de 2026-01-01 a 2026-03-31, dentro do periodo, sem titular vigente: o vinculo de Pedro e da conta da base externa, que a resposta nao traz e que Maria so teve antes do periodo, e nao da conta do Midaz. O arquivo traz um BDV so, o da conta de Maria no Midaz.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "PRIMARY_HOLDER", "2026-01-01", "2026-03-31", "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
+
+		// The same, with the account of the base on the branch and the number of the Midaz account: the id, the branch
+		// and the number say it is the same account in both bases, whose holder link of the base the answer cannot place.
+		externalScenario("hb-titular-encerrado-da-base-externa-na-mesma-conta-do-midaz",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e a base externa tem uma conta de id m1 tambem, na mesma agencia e com o mesmo numero, com um vinculo de titular de Pedro que terminou em 2026-03-31, dentro do periodo: a mesma conta esta nas duas bases, e a geracao e recusada, em vez de a resposta deixar de fora o vinculo da base externa.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2025-12-31", "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "PRIMARY_HOLDER", "2026-01-01", "2026-03-31", "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// The branch and the number that say "the same account" are compared as the sources wrote them: the marker of the
+		// account with no branch is the same on both sides, and a number that is empty on both sides is the same number.
+		externalScenario("hg-titular-encerrado-da-base-externa-em-conta-de-pagamento-do-midaz-sem-agencia",
+			"Sintetico. A conta de pagamento de Maria (sem agencia, 55555-5) esta no Midaz, de id m1, e a base externa tem uma conta de id m1 tambem, tambem sem agencia e com o mesmo numero, com um vinculo de titular de Pedro que terminou em 2026-03-31, dentro do periodo: a mesma conta esta nas duas bases, e a geracao e recusada.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, nil, "55555-5", "PAYMENT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2025-12-31", nil, "55555-5", "PAYMENT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "PRIMARY_HOLDER", "2026-01-01", "2026-03-31", nil, "55555-5", "PAYMENT", "2020-01-02")}),
+
+		externalScenario("hh-titular-encerrado-da-base-externa-em-conta-sem-numero-do-midaz",
+			"Sintetico. A conta de outros investimentos de Maria (agencia 0001, sem numero) esta no Midaz, de id m1, e a base externa tem uma conta de id m1 tambem, na mesma agencia e tambem sem numero, com um vinculo de titular de Pedro que terminou em 2026-03-31, dentro do periodo: a mesma conta esta nas duas bases, e a geracao e recusada.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "", "OTHER_FINANCIAL_INVESTMENTS", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2025-12-31", "0001", "", "OTHER_FINANCIAL_INVESTMENTS", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "PRIMARY_HOLDER", "2026-01-01", "2026-03-31", "0001", "", "OTHER_FINANCIAL_INVESTMENTS", "2020-01-02")}),
+
+		// The same id in both sources, with a party on each side: the account is one, and the parties of the two bases
+		// are parties of that one account, which the answer cannot place on a single BDV.
+		externalScenario("hd-mesma-conta-nas-duas-fontes-com-parte-em-cada-uma",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), o Midaz tem Joao como responsavel dela e a base externa tem Pedro como procurador: a mesma conta esta nas duas bases, e a geracao e recusada.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
+				party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2022-01-01T00:00:00Z", nil))},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// The id repeated by two different accounts, with the holder of the account base read: the union of `contas`
+		// gets two rows of the same id whose branch, number or holder differ, and its consolidation refuses before any
+		// template runs.
+		externalScenario("hc-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-agencia-diferente",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e tambem da conta 12345-6 da agencia 0002 da base externa, de id m1 tambem: as duas linhas de `contas` tem o mesmo id e a agencia diferente, e a consolidacao recusa a geracao.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2022-01-01", nil, "0002", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("he-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-numero-diferente",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e tambem da conta 77777-7 da mesma agencia na base externa, de id m1 tambem: as duas linhas de `contas` tem o mesmo id e o numero diferente, e a consolidacao recusa a geracao.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2022-01-01", nil, "0001", "77777-7", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("hf-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-titular-diferente",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e representante legal da conta da mesma agencia e do mesmo numero na base externa, de id m1 tambem, cujo titular e Joao: as duas linhas de `contas` tem o mesmo id e o titular diferente, e a consolidacao recusa a geracao.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-joao", "PRIMARY_HOLDER", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-maria", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
 
 		// With the account base beside the Midaz every account goes through the union, whose key is the id of the
 		// instrument: an account with no number is a line like any other, whichever source holds it.

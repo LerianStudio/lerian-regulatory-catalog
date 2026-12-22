@@ -53,8 +53,8 @@ quando sobra uma.
   `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
   cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
   consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:46-48` (a tradução do papel),
-  `template.tpl:183` (o laço), `template.tpl:185` (a exclusão do titular), `template.tpl:192` e `template.tpl:206` (o código impresso) e `template.tpl:177` e
-  `template.tpl:218` (o código 1 do titular).
+  `template.tpl:189` (o laço), `template.tpl:191` (a exclusão do titular), `template.tpl:198` e `template.tpl:212` (o código impresso) e `template.tpl:183` e
+  `template.tpl:224` (o código 1 do titular).
 - **Observações 1 e 2 do CCS0002**: continuam valendo. "Se a pessoa consultada não for a titular do
   Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular." (`Vol_III_v513.txt:5921-5922`): quando a
   consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro cotitular.
@@ -73,7 +73,7 @@ quando sobra uma.
   `internal/detail/negative/emitter.go`, `EmitByPerson` (`:152-180`), com um só `Grupo_CCS0002_BDV` que leva apenas
   o `SitInfDettPessoa` 02.
 - **Neste documento**: o template não recusa por falta de BDV no período. Emite o mesmo `Grupo_CCS0002_BDV` só com o
-  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:148-153`), para que a geração termine e as linhas
+  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:154-159`), para que a geração termine e as linhas
   existam. Quem decide que a resposta é essa continua sendo o br-ccs (seção "Quem pede e o que fica fora"). Com o
   mesmo cabeçalho, o texto do XML é o do emissor de hoje (o arquivo de referência
   `tests/parity/baseline/bacen/CCS0002-negative-by-person.golden` do br-ccs), salvo o fim do arquivo
@@ -91,8 +91,8 @@ quando sobra uma.
   (`internal/detail/crmscope/resolve.go:251-258`). Com BDV no período e a pessoa consultada bloqueada, o template de
   hoje já emite o 01 em cada BDV (`ccs0002.tpl:135-137`): isso não muda.
 - **Neste documento**: sem BDV no período, o template emite o 01 quando a pessoa consultada está no retrato de
-  liminares, e o 02 quando não está (`template.tpl:151`). Com BDV no período e a pessoa bloqueada, emite o 01 em
-  cada BDV, como hoje (`template.tpl:158-160`).
+  liminares, e o 02 quando não está (`template.tpl:157`). Com BDV no período e a pessoa bloqueada, emite o 01 em
+  cada BDV, como hoje (`template.tpl:164-166`).
 - **Âncora oficial**: a observação 3 do CCS0002: "Caso a IF esteja impedida de enviar informações sobre a pessoa
   consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
   preenchido e o Grupo Participante não deve ser informado." (`Vol_III_v513.txt:5926-5928`). O valor 01 é o
@@ -105,7 +105,7 @@ quando sobra uma.
   instrumento ou repetida nele (`ccs0002.tpl:99-113`).
 - **Neste documento**: `contas` e `partes` trazem todas as candidatas, sem filtro de período (seção "Quem pede e o
   que fica fora"). As recusas de dado valem só para o BDV que sai, isto é, o que cai no período
-  (`template.tpl:117-131`, a condição em `template.tpl:120`): uma conta fora do período não imprime e não recusa. A recusa
+  (`template.tpl:123-137`, a condição em `template.tpl:126`): uma conta fora do período não imprime e não recusa. A recusa
   "consulted person not found in relationship instruments" (`ccs0002.tpl:109`) deixa de existir, porque o instrumento
   sem a pessoa consultada não imprime BDV. O arquivo de uma resposta que sai é o mesmo.
 - **Âncora oficial**: mecânica de leitura, sem regra do BCB por trás.
@@ -133,14 +133,14 @@ quando sobra uma.
   encerramento (`ccs0002.tpl:83-89`).
 - **Neste documento**: `titularInicio` e `titularFim`, que só o mapeamento da base externa preenche, valem no lugar
   das datas da conta (`template.tpl:75-85`), com a recusa `holder link starts after its end or after the account
-  closing` (`template.tpl:122`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
+  closing` (`template.tpl:128`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
 - **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
 
 **Diferença aprovada, sem equivalente hoje: o vínculo de titular encerrado no período recusa a geração, só com a base externa.** (id: `titular-encerrado-recusado-base-externa`)
 
 - **Hoje**: não existe base externa. O titular vale pela vida da conta, e o cadastro do Midaz não tem vínculo de
   titular com fim.
-- **Neste documento**: com o binding da base externa, o vínculo de titular encerrado que cai no período pedido e que `contas` não traz como titular daquela conta recusa a geração, em vez de a resposta sair errada: se é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ela sairia com a situação 02; se a conta está na resposta (`the account had a holder link that ended in the requested period, which this answer does not carry`), ela sairia sem o titular da época (`template.tpl:106-111`). O fim do vínculo é o dele ou o encerramento da conta, o que vier primeiro, e fora do período, ou com a pessoa consultada sob liminar, o arquivo sai como antes. Com o binding do Midaz o conjunto `titularesEncerrados` fica vazio e nada muda.
+- **Neste documento**: com o binding da base externa, o vínculo de titular encerrado que cai no período pedido e que `contas` não traz como titular daquela conta recusa a geração, em vez de a resposta sair errada: se é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ela sairia com a situação 02; se a conta está na resposta (`the account had a holder link that ended in the requested period, which this answer does not carry`), ela sairia sem o titular da época (`template.tpl:112-117`). O fim do vínculo é o dele ou o encerramento da conta, o que vier primeiro, e fora do período, ou com a pessoa consultada sob liminar, o arquivo sai como antes. Com o binding do Midaz o conjunto `titularesEncerrados` fica vazio e nada muda.
 - **Âncora oficial**: a Resolução BCB 179/2022, art. 3º, parágrafo único (`resolucao-bcb-179-2022-ccs.txt:37`), manter a
   base para atender detalhamentos por 10 anos após o término do relacionamento, e a observação 4 do CCS0004
   (`Vol_III_v513.txt:6042-6043`). O que o CCS0002 espera de um vínculo encerrado no período: **sem fonte**. A resposta
@@ -152,8 +152,8 @@ quando sobra uma.
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
 - **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave, como texto: as contas pelo id do
-  instrumento (`instrumentoId`) e as partes pelo id do instrumento e pelo id da parte (`parteId`) (`template.tpl:154`,
-  `template.tpl:183`; chaves em `contract.yaml`). O `_id` do instrumento e o da parte são UUID v7, gerados quando o
+  instrumento (`instrumentoId`) e as partes pelo id do instrumento e pelo id da parte (`parteId`) (`template.tpl:160`,
+  `template.tpl:189`; chaves em `contract.yaml`). O `_id` do instrumento e o da parte são UUID v7, gerados quando o
   instrumento é criado e quando a parte é cadastrada ou acrescentada ao fim da lista (`create-instrument.go:54`,
   `create-instrument.go:100-108` e `update-instrument.go:75-106`, `midaz origin/develop@f57fb2d1b`), então a ordem dos ids é
   a da criação e a da lista do cadastro: com o cadastro entregue nessa ordem, o XML tem os grupos na ordem de hoje
@@ -168,7 +168,7 @@ quando sobra uma.
 
 - **Hoje**: o emissor Go escreve o arquivo até `</DOC>`, sem quebra de linha, e o arquivo de referência tem 1.302
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:238`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:244`), e nenhum passo do
   Reporter a retira: o arquivo tem dois bytes a mais (o `\n`). Os templates de hoje que respondem com contas terminam
   do mesmo modo.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
@@ -177,7 +177,7 @@ quando sobra uma.
 **Diferença aprovada: o titular sem nome recusa o BDV que sai.** (id: `titular-sem-nome`)
 
 - **Hoje**: o titular sem nome sai com `<NomPessoa>` vazio (`ccs0002.tpl:156`, `ccs0002.tpl:199`).
-- **Neste documento**: o template recusa (`relationship instrument without the holder's name`, `template.tpl:122`) só
+- **Neste documento**: o template recusa (`relationship instrument without the holder's name`, `template.tpl:128`) só
   quando o BDV sai, isto é, quando a conta aparece na resposta (no período, para a pessoa consultada). O titular sem
   nome de uma conta que não sai (fora do período, ou de outra pessoa) não recusa nada; `contas.titularNome` é opcional
   no contrato. A prova byte a byte confere os dois casos (cenários `bq` e `bs`).
@@ -194,7 +194,7 @@ quando sobra uma.
   de hoje não gera arquivo nenhum, e o catálogo gera quando a parte está fora do período.
 - **Neste documento**: `partes.documento` é opcional no contrato, e o template recusa a geração só quando a parte iria
   para o arquivo: o titular é a pessoa consultada, ela não está sob liminar e o vínculo da parte cruza o período
-  (`linked person without a document in the requested period`, `template.tpl:125`). A parte sem documento fora do período, a
+  (`linked person without a document in the requested period`, `template.tpl:131`). A parte sem documento fora do período, a
   conta em que a pessoa consultada é uma parte e não o titular (o Grupo Vinculado leva só o titular, e a parte sem
   documento não é impressa) e a conta da pessoa sob liminar não recusam, e o arquivo sai igual ao de hoje (cenários
   `bf`, `bh`, `bk` e `bl`, `IGUAL`), e duas partes sem documento do mesmo papel e início, fora do período, saem as duas, como hoje (cenário
@@ -211,7 +211,7 @@ quando sobra uma.
 **Diferença aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`ccs0002.tpl:162`) e do titular (`:55`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:51-53`, `:165`, `:192`); a pessoa consultada é comparada como o br-ccs a grava (`:46`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:115`, `:191`, `:276`, `:406`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:184`, `template.tpl:187`), titular × liminar (`template.tpl:214`), pessoa consultada × titular (`template.tpl:91`) e parte × titular (`pd != hd`, `template.tpl:185`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. O template não limpa mais esses documentos: a cadeia `cut` que o fazia saiu de `cd`, `hd`, `pd`, da parte e do titular, porque o contrato já os entrega na forma comparada. Só o `digits()` do `cnpjParticipante` ficou (`template.tpl:163`), campo que o contrato não normaliza. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:118`, `:194`, `:280`, `:411`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:190`, `template.tpl:193`), titular × liminar (`template.tpl:220`), pessoa consultada × titular (`template.tpl:91`) e parte × titular (`pd != hd`, `template.tpl:191`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. O template não limpa mais esses documentos: a cadeia `cut` que o fazia saiu de `cd`, `hd`, `pd`, da parte e do titular, porque o contrato já os entrega na forma comparada. Só o `digits()` do `cnpjParticipante` ficou (`template.tpl:169`), campo que o contrato não normaliza. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado** (CPF ou CNPJ só com algarismos, com `.`, `/`, `-` e espaço, ou CNPJ alfanumérico em maiúsculas): nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
   - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico (maiúsculas, só letras e dígitos), e não como gravado (`cw`, `cx`). Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: saem as duas, como hoje, porque cada parte é uma linha pelo id dela e o documento não é chave (`cu`, `IGUAL`).
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
@@ -238,9 +238,10 @@ que uma conta vive numa base só: o mesmo instrumento nas duas bases com ids dif
 agência e o mesmo número em dois ids também; a precedência da primeira fonte só vale para o mesmo id. A parte se liga à
 conta pelo id do instrumento e pela fonte (`partes.fonte`, no mesmo domínio fechado de `contas.fonte`): os ids das duas
 fontes são espaços diferentes, e o `conta.id` da base externa que for o mesmo texto que o `_id` de um alias do Midaz não
-faz da parte da base externa uma vinculada da conta do Midaz. Com o mesmo id nas duas fontes a conta é uma só, a do
-Midaz, e as partes dela são as do Midaz: as da base externa nessa conta não entram (lacuna `chave-de-conta-entre-fontes`
-do contrato).
+faz da parte da base externa uma vinculada da conta do Midaz. Com o mesmo id, a mesma agência e o mesmo número nas
+duas fontes a conta é a mesma nas duas bases, o que a premissa não admite, e a geração recusa quando a base externa tem
+para ela uma parte ou um vínculo de titular encerrado (`the same account appears in both account bases`), em vez de
+deixá-los fora da resposta em silêncio (lacuna `chave-de-conta-entre-fontes` do contrato).
 
 **Sem diferença: a abertura que não é data recusa a geração, nos dois.** A abertura é texto livre no Midaz e o
 template a escreve com `|date:"2006-01-02"` (`template.tpl:73`), o filtro que o template de hoje usa: um
@@ -311,8 +312,8 @@ consultado como parte relacionada de outros instrumentos. As duas listas se unem
 só, com todas as partes de cada instrumento. Instrumento e titular excluídos logicamente não entram.
 
 Cada leitura é filtrada **na fonte**, encadeada à pessoa consultada. Uma conta que aparece em mais
-de uma fonte se une pelo id do instrumento, e só com o mesmo id (a parte segue a conta: pelo id do instrumento e pela
-fonte); a conta sem agência leva o marcador `-` nas duas
+de uma fonte se une pelo id do instrumento, e só com o mesmo id (a parte e o vínculo de titular encerrado seguem a conta: pelo id do instrumento e pela
+fonte; com o mesmo id e a mesma agência e o mesmo número a conta é a mesma nas duas bases, e a linha da outra fonte recusa); a conta sem agência leva o marcador `-` nas duas
 fontes, que não entra na chave; a lacuna dessa união está em `knownGaps` no contrato (`chave-de-conta-entre-fontes`).
 
 Fica no snapshot da geração, e não na purga do br-ccs, o dado pessoal da resposta (documentos e
@@ -556,8 +557,13 @@ A conta migrada para o Midaz (`migrada_em` preenchida) é lida só do Midaz, e a
 `migrada_em` evita que ela chegue pelas duas. O `conta.id` da base externa não é o `_id` do Midaz, então a conta que
 estivesse nas duas bases sairia como duas contas (dois BDVs): a premissa é que uma conta vive numa base só (ver
 `chave-de-conta-entre-fontes` no contrato). A parte se liga à conta pelo id e pela fonte: o `vinculo` de uma conta da base
-externa cujo `conta.id` seja o mesmo texto que o `_id` de um alias do Midaz não entra como parte da conta do Midaz, e com
-o mesmo id nas duas a conta vale a do Midaz, com as partes do Midaz. A agência e o número não identificam a conta: o mesmo número em agências
+externa cujo `conta.id` seja o mesmo texto que o `_id` de um alias do Midaz não entra como parte da conta do Midaz, e o vínculo
+de titular encerrado também liga à conta pelo id e pela fonte. Com o mesmo id nas duas, e a mesma agência e o mesmo número, a conta é a mesma nas duas
+bases e vale a do Midaz, e uma parte ou um vínculo de titular encerrado que a base externa tem para ela recusa a geração
+(`the same account appears in both account bases`): sairia da resposta em silêncio. Com o mesmo id e outra agência,
+outro número ou outro titular são contas diferentes: a consolidação de `contas` recusa quando as duas fontes leem a
+conta (RPT-0143), e a parte ou o vínculo de uma conta da base externa que só tem ele segue a conta da fonte dela. A
+agência e o número não identificam a conta: o mesmo número em agências
 diferentes, ou na mesma, são contas diferentes, cada uma com o seu id, como no arquivo de hoje. A conta de pagamento sem
 agência leva o marcador `-` (`whenBlank` em todas as leituras que alimentam `contas`), que não entra na chave. Dois
 titulares vigentes na mesma conta (ou dois encerrados numa conta sem titular vigente) repetem a chave, o id da conta,
@@ -579,7 +585,7 @@ na mesma fonte e recusam a geração (a mesma lacuna).
   br-ccs, fora deste mapeamento, e este manual não afirma regra do BACEN sobre isso (**sem fonte**).
 - **Um parceiro não gera por este mapeamento.** O plano tem leitura sem corte, e o motor recusa a
   credencial de parceiro com `RPT-0297`. Gera a credencial do próprio cliente ou a de serviço.
-- **Recusa a pessoa que foi titular, e a conta que trocou de titular, quando o vínculo encerrado cai no período.** Esta é a leitura da pessoa **consultada** e a das contas da resposta: só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`) a acha como titular (`ext_vinculo_titular`), e o vínculo de titular encerrado também não a acha como parte (`ext_vinculo_parte` lê os outros papéis). Sem outra leitura, quem foi titular e deixou de ser não acharia a conta por esse vínculo, e a resposta sairia com a situação 02 (`SitInfDettPessoa`, relacionamento inexistente) ainda que o vínculo encerrado caísse no período pedido; e a conta que a pessoa alcança por outro vínculo (como parte) e que trocou de titular sairia sem o titular da época. `ext_vinculo_titular_encerrado` e `ext_titular_encerrado_da_conta` leem os vínculos de titular encerrados só para detectar (o conjunto `titularesEncerrados` não vai ao arquivo), e **o template recusa a geração** quando um deles cai no período pedido e `contas` não traz a pessoa como titular daquela conta (mesma agência, mesmo número, mesmo documento e mesmo início do vínculo), em dois casos: o vínculo é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ou a conta está na resposta, isto é, o BDV dela sai e sairia sem o titular que terminou no período (`the account had a holder link that ended in the requested period, which this answer does not carry`). O fim do vínculo é o dele ou o encerramento da conta, o que vier primeiro: o vínculo gravado como terminado depois do encerramento não cruza um período que começa depois dele. O produto aprovou a recusa em 2026-12-21, no lugar de responder errado. Fora do período pedido o vínculo encerrado não recusa, a conta que a resposta não imprime também não, e a resposta sai como antes. A pessoa consultada sob liminar também não recusa: o BDV dela leva só a situação 01 (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`; a mesma regra é a observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`) e nenhuma informação dela sai, com ou sem a conta do
+- **Recusa a pessoa que foi titular, e a conta que trocou de titular, quando o vínculo encerrado cai no período.** Esta é a leitura da pessoa **consultada** e a das contas da resposta: só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`) a acha como titular (`ext_vinculo_titular`), e o vínculo de titular encerrado também não a acha como parte (`ext_vinculo_parte` lê os outros papéis). Sem outra leitura, quem foi titular e deixou de ser não acharia a conta por esse vínculo, e a resposta sairia com a situação 02 (`SitInfDettPessoa`, relacionamento inexistente) ainda que o vínculo encerrado caísse no período pedido; e a conta que a pessoa alcança por outro vínculo (como parte) e que trocou de titular sairia sem o titular da época. `ext_vinculo_titular_encerrado` e `ext_titular_encerrado_da_conta` leem os vínculos de titular encerrados só para detectar (o conjunto `titularesEncerrados` não vai ao arquivo), e **o template recusa a geração** quando um deles cai no período pedido e `contas` não traz a pessoa como titular daquela conta (a mesma conta, pelo id do instrumento e pela fonte, o mesmo documento e o mesmo início do vínculo), em dois casos: o vínculo é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ou a conta está na resposta, isto é, o BDV dela sai e sairia sem o titular que terminou no período (`the account had a holder link that ended in the requested period, which this answer does not carry`). O fim do vínculo é o dele ou o encerramento da conta, o que vier primeiro: o vínculo gravado como terminado depois do encerramento não cruza um período que começa depois dele. O produto aprovou a recusa em 2026-12-21, no lugar de responder errado. Fora do período pedido o vínculo encerrado não recusa, a conta que a resposta não imprime também não, e a resposta sai como antes. A pessoa consultada sob liminar também não recusa: o BDV dela leva só a situação 01 (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`; a mesma regra é a observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`) e nenhuma informação dela sai, com ou sem a conta do
   vínculo encerrado. A liminar de outro titular do vínculo encerrado (o ex-titular de uma conta da resposta) não isenta a recusa: o conjunto não confere a liminar dele, e o grupo que sairia com a situação 01 não está em `contas`. O que difere é a contagem de grupos: o arquivo leva um grupo 01 por BDV do período, então sem
   essa conta há um grupo 01 a menos; a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem
   BDV. Quantos grupos 01 o regulador espera: **sem fonte** (a observação não o diz). Textos oficiais lidos: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`), e a observação 4 do CCS0004: "No caso de requisição para período passado, todos os relacionamentos ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`). A regra de

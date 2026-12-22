@@ -39,9 +39,12 @@
 # bases com ids diferentes seriam duas linhas, e a precedência da primeira fonte não valeria para ele. Os ids das
 # duas fontes são espaços de ids diferentes (o `_id` do alias do Midaz e o `conta.id` da base externa podem ser o
 # mesmo texto para duas contas), e por isso `partes` leva `fonte`, como `contas`: o template liga a parte à conta
-# pelo id do instrumento e pela fonte, e a parte de uma fonte nunca é da conta de outra. Com o mesmo id nas duas
-# fontes a conta é uma só e vale a da primeira (a do Midaz), com as partes dela: as da base externa nessa conta não
-# entram.
+# pelo id do instrumento e pela fonte (`titularesEncerrados` também), e a linha de uma fonte nunca é da conta de
+# outra. Com o mesmo id, a mesma agência e o mesmo número nas duas fontes a conta é uma só e vale a da primeira (a do
+# Midaz): uma parte ou um vínculo de titular encerrado que só a base externa tem para ela não tem onde sair, e a
+# geração recusa (`the same account appears in both account bases`) em vez de os omitir em silêncio. O mesmo id com
+# outra agência, outro número ou outro titular não é a mesma conta: a consolidação de `contas` recusa quando as duas
+# fontes leem a conta (RPT-0143), e a linha da base externa segue a conta da fonte dela.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -249,8 +252,9 @@ datasets:
           no vínculo, como o titular da conta é julgado: na `base-externa` a fonte guarda uma linha por vínculo, cada
           um com as datas dele (`titularInicio` e `titularFim`, que podem vir vazias: a abertura da conta vale pelo
           início que falta), e a pessoa é julgada por cada um dos vínculos dela; no `midaz` o titular vale pela vida
-          da conta. Não vai ao arquivo. Com o mesmo instrumento nas duas fontes (o mesmo id) vale a da primeira (a do Midaz), e as partes dele são as da
-          mesma fonte (`partes.fonte`).
+          da conta. Não vai ao arquivo. Com o mesmo instrumento nas duas fontes (o mesmo id) vale a da primeira (a do Midaz), e uma parte ou um
+          vínculo de titular encerrado que a base externa tem para ele, com a mesma agência e o mesmo número, recusa a geração
+          (lacuna `chave-de-conta-entre-fontes`).
       - name: instrumentoId
         type: string
         required: true
@@ -388,7 +392,8 @@ datasets:
           os ids das duas fontes são espaços diferentes, e o id de um vínculo da base externa que fosse o mesmo texto
           que o `_id` de um alias do Midaz faria da pessoa dele um vinculado da conta do Midaz. Não entra na chave:
           com o mesmo instrumento e a mesma parte nas duas fontes (os dois ids iguais) a linha é uma só, a da
-          primeira fonte (a do Midaz), como a conta, e a parte da fonte seguinte não entra. Não vai ao arquivo.
+          primeira fonte (a do Midaz), como a conta. A parte da base externa de outro id para o instrumento que ficou com
+          o Midaz, com a mesma agência e o mesmo número, é a mesma conta nas duas bases, e a geração recusa. Não vai ao arquivo.
       - name: agencia
         type: string
         required: true
@@ -442,7 +447,8 @@ datasets:
       está na resposta. Sem isso, a pessoa que foi titular só por um vínculo encerrado nunca é achada (a leitura por
       CPF/CNPJ acha o titular vigente e as partes), e a resposta sairia `SitInfDettPessoa` 02, relacionamento
       inexistente, ainda que o vínculo caia no período; e a conta que trocou de titular sairia sem o titular da época.
-      Uma linha por vínculo. O cadastro do Midaz não guarda o vínculo do titular com data de fim: o binding de
+      Uma linha por vínculo, ligada à conta de `contas` pelo id do instrumento e pela fonte (`fonte`, `instrumentoId`).
+      O cadastro do Midaz não guarda o vínculo do titular com data de fim: o binding de
       referência declara o conjunto vazio (`emptyReason`) e não lê nada a mais. O histórico completo de titulares,
       para responder em vez de recusar, ainda não existe.
     grain: [vinculoId]
@@ -450,6 +456,7 @@ datasets:
       key: [vinculoId]
       whenKeyRepeats: refuse
       columns:
+        fonte: first
         instrumentoId: first
         agencia: first
         conta: first
@@ -462,13 +469,25 @@ datasets:
         type: string
         required: false
         description: Id do vínculo na base externa (`vinculo.id`). Chave do conjunto; não vai ao arquivo.
+      - name: fonte
+        type: string
+        required: false
+        domain: ["midaz", "base-externa"]
+        description: >-
+          De que cadastro veio o vínculo: `midaz` ou `base-externa`, e nenhum outro texto (o mesmo domínio fechado de
+          `contas.fonte`). O template liga o vínculo à conta pelo id do instrumento E por esta fonte, igual à da conta:
+          os ids das duas fontes são espaços diferentes, e o id de um vínculo da base externa que fosse o mesmo texto
+          que o `_id` de um alias do Midaz faria dele um vínculo da conta do Midaz, e a geração recusaria por uma conta
+          que a resposta não traz. Não entra na chave. Só a base externa preenche este conjunto, e o mapeamento dela escreve a
+          constante `base-externa`; não é obrigatória porque o mapeamento próprio do conjunto fica sem valor (uma pendência
+          obrigatória bloquearia a aprovação). Não vai ao arquivo.
       - name: instrumentoId
         type: string
         required: false
         description: >-
-          Id da conta do vínculo na base externa (`vinculo.conta_id`), o `instrumentoId` de `contas`. Com o documento e
-          o início, liga o vínculo à linha de `contas` da mesma conta que o traz como titular. Só a base externa
-          preenche este conjunto, e a ligação vale para as linhas de `contas` da `base-externa`.
+          Id da conta do vínculo na base externa (`vinculo.conta_id`), o `instrumentoId` de `contas`. Com a fonte, o
+          documento e o início, liga o vínculo à linha de `contas` da mesma conta que o traz como titular. Só a base
+          externa preenche este conjunto, e a ligação vale para as linhas de `contas` da `base-externa`.
       - name: agencia
         type: string
         required: false
@@ -521,11 +540,16 @@ knownGaps:
       base externa padrão tem `conta.id` e `vinculo.id`), e vale a premissa de que uma conta vive numa base só:
       o mesmo instrumento nas duas bases com ids diferentes são duas linhas, e saem como duas contas (dois BDVs), e
       com o mesmo id são uma linha só, unida pela regra de cada coluna (a precedência é da primeira fonte, a do
-      Midaz, e a agência, o número e o titular têm de ser iguais). As partes seguem a conta: ligam-se a ela pelo id do
-      instrumento e pela fonte (`partes.fonte`), então a parte da base externa de uma conta que tem o mesmo id de um
-      instrumento do Midaz não é parte da conta do Midaz (os ids das duas fontes são espaços diferentes, e o texto igual
-      não faz da parte de uma a vinculada da conta da outra), e com o mesmo id a conta é a do Midaz, com as partes do
-      Midaz. O binding da base externa não lê a conta migrada para o Midaz (`migrada_em`), que é o caso em que a mesma conta
+      Midaz, e a agência, o número e o titular têm de ser iguais). As partes e os vínculos de titular encerrados seguem a
+      conta: ligam-se a ela pelo id do instrumento e pela fonte (`partes.fonte`, `titularesEncerrados.fonte`), então a
+      linha da base externa de uma conta que tem o mesmo id de um instrumento do Midaz, mas outra agência ou outro número,
+      não é da conta do Midaz (os ids das duas fontes são espaços diferentes, e o texto igual não faz da linha de uma a
+      vinculada da conta da outra). Com o mesmo id, a mesma agência e o mesmo número a conta é a mesma nas duas bases, o
+      que a premissa não admite: a conta é a do Midaz, e uma parte ou um vínculo de titular encerrado que a base externa
+      tem para ela não teria onde sair, então a geração recusa (`the same account appears in both account bases`), em
+      vez de omiti-los em silêncio. A agência e o número só dizem aqui que é a mesma conta, pela regra de `equal` da
+      consolidação de `contas`, e não ligam a linha à conta: a mesma conta grafada com o número de outro jeito
+      (`12345-6` e `123456`) não é vista como a mesma, e a linha da base externa fica fora da resposta. O binding da base externa não lê a conta migrada para o Midaz (`migrada_em`), que é o caso em que a mesma conta
       estaria nas duas. Uma conta com dois titulares vigentes na base externa (ou dois encerrados numa conta sem
       titular vigente) repete a chave na mesma fonte e recusa a geração: `contas` guarda um titular por conta.
   - id: motor-sem-marcador-de-vazio

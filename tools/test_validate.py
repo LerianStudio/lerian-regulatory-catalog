@@ -8507,7 +8507,7 @@ class CcsFamily(unittest.TestCase):
             found.append("o template imprime a agência sem tirar o marcador: `<AgIF>-</AgIF>` iria ao arquivo")
         if "not c.agencia" in template or "{%- if c.agencia %}" in template:
             found.append("o template confere a agência sem tirar o marcador: a conta sem agência passaria como se tivesse")
-        if re.search(r"\b[pcv]\.(agencia|conta) == [pcv]\.(agencia|conta)\b", template):
+        if re.search(r"\b[a-z]\.(agencia|conta) == [a-z]\.(agencia|conta)\b", template.replace(self.SAME_ACCOUNT_MACRO, "")):
             found.append("uma parte se liga à conta pela agência ou pelo número: duas contas de mesmo número trocariam as partes")
         if template.count("p.instrumentoId == c.instrumentoId") == 0:
             found.append("o template não liga a parte à conta pelo id do instrumento")
@@ -10090,9 +10090,14 @@ class CcsFamily(unittest.TestCase):
                 found.append(f"{name}.documento não é canônico (normalize: alphanumeric) como o titularDocumento de `contas`")
             if fields.get("encerramento", {}).get("type") != "date":
                 found.append(f"{name}.encerramento não é a data do encerramento da conta")
-            for column in ("documento", "encerramento"):
+            for column in ("documento", "encerramento", "fonte"):
                 if columns.get(column) != "first":
                     found.append(f"{name}.{column} não está na consolidação (first)")
+            if "fonte" in ((declared.get("consolidation") or {}).get("key") or []):
+                found.append(f"{name}.fonte está na chave: o vínculo é identificado pelo id dele")
+            if fields.get("fonte", {}).get("domain") != ["midaz", "base-externa"]:
+                found.append(f"{name}.fonte não tem o domínio fechado [midaz, base-externa] de contas.fonte: o vínculo se ligaria à "
+                             f"conta de outra fonte de mesmo id")
         empty = (reference["datasets"] or {}).get(name)
         if not isinstance(empty, dict) or set(empty) != {"emptyReason"} or not str(empty.get("emptyReason")).strip():
             found.append(f"o mapeamento do Midaz não declara {name} vazio (emptyReason): ele não lê nada a mais")
@@ -10137,9 +10142,14 @@ class CcsFamily(unittest.TestCase):
             for field, column in (("documento", "pessoa_documento"), ("encerramento", "conta_encerramento")):
                 if (mapped.get(field) or {}).get("column") != column:
                     found.append(f"{name}.{field} não vem de {column}")
+            if mapped.get("fonte") != {"from": "constant", "value": "base-externa"}:
+                found.append(f"{name}.fonte não é a constante `base-externa` na fonte adicional: {mapped.get('fonte')}")
+            if (external["datasets"][name].get("fields") or {}).get("fonte", {}).get("from") != "manual":
+                found.append(f"{name}.fonte não tem o mapeamento próprio sem valor (`manual`) como os outros campos do conjunto")
             joins = {c for j in queries[read].get("join") or [] for c in (j.get("columns") or {})}
             if not {"pessoa_documento", "conta_encerramento"} <= joins:
                 found.append(f"{read} não junta o documento da pessoa e o encerramento da conta")
+        found.extend(self._instrument_comparison_findings(template))
         guarded_reads = (read, discovery) if doc != "ccs0004" else (read,)
         may_read = {discovery: {read}}
         for other in external["queries"]:
@@ -10225,6 +10235,9 @@ class CcsFamily(unittest.TestCase):
                         {"query": read, "column": account}),
                     "o conjunto sem o documento do titular": lambda b: b["datasets"][name]["also"][0]["fields"].pop("documento"),
                     "o conjunto sem o encerramento da conta": lambda b: b["datasets"][name]["also"][0]["fields"].pop("encerramento"),
+                    "o conjunto sem a fonte da base externa": lambda b: b["datasets"][name]["also"][0]["fields"].pop("fonte"),
+                    "o conjunto com o rótulo do Midaz na fonte": lambda b: b["datasets"][name]["also"][0]["fields"]["fonte"].update(
+                        value="midaz"),
                     "o histórico sem o encerramento da conta": lambda b: query(b, read)["join"][0]["columns"].pop("conta_encerramento"),
                 })
             for label, mutate in binding_mutations.items():
@@ -10240,6 +10253,19 @@ class CcsFamily(unittest.TestCase):
                 "o conjunto com campo obrigatório": lambda contract, reference: next(
                     d for d in contract["datasets"] if d["name"] == name)["fields"][0].update(required=True),
             }
+            if doc != "ccs0004":
+                def ended(contract: dict) -> dict:
+                    return next(d for d in contract["datasets"] if d["name"] == name)
+
+                other_mutations.update({
+                    "o conjunto sem o campo fonte": lambda contract, reference: ended(contract).update(
+                        fields=[f for f in ended(contract)["fields"] if f["name"] != "fonte"]),
+                    "a fonte do conjunto sem domínio fechado": lambda contract, reference: next(
+                        f for f in ended(contract)["fields"] if f["name"] == "fonte").pop("domain"),
+                    "a fonte do conjunto na chave": lambda contract, reference: ended(contract)["consolidation"]["key"].append("fonte"),
+                    "a fonte do conjunto sem regra de coluna": lambda contract, reference: ended(contract)["consolidation"][
+                        "columns"].pop("fonte"),
+                })
             for label, mutate in other_mutations.items():
                 with self.subTest(doc=doc, label=label):
                     contract, reference, external, template = self._ended_holder_inputs(doc)
@@ -10264,6 +10290,10 @@ class CcsFamily(unittest.TestCase):
                     "former_end(v)|length == 0 or former_end(v)|cut", "v.fim|length == 0 or v.fim|cut")
                 template_mutations["o titular de outra pessoa nunca é o da conta"] = template.replace(
                     "c.titularDocumento == v.documento", "c.titularDocumento == cd")
+                template_mutations["o vínculo encerrado ligado à conta sem a fonte, no titular respondido"] = template.replace(
+                    "c.fonte == v.fonte and c.instrumentoId == v.instrumentoId and c.titularDocumento", "c.instrumentoId == v.instrumentoId and c.titularDocumento")
+                template_mutations["o vínculo encerrado ligado à conta sem a fonte, na conta impressa"] = template.replace(
+                    "c.fonte == v.fonte and c.instrumentoId == v.instrumentoId %}{{ bdv_in_period", "c.instrumentoId == v.instrumentoId %}{{ bdv_in_period")
             else:
                 template_mutations["o fim do vínculo anterior sem o teto do encerramento"] = template.replace(
                     "former_end(v, c)", "v.fim")
@@ -10271,6 +10301,114 @@ class CcsFamily(unittest.TestCase):
                 with self.subTest(doc=doc, label=label):
                     self.assertNotEqual(template, mutated)
                     self.assertNotEqual([], self._ended_holder_findings(doc, contract, reference, external, mutated))
+
+    # --- nenhuma ligação entre conjuntos por id do instrumento dispensa a fonte, e a mesma conta nas duas bases recusa ---
+
+    INSTRUMENT_COMPARISON = re.compile(r"\b(\w+)\.instrumentoId\s*==\s*(\w+)\.instrumentoId")
+    SAME_ACCOUNT_REFUSAL = "the same account appears in both account bases"
+    # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id, a agência e o número de
+    # uma conta que ficou com a outra fonte. A agência e o número só dizem que é a mesma conta (a regra de `equal` da
+    # consolidação de `contas`); a ligação da linha à conta é o id e a fonte.
+    SAME_ACCOUNT_MACRO = (
+        "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
+        "and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}{% endfor -%}")
+
+    def _instrument_comparison_findings(self, template: str) -> list[str]:
+        """Toda comparação de `instrumentoId` entre dois conjuntos, qualquer par de variáveis, leva a fonte ao lado.
+
+        O id do instrumento de uma fonte pode ser o mesmo texto que o de outra (o `_id` do alias do Midaz e o `conta.id` da
+        base externa são espaços de ids diferentes), então ligar duas linhas só por ele liga a linha de uma fonte à conta da
+        outra. A fonte vem logo antes, com `==` (a ligação) ou `!=` (o detector da mesma conta nas duas bases), nas duas
+        ordens dos operandos.
+        """
+        found: list[str] = []
+        for match in self.INSTRUMENT_COMPARISON.finditer(template):
+            left, right = re.escape(match.group(1)), re.escape(match.group(2))
+            before = template[:match.start()]
+            if not re.search(rf"\b(?:{left}\.fonte\s*(?:==|!=)\s*{right}\.fonte|{right}\.fonte\s*(?:==|!=)\s*{left}\.fonte)\s+and\s+$", before):
+                found.append(f"template.tpl:{before.count(chr(10)) + 1}: `{match.group(0)}` liga dois conjuntos pelo id do instrumento "
+                             f"sem a fonte ao lado: o id de uma fonte pode ser o mesmo texto que o da outra")
+        return found
+
+    def test_every_instrument_id_comparison_between_two_sets_carries_the_source(self) -> None:
+        compared = 0
+        for doc in CCS_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._instrument_comparison_findings(template))
+            compared += len(self.INSTRUMENT_COMPARISON.findall(template))
+        self.assertGreater(compared, 0, "nenhuma comparação de instrumentoId achada: a guarda não olha nada")
+
+    def test_an_instrument_id_comparison_without_the_source_is_caught_in_every_spelling(self) -> None:
+        for doc in CCS_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for index, match in enumerate(self.INSTRUMENT_COMPARISON.finditer(template)):
+                left, right = match.group(1), match.group(2)
+                qualified = re.compile(rf"(?:{left}\.fonte\s*(?:==|!=)\s*{right}\.fonte|{right}\.fonte\s*(?:==|!=)\s*{left}\.fonte)\s+and\s+$")
+                found = qualified.search(template[:match.start()])
+                self.assertIsNotNone(found, f"{doc}: a comparação {index} não leva a fonte")
+                for label, mutated in (
+                        ("sem a fonte", template[:found.start()] + template[match.start():]),
+                        ("com os operandos trocados e sem a fonte",
+                         template[:found.start()] + f"{right}.instrumentoId == {left}.instrumentoId" + template[match.end():]),
+                        ("com a fonte de outro par de variáveis",
+                         template[:found.start()] + f"zz.fonte == yy.fonte and " + template[match.start():])):
+                    with self.subTest(doc=doc, comparison=index, label=label):
+                        self.assertNotEqual(template, mutated)
+                        self.assertNotEqual([], self._instrument_comparison_findings(mutated))
+
+    def _same_account_findings(self, template: str) -> list[str]:
+        """A mesma conta nas duas bases recusa: o detector olha `partes` e `titularesEncerrados`, antes da recusa do vínculo encerrado."""
+        found: list[str] = []
+        if self.SAME_ACCOUNT_MACRO not in template or "{%- macro same_account_in_other_source(x) -%}" not in template:
+            found.append("o template não tem a macro same_account_in_other_source: a fonte diferente, o mesmo id, a mesma agência e o mesmo número")
+        for dataset, var in (("partes", "p"), ("titularesEncerrados", "v")):
+            loop = (f"{{%- for {var} in {dataset} %}}{{% if same_account_in_other_source({var})|length != 0 %}}"
+                    f"{{% fail \"{self.SAME_ACCOUNT_REFUSAL}")
+            if loop not in template:
+                found.append(f"o template não recusa a linha de {dataset} que é da mesma conta que ficou com a outra fonte")
+        if template.count(self.SAME_ACCOUNT_REFUSAL) != 2:
+            found.append(f"o template não recusa com '{self.SAME_ACCOUNT_REFUSAL}' exatamente duas vezes (partes e vínculos encerrados)")
+        main = template.find("consulted person was the holder through a holder link that ended")
+        if main < 0 or template.rfind(self.SAME_ACCOUNT_REFUSAL) > main:
+            found.append("a recusa da mesma conta nas duas bases vem depois da recusa do vínculo encerrado: a mensagem dela não apareceria")
+        return found
+
+    def test_the_same_account_in_both_account_bases_refuses_before_the_ended_holder_refusal(self) -> None:
+        for doc in self.PERSON_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._same_account_findings(template))
+
+    def _move_same_account_loops_after_the_ended_holder_refusal(self, template: str) -> str:
+        lines = template.split("\n")
+        loops = [line for line in lines if self.SAME_ACCOUNT_REFUSAL in line]
+        rest = [line for line in lines if self.SAME_ACCOUNT_REFUSAL not in line]
+        at = next(i for i, line in enumerate(rest) if line.startswith("{%- comment %}O titular sem data de início"))
+        return "\n".join(rest[:at] + loops + rest[at:])
+
+    def test_the_same_account_refusal_is_caught_when_one_of_its_conditions_is_dropped(self) -> None:
+        mutations = {
+            "a fonte diferente removida": lambda t: t.replace("c.fonte != x.fonte and ", "", 1),
+            "a mesma fonte, que recusaria o caminho de uma fonte só": lambda t: t.replace("c.fonte != x.fonte", "c.fonte == x.fonte", 1),
+            "o id removido": lambda t: t.replace("c.instrumentoId == x.instrumentoId and ", "", 1),
+            "a agência removida": lambda t: t.replace(" and c.agencia == x.agencia", "", 1),
+            "o número removido": lambda t: t.replace(" and c.conta == x.conta", "", 1),
+            "a recusa das partes removida": lambda t: t.replace(
+                '{%- for p in partes %}{% if same_account_in_other_source(p)|length != 0 %}', '{%- for p in partes %}{% if false %}', 1),
+            "a recusa dos vínculos encerrados removida": lambda t: t.replace(
+                '{%- for v in titularesEncerrados %}{% if same_account_in_other_source(v)|length != 0 %}',
+                '{%- for v in titularesEncerrados %}{% if false %}', 1),
+            "a recusa de outra frase": lambda t: t.replace(self.SAME_ACCOUNT_REFUSAL, "outra frase", 1),
+            "a recusa depois da do vínculo encerrado": lambda t: self._move_same_account_loops_after_the_ended_holder_refusal(t),
+        }
+        for doc in self.PERSON_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for label, mutate in mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    mutated = mutate(template)
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._same_account_findings(mutated))
 
     # --- a pessoa com dois vínculos na mesma conta, e o titular sem início (só a base externa) ---
 
@@ -11237,39 +11375,39 @@ class CcsFamily(unittest.TestCase):
     CITED_LINES = {
         "ccs0002": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:115": "@documentoConsultado", "contract.yaml:191": "@documento",
-            "contract.yaml:276": "@titularDocumento", "contract.yaml:406": "@documento",
+            "contract.yaml:118": "@documentoConsultado", "contract.yaml:194": "@documento",
+            "contract.yaml:280": "@titularDocumento", "contract.yaml:411": "@documento",
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
-            "template.tpl:91": "hd == cd", "template.tpl:106-111": "titularesEncerrados",
-            "template.tpl:117-131": "As recusas de dado", "template.tpl:120": "bdv_in_period",
-            "template.tpl:122": "without the holder", "template.tpl:125": "linked person without a document",
-            "template.tpl:148-153": "SitInfDettPessoa", "template.tpl:151": "SitInfDettPessoa",
-            "template.tpl:154": "for c in contas", "template.tpl:158-160": "<SitInfDettPessoa>01<",
-            "template.tpl:163": "digits(c.cnpjParticipante)",
-            "template.tpl:177": "<TpVincBDV>1<", "template.tpl:183": "for p in partes",
-            "template.tpl:184": "set pd", "template.tpl:185": "pd != hd", "template.tpl:187": "under_injunction(pd)",
-            "template.tpl:192": "tp_vinc(p)", "template.tpl:206": "party_tp",
-            "template.tpl:214": "under_injunction(hd)", "template.tpl:218": "<TpVinc>1<", "template.tpl:238": "</DOC>",
+            "template.tpl:91": "hd == cd", "template.tpl:112-117": "titularesEncerrados",
+            "template.tpl:123-137": "As recusas de dado", "template.tpl:126": "bdv_in_period",
+            "template.tpl:128": "without the holder", "template.tpl:131": "linked person without a document",
+            "template.tpl:154-159": "SitInfDettPessoa", "template.tpl:157": "SitInfDettPessoa",
+            "template.tpl:160": "for c in contas", "template.tpl:164-166": "<SitInfDettPessoa>01<",
+            "template.tpl:169": "digits(c.cnpjParticipante)",
+            "template.tpl:183": "<TpVincBDV>1<", "template.tpl:189": "for p in partes",
+            "template.tpl:190": "set pd", "template.tpl:191": "pd != hd", "template.tpl:193": "under_injunction(pd)",
+            "template.tpl:198": "tp_vinc(p)", "template.tpl:212": "party_tp",
+            "template.tpl:220": "under_injunction(hd)", "template.tpl:224": "<TpVinc>1<", "template.tpl:244": "</DOC>",
         },
         "accs005": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:110": "@documentoConsultado", "contract.yaml:185": "@documento",
-            "contract.yaml:270": "@titularDocumento", "contract.yaml:400": "@documento",
+            "contract.yaml:113": "@documentoConsultado", "contract.yaml:188": "@documento",
+            "contract.yaml:274": "@titularDocumento", "contract.yaml:405": "@documento",
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
-            "template.tpl:79": "hd == cd", "template.tpl:97-102": "titularesEncerrados",
-            "template.tpl:108-122": "As recusas de dado", "template.tpl:111": "bdv_in_period",
-            "template.tpl:113": "without the holder", "template.tpl:116": "linked person without a document",
-            "template.tpl:138-143": "SitInfDettPessoa", "template.tpl:141": "SitInfDettPessoa",
-            "template.tpl:144": "for c in contas", "template.tpl:148-150": "<SitInfDettPessoa>01<",
-            "template.tpl:153": "digits(c.cnpjParticipante)",
-            "template.tpl:167": "<TpVincBDV>1<", "template.tpl:175": "for p in partes",
-            "template.tpl:176": "set pd", "template.tpl:177": "pd != hd", "template.tpl:179": "under_injunction(pd)",
-            "template.tpl:184": "tp_vinc(p)", "template.tpl:201": "party_tp",
-            "template.tpl:210": "under_injunction(hd)", "template.tpl:214": "<TpVinc>1<",
+            "template.tpl:79": "hd == cd", "template.tpl:103-108": "titularesEncerrados",
+            "template.tpl:114-128": "As recusas de dado", "template.tpl:117": "bdv_in_period",
+            "template.tpl:119": "without the holder", "template.tpl:122": "linked person without a document",
+            "template.tpl:144-149": "SitInfDettPessoa", "template.tpl:147": "SitInfDettPessoa",
+            "template.tpl:150": "for c in contas", "template.tpl:154-156": "<SitInfDettPessoa>01<",
+            "template.tpl:159": "digits(c.cnpjParticipante)",
+            "template.tpl:173": "<TpVincBDV>1<", "template.tpl:181": "for p in partes",
+            "template.tpl:182": "set pd", "template.tpl:183": "pd != hd", "template.tpl:185": "under_injunction(pd)",
+            "template.tpl:190": "tp_vinc(p)", "template.tpl:207": "party_tp",
+            "template.tpl:216": "under_injunction(hd)", "template.tpl:220": "<TpVinc>1<",
         },
         "ccs0004": {
             "contract.yaml:174": "@documento", "contract.yaml:218": "@titularDocumento",
@@ -11336,12 +11474,12 @@ class CcsFamily(unittest.TestCase):
     def test_a_cited_line_that_moved_or_a_new_anchor_without_a_check_is_caught(self) -> None:
         doc = "ccs0002"
         cited = self._cited_anchors(doc)
-        moved = dict(self.CITED_LINES[doc], **{"template.tpl:183": "for c in contas"})
-        self.assertTrue(any("template.tpl:183" in f for f in self._cited_line_findings(doc, cited, moved)))
+        moved = dict(self.CITED_LINES[doc], **{"template.tpl:189": "for c in contas"})
+        self.assertTrue(any("template.tpl:189" in f for f in self._cited_line_findings(doc, cited, moved)))
         self.assertTrue(any("não está na tabela" in f
                             for f in self._cited_line_findings(doc, cited | {"template.tpl:1"}, self.CITED_LINES[doc])))
         self.assertTrue(any("não o manual" in f or "e o manual não" in f
-                            for f in self._cited_line_findings(doc, cited - {"template.tpl:238"}, self.CITED_LINES[doc])))
+                            for f in self._cited_line_findings(doc, cited - {"template.tpl:244"}, self.CITED_LINES[doc])))
 
     def test_the_differences_section_is_caught_when_it_loses_its_reference_ids_or_unapproved_part(self) -> None:
         for doc in CCS_DOCS:

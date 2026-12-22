@@ -35,7 +35,12 @@
 # outro id, e a mesma conta nas duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e
 # o filtro acima a garante. A parte se liga à conta da própria fonte: `partes` leva `fonte`, como `contas`, e o
 # template liga a parte à conta pelo id do instrumento E pela fonte. O id da base externa que for o mesmo texto que o
-# `_id` de um alias do Midaz não faz da parte da base externa uma vinculada da conta do Midaz.
+# `_id` de um alias do Midaz não faz da parte da base externa uma vinculada da conta do Midaz, nem faz o vínculo de
+# titular encerrado dela (`titularesEncerrados` leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a
+# mesma agência e o mesmo número nas duas fontes a conta é a mesma nas duas bases, o que a premissa não admite: uma
+# parte ou um vínculo de titular encerrado da base externa para ela recusa a geração (`the same account appears in
+# both account bases`), em vez de sair da resposta em silêncio. O mesmo id com outra agência, outro número ou outro
+# titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
 # porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem
@@ -547,6 +552,9 @@ datasets:
       vinculoId:
         from: manual
         pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      fonte:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
       instrumentoId:
         from: manual
         pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
@@ -573,6 +581,7 @@ datasets:
           query: ext_titular_encerrado_da_conta
         fields:
           vinculoId: {from: query, column: id}
+          fonte: {from: constant, value: base-externa}
           instrumentoId: {from: query, column: conta_id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
