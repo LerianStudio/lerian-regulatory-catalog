@@ -444,3 +444,84 @@ func TestAFormerHolderWhoIsARepresentativeNowIsListedBesideAnotherRepresentative
 		t.Errorf("want SitCt 1 with Maria (since 2024-09-01) and Pedro, both as representatives\n%s", out)
 	}
 }
+
+// withSourceLabel copies the files of a document into a catalog root of its own (under the test's temporary directory)
+// with the label the account base mapping writes in `fonte` swapped for another one, and answers that root.
+func withSourceLabel(t *testing.T, doc, label string) string {
+	t.Helper()
+
+	from := filepath.Join(catalogRoot(t), "br", "bcb", "ccs", doc)
+	to := filepath.Join(t.TempDir(), "br", "bcb", "ccs", doc)
+
+	if err := os.MkdirAll(to, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := os.ReadDir(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		if file.IsDir() {
+			continue
+		}
+
+		raw, err := os.ReadFile(filepath.Join(from, file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if file.Name() == externalBinding {
+			text := strings.ReplaceAll(string(raw), "fonte: {from: constant, value: base-externa}", "fonte: {from: constant, value: "+label+"}")
+			if text == string(raw) && label != "base-externa" {
+				t.Fatalf("%s: no `fonte` of the account base to relabel", doc)
+			}
+
+			raw = []byte(text)
+		}
+
+		if err := os.WriteFile(filepath.Join(to, file.Name()), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(to))))
+}
+
+// The templates tell the account base from the Midaz by `fonte`. A client that labels its base `legado`, or misspells
+// the label, must not get the Midaz rules in silence: the contract closes the domain, and the generation is refused.
+func TestASourceLabelOutsideTheDomainRefusesTheGeneration(t *testing.T) {
+	registerTags(t)
+
+	scenarios := map[string]string{
+		"ccs0002": "eb-mesmo-numero-em-agencias-diferentes-nas-duas-fontes",
+		"accs005": "eb-mesmo-numero-em-agencias-diferentes-nas-duas-fontes",
+		"ccs0004": "em-conta-trocou-de-titular-pedido-do-periodo-atual",
+	}
+
+	for doc, name := range scenarios {
+		var sc scenario
+
+		for _, candidate := range append(externalScenarios(), externalAccountScenarios()...) {
+			if candidate.name == name {
+				sc = candidate
+			}
+		}
+
+		if sc.name == "" {
+			t.Fatalf("no scenario %s", name)
+		}
+
+		if _, err := renderCatalogWith(withSourceLabel(t, doc, "base-externa"), sc, doc, externalBinding); err != nil {
+			t.Fatalf("%s: the label of the domain must render (the control), got %v", doc, err)
+		}
+
+		for _, label := range []string{"legado", "base_externa", "Base-Externa"} {
+			out, err := renderCatalogWith(withSourceLabel(t, doc, label), sc, doc, externalBinding)
+			if err == nil {
+				t.Errorf("%s: `fonte` %q must refuse the generation, and the file came out\n%s", doc, label, out)
+			}
+		}
+	}
+}
