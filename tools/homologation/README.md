@@ -887,6 +887,10 @@ cadoc6209-c/<cenario>/
 | `c48-cotitulares-acima-do-teto` | recusa: teto de cotitulares, mobile PF | declarado acima do teto; a mensagem nomeia a chave e os dois campos |
 | `c48b-teto-zero-sem-coluna` | recusa: teto de cotitulares, mobile PF | linha lida sem a coluna cotitulares: teto 0 |
 | `c48c-teto-zero-sem-linha` | recusa: teto de cotitulares, home PF | chave sem linha lida: teto 0 |
+| `c48d-teto-internet-pf` | recusa: teto de cotitulares, internet PF | declarado acima do teto: o texto nomeia a chave internet PF |
+| `c48e-teto-internet-pj` | recusa: teto de cotitulares, internet PJ | declarado acima do teto: o texto nomeia a chave internet PJ |
+| `c48f-teto-office-pj` | recusa: teto de cotitulares, office PJ | declarado acima do teto: o texto nomeia a chave office PJ |
+| `c48g-teto-mobile-pj` | recusa: teto de cotitulares, mobile PJ | declarado acima do teto: o texto nomeia a chave mobile PJ |
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
 | `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o cabeçalho leva o ISPB (M p.6) e a líder do CONGLOME é a de mesmo ISPB (M p.25, item 4) |
