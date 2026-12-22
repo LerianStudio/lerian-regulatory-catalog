@@ -430,7 +430,7 @@ knownGaps:
       e fim), então o template não sabe se ele está sob liminar. Com o titular anterior sob liminar, que seria
       omitido do arquivo, o catálogo recusa onde a resposta do template seria `SitCt` 4 (todo vínculo do período sob
       liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo livre e a conta
-      segue aberta), na precedência do `SitCt` do template (`template.tpl:159-164`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
+      segue aberta), na precedência do `SitCt` do template (`template.tpl:158-163`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
       com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). O mapeamento
       do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta
       é o histórico completo de titulares (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao

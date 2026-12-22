@@ -142,8 +142,8 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
   cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
   consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:34-36` (a tradução do papel),
-  `template.tpl:170` (o laço), `template.tpl:177` e `template.tpl:194` (o código impresso) e `template.tpl:160` e
-  `template.tpl:207` (o código 1 do titular).
+  `template.tpl:175` (o laço), `template.tpl:177` (a exclusão do titular), `template.tpl:184` e `template.tpl:201` (o código impresso) e `template.tpl:167` e
+  `template.tpl:214` (o código 1 do titular).
 - **Observações 2 e 3 do ACCS005**: continuam valendo. "se a pessoa consultada não for a titular do
   Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular;" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:582-583`):
   quando a consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro
@@ -176,7 +176,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 - **Hoje**: o template lê as visões do br-ccs e o CRM aninhado, `plugin_ccs.*` e `plugin_crm.aliases` com as
   `related_parties` dentro de cada instrumento (`accs005.tpl:19-37`, `accs005.tpl:147`, `accs005.tpl:179`).
 - **Neste documento**: lê os conjuntos `alvo`, `cabecalho`, `liminares`, `contas` e `partes`, com as datas como
-  `AAAA-MM-DD` comparadas como inteiros e as partes num conjunto plano ligado à conta (`template.tpl:10-21`,
+  `AAAA-MM-DD` comparadas como inteiros e as partes num conjunto plano ligado à conta (`template.tpl:20-21`,
   `template.tpl:44-59`). Com os mesmos dados de um dado válido, o XML sai igual.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás.
 
@@ -218,7 +218,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `related_parties` do cadastro (`accs005.tpl:147`, `accs005.tpl:179`).
 - **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pela agência e pelo
   número da conta (a conta sem agência vem antes das demais, porque o marcador `-` ordena antes dos dígitos) e as
-  partes por agência, conta, documento, papel e início (`template.tpl:137`, `template.tpl:168`; chaves em `contract.yaml`).
+  partes por agência, conta, documento, papel e início (`template.tpl:144`, `template.tpl:175`; chaves em `contract.yaml`).
   Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
   (conferido: duas contas gravadas com o número maior primeiro, uma conta de pagamento sem agência gravada depois
   das contas com agência, e dois vinculados com o documento maior primeiro).
@@ -233,7 +233,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   period"). O br-ccs não tem emissor negativo do ACCS005: a resposta por arquivo só se pede quando a mensagem
   CCS0002 não coube, e a negativa do CCS0002 sai da mensagem.
 - **Neste documento**: o template não recusa: emite um `Repet_CCS0005_BDV` com um `Grupo_CCS0005_BDV` só com o
-  `SitInfDettPessoa` 02 (`template.tpl:131-136`), para que a geração termine e as linhas existam. O XML validou no
+  `SitInfDettPessoa` 02 (`template.tpl:138-143`), para que a geração termine e as linhas existam. O XML validou no
   `ACCS005.xsd`. Este ramo não é esperado em uso: o ACCS005 só é pedido quando o CCS0002 não coube.
 - **Âncora oficial**: a repetição de BDV é obrigatória no arquivo e a situação é opcional
   (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:601`, `:603`); o domínio `SitInfDett` tem 02 "Relacionamento
@@ -246,8 +246,8 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 - **Hoje**: os mesmos dois casos recusam (`accs005.tpl:37`, `accs005.tpl:134`). Com BDV no período e a pessoa
   consultada bloqueada, o template de hoje já emite o 01 em cada BDV (`accs005.tpl:152-153`): isso não muda.
 - **Neste documento**: sem BDV no período, o template emite o 01 quando a pessoa consultada está no retrato de
-  liminares, e o 02 quando não está (`template.tpl:134`). Com BDV no período e a pessoa bloqueada, emite o 01 em cada
-  BDV, como hoje (`template.tpl:141-143`).
+  liminares, e o 02 quando não está (`template.tpl:141`). Com BDV no período e a pessoa bloqueada, emite o 01 em cada
+  BDV, como hoje (`template.tpl:148-150`).
 - **Âncora oficial**: a observação 4 do ACCS005: "caso a IF esteja impedida de enviar informações sobre a pessoa
   consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
   preenchido e o Grupo Participante não deve ser informado" (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`).
@@ -335,7 +335,7 @@ poder aceitá-la.
 **Diferença ainda não aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`accs005.tpl:180`) e do titular (`:47`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:43-45`, `:183`, `:214`); a pessoa consultada é comparada como o br-ccs a grava (`:36`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:95`, `:170`, `:232`, `:325`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:176`, `:157`), titular × liminar (`:123`, `:188`), pessoa consultada × titular (`:19`) e parte × titular (`pd != hd`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:78`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:95`, `:170`, `:244`, `:337`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:176`, `template.tpl:179`), titular × liminar (`template.tpl:210`), pessoa consultada × titular (`template.tpl:79`) e parte × titular (`pd != hd`, `template.tpl:177`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:78`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado** (CPF ou CNPJ só com algarismos, com `.`, `/`, `-` e espaço, ou CNPJ alfanumérico em maiúsculas): nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
   - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico, e não como gravado: só os algarismos, no caso do sublinhado (`cx`). O CNPJ alfanumérico em minúsculas (`cw`) só roda no CCS0002, porque o XSD do ACCS005 só aceita 11 ou 14 algarismos nesse elemento (`schema/ACCS005.xsd:108-113`), e o arquivo com um CNPJ alfanumérico não passa nele, hoje nem aqui. Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: hoje saem as duas, e agora a geração recusa (RPT-0138, `this combination arrived more than once`), porque o documento é parte da chave de `partes` e as duas formas são a mesma chave depois do `normalize` (`cu`); a chave não mudou, é o mesmo efeito de `parte-sem-documento-na-chave`.
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).

@@ -52,8 +52,8 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
   cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
   consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:46-48` (a tradução do papel),
-  `template.tpl:178` (o laço), `template.tpl:185` e `template.tpl:199` (o código impresso) e `template.tpl:170` e
-  `template.tpl:211` (o código 1 do titular).
+  `template.tpl:183` (o laço), `template.tpl:185` (a exclusão do titular), `template.tpl:192` e `template.tpl:206` (o código impresso) e `template.tpl:177` e
+  `template.tpl:218` (o código 1 do titular).
 - **Observações 1 e 2 do CCS0002**: continuam valendo. "Se a pessoa consultada não for a titular do
   Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular." (`Vol_III_v513.txt:5921-5922`): quando a
   consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro cotitular.
@@ -72,7 +72,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `internal/detail/negative/emitter.go`, `EmitByPerson` (`:152-180`), com um só `Grupo_CCS0002_BDV` que leva apenas
   o `SitInfDettPessoa` 02.
 - **Neste documento**: o template não recusa por falta de BDV no período. Emite o mesmo `Grupo_CCS0002_BDV` só com o
-  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:141-146`), para que a geração termine e as linhas
+  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:148-153`), para que a geração termine e as linhas
   existam. Quem decide que a resposta é essa continua sendo o br-ccs (seção "Quem pede e o que fica fora"). Com o
   mesmo cabeçalho, o texto do XML é o do emissor de hoje (o arquivo de referência
   `tests/parity/baseline/bacen/CCS0002-negative-by-person.golden` do br-ccs), salvo o fim do arquivo
@@ -90,8 +90,8 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   (`internal/detail/crmscope/resolve.go:251-258`). Com BDV no período e a pessoa consultada bloqueada, o template de
   hoje já emite o 01 em cada BDV (`ccs0002.tpl:135-137`): isso não muda.
 - **Neste documento**: sem BDV no período, o template emite o 01 quando a pessoa consultada está no retrato de
-  liminares, e o 02 quando não está (`template.tpl:144`). Com BDV no período e a pessoa bloqueada, emite o 01 em
-  cada BDV, como hoje (`template.tpl:151-153`).
+  liminares, e o 02 quando não está (`template.tpl:151`). Com BDV no período e a pessoa bloqueada, emite o 01 em
+  cada BDV, como hoje (`template.tpl:158-160`).
 - **Âncora oficial**: a observação 3 do CCS0002: "Caso a IF esteja impedida de enviar informações sobre a pessoa
   consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
   preenchido e o Grupo Participante não deve ser informado." (`Vol_III_v513.txt:5926-5928`). O valor 01 é o
@@ -122,7 +122,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 - **Hoje**: o template lê as visões do br-ccs e o CRM aninhado, `plugin_ccs.*` e `plugin_crm.aliases` com as
   `related_parties` dentro de cada instrumento (`ccs0002.tpl:22-47`, `ccs0002.tpl:131`, `ccs0002.tpl:161`).
 - **Neste documento**: lê os conjuntos `alvo`, `cabecalho`, `liminares`, `contas` e `partes`, com as datas como
-  `AAAA-MM-DD` comparadas como inteiros e as partes num conjunto plano ligado à conta (`template.tpl:20-33`,
+  `AAAA-MM-DD` comparadas como inteiros e as partes num conjunto plano ligado à conta (`template.tpl:32-33`,
   `template.tpl:56-71`). Com os mesmos dados de um dado válido, o XML sai igual.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás.
 
@@ -152,7 +152,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
 - **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pela agência e pelo
   número da conta (a conta sem agência vem antes das demais, porque o marcador `-` ordena antes dos dígitos) e as
-  partes por agência, conta, documento, papel e início (`template.tpl:147`, `template.tpl:176`; chaves em `contract.yaml`).
+  partes por agência, conta, documento, papel e início (`template.tpl:154`, `template.tpl:183`; chaves em `contract.yaml`).
   Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
   (conferido: duas contas gravadas com o número maior primeiro, uma conta de pagamento sem agência gravada depois
   das contas com agência, e dois vinculados com o documento maior primeiro).
@@ -164,7 +164,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 
 - **Hoje**: o emissor Go escreve o arquivo até `</DOC>`, sem quebra de linha, e o arquivo de referência tem 1.302
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:231`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:238`), e nenhum passo do
   Reporter a retira: o arquivo tem dois bytes a mais (o `\n`). Os templates de hoje que respondem com contas terminam
   do mesmo modo.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
@@ -251,7 +251,7 @@ poder aceitá-la.
 **Diferença ainda não aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`ccs0002.tpl:162`) e do titular (`:55`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:51-53`, `:165`, `:192`); a pessoa consultada é comparada como o br-ccs a grava (`:46`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:100`, `:176`, `:238`, `:331`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:184`, `:165`), titular × liminar (`:133`, `:192`), pessoa consultada × titular (`:31`) e parte × titular (`pd != hd`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:78`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:100`, `:176`, `:250`, `:343`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:184`, `template.tpl:187`), titular × liminar (`template.tpl:214`), pessoa consultada × titular (`template.tpl:91`) e parte × titular (`pd != hd`, `template.tpl:185`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:78`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado** (CPF ou CNPJ só com algarismos, com `.`, `/`, `-` e espaço, ou CNPJ alfanumérico em maiúsculas): nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
   - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico (maiúsculas, só letras e dígitos), e não como gravado (`cw`, `cx`). Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: hoje saem as duas, e agora a geração recusa (RPT-0138, `this combination arrived more than once`), porque o documento é parte da chave de `partes` e as duas formas são a mesma chave depois do `normalize` (`cu`); a chave não mudou, é o mesmo efeito de `parte-sem-documento-na-chave`.
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).

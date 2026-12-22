@@ -391,7 +391,7 @@ faz").
   template recusa antes de decidir o `SitCt`. Com o titular anterior sob liminar, que seria omitido do arquivo (o
   catálogo omite a pessoa sob liminar, como acima), a recusa vem onde a resposta do template seria `SitCt` 4 (todo
   vínculo do período sob liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo
-  livre e a conta segue aberta), na precedência do `SitCt` do template (`template.tpl:159-164`). O que cada código de `SitCt` quer
+  livre e a conta segue aberta), na precedência do `SitCt` do template (`template.tpl:158-163`). O que cada código de `SitCt` quer
   dizer segue **sem fonte** neste manual. Outro texto oficial lido: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`). A resposta completa, com o titular da época, **ainda não existe** e é pré-requisito para
   adotar a base externa. O Midaz tem o mesmo limite, sem recusa: o instrumento tem um titular só, que vale pela
   vida da conta, e o anterior só sai se o cliente o guarda como parte relacionada de papel `PRIMARY_HOLDER`, com
@@ -472,8 +472,8 @@ aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
 - **Neste documento**: o titular do instrumento é a pessoa de `titulares.documento` e sai com o código 1. Uma parte com
   papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com `TpVincBDV` 2.
   `RESPONSIBLE_PARTY` e `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio
-  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:92-94` (a
-  tradução do papel), `template.tpl:136` (o laço), `template.tpl:127` e `template.tpl:141` (o código impresso).
+  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:91-93` (a
+  tradução do papel), `template.tpl:133` (o laço), `template.tpl:126` e `template.tpl:140` (o código impresso).
 - **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
   linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
   (procurador, responsável ou representante)". O `TpVincBDV` é desse tipo no `CCS0004.xsd` (`:296`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
@@ -483,20 +483,20 @@ Outras diferenças, aprovadas ou de mecânica:
 
 - (id: `sitct-2-e-4-pelo-template`) Diferença aprovada: `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes
   de gerar, e o template recusa o 2 e nunca vê o 4 (`ccs0004.tpl:51`, `ccs0004.tpl:98`; no catálogo,
-  `template.tpl:147-148` e `template.tpl:172-177`).
+  `template.tpl:158-163` e `template.tpl:176-181`).
 - (id: `agencia-escolhida-no-template`) Diferença aprovada: a agência é escolhida no template, e as linhas guardam
   todas as agências. Hoje o cliente do CRM escolhe a agência antes de gerar (`ccs0004.tpl:53`; no catálogo,
-  `template.tpl:37-41` e `template.tpl:147`).
+  `template.tpl:37-41` e `template.tpl:183`).
 - (id: `dados-dos-conjuntos-do-contrato`) Diferença de mecânica: os dados vêm dos conjuntos do contrato: partes em
   conjunto plano, ligadas ao instrumento por `fonte` e `instrumentoId`, e uma `fonte` que prepara várias bases
-  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:23-37` e `template.tpl:76`).
+  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:23-37` e `template.tpl:133`).
 - (id: `conta-consultada-e-agencia-do-alvo`) Diferença de mecânica: "Conta consultada não capturada" virou o campo
   `agencia` obrigatório do alvo; "nenhum instrumento" e "aberta depois do período" viraram `SitCt` 2
   (`ccs0004.tpl:50`; no catálogo, `template.tpl:37`).
 - (id: `titular-encerrado-recusado-base-externa`) Diferença aprovada, sem equivalente hoje: com a base externa, o
   pedido de um período em que o titular anterior de uma conta que trocou de titular tinha o vínculo recusa a
   geração (`the account had a holder link that ended in the requested period, which this answer does not carry`,
-  `template.tpl:155-158`), em vez de sair sem esse titular. Hoje não existe base externa, e o Midaz tem um titular só
+  `template.tpl:154-157`), em vez de sair sem esse titular. Hoje não existe base externa, e o Midaz tem um titular só
   por conta; com o binding do Midaz o conjunto `titularesAnteriores` fica vazio e nada muda. Âncora oficial: a
   observação 4 do CCS0004 (`Vol_III_v513.txt:6042-6043`) e a Resolução BCB 179/2022, art. 3º, parágrafo único
   (`resolucao-bcb-179-2022-ccs.txt:37`). A resposta completa, com o titular da época, ainda não existe e é
@@ -504,7 +504,7 @@ Outras diferenças, aprovadas ou de mecânica:
 - (id: `dia-utc-dos-instantes`) Diferença de mecânica, sem mudança no arquivo: a criação do instrumento (`created_at` do
   Midaz), o encerramento e as datas das partes chegam como instante e valem o **dia UTC**, o mesmo que o `|date` do
   template de hoje escreve, sem exigir a meia-noite UTC (lidos sem `civilDate`); a abertura continua texto; ver a seção
-  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:52`).
+  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:51`).
 
 **Diferença aprovada: a ordem das pessoas segue a chave do conjunto.** (id: `ordem-das-partes`)
 
@@ -522,7 +522,7 @@ Outras diferenças, aprovadas ou de mecânica:
 - **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
   escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:184`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:188`), e nenhum passo do
   Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
   (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
   manual do CCS0002 lista para a resposta negativa por pessoa.
@@ -565,7 +565,7 @@ poder aceitá-la.
 **Diferença ainda não aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento do titular (`ccs0004.tpl:60`) e da parte (`:141`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:56-58`, `:127`, `:142`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela** (`TpPessoa` J, 14 caracteres: o teste de tamanho de `tp_pessoa` não a barra; cenários `cq` e `ct`). Gravada com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, o documento não tem 11 nem 14 caracteres e **o template de hoje recusa a geração** (`bound person document is neither a CPF nor a CNPJ`, `ccs0004.tpl:103-104`; cenários `cr` e `cs`): aí o arquivo não sai, e o nome não vai ao BCB.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `liminares.documento`, `contas.titularDocumento`, `titulares.documento` e `partes.documento` (`contract.yaml:174`, `:214`, `:294`, `:328`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template têm a mesma forma: titular × liminar (`template.tpl:79`, `:118`), parte × liminar (`:131-132`) e parte × titular (`pd != hd`). `contas.titularDocumento` (a decisão de `SitCt` 4, `:79`) e `titulares.documento` (o que se imprime, `:82`) são o mesmo documento do titular e chegam na mesma forma. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `liminares.documento`, `contas.titularDocumento`, `titulares.documento` e `partes.documento` (`contract.yaml:174`, `:218`, `:299`, `:334`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template têm a mesma forma: titular × liminar (`template.tpl:78`, `template.tpl:121`), parte × liminar (`template.tpl:135`) e parte × titular (`pd != hd`, `template.tpl:102`). `contas.titularDocumento` (a decisão de `SitCt` 4, `template.tpl:78`) e `titulares.documento` (o que se imprime, `template.tpl:81`) são o mesmo documento do titular e chegam na mesma forma. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado**: nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
   - **Documento mal formado**: a pessoa sob liminar gravada em outra forma é omitida do arquivo (`cq`, `ct`), e a geração que hoje recusa o documento com tab, espaço sem quebra ou sublinhado passa a responder, com a pessoa sob liminar omitida (`cr`, `cs`). A parte sem liminar sai com o `CNPJ_CPFPessoa` canônico, e não como gravado (`cy`), e o documento sem liminar com sublinhado, que hoje recusa a geração, é respondido com o documento canônico (`cz`). Duas partes da mesma pessoa gravadas em formas diferentes seguem como hoje (a chave de `partes` é o id da parte), `cv`.
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar é omitida (cenário `et` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
