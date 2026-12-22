@@ -402,3 +402,45 @@ func TestAPersonListedTwiceInAnInstrumentOfTheMidazIsStillRefusedWhateverThePeri
 		}
 	}
 }
+
+// The start of the holder link may be empty on the account base (data_inicio is not required) and the source still
+// keeps the dates of each link: the person is judged by each of her links, with the opening of the account standing for
+// the missing start, exactly as with a dated start.
+func TestAHolderLinkWithAnEmptyStartDoesNotChangeHowTheLinksOfThePersonAreJudgedByPerson(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "fs-ex-titular-hoje-representante-com-inicio-do-titular-vazio", doc)
+		if strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Count(out, tag) != 1 ||
+			!strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") || !strings.Contains(out, "<DtIni>2026-07-01</DtIni>") || strings.Contains(out, "<DtFim>") ||
+			strings.Contains(out, "Vincd>") {
+			t.Errorf("%s: want one BDV of the representative link (TpVincBDV 3, DtIni 2026-07-01, no end, no linked holder)\n%s", doc, out)
+		}
+	}
+}
+
+func TestARepresentativeWithAnOldLinkAndACurrentOneIsAnsweredWhenTheHolderLinkHasAnEmptyStart(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "ft-representante-com-vinculo-antigo-e-vigente-titular-com-inicio-vazio", doc)
+		if got := strings.Count(out, tag); got != 1 || strings.Count(out, "<NomPessoa>Pedro Lima</NomPessoa>") != 1 || !strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") ||
+			!strings.Contains(out, "<DtIni>2026-03-01</DtIni>") || strings.Contains(out, "<DtFim>") || strings.Contains(out, "2020-01-01") {
+			t.Errorf("%s: want one BDV with the current link of Pedro (TpVincBDV 3, DtIni 2026-03-01, no end)\n%s", doc, out)
+		}
+	}
+
+}
+
+func TestAHolderLinkWithAnEmptyStartDoesNotChangeHowTheLinksOfThePersonAreJudgedByAccount(t *testing.T) {
+	out := renderExternal(t, "fu-conta-sem-titular-vigente-ex-titular-hoje-representante-com-inicio-do-titular-vazio", "ccs0004")
+	if !strings.Contains(out, "<SitCt>1</SitCt>") || strings.Count(out, "<NomPessoa>Maria Silva</NomPessoa>") != 1 || !strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") ||
+		!strings.Contains(out, "<DtIniVinc>2024-09-01</DtIniVinc>") || strings.Contains(out, "<TpVincBDV>1</TpVincBDV>") {
+		t.Errorf("want SitCt 1 with Maria once, as the representative since 2024-09-01\n%s", out)
+	}
+
+}
+
+func TestAFormerHolderWhoIsARepresentativeNowIsListedBesideAnotherRepresentativeWhenTheHolderLinkHasAnEmptyStart(t *testing.T) {
+	out := renderExternal(t, "fv-conta-sem-titular-vigente-ex-titular-hoje-representante-e-outro-representante-com-inicio-do-titular-vazio", "ccs0004")
+	if !strings.Contains(out, "<SitCt>1</SitCt>") || strings.Count(out, "<NomPessoa>Maria Silva</NomPessoa>") != 1 || strings.Count(out, "<NomPessoa>Pedro Lima</NomPessoa>") != 1 ||
+		!strings.Contains(out, "<DtIniVinc>2024-09-01</DtIniVinc>") || strings.Contains(out, "<TpVincBDV>1</TpVincBDV>") {
+		t.Errorf("want SitCt 1 with Maria (since 2024-09-01) and Pedro, both as representatives\n%s", out)
+	}
+}
