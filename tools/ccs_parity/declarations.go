@@ -144,6 +144,7 @@ func declare(scs []scenario) []scenario {
 	set("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar", "ccs0004", endsWithLineBreak())
 	set("ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa", "ccs0004",
 		declared{Side: "ambos", Message: "by-account response would list no person", MessageNovo: "by-account response would list no person"})
+	set("ce-arquivo-abertura-com-hora-que-nao-existe", "accs001", declared{Side: "ambos", Message: "not a date", MessageNovo: refusedByTheOpeningPattern})
 	set("bc-conta-abertura-instante-sem-fuso", "ccs0004", declared{Side: "ambos", Message: "alias without id", MessageNovo: refusedByTheOpeningPattern})
 	set("be-conta-datas-em-instante-fora-da-meia-noite-utc", "ccs0004", coHolderOfAccount("Joao Souza"))
 	set("h-conta-inexistente", "ccs0004", endsWithLineBreak())
@@ -173,6 +174,7 @@ func declare(scs []scenario) []scenario {
 
 		set("au-pessoa-abertura-que-nao-e-data-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: "not a date"})
 		set("av-pessoa-abertura-com-texto-qualquer-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: refusedByTheOpeningPattern})
+		set("cd-pessoa-abertura-com-hora-que-nao-existe-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: refusedByTheOpeningPattern})
 	}
 
 	// The two periods of one person, each file writing a different one first: today's file writes the later first and the

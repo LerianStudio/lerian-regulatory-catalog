@@ -92,6 +92,9 @@ func accountKeys() []scenario {
 		onlyTemplate("av-pessoa-abertura-com-texto-qualquer-so-no-template",
 			"Sintetico. A abertura da conta de Maria esta escrita como um texto que nao e data (hoje), e o arquivo de hoje roda sem a decisao do br-ccs: o `|date` do template e que recusa, e o catalogo recusa do mesmo jeito.", "hoje"),
 
+		onlyTemplate("cd-pessoa-abertura-com-hora-que-nao-existe-so-no-template",
+			"Sintetico. A abertura da conta de Maria esta escrita com uma hora que nao existe (2026-12-08T25:00:00Z), e o arquivo de hoje roda sem a decisao do br-ccs: o `|date` recusa o texto, e o catalogo o recusa pelo padrao da abertura, porque o `|date` do catalogo le so o dia cortado.", "2026-12-08T25:00:00Z"),
+
 		person("ar-pessoa-abertura-vazia",
 			"Sintetico. A conta de Maria tem a abertura vazia e foi criada em 2020-01-02: vale a criacao, como antes, e o arquivo sai igual.",
 			both, crm(personPlugin(docMaria, noBlock), baseHolders,
