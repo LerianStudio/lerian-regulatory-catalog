@@ -265,6 +265,31 @@ motor recusava o arquivo do dia inteiro.
 | `ci-arquivo-instrumento-com-participante-so-com-pontuacao` | o participante gravado `./-` (o motor já o aceitava: a normalização o esvazia depois da conferência) | `IGUAL` |
 | `cj-arquivo-participante-vazio-de-pessoa-que-esta-no-espelho` | Joao consta no espelho e só tem o instrumento de participante vazio | `IGUAL` |
 
+## O documento das pessoas escrito em outra forma
+
+O Midaz grava o documento de uma parte como veio e só confere que não é vazio (`pkg/mmodel/instrument.go:33`); o retrato de
+liminares traz o documento canônico do br-ccs (letras em maiúsculas, nada além de letras e dígitos). O template de hoje tira só
+`.`, `/`, `-` e espaço e compara com o retrato: uma parte sob liminar gravada em minúsculas, com tab ou espaço sem quebra nas
+bordas ou com sublinhado no meio não casa, e o arquivo de hoje imprime o nome e o documento dela. O catálogo declara
+`normalize: alphanumeric` nos documentos de titular, parte, pessoa consultada e liminar (`documentos-normalizados` nos manuais
+do CCS0002, do ACCS005 e do CCS0004, ainda não aprovada). Antes da correção, os cenários `ck-` a `cn-`, `cq-` e `ct-`
+saíam `IGUAL` com o nome da pessoa protegida impresso nos dois lados; o `cr-` e o `cs-` (CCS0004) recusavam nos dois, pelo teste
+de tamanho do documento, e o `cp-` falhava pela parte igual ao titular.
+
+| Cenário | Dado | Estado |
+|---|---|---|
+| `ck-pessoa-parte-sob-liminar-em-minusculas`, `cq-conta-parte-sob-liminar-em-minusculas` | a empresa Alfa (CNPJ alfanumérico em maiúsculas no retrato) gravada em minúsculas | `DEPENDE DE DIFERENÇA NÃO APROVADA`: o catálogo imprime `SitInfDettVincd` 01 (CCS0002 e ACCS005) ou omite a pessoa (CCS0004) |
+| `cl-pessoa-parte-sob-liminar-com-tab-e-nbsp` | Pedro gravado com um tab no começo e um espaço sem quebra no fim | o mesmo; `cr-conta-...` é o do CCS0004, que hoje recusa a geração (o documento não é CPF nem CNPJ) |
+| `cm-pessoa-parte-sob-liminar-com-sublinhado`, `cs-conta-parte-sob-liminar-com-sublinhado` | Pedro gravado com sublinhado no meio | o mesmo |
+| `cn-pessoa-titular-sob-liminar-em-minusculas`, `ct-conta-titular-sob-liminar-em-minusculas` | o titular sob liminar gravado em minúsculas | o mesmo, para o titular |
+| `cp-pessoa-parte-igual-ao-titular-em-minusculas` | o titular listado também como parte, em outra forma | o catálogo não repete o titular como vinculado de si mesmo |
+| `cw-`, `cx-`, `cy-`, `cz-` | parte sem liminar gravada em minúsculas ou com sublinhado | o catálogo imprime o documento canônico (o `cz-` hoje recusa); o `cw-` só roda no CCS0002, porque o XSD do ACCS005 só aceita algarismos |
+| `cu-pessoa-parte-repetida-gravada-de-duas-formas` | a mesma parte, mesmo papel e início, escrita de duas formas | o catálogo recusa (a chave de `partes` leva o documento); `cv-conta-...`, do CCS0004 (a chave é o id da parte), fica `IGUAL` |
+
+A base externa passa pela mesma normalização (o `normalize` é do contrato): `es-` e `et-` em `externa.go`, conferidos por
+`TestAPersonUnderInjunctionWrittenInLowerCaseByTheAccountBaseIsFound`. A comparação da pessoa consultada com o titular não tem
+cenário: a consulta do binding acha o titular pelo documento digitado no CRM, e a fixture a responde comparando o texto.
+
 ## A busca da conta e a agência
 
 O br-ccs procura a conta no CRM assim (`internal/integration/adapters/http/crm/client.go`, `AliasesByBranchAccount`):
