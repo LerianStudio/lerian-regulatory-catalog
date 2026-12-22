@@ -213,6 +213,35 @@ func externalScenarios() []scenario {
 			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
 
+		// The consulted person's own row of the account base is a row that comes out of the answer too: dropped, the BDV of the
+		// Midaz copy would not come out for her and the answer would say she has no relationship in the period she has one.
+		externalScenario("hm-parte-da-pessoa-consultada-so-na-base-externa-com-a-do-midaz-fora-do-periodo",
+			"Sintetico. Pedro e a pessoa consultada. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1). No Midaz, Pedro e procurador dela de 2018-01-01 a 2019-12-31, antes do periodo, e o BDV da copia do Midaz nao sairia para ele. Na base externa, Pedro e procurador dela desde 2022-01-01, em aberto, no periodo, e o Midaz nao tem essa linha: ela sairia da resposta, e a resposta sairia 02 com um vinculo dele no periodo. A mesma conta esta nas duas bases, e a geracao e recusada.",
+			docPedro,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
+				party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2018-01-01T00:00:00Z", "2019-12-31T00:00:00Z"))},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// Without a row of the consulted person in the Midaz copy there is no copy of the account for her: the reading by her
+		// document finds the account only through the account base, and the answer is the one of the account base alone.
+		externalScenario("hn-parte-da-pessoa-consultada-so-na-base-externa-e-sem-vinculo-no-midaz",
+			"Sintetico. Pedro e a pessoa consultada. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1). O Midaz nao tem Pedro nela, e a base externa tem Pedro como procurador dela desde 2022-01-01, em aberto, no periodo: a leitura pelo documento de Pedro so acha a conta pela base externa, nao ha copia do Midaz para ela, e o BDV de Pedro sai com o vinculo dele (TpVincBDV 3). A geracao nao e recusada.",
+			docPedro,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("ho-parte-da-pessoa-consultada-encerrada-antes-do-periodo-so-na-base-externa-da-mesma-conta",
+			"Sintetico. Pedro e a pessoa consultada. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1). O Midaz nao tem Pedro nela, e a base externa tem Pedro como procurador dela ate 2015-12-31, antes do periodo: a linha nunca seria impressa, a resposta e 02, e a geracao nao e recusada.",
+			docPedro,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2010-01-01")}),
+
 		// The id repeated by two different accounts, with the holder of the account base read: the union of `contas`
 		// gets two rows of the same id whose branch, number or holder differ, and its consolidation refuses before any
 		// template runs.

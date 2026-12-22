@@ -29,22 +29,22 @@
 # (ext_vinculo_titular) ou parte de uma conta (ext_vinculo_parte). A união é uma só conta, uma vez cada,
 # porque ext_conta a lê pelo id.
 #
-# SEM CONTA DUPLICADA. A conta migrada para o Midaz (migrada_em preenchida) e a conta lançada por engano
-# (excluida_em preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do
-# contrato une pelo id do instrumento (instrumentoId): o `conta.id` da base externa, que o Midaz não conhece, é
-# outro id, e a mesma conta nas duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e
-# o filtro acima a garante. A parte se liga à conta da própria fonte: `partes` leva `fonte`, como `contas`, e o
-# template liga a parte à conta pelo id do instrumento E pela fonte. O id da base externa que for o mesmo texto que o
-# `_id` de um alias do Midaz não faz da parte da base externa uma vinculada da conta do Midaz, nem faz o vínculo de
-# titular encerrado dela (`titularesEncerrados` leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a
-# mesma agência e o mesmo número nas duas fontes a conta é a mesma nas duas bases, o que a premissa não admite: uma
-# parte ou um vínculo de titular encerrado da base externa para ela recusa a geração (`the same account appears in
-# both account bases`), em vez de sair da resposta em silêncio, quando essa linha sairia da resposta se não fosse
-# descartada: a pessoa consultada não está sob liminar, o BDV da conta sai no período pedido e a linha cai no período (a
-# parte pelas datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado). Fora disso a
-# resposta sai como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a
-# situação 01 e a conta cujo BDV não sai não leva linha nenhuma. O mesmo id com outra agência, outro número ou outro
-# titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
+# SEM CONTA DUPLICADA. A conta migrada para o Midaz (migrada_em preenchida) e a conta lançada por engano (excluida_em
+# preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do contrato une pelo id do
+# instrumento (instrumentoId): o `conta.id` da base externa, que o Midaz não conhece, é outro id, e a mesma conta nas
+# duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e o filtro acima a garante. A parte
+# se liga à conta da própria fonte: `partes` leva `fonte`, como `contas`, e o template liga a parte à conta pelo id do
+# instrumento E pela fonte. O id da base externa que for o mesmo texto que o `_id` de um alias do Midaz não faz da parte
+# da base externa uma vinculada da conta do Midaz, nem faz o vínculo de titular encerrado dela (`titularesEncerrados`
+# leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a mesma agência e o mesmo número nas duas fontes a
+# conta é a mesma nas duas bases, o que a premissa não admite: uma parte ou um vínculo de titular encerrado da base
+# externa para ela recusa a geração (`the same account appears in both account bases`), em vez de sair da resposta em
+# silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, o
+# BDV da conta sai no período pedido (ou a linha é da própria pessoa consultada) e a linha cai no período (a parte pelas
+# datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado). Fora disso a resposta sai
+# como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01 e a
+# conta cujo BDV não sai não leva linha de quem não é a pessoa consultada. O mesmo id com outra agência, outro número ou
+# outro titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
 # porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem

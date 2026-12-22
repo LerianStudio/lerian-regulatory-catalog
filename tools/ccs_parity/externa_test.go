@@ -301,6 +301,44 @@ func TestAPartOfTheOtherSourceDoesNotRefuseTheSameAccountWhenTheBDVOfTheAccountI
 	}
 }
 
+// A party row of the account base that belongs to the consulted person makes her BDV come out as soon as it is read, so
+// the refusal does not wait for the BDV of the Midaz copy to come out: dropped, the answer would be 02 for a person who
+// has a link in the requested period.
+func TestThePartOfTheConsultedPersonOnlyInTheAccountBaseRefusesTheSameAccountInBothBases(t *testing.T) {
+	for doc := range bdvTag {
+		requireSameAccountRefusal(t, "hm-parte-da-pessoa-consultada-so-na-base-externa-com-a-do-midaz-fora-do-periodo", doc)
+	}
+}
+
+// With no row of the consulted person in the Midaz copy the account is read only through the account base: there is no
+// copy of the account in the other source to drop her row, and her link comes out of the answer.
+func TestThePartOfTheConsultedPersonWithNoRowInTheMidazCopyIsAnsweredFromTheAccountBase(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "hn-parte-da-pessoa-consultada-so-na-base-externa-e-sem-vinculo-no-midaz", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
+		}
+
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") || !strings.Contains(out, "Pedro Lima") {
+			t.Errorf("%s: want one BDV with the link of Pedro (TpVincBDV 3)\n%s", doc, out)
+		}
+	}
+}
+
+// The same row of the consulted person that ended before the period is never printed, and the answer is 02 as before.
+func TestThePartOfTheConsultedPersonOutsideThePeriodDoesNotRefuseTheSameAccountInBothBases(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "ho-parte-da-pessoa-consultada-encerrada-antes-do-periodo-so-na-base-externa-da-mesma-conta", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
+		}
+
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Contains(out, "Pedro Lima") {
+			t.Errorf("%s: want the one group of SitInfDettPessoa 02 and nobody named\n%s", doc, out)
+		}
+	}
+}
+
 // What the union does when two different accounts have the same id and the account base holder is read: the rows of
 // `contas` of the two sources meet on the id, and the consolidation refuses whichever of the branch, the number and the
 // holder differs. That is the engine, before any template runs, and it is the same refusal whichever document asks.
