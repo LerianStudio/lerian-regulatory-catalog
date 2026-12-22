@@ -383,7 +383,12 @@ faz").
   o template recusa quando um deles cai no período pedido, numa conta da agência consultada (`the account had a
   holder link that ended in the requested period, which this answer does not carry`). Um vínculo encerrado
   fora do período não recusa, e a conta sem titular vigente e com um só titular encerrado continua respondida
-  pelo titular encerrado (`ext_titular_encerrado`). Outro texto oficial lido: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`). A resposta completa, com o titular da época, **ainda não existe** e é pré-requisito para
+  pelo titular encerrado (`ext_titular_encerrado`). **Não há isenção de liminar nesta recusa**: `ext_titular_anterior`
+  lê só id, conta, início e fim (`binding.base-externa.example.yaml`), sem o documento do titular anterior, e o
+  template recusa antes de decidir o `SitCt`. Com o titular anterior sob liminar, que seria omitido do arquivo (o
+  catálogo omite a pessoa sob liminar, como acima), a recusa vem onde a resposta do catálogo seria `SitCt` 4 (todo
+  vínculo do período sob liminar) ou `SitCt` 1 sem ele (há outro vínculo livre). O que cada código de `SitCt` quer
+  dizer segue **sem fonte** neste manual. Outro texto oficial lido: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`). A resposta completa, com o titular da época, **ainda não existe** e é pré-requisito para
   adotar a base externa. O Midaz tem o mesmo limite, sem recusa: o instrumento tem um titular só, que vale pela
   vida da conta, e o anterior só sai se o cliente o guarda como parte relacionada de papel `PRIMARY_HOLDER`, com
   as datas dele. O contrato registra o limite em `titular-anterior-nao-informado` (`knownGaps`). Responder com
