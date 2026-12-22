@@ -9751,8 +9751,20 @@ class CcsFamily(unittest.TestCase):
         gap = gaps.get("titular-anterior-nao-informado", "")
         if not gap or "uma linha de `contas` por instrumento" not in gap:
             found.append("o contrato não registra o limite do titular anterior em knownGaps")
-        if "`ext_vinculo_titular`" not in gap or "ex-titular" not in gap:
+        if doc == "ccs0004":
+            if "`ext_titular_anterior`" not in gap:
+                found.append("o limite do titular anterior não diz a leitura do titular anterior (`ext_titular_anterior`)")
+        elif "`ext_vinculo_titular`" not in gap or "ex-titular" not in gap or "`ext_vinculo_titular_encerrado`" not in gap:
             found.append("o limite do titular anterior não cobre a pessoa consultada que é ex-titular de vínculo encerrado")
+        for needle in ("RECUSA a geração", "Vol_III_v513.txt:6042-6043", "resolucao-bcb-179-2022-ccs.txt:37",
+                       "pré-requisito para adotar a base externa", "`emptyReason`"):
+            if needle not in gap:
+                found.append(f"o limite do titular anterior, no contrato, não diz '{needle}'")
+        for needle in ("**detecta o caso e recusa a geração**", "resolucao-bcb-179-2022-ccs.txt:37",
+                       "pré-requisito para adotar a base externa") if doc == "ccs0004" else (
+                "**o template recusa a geração**", "resolucao-bcb-179-2022-ccs.txt:37", "pré-requisito para adotar a base externa"):
+            if needle not in " ".join(limits.split()):
+                found.append(f"o manual, em 'O que o mapeamento não faz', não diz '{needle}'")
         for gap_id in ("parte-sem-limite-do-encerramento", "inicio-do-titular-sem-abertura"):
             if not gaps.get(gap_id):
                 found.append(f"o contrato não registra '{gap_id}' em knownGaps")
@@ -9819,10 +9831,25 @@ class CcsFamily(unittest.TestCase):
                 gaps = [gap for gap in contract["knownGaps"] if gap["id"] != gap_id]
                 with self.subTest(doc=doc, label=f"o contrato sem {gap_id}"):
                     self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": gaps}))
-            narrow = [{**gap, "description": gap["description"].replace("ex-titular", "antigo titular")}
+            seen, unseen = ("`ext_titular_anterior`", "`outra_leitura`") if doc == "ccs0004" else ("ex-titular", "antigo titular")
+            narrow = [{**gap, "description": gap["description"].replace(seen, unseen)}
                       if gap["id"] == "titular-anterior-nao-informado" else gap for gap in contract["knownGaps"]]
-            with self.subTest(doc=doc, label="o limite do titular anterior sem o ex-titular consultado"):
+            with self.subTest(doc=doc, label="o limite do titular anterior sem a leitura que o detecta"):
                 self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": narrow}))
+            for label, needle in (("a recusa", "RECUSA a geração"), ("a âncora da Resolução", "resolucao-bcb-179-2022-ccs.txt:37"),
+                                  ("o pré-requisito", "pré-requisito para adotar a base externa")):
+                dropped = [{**gap, "description": gap["description"].replace(needle, "-")}
+                           if gap["id"] == "titular-anterior-nao-informado" else gap for gap in contract["knownGaps"]]
+                with self.subTest(doc=doc, label=f"o contrato sem {label}"):
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": dropped}))
+            for label, old_text, new_text in (
+                    ("a recusa no manual", "**detecta o caso e recusa a geração**" if doc == "ccs0004" else "**o template recusa a geração**", "a geração"),
+                    ("a Resolução no manual", "resolucao-bcb-179-2022-ccs.txt:37", "resolucao"),
+                    ("o pré-requisito no manual", "pré-requisito para adotar a base externa", "melhoria")):
+                with self.subTest(doc=doc, label=label):
+                    mutated = re.sub(r"\s+".join(re.escape(w) for w in old_text.split()), lambda _: new_text, manual)
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, mutated, contract))
 
     def test_the_ccs_templates_stay_utf8_without_bom_and_with_no_carriage_return(self) -> None:
         """Os três templates da família não têm `\\r` nem BOM: editar em modo texto os alteraria sem erro."""
@@ -10114,7 +10141,8 @@ class CcsFamily(unittest.TestCase):
     UNAPPROVED_HEADING = "### Diferenças ainda não aprovadas"
     TWIN_DIFFS = {
         "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
-        "vinculo-do-titular-base-externa", "dia-utc-dos-instantes", "ordem-das-contas-e-partes",
+        "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
+        "ordem-das-contas-e-partes",
     }
     TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio"}
     # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
@@ -10128,6 +10156,7 @@ class CcsFamily(unittest.TestCase):
         "ccs0004": (
             {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
              "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo",
+             "titular-encerrado-recusado-base-externa",
              "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa"},
             {"parte-sem-documento-ou-inicio"}),
         "accs001": (
