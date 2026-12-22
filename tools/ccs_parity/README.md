@@ -192,7 +192,7 @@ arquivo). Não há lado de hoje (o br-ccs lê só o Midaz), e a prova é o lado 
 | `eh-ex-titular-por-vinculo-encerrado-no-periodo` | ccs0002, accs005 | recusa: o vínculo de titular da pessoa consultada terminou dentro do período (antes: `SitInfDettPessoa` 02) |
 | `ei-ex-titular-por-vinculo-encerrado-antes-do-periodo` | ccs0002, accs005 | o vínculo terminou antes do período: resposta como antes, só com o depósito do Midaz |
 | `ej-titular-vigente-na-base-externa` | ccs0002, accs005 | titular vigente: resposta como antes |
-| `ek-ex-titular-sob-liminar-por-vinculo-encerrado-no-periodo` | ccs0002, accs005 | a pessoa sob liminar tem a resposta 01, que não depende das contas: não recusa |
+| `ek-ex-titular-sob-liminar-por-vinculo-encerrado-no-periodo` | ccs0002, accs005 | a pessoa sob liminar tem a resposta 01 e nenhuma informação dela sai, com ou sem a conta do vínculo encerrado: não recusa (o arquivo tem um grupo 01 por BDV do período, então sem a conta há um grupo a menos; aqui a pessoa não tem outro BDV e o ramo sem BDV imprime um só) |
 | `ep-ex-titular-que-a-conta-responde-por-outro-vinculo` | ccs0002, accs005 | a conta chega a `contas` por outro vínculo da pessoa e traz o titular encerrado: respondida, não recusa |
 | `el-conta-trocou-de-titular-pedido-do-periodo-antigo` | ccs0004 | recusa: o titular anterior tinha o vínculo no período pedido (antes: `SitCt` 1 sem ele) |
 | `eo-conta-trocou-de-titular-o-vigente-comeca-depois-da-referencia-com-representante` | ccs0004 | recusa (antes: `SitCt` 1 só com o representante) |

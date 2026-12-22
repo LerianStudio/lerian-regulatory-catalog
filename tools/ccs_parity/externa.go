@@ -141,7 +141,7 @@ func externalScenarios() []scenario {
 				externalLink("v2", "e1", "p-maria", "LEGAL_REPRESENTATIVE", "2026-07-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
 
 		underInjunction(externalScenario("ek-ex-titular-sob-liminar-por-vinculo-encerrado-no-periodo",
-			"Sintetico. O mesmo vinculo encerrado no periodo do eh, com a pessoa consultada sob liminar: a resposta e SitInfDettPessoa 01, completa com ou sem a conta, e a geracao nao e recusada.",
+			"Sintetico. O mesmo vinculo encerrado no periodo do eh, com a pessoa consultada sob liminar: a resposta e SitInfDettPessoa 01 e nenhuma informacao da pessoa sai, com ou sem a conta do vinculo encerrado, e a geracao nao e recusada. Sem a conta o arquivo tem um grupo 01 a menos por BDV do periodo; aqui a pessoa nao tem outro BDV, e o ramo sem BDV imprime um so.",
 			docMaria, nil, []row{externalAccount("e1")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2026-02-01", "2026-06-30", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", "2026-07-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}), docMaria),
