@@ -1,0 +1,18 @@
+[
+  {
+    "canal": "01",
+    "produto": "09",
+    "acessoAtm": "04",
+    "quantidade": 4,
+    "valor": "40.00",
+    "origem": "Empresa C Exemplo S.A., sistema próprio"
+  },
+  {
+    "canal": "04",
+    "produto": "02",
+    "acessoAtm": "04",
+    "quantidade": 9,
+    "valor": "900.00",
+    "origem": "Empresa C Exemplo S.A., depósitos em correspondentes"
+  }
+]

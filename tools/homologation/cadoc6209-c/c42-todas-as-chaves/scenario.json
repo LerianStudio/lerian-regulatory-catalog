@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. O maior TRANSOPA possível: as 110 chaves de canal, produto e acesso (nove canais e dez produtos; o canal 06 com os acessos 01, 02 e 03, os outros com 04; M p.16-19). 80 chaves lidas e 55 declaradas: 40 somam numa linha, 15 só declaradas ganham linha própria, e o cabeçalho conta 95. O ESTATATM leva as 1.944 chaves de função, localização, compartilhamento e UF (M p.11-13). O produto 07 vai com valor zero (M p.18).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

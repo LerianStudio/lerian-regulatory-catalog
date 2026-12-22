@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Conglomerado de três instituições, na forma de linhas: a líder vem no meio das linhas e sai na primeira linha do CONGLOME, com o ISPB dela no cabeçalho dos oito arquivos (M p.6; M p.25, item 4). As linhas lidas já vêm somadas das duas organizações que o mapeamento lê; a empresa C vem só no declarado. Mobile PF: 16 lidos + 11 da empresa C + 4 cotitulares declarados = 31, com o teto de 4 do CRM (M p.8, nota 2).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}
