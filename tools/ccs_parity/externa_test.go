@@ -100,11 +100,23 @@ func requireRefusal(t *testing.T, name, doc string) {
 
 var bdvTag = map[string]string{"ccs0002": "<Grupo_CCS0002_BDV>", "accs005": "<Grupo_CCS0005_BDV>"}
 
-func TestTheSameAccountInTheMidazAndTheAccountBaseIsOneAccount(t *testing.T) {
+func TestTheSameInstrumentInTheMidazAndTheAccountBaseIsOneAccount(t *testing.T) {
 	for doc, tag := range bdvTag {
 		out := renderExternal(t, "ea-mesma-conta-nas-duas-fontes", doc)
 		if got := strings.Count(out, tag); got != 1 {
-			t.Errorf("%s: %d BDVs, want 1 (the union of the two sources is one account)\n%s", doc, got, out)
+			t.Errorf("%s: %d BDVs, want 1 (the same id in the two sources is one account)\n%s", doc, got, out)
+		}
+	}
+}
+
+// The identity of the account is the id of the instrument, and the union joins nothing else: the same branch and the same
+// number under two ids are two accounts, which is why a source beside the Midaz has to expose a stable id and an account
+// has to live in one base only.
+func TestTheSameBranchAndNumberUnderTwoIdsOfTwoSourcesAreTwoAccounts(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "eaa-mesma-conta-com-ids-diferentes-nas-duas-fontes", doc)
+		if got := strings.Count(out, tag); got != 2 {
+			t.Errorf("%s: %d BDVs, want 2 (two ids are two accounts)\n%s", doc, got, out)
 		}
 	}
 }
@@ -118,7 +130,7 @@ func TestTheSameNumberInTwoBranchesOfTwoSourcesIsTwoAccounts(t *testing.T) {
 	}
 }
 
-func TestAPaymentAccountWithNoBranchInBothSourcesIsOneAccountAndTheMarkerIsNotPrinted(t *testing.T) {
+func TestAPaymentAccountWithNoBranchAndTheSameIdInBothSourcesIsOneAccountAndTheMarkerIsNotPrinted(t *testing.T) {
 	for doc, tag := range bdvTag {
 		out := renderExternal(t, "ec-conta-de-pagamento-sem-agencia-nas-duas-fontes", doc)
 		if got := strings.Count(out, tag); got != 1 || strings.Contains(out, "<AgIF>") {
@@ -136,7 +148,7 @@ func TestTheSameNumberWithABranchInOneSourceAndNoneInTheOtherAreTwoAccounts(t *t
 	}
 }
 
-func TestAPartOfTheAccountBaseLinksToTheAccountOfItsOwnBranch(t *testing.T) {
+func TestAPartOfTheAccountBaseLinksToTheAccountOfItsOwnId(t *testing.T) {
 	for doc := range bdvTag {
 		out := renderExternal(t, "ee-parte-da-base-externa-em-conta-de-mesmo-numero", doc)
 
@@ -151,30 +163,16 @@ func TestAPartOfTheAccountBaseLinksToTheAccountOfItsOwnBranch(t *testing.T) {
 	}
 }
 
-func TestAnAccountWithNoNumberRefusesTheUnionOfTheTwoSources(t *testing.T) {
-	registerTags(t)
-
-	checked := 0
-
+// An account with no number is a line like any other with the account base beside the Midaz, whichever source holds it:
+// the id of the instrument identifies it, and the number is not in the key.
+func TestAnAccountWithNoNumberIsAnsweredWithTheTwoSources(t *testing.T) {
 	for _, name := range []string{"ef-conta-sem-numero-no-midaz-com-a-base-externa", "eg-conta-sem-numero-na-base-externa"} {
-		for doc := range bdvTag {
-			for _, sc := range externalScenarios() {
-				if sc.name != name {
-					continue
-				}
-
-				checked++
-
-				_, err := renderCatalogWith(catalogRoot(t), sc, doc, externalBinding)
-				if err == nil || !strings.Contains(err.Error(), "no 'conta'") {
-					t.Errorf("%s %s: the union must refuse the account with no number (a row with no 'conta'), got %v", name, doc, err)
-				}
+		for doc, tag := range bdvTag {
+			out := renderExternal(t, name, doc)
+			if got := strings.Count(out, tag); got != 2 || strings.Count(out, "<TpBDV>4</TpBDV>") != 1 || strings.Count(out, "<CtCli>") != 1 {
+				t.Errorf("%s %s: %d BDVs, want 2, one of them of TpBDV 4 with no CtCli\n%s", name, doc, got, out)
 			}
 		}
-	}
-
-	if checked != 4 {
-		t.Errorf("checked %d scenario x document pairs, want 4", checked)
 	}
 }
 
@@ -243,16 +241,18 @@ func TestTheOnlyEndedHolderOfAnAccountWithNoSuccessorIsStillAnswered(t *testing.
 	}
 }
 
-// A party with no document is part of the key the union unifies the rows by, and the key has no marker: the union
-// refuses the party whatever its period, with the message the manual of the document states
-// (`parte-sem-documento-na-chave`). Pinned so a change of the key shows up as a change of this test.
-func TestAPartyWithNoDocumentRefusesTheUnionOfTheTwoSourcesWhateverItsPeriod(t *testing.T) {
-	for _, name := range []string{"eq-parte-sem-documento-fora-do-periodo-na-base-externa", "er-duas-partes-sem-documento-uma-no-periodo-na-base-externa"} {
-		for doc := range bdvTag {
-			out, err := renderExternalOrRefusal(t, name, doc)
-			if err == nil || !strings.Contains(err.Error(), "returned a row with no 'documento'") {
-				t.Errorf("%s %s: the union must refuse the party with no document (a row with no 'documento'), got err=%v and the file\n%s", name, doc, err, out)
-			}
+// The id of the link is the key of a party, so a party with no document is a line like any other with the account base
+// beside the Midaz: it refuses the generation only when it would reach the file, in the period, as the Midaz does.
+func TestAPartyWithNoDocumentIsALineAndRefusesOnlyWhenItWouldReachTheFile(t *testing.T) {
+	for doc := range bdvTag {
+		out := renderExternal(t, "eq-parte-sem-documento-fora-do-periodo-na-base-externa", doc)
+		if strings.Contains(out, "Sem Documento") || !strings.Contains(out, "Pedro Lima") {
+			t.Errorf("%s: want the party with no document, out of the period, left out of the file and Pedro in it\n%s", doc, out)
+		}
+
+		out, err := renderExternalOrRefusal(t, "er-duas-partes-sem-documento-uma-no-periodo-na-base-externa", doc)
+		if err == nil || !strings.Contains(err.Error(), "linked person without a document in the requested period") {
+			t.Errorf("%s: the second party, open in the period, would go with no document: want that refusal, got err=%v and the file\n%s", doc, err, out)
 		}
 	}
 }

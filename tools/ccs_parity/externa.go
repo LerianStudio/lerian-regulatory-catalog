@@ -53,7 +53,8 @@ func underInjunction(sc scenario, docs ...string) scenario {
 	return sc
 }
 
-// externalScenarios are the union of the Midaz and the account base on the key of the account.
+// externalScenarios are the union of the Midaz and the account base on the id of the instrument: an instrument is
+// the same in both sources only when both expose the same id.
 func externalScenarios() []scenario {
 	holder := func(id, account string, branch any, number, typ string) row {
 		return externalLink(id, account, "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, branch, number, typ, "2020-01-02")
@@ -61,7 +62,14 @@ func externalScenarios() []scenario {
 
 	return []scenario{
 		externalScenario("ea-mesma-conta-nas-duas-fontes",
-			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa: a uniao e uma conta so, um BDV.",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1): a uniao e uma conta so, um BDV.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT")}),
+
+		externalScenario("eaa-mesma-conta-com-ids-diferentes-nas-duas-fontes",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz (m1) e na base externa (e1) com ids diferentes: o catalogo nao sabe que e a mesma conta, e saem dois BDVs. Vale a premissa de que uma conta vive numa base so.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("e1")},
@@ -75,38 +83,38 @@ func externalScenarios() []scenario {
 			[]row{holder("v1", "e1", "0001", "12345-6", "DEPOSIT")}),
 
 		externalScenario("ec-conta-de-pagamento-sem-agencia-nas-duas-fontes",
-			"Sintetico. A conta de pagamento de Maria (sem agencia, 55555-5) esta no Midaz e na base externa: a uniao e uma conta so, um BDV sem AgIF.",
+			"Sintetico. A conta de pagamento de Maria (sem agencia, 55555-5) esta no Midaz e na base externa com o mesmo id (m1): a uniao e uma conta so, um BDV sem AgIF.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, nil, "55555-5", "PAYMENT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
-			[]row{externalAccount("e1")},
-			[]row{holder("v1", "e1", nil, "55555-5", "PAYMENT")}),
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", nil, "55555-5", "PAYMENT")}),
 
 		externalScenario("ed-mesma-conta-com-agencia-numa-fonte-e-sem-na-outra",
-			"Sintetico. O mesmo numero (55555-5) esta no Midaz sem agencia e na base externa com a agencia 0001: a chave tem agencias diferentes, e saem duas contas.",
+			"Sintetico. O mesmo numero (55555-5) esta no Midaz sem agencia e na base externa com a agencia 0001, com ids diferentes: saem duas contas.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, nil, "55555-5", "PAYMENT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("e1")},
 			[]row{holder("v1", "e1", "0001", "55555-5", "DEPOSIT")}),
 
 		externalScenario("ee-parte-da-base-externa-em-conta-de-mesmo-numero",
-			"Sintetico. A conta 12345-6 da agencia 0001 e do Midaz e a da agencia 0002 e da base externa, com um procurador (Pedro) so nesta: a parte se liga a conta da sua agencia e nao a outra.",
+			"Sintetico. A conta 12345-6 da agencia 0001 e do Midaz e a da agencia 0002 e da base externa, com um procurador (Pedro) so nesta: a parte se liga a conta do seu id e nao a outra.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("e1")},
 			[]row{holder("v1", "e1", "0002", "12345-6", "DEPOSIT"),
 				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0002", "12345-6", "DEPOSIT", "2020-01-02")}),
 
-		// With the account base beside the Midaz every account goes through the union, whose key is the branch and
-		// the number: an account with no number has no key, and the union refuses, whichever source holds it.
+		// With the account base beside the Midaz every account goes through the union, whose key is the id of the
+		// instrument: an account with no number is a line like any other, whichever source holds it.
 		externalScenario("ef-conta-sem-numero-no-midaz-com-a-base-externa",
-			"Sintetico. A conta de outros investimentos de Maria no Midaz (agencia 0001) nao tem numero, e a base externa tem outra conta dela: a uniao recusa a conta sem numero.",
+			"Sintetico. A conta de outros investimentos de Maria no Midaz (agencia 0001) nao tem numero, e a base externa tem outra conta dela: saem dois BDVs, o primeiro sem CtCli.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "", "OTHER_FINANCIAL_INVESTMENTS", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("e1")},
 			[]row{holder("v1", "e1", "0002", "12345-6", "DEPOSIT")}),
 
 		externalScenario("eg-conta-sem-numero-na-base-externa",
-			"Sintetico. A conta de outros investimentos de Maria na base externa (agencia 0001) nao tem numero, e o Midaz tem outra conta dela: a uniao recusa a conta sem numero.",
+			"Sintetico. A conta de outros investimentos de Maria na base externa (agencia 0001) nao tem numero, e o Midaz tem outra conta dela: saem dois BDVs, o da base externa sem CtCli.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0002", "12345-6", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z", titularP())},
 			[]row{externalAccount("e1")},
@@ -147,16 +155,16 @@ func externalScenarios() []scenario {
 				externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", "2026-07-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}), docMaria),
 
 		// The people of the account base can have no document (`pessoa.documento` is empty for the holder of a special
-		// account). The document is part of the key of the parties and has no marker, so the union refuses the party.
+		// account). The id of the link is the key of the party, so a party with no document is a line like any other.
 		externalScenario("eq-parte-sem-documento-fora-do-periodo-na-base-externa",
-			"Sintetico. Maria e a titular da conta 99999-9 da base externa, com um procurador no periodo (Pedro) e uma responsavel sem documento cujo vinculo terminou em 2025-12-31, antes do periodo: a responsavel nao sai do arquivo, mas a uniao das duas fontes exige o documento na chave e recusa a geracao.",
+			"Sintetico. Maria e a titular da conta 99999-9 da base externa, com um procurador no periodo (Pedro) e uma responsavel sem documento cujo vinculo terminou em 2025-12-31, antes do periodo: a responsavel nao sai do arquivo, e a geracao nao recusa por ela.",
 			docMaria, nil, []row{externalAccount("e1")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v3", "e1", "p-sem-documento", "RESPONSIBLE_PARTY", "2020-02-01", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
 
 		externalScenario("er-duas-partes-sem-documento-uma-no-periodo-na-base-externa",
-			"Sintetico. A conta de Maria na base externa tem duas responsaveis sem documento com o mesmo papel e o mesmo inicio, uma encerrada antes do periodo e outra aberta: a uniao das duas fontes recusa a geracao.",
+			"Sintetico. A conta de Maria na base externa tem duas responsaveis sem documento com o mesmo papel e o mesmo inicio, uma encerrada antes do periodo e outra aberta: as duas sao linhas, e a geracao recusa so porque a segunda, no periodo, iria sem documento ao arquivo.",
 			docMaria, nil, []row{externalAccount("e1")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-sem-documento", "RESPONSIBLE_PARTY", "2020-02-01", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
