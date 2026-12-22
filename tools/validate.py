@@ -705,6 +705,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
     _check_additional_source_fields(doc_dir, binding)
+    _check_additional_source_origins(doc_dir, contract, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
     _check_row_calendar(doc_dir, contract, binding)
@@ -1146,6 +1147,46 @@ def _civil_day(field: dict, text: str, zone: str | None) -> str:
         return instant.astimezone(zoneinfo.ZoneInfo(zone)).date().isoformat()
     except (ImportError, KeyError, ValueError, OSError):
         return day
+
+
+def _check_additional_source_origins(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """A origem de cada campo de uma fonte adicional (`also`) é conferida como a do mapeamento do conjunto.
+
+    O motor lê cada `also` pelo mesmo leitor do conjunto (readFields, readFieldSource) e confere o marcador de todas
+    as fontes (refuseBlankMarkersTheFieldRefuses, sobre everySource): a chave que a origem não tem, o `whenBlank` e
+    a constante sem valor. Conferidos só no mapeamento do conjunto, um marcador ruim ou uma constante vazia numa
+    fonte adicional passava no validador e o motor recusava o documento publicado.
+    """
+    declared = {d["name"]: {f["name"]: f for f in fields_of(d) if isinstance(f, dict) and isinstance(f.get("name"), str)}
+                for d in datasets_of(contract) if isinstance(d, dict) and isinstance(d.get("name"), str)}
+    zone = _document_zone(contract)
+    datasets = binding.get("datasets")
+    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
+        for position, source in enumerate(_sources(entry)):
+            if position == 0:
+                continue  # o mapeamento do próprio conjunto é conferido em _check_binding_file
+            fields = source.get("fields")
+            for field, spec in (fields.items() if isinstance(fields, dict) else ()):
+                if not isinstance(spec, dict):
+                    continue
+                at = f"{doc_dir.relative_to(ROOT)}: {name}.also[{position}].{field}"
+                declared_field = declared.get(str(name), {}).get(field) if isinstance(field, str) else None
+                target = f"{name}.{field}"
+                _check_source_keys(at, spec, "byRowClass")
+                cases = spec.get("byRowClass")
+                if isinstance(cases, list):
+                    for index, case in enumerate(cases):
+                        if not isinstance(case, dict):
+                            continue
+                        where = f"{at}.byRowClass[{index}]"
+                        _check_source_keys(where, case, "when")
+                        _check_when_blank(where, case, declared_field, target, zone)
+                        if "values" not in case:
+                            _check_constant_has_value(where, case)
+                    continue
+                _check_when_blank(at, spec, declared_field, target, zone)
+                if "values" not in spec:
+                    _check_constant_has_value(at, spec)
 
 
 def _check_contract_version(doc_dir: Path, contract: dict, binding: dict, label: str) -> None:

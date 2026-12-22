@@ -430,6 +430,18 @@ def _classe_valor(bundle: dict, index: int) -> dict:
     return bundle[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][index]
 
 
+def _plano_also(bundle: dict) -> dict:
+    """PLANO com uma fonte adicional em `saldos` (uma leitura de outra tabela); devolve os campos dela."""
+    binding = bundle[PLANO]["binding"]
+    binding["queries"].append({"name": "saldos_legado", "dataSource": "fonte_y", "table": "lancamento_legado",
+                               "select": ["rota", "valor", "natureza"]})
+    fields = {"codigo": {"from": "query", "column": "rota"},
+              "valor": {"from": "query", "column": "valor"},
+              "naturezaRegistrada": {"from": "query", "column": "natureza", "whenBlank": "-"}}
+    binding["datasets"]["saldos"]["also"] = [{"from": {"query": "saldos_legado"}, "fields": fields}]
+    return fields
+
+
 class Mutation:
     """Uma quebra deliberada e a reprovação que ela deve provocar.
 
@@ -6125,6 +6137,34 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "binding-fonte-adicional-whenblank-vazio",
+        "o motor lê o `also` pelo mesmo leitor do conjunto: o marcador vazio de uma fonte adicional é o vazio que ele troca",
+        lambda b: _plano_also(b)["naturezaRegistrada"].update({"whenBlank": ""}),
+        "saldos.also[1].naturezaRegistrada.whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-whenblank-que-o-campo-recusa",
+        "o marcador de uma fonte adicional é escrito na linha como digitado: o tipo do campo o recusa ao salvar",
+        lambda b: _plano_also(b)["valor"].update({"whenBlank": "-"}),
+        "saldos.also[1].valor.whenBlank escreve '-', que o campo 'saldos.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-constante-sem-valor",
+        "uma constante sem valor numa fonte adicional não escreve nada e não avisa",
+        lambda b: _plano_also(b).update({"naturezaRegistrada": {"from": "constant", "value": ""}}),
+        "saldos.also[1].naturezaRegistrada é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-chave-desconhecida",
+        "uma chave que o motor não lê numa fonte adicional é uma regra que o autor crê aplicada",
+        lambda b: _plano_also(b)["codigo"].update({"quandoVazio": "-"}),
+        "saldos.also[1].codigo declara 'quandoVazio', que a origem de um campo não tem",
+        engine=True,
+    ),
+    Mutation(
         "binding-campo-chave-desconhecida",
         "uma chave que o motor não lê é uma regra que o autor crê aplicada",
         lambda b: _saldos_codigo(b).update({"quandoVazio": "-"}),
@@ -9444,6 +9484,67 @@ class CcsFamily(unittest.TestCase):
         code, out = self._validate_accs005_external_with(no_zone)
         self.assertIn("contas.also[1].titularInicio.whenBlank escreve '2026-01-01T03:00:00Z'", out)
         self.assertNotEqual(0, code, out)
+
+    def test_the_whenblank_of_an_additional_source_is_checked_as_the_one_of_the_set(self) -> None:
+        """O motor lê cada `also` pelo mesmo leitor do conjunto (readFields) e confere o marcador de todas as fontes
+        (refuseBlankMarkersTheFieldRefuses sobre everySource): um marcador ruim ali passava no validador e o motor
+        recusava o documento publicado."""
+        cases = {
+            "vazio": (lambda f: f["agencia"].update({"whenBlank": ""}),
+                      "contas.also[1].agencia.whenBlank está vazio"),
+            "lista": (lambda f: f["agencia"].update({"whenBlank": ["-"]}),
+                      "contas.also[1].agencia.whenBlank é ['-']; é um texto"),
+            "numa constante": (lambda f: f.update({"titularNome": {"from": "constant", "value": "X", "whenBlank": "-"}}),
+                               "contas.also[1].titularNome.whenBlank está num campo que vem de 'constant'"),
+            "ao lado de pendingReason": (lambda f: f["agencia"].update({"pendingReason": "a entidade informa"}),
+                                         "contas.also[1].agencia.whenBlank está ao lado de pendingReason"),
+            "que o tipo do campo recusa": (lambda f: f["titularInicio"].update({"whenBlank": "-"}),
+                                           "contas.also[1].titularInicio.whenBlank escreve '-', que o campo "
+                                           "'contas.titularInicio' recusa: é date"),
+            "que o normalize apaga num obrigatório": (lambda f: f["titularDocumento"].update({"whenBlank": "-"}),
+                                                       "contas.also[1].titularDocumento.whenBlank escreve '-', que o "
+                                                       "campo 'contas.titularDocumento' recusa: o campo é obrigatório"),
+        }
+        for name, (change, expected) in cases.items():
+            with self.subTest(marker=name):
+                code, out = self._validate_accs005_external_with(lambda b: change(self._also_fields(b)))
+                self.assertNotEqual(0, code, out)
+                self.assertNotIn("Traceback", out)
+                self.assertIn(expected, out)
+
+    def test_the_whenblank_of_a_row_class_case_of_an_additional_source_is_checked(self) -> None:
+        """O caminho gêmeo: cada caso de byRowClass de um campo de `also` é lido pelo mesmo leitor."""
+        def case(binding: dict) -> None:
+            self._also_fields(binding)["agencia"] = {"byRowClass": [
+                {"when": {"column": "conta_tipo", "equals": "x"}, "from": "query", "column": "conta_agencia",
+                 "whenBlank": ""}]}
+
+        code, out = self._validate_accs005_external_with(case)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("contas.also[1].agencia.byRowClass[0].whenBlank está vazio", out)
+
+    def test_a_constant_with_no_value_in_an_additional_source_is_refused(self) -> None:
+        """O motor recusa a constante sem valor (requireWhatTheOriginNeeds) em toda fonte, e o `""` é o mesmo vazio."""
+        for name, written in {"sem value": {"from": "constant"}, "nulo": {"from": "constant", "value": None},
+                              "vazio": {"from": "constant", "value": ""}}.items():
+            with self.subTest(constant=name):
+                code, out = self._validate_accs005_external_with(
+                    lambda b: self._also_fields(b).update({"titularNome": dict(written)}))
+                self.assertNotEqual(0, code, out)
+                self.assertIn("contas.also[1].titularNome é uma constante sem valor", out)
+
+    def test_an_origin_key_the_engine_does_not_read_in_an_additional_source_is_refused(self) -> None:
+        """O motor recusa a chave que a origem de um campo não tem, em qualquer fonte (RefuseUnknownKeys)."""
+        code, out = self._validate_accs005_external_with(
+            lambda b: self._also_fields(b)["agencia"].update({"quandoVazio": "-"}))
+        self.assertNotEqual(0, code, out)
+        self.assertIn("contas.also[1].agencia declara 'quandoVazio', que a origem de um campo não tem", out)
+
+    def test_the_origins_of_the_published_additional_sources_stay_valid(self) -> None:
+        """O que o catálogo publica em `also` (o `whenBlank: "-"` da agência do ACCS005) passa nas conferências novas."""
+        self.build()
+        code, out = _run(self.root)
+        self.assertEqual(0, code, out)
 
     def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
         """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
