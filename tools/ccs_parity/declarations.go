@@ -243,8 +243,9 @@ func declare(scs []scenario) []scenario {
 	set("bu-conta-parte-sem-documento-fora-do-periodo-no-fluxo-do-br-ccs", "ccs0004", declared{ID: partyDiffID, Side: "antigo", Message: clientRefusal})
 	set("bx-conta-parte-sem-inicio-no-fluxo-do-br-ccs", "ccs0004", declared{Side: "ambos", Message: clientRefusal, MessageNovo: noStart})
 
-	// The documents of the people of a relationship reach the template canonical (documentos-normalizados): a person
-	// under injunction written in another form is found, and the file of today prints her name and document.
+	// The documents of the people of a relationship reach the template canonical (documentos-normalizados, approved
+	// by the product on 2026-12-22): a person under injunction written in another form is found, and the file of
+	// today prints her name and document.
 	for _, doc := range []string{"ccs0002", "accs005"} {
 		set("ck-pessoa-parte-sob-liminar-em-minusculas", doc, protectedLinked(doc, "3", "12abc34501de35", "Empresa Alfa Ltda", "2022-01-01"))
 		set("cl-pessoa-parte-sob-liminar-com-tab-e-nbsp", doc, protectedLinked(doc, "3", "\t"+docPedro+nbsp, "Pedro Lima", "2022-01-01"))

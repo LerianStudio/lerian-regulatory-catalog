@@ -63,7 +63,7 @@ Cada cenário declara as diferenças em `declarations.go`, cada uma com o id que
 formas: uma substituição (`De` no arquivo de hoje vira `Para`, `N` vezes), uma reordenação de blocos (`Tag`,
 `Order`) e uma recusa (`Side`: o lado que recusa a geração, `Message`: o que ele diz). A ferramenta lê do manual se
 o id está entre as aprovadas (ou de mecânica) ou na subseção
-"Diferenças ainda não aprovadas", aplica as
+"Diferenças ainda não aprovadas" (que os manuais de hoje não têm: nenhuma diferença da família está sem aprovação), aplica as
 declarações ao arquivo de hoje e exige igualdade exata. Estados por cenário e documento:
 
 | Estado | Quando |
@@ -309,19 +309,19 @@ liminares traz o documento canônico do br-ccs (letras em maiúsculas, nada alé
 `.`, `/`, `-` e espaço e compara com o retrato: uma parte sob liminar gravada em minúsculas, com tab ou espaço sem quebra nas
 bordas ou com sublinhado no meio não casa, e o arquivo de hoje imprime o nome e o documento dela. O catálogo declara
 `normalize: alphanumeric` nos documentos de titular, parte, pessoa consultada e liminar (`documentos-normalizados` nos manuais
-do CCS0002, do ACCS005 e do CCS0004, ainda não aprovada). Antes da correção, os cenários `ck-` a `cn-`, `cq-` e `ct-`
+do CCS0002, do ACCS005 e do CCS0004, aprovada pelo produto em 2026-12-22). Antes da correção, os cenários `ck-` a `cn-`, `cq-` e `ct-`
 saíam `IGUAL` com o nome da pessoa protegida impresso nos dois lados; o `cr-` e o `cs-` (CCS0004) recusavam nos dois, pelo teste
 de tamanho do documento, e o `cp-` falhava pela parte igual ao titular.
 
 | Cenário | Dado | Estado |
 |---|---|---|
-| `ck-pessoa-parte-sob-liminar-em-minusculas`, `cq-conta-parte-sob-liminar-em-minusculas` | a empresa Alfa (CNPJ alfanumérico em maiúsculas no retrato) gravada em minúsculas | `DEPENDE DE DIFERENÇA NÃO APROVADA`: o catálogo imprime `SitInfDettVincd` 01 (CCS0002 e ACCS005) ou omite a pessoa (CCS0004) |
-| `cl-pessoa-parte-sob-liminar-com-tab-e-nbsp` | Pedro gravado com um tab no começo e um espaço sem quebra no fim | o mesmo; `cr-conta-...` é o do CCS0004, que hoje recusa a geração (o documento não é CPF nem CNPJ) |
-| `cm-pessoa-parte-sob-liminar-com-sublinhado`, `cs-conta-parte-sob-liminar-com-sublinhado` | Pedro gravado com sublinhado no meio | o mesmo |
-| `cn-pessoa-titular-sob-liminar-em-minusculas`, `ct-conta-titular-sob-liminar-em-minusculas` | o titular sob liminar gravado em minúsculas | o mesmo, para o titular |
-| `cp-pessoa-parte-igual-ao-titular-em-minusculas` | o titular listado também como parte, em outra forma | o catálogo não repete o titular como vinculado de si mesmo |
-| `cw-`, `cx-`, `cy-`, `cz-` | parte sem liminar gravada em minúsculas ou com sublinhado | o catálogo imprime o documento canônico (o `cz-` hoje recusa); o `cw-` só roda no CCS0002, porque o XSD do ACCS005 só aceita algarismos |
-| `cu-pessoa-parte-repetida-gravada-de-duas-formas` | a mesma parte, mesmo papel e início, escrita de duas formas | o catálogo recusa (a chave de `partes` leva o documento); `cv-conta-...`, do CCS0004 (a chave é o id da parte), fica `IGUAL` |
+| `ck-pessoa-parte-sob-liminar-em-minusculas`, `cq-conta-parte-sob-liminar-em-minusculas` | a empresa Alfa (CNPJ alfanumérico em maiúsculas no retrato) gravada em minúsculas | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`documentos-normalizados`): o catálogo imprime `SitInfDettVincd` 01 (CCS0002 e ACCS005) ou omite a pessoa (CCS0004) |
+| `cl-pessoa-parte-sob-liminar-com-tab-e-nbsp` | Pedro gravado com um tab no começo e um espaço sem quebra no fim | o mesmo estado; `cr-conta-...` é o do CCS0004, que hoje recusa a geração (o documento não é CPF nem CNPJ) |
+| `cm-pessoa-parte-sob-liminar-com-sublinhado`, `cs-conta-parte-sob-liminar-com-sublinhado` | Pedro gravado com sublinhado no meio | o mesmo estado |
+| `cn-pessoa-titular-sob-liminar-em-minusculas`, `ct-conta-titular-sob-liminar-em-minusculas` | o titular sob liminar gravado em minúsculas | o mesmo estado, para o titular |
+| `cp-pessoa-parte-igual-ao-titular-em-minusculas` | o titular listado também como parte, em outra forma | o mesmo estado: o catálogo não repete o titular como vinculado de si mesmo |
+| `cw-`, `cx-`, `cy-`, `cz-` | parte sem liminar gravada em minúsculas ou com sublinhado | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`documentos-normalizados`): o catálogo imprime o documento canônico (o `cz-` hoje recusa); o `cw-` só roda no CCS0002, porque o XSD do ACCS005 só aceita algarismos |
+| `cu-pessoa-parte-repetida-gravada-de-duas-formas` | a mesma parte, mesmo papel e início, escrita de duas formas | `IGUAL`: cada parte é uma linha pelo id dela, e o documento não é chave (o `cv-conta-...`, do CCS0004, também) |
 
 A base externa passa pela mesma normalização (o `normalize` é do contrato): `es-` e `et-` em `externa.go`, conferidos por
 `TestAPersonUnderInjunctionWrittenInLowerCaseByTheAccountBaseIsFound`. A comparação da pessoa consultada com o titular não tem
