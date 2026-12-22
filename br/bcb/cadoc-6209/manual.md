@@ -439,7 +439,367 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
    3. Escreva o excedente em `origem`.
 4. O manual do 6308 só entra por analogia. Ele não é regra deste documento.
 
-_Esta seção é completada com o mapeamento de referência._
+### O empréstimo e a chave `cadoc6209Emprestimo`
+
+A liberação de empréstimo (TRANSOPA 08) tem regra própria. A terceira chave da rota de
+transação diz qual caso vale.
+
+**Regra do Banco Central** (FAQ 6.4.20, M p.33): quando impostos, taxas e tarifas se somam ao
+valor tomado, o 08 vai pelo valor bruto. Quando esses valores ficam retidos na liberação ou
+são cobrados à parte, o 08 vai pelo valor líquido.
+
+**Leitura nossa**, a chave por caso:
+
+- `bruto`: o 08 soma todo crédito da transação do empréstimo.
+- `liquido`: o 08 soma os créditos menos os créditos de papel `retencao`.
+- `fora`: a rota não é uma liberação.
+
+Seis regras valem para as duas chaves `bruto` e `liquido`:
+
+1. O 08 conta na data da efetivação (seção "As datas").
+2. Use uma rota de transação por classe, e um empréstimo por transação. Libere cada
+   empréstimo na sua transação: uma liberação em lote conta 1.
+3. O repasse do dinheiro ao tomador nunca é `bruto` nem `liquido`. O 08 contaria o empréstimo
+   duas vezes. Quando o cliente lança o repasse em transação própria, as chaves são: produto
+   `fora`, operação `10` e empréstimo `fora`, para uma conta da casa; produto `03`, operação
+   `fora` e empréstimo `fora`, para uma TED.
+4. A rota de operação da ponte entre ledgers leva sempre `fora`, como diz "O papel de cada
+   perna".
+5. A liberação fica no ledger do empréstimo. O Midaz divide um pedido entre ledgers em uma
+   transação por ledger, todas com o mesmo `group_id`. Numa rota `bruto` ou `liquido`, as
+   duas partes contariam: 2, e o dobro do valor. Por isso a geração recusa a transação que
+   tem `group_id` (`liberacoes_entre_ledgers`). Quem leva o dinheiro a outro ledger libera
+   numa conta da casa, no ledger do empréstimo, e repassa em transação própria (regra 3).
+6. Uma perna de papel `tarifa` dentro de uma liberação recusa a geração
+   (`tarifas_em_emprestimo`). A tarifa do empréstimo é uma perna de papel `retencao`, numa
+   rota de operação só dela. Nunca troque uma rota `tarifa` para `retencao`: as outras
+   tarifas dessa rota sairiam da OPEINTRA 09, sem recusa. A quitação de uma tarifa em
+   aberto do tomador (`FEE_SETTLEMENT`), que o Midaz lança dentro da liberação, não recusa e
+   não soma ao 08.
+
+Para a liberação não cair nos três caminhos de tarifa do Midaz, veja "Os caminhos da tarifa no
+Midaz v4.7.0". Uma tarifa de empréstimo cobrada à parte, em outra transação, o 08 não
+desconta, embora a FAQ 6.4.20 peça o valor líquido. Ela entra na folha de correções do 08
+(linha (d)), adiante.
+
+### O Lender: papel, eventos e pré-condições
+
+O Lender não credita conta de cliente na liberação. Ele debita a conta do principal do
+empréstimo e credita a conta de financiamento do banco e as retenções. A rota de operação do
+Lender é por conta contábil. Por isso o papel da perna vem do componente que a conta recebe
+na regra de liberação do produto. Os fatos desta parte são a leitura nossa do código do
+Lender.
+
+**O papel pelo componente.**
+
+- `retencao`: `iof` e outro imposto retido; `origination_fee` (tarifa diferida, plano a custo
+  amortizado); `origination_fee_revenue` (tarifa como receita no dia da liberação, plano a
+  valor justo).
+- `fora`: `principal`, `cash`, `below`, `above`, `suspense`, os recebíveis, a receita de
+  juros e a provisão.
+- O papel `retencao` só age numa rota `bruto` ou `liquido`.
+- Se a conta de `origination_fee_revenue` também recebe, em outra transação, uma tarifa
+  cobrada da conta do cliente (papel `tarifa`), ponha outra conta nessa perna da regra de
+  liberação do produto. A regra nomeia a conta por produto.
+
+**O modo do IOF.** A âncora da proposta no Lender dá o caso. `net` (IOF e tarifa somados ao
+valor tomado) dá `bruto`. `gross` e `installment` (retidos na liberação) dão `liquido`. Esta
+correspondência é a leitura nossa da FAQ 6.4.20, e não um fato do código. Os dois modos dão o
+mesmo lançamento: as mesmas pernas, as mesmas contas e a mesma rota de transação. Só o valor
+muda. Uma conta de IOF por modo separa os modos na rota de transação, nestas condições:
+
+1. Toda versão de produto com liberação no trimestre admite âncoras de um modo só. Uma
+   proposta aberta numa versão antiga ainda libera depois de uma promoção.
+2. O plano contábil em vigor de cada versão nomeia a conta de IOF daquele modo.
+3. Toda liberação tem perna de IOF, ou outra conta também difere. Com IOF zero, a perna
+   opcional some.
+
+Um produto com os dois modos grava a âncora na metadata da liberação, por PATCH. No
+consignado, o Lender não sabe o modo: o cliente o declara por produto, conforme a plataforma
+do convênio. Com o time do Lender, diga "âncora". "IOF financiado" é outra coisa no Lender: o
+IOF complementar que uma repactuação financia.
+
+**Os eventos e as três chaves.** O Lender cria a rota de transação no primeiro uso, com o
+título do evento e a metadata vazia. Uma rota nova de transação do Lender chega sem as três
+chaves, e a geração recusa (RPT-0285) até o cliente escrevê-las. Por isso confira a prévia de
+`rotas_do_trimestre` antes de cada geração. Cada chave abaixo se lê na ordem produto,
+operação, empréstimo.
+
+- `disbursement` com a conta do principal entre as rotas de operação: `fora`, `fora` e
+  `liquido` (ou `bruto`, conforme o modo do IOF).
+- `disbursement` sem a conta do principal é a parte seguinte de um consignado em partes. Ela
+  tem rota de transação própria, com o mesmo título: `fora`, `fora` e `fora`. Senão, cada parte
+  contaria como outro empréstimo. A prévia de `rotas_de_operacao_do_trimestre` mostra quais
+  rotas de operação cada rota de transação usa.
+- `compensating_adjustment`, `cancellation_disbursement_reversal`,
+  `refinance_disbursement_reversal` e `refinance_payoff_reversal`: `fora`, `fora` e `fora`.
+- `reversal` (a devolução de um pagamento: tem as pernas de uma liberação, mas não é
+  estorno de liberação), `repayment`, `accrual`, `charge_appropriation`, a baixa, a provisão,
+  `refinance_payoff`, `conversion_opening`, `acquisition_opening` e `renegotiation_*`: `fora`,
+  `fora` e `fora`.
+
+**O consignado em partes.** A primeira parte lança o principal, o caixa, o IOF e a tarifa. Ela
+lança também o resto, que é o valor liberado menos o valor pago: `below` a crédito quando o
+pago é menor, `above` a débito quando é maior. Cada parte seguinte lança o caixa e `below`, e
+`above` quando paga a mais. Uma primeira parte paga a mais faz a soma dos créditos passar o
+valor liberado, pelo valor do `above`. A folha de correções do 08 tira esse valor (linha (a)).
+
+**O resíduo da CCB.** O Lender lança em `suspense` toda diferença entre os lados da liberação
+e não limita o valor. A crédito, o resíduo entra no 08 como parte da liberação. A débito, a
+soma dos créditos passa o valor tomado pelo resíduo. Com a perna de `suspense` em `fora` e a
+linha (a) da folha, que tira a perna a débito, o 08 sai igual nos dois sinais. Condição: na
+liberação, a perna do resíduo é a única na conta de `suspense`.
+
+**Os ajustes compensatórios.** O evento `compensating_adjustment` cobre 13 motivos, e a
+transação do Midaz não leva o motivo. Só um motivo tira valor do que foi liberado:
+`disbursement_remainder_cancelled`, o resto cancelado de um consignado. Ele vai à folha (linha
+(b)). Os outros motivos não vão:
+
+- `disbursement_remainder_paid_off_rail` é dinheiro que chegou ao tomador.
+- `disbursement_excess_recovered` e `disbursement_excess_loss` limpam um `above` que a folha
+  já tirou.
+- Os outros movem `suspense`, o caixa ou a perda, e não o valor liberado.
+- `denied_payment_holder_receivable` registra o caixa pago por um contrato que o Dataprev
+  negou. Ele fica fora porque o empréstimo não existe (leitura nossa).
+
+**As pré-condições no Lender**, antes do primeiro lançamento do trimestre:
+
+1. **O código COSIF em toda conta.** Toda conta de todo plano de produto que lança no Midaz
+   leva o `cosif_code`. No plano, o campo da conta se chama `cosifCode`. O Lender cria rota de
+   operação só para conta com esse código, e usa só o próprio livro de rotas: uma rota que o
+   cliente cria à mão no Midaz nunca serve. Quando uma conta do lançamento não tem rota, o
+   Lender manda o lançamento inteiro sem rota, e a consulta `lancamentos_sem_rota` recusa o
+   trimestre.
+2. **As quatro designações, de forma explícita.** Os papéis `suspense`, `below`, `above` e
+   `loss` (BRL) se designam com o código, mesmo no nome padrão, por
+   `PUT /api/v1/internal/accounting/suspense-accounts/{currency}/{role}`. O campo se chama
+   `cosif_code`. Os nomes padrão são `suspensao-brl`, `valores-a-liberar-brl`,
+   `pago-a-maior-brl` e `perdas-brl`. O nome padrão sem designação não tem linha de
+   designação e não ganha rota, e o Lender lança nesses papéis. O `GET` do mesmo caminho
+   responde 404 (`LENDER-0449`) quando o tenant não designou o papel, mesmo que o Lender
+   lance no nome padrão.
+3. **A conta presa ao contrato.** O contrato fica na conta do papel em que lançou o primeiro
+   valor. As partes seguintes, os ajustes e as trocas de refinanciamento lançam nela, mesmo
+   depois de uma designação nova. Por isso designe cada papel na conta em que o Lender já
+   lança. A troca de conta só vem depois do `PUT` da conta antiga com o `cosif_code`, que lhe
+   dá rota.
+4. **A rota de designação por organização.** A rota nasce só nas organizações em que um plano
+   do Lender lança na hora do `PUT`. Faça os `PUT` depois que os planos de produto existem, e
+   repita os quatro antes do primeiro lançamento de um plano numa organização nova.
+5. **A versão do Lender.** O Lender só manda rota nos lançamentos desde a v4.12.0. O
+   `cosif_code` nos planos e nas designações existe desde a v4.11.0. Abaixo da v4.12.0, em
+   qualquer dia do trimestre, todo lançamento do Lender vai sem rota, e o trimestre sai pela
+   variante de tabela (seção "Retificação").
+6. **A conta do principal.** Ache a conta do principal pela perna `principal`, a débito, da
+   regra `disbursement` de cada plano de cada versão de produto, nunca por um nome fixo e nunca
+   pela metadata da rota (a rota dela é `fora`). A API do perfil dá o plano inteiro:
+   `GET /api/v1/accounting-profiles?loanProductVersionId=<versão>` lista a cadeia de planos
+   da versão, por `effectiveFrom`, e `GET /api/v1/accounting-profiles/{id}` devolve cada regra
+   com as pernas. Na perna, `perOperation` verdadeiro dá um prefixo (no máximo 17 caracteres).
+   Falso dá um nome literal, de plano antigo. A conta de uma operação é o prefixo, dois pontos
+   e o `loanAccountId` em 32 dígitos hexadecimais, sem hífens, em minúsculas. A metadata da
+   transação guarda o mesmo número com hífens. O Lender recusa uma conta de principal
+   compartilhada ao gravar o plano, e por isso o nome literal só existe em plano antigo.
+
+### Liberações fora da regra do 08
+
+- **Fora dos três caminhos de tarifa.** Uma liberação que não passa por pacote de tarifa nem
+  por tarifa do plano de contas não tem perna de tarifa. A guarda `tarifas_em_emprestimo` fica
+  quieta.
+- **Desfeita pelo Midaz.** Uma liberação desfeita por estorno do Midaz (`parent_transaction_id`)
+  sai do 08, como toda transação desfeita. É correção de erro.
+- **Desfeita pelo Lender.** O Lender desfaz a liberação por transação própria, sem
+  `parent_transaction_id`. Ela continua no 08. O cancelamento escreve um desfazimento por
+  parte (`canceldisbrev:`), e as partes de um contrato têm o mesmo `loanAccountId`: duas
+  partes desfeitas são um empréstimo só. O desfazimento do refinanciamento pelo Dataprev
+  escreve `refinance_payoff_reversal` (`refireversal:`, um por contrato antigo) e
+  `refinance_disbursement_reversal` (`refidisbrev:`, um por parte). Os dois são lançamentos
+  novos, com data dentro do trimestre da liberação, mesmo quando o aviso chega meses depois. O
+  estorno pode criar uma rota de transação nova, com a metadata vazia: até o cliente a
+  classificar `fora`, a geração do trimestre recusa (RPT-0285).
+- **O refinanciamento.** A liberação do contrato novo conta no 08 pelo valor inteiro, inclusive
+  a parte que quita o contrato antigo. Vale a data da liberação do contrato novo. A quitação
+  (`refinance_payoff`) pode cair em outro trimestre e não muda nenhum número. A portabilidade
+  recebida segue a mesma regra.
+- **Juros.** Os juros vêm lidos do razão ou declarados em `intrabancariasDeclaradas`, nunca os
+  dois. O template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
+
+**Decisão de 20/12/2026: refinanciamento e empréstimo desfeito.** Esta decisão não é regra do
+Banco Central. Os cinco itens são a leitura nossa e são provisórios:
+
+1. A liberação desfeita pelo Midaz sai do 08, e a desfeita pelo Lender fica.
+2. O refinanciamento e a portabilidade recebida contam pelo valor inteiro da liberação do
+   contrato novo.
+3. A abertura por conversão, por aquisição ou por renegociação não libera dinheiro pelo canal.
+   Ela não conta.
+4. Uma troca que o Dataprev desfaz depois da entrega mantém o número entregue. "Depois" se
+   mede pela hora em que o lançamento entrou no Midaz, e nunca pela data que o Lender põe nele.
+5. Uma troca que o Dataprev desfaz e o Lender recusa desfazer (cessão, refinanciamento
+   posterior, contrato mudado depois da liberação) fica no razão, e o 6209 segue o razão.
+
+O caso mais frágil é o pagamento que o trilho devolve com o contrato cancelado. Se o Banco
+Central responder de outro modo, só mudam as linhas (c) e (e) da folha de correções do 08.
+
+### A folha de correções do 08
+
+O motor conta o 08 pelo razão, e algumas liberações pedem um ajuste que o Reporter não
+calcula. A folha de correções lista esses ajustes. Ela é um trabalho da implantação, por
+canal, a cada trimestre. A geração não a calcula, e a prévia não a mostra.
+
+Toda linha da folha tem `quantidade` e `valor` positivos, canal, organização e origem. Quem
+aprova subtrai a folha no rascunho: **08 do rascunho = 08 do motor − folha**. As correções
+possíveis estão em "O que se corrige no rascunho": `quantidade` e `valor`. Cada linha vale no
+trimestre da liberação que ela corrige. Uma linha cuja liberação está num trimestre já enviado
+vai à lista de retificação daquele trimestre, e nunca à folha do trimestre gerado.
+
+A folha traz também, por canal, quantas liberações ela leu. Exemplo: o motor dá 3 / X. Uma
+liberação desfeita de valor v dá a linha 1 / v, e o rascunho fica 2 / X − v. A instituição
+guarda a folha com a aprovação.
+
+**(a) As pernas a débito que não são da conta do principal.** Vale para as transações de
+liberação do trimestre, qualquer que seja a data da perna a débito. Quantidade 0. A linha
+cobre o `above` da primeira parte do consignado paga a mais e o `suspense` a débito do
+resíduo da CCB. A consulta falha quando uma transação de liberação não tem débito numa conta
+do principal conhecida. Sem essa cláusula, um prefixo que falta tiraria o principal inteiro do
+08, sem recusa. Ficam fora `FEE_SETTLEMENT`, `FEE_REFUND`, `ON_HOLD`, `RELEASE`, `BLOCK` e
+`UNBLOCK`.
+
+**(b) O resto de consignado cancelado.** Só o ajuste de motivo
+`disbursement_remainder_cancelled`. Quantidade 0. O motivo se lê no banco do Lender, por
+consulta só de leitura a `consignado_compensating_adjustment_operation`. A transação do
+Midaz leva só `correlationId`, `loanAccountId` e `requestId`. A `correlationId` é `compadj:`
+mais o UUID v5 da referência do ajuste. Nunca una pela referência crua: ela só aparece na
+descrição da transação. A junção passa por `ledger_posting_receipts` ou pela chave derivada,
+que o script calcula. O `loanAccountId` vem da metadata da transação, porque a tabela do
+Lender guarda o número do contrato. A linha entra só quando o `created_at` do ajuste (dia de
+São Paulo) cai no trimestre gerado. Um ajuste sem recibo, sem `posted` e sem transação não foi
+lançado e não entra.
+
+- A consulta falha, e nomeia a linha, quando um ajuste com recibo ou com histórico `posted`
+  não tem transação no Midaz. Ela falha também quando a transação não debita a conta
+  `below` do ajuste e não credita a conta `suspense` dele.
+- Num ajuste de antes da migração 000302, a conta `suspense` não está gravada. O crédito vale
+  na designação `suspense` do tenant, ou em `suspensao-brl` quando a API responde 404, ou na
+  conta de outro ajuste do mesmo contrato. Senão a consulta falha, e quem aprova revisa a
+  linha à mão e registra o resultado com a aprovação.
+- Num contrato novo de refinanciamento, a quitação não saca do resto cancelado desde a
+  v4.7.0 do Lender. A consulta falha, e nomeia a linha, quando o cancelamento é anterior à
+  troca do mesmo contrato novo.
+- O acerto da mesa contra o resto (`refinance_payoff_short_settled_residual`) não lança nada
+  no Midaz. Ele cobriu uma dívida que o refinanciamento quitou, e por isso essa parte conta no
+  08. A linha (b) é o cancelado menos a soma dos acertos. Exemplo: liberação de 10.000,00,
+  troco de 3.000,00, o Dataprev pagou 6.000,00 de uma quitação de 6.300,00, resto cancelado de
+  1.000,00 e acerto de 300,00. A linha (b) é 700,00, e o 08 fica em 9.300,00. Se a mesa cobra
+  os 300,00 do tomador, a linha é 1.000,00 e o 08 fica em 9.000,00.
+- Um ajuste de liberação de um trimestre anterior vai à lista de retificação, como fato
+  posterior, e nunca à folha.
+- A API e os erros do Lender chamam esse resto de "resíduo da CCB". Neste texto, "resíduo" é só
+  a perna de `suspense` da liberação. Com o time do Lender, diga "resto cancelado".
+
+**(c) A liberação desfeita.** Use só se o Banco Central disser que a liberação desfeita não
+conta. É uma linha por `loanAccountId` cuja liberação e cujo desfazimento caem no trimestre.
+Quantidade 1. O valor é o que a liberação ainda tem depois das linhas (a) e (b). Um
+desfazimento sem `loanAccountId` faz a consulta falhar, e nunca some.
+
+**(d) As tarifas de empréstimo cobradas à parte.** É uma lista assinada pelo cliente. Cada
+tarifa leva o canal e o trimestre do empréstimo. Quantidade 0.
+
+**(e) O refinanciamento pelo troco.** Use só se o Banco Central disser que conta só o troco.
+É uma linha por contrato de refinanciamento cuja liberação cai no trimestre. Quantidade 0. O
+valor é a liberação, menos a linha (b) do mesmo contrato, menos o troco creditado ao tomador.
+O valor vem do troco. A quitação do contrato antigo, com os acertos, só confere o valor. A
+linha trata a portabilidade recebida como o refinanciamento. Exemplo: liberação de 10.000,00,
+troco de 1.000,00 e linha (b) de 500,00 dão a linha (e) de 8.500,00. O 08 do rascunho fica
+em 10.000,00 − 500,00 − 8.500,00 = 1.000,00, o troco. Quando a liberação menos a linha (b)
+menos o troco difere da quitação mais os acertos, a consulta nomeia o contrato a quem aprova
+e não falha. A linha (e) desse contrato só vale depois da decisão. Um refinanciamento fora do
+consignado do Lender não tem fonte: a linha (e) dele é uma lista assinada pelo cliente, como
+a linha (d).
+
+A folha traz desde a primeira versão a linha (c) e a linha (e). Elas ficam sem uso até o
+Banco Central responder.
+
+### O crédito rotativo e o Lender
+
+Os acréscimos do saldo usado do rotativo se declaram como diz "Como o Reporter conta". Eles só
+tocam a OPEINTRA 10. O Lender não debita conta de depósito do cliente. Os juros e as tarifas
+do Lender vão à OPEINTRA 09 pelo razão só quando outra transação debita a parcela da conta do
+cliente: a perna que credita a receita de juros ou de tarifa nessa transação leva o papel
+`tarifa`. Senão, declare a 09 deles em `intrabancariasDeclaradas`. Um ou outro, nunca os
+dois.
+
+### Tomadores sem uso do canal remoto (USUREMOT)
+
+O Lender não credita conta de cliente na liberação, e por isso ela não faz usuário pelo
+razão. O mesmo vale para a liberação fora do Lender cuja perna `principal` não credita conta
+de cliente: o crédito em `@external`, ou a liberação numa conta da casa com repasse. A
+liberação que credita uma conta de cliente faz o titular dessa conta usuário do canal, como
+qualquer transação do TRANSOPA. Os outros tomadores, quando não fizeram outra transação no
+canal, vão em `usuariosDeclarados`. A conta do empréstimo não é conta usada no canal.
+
+**As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e o campo conta
+a PJ por conta ("pelo menos uma operação por conta PJ", M p.8). Essas regras contam contas.
+Para o tomador sem conta no canal, a decisão de 20/12/2026 é leitura nossa:
+
+1. Leitura literal: o tomador sem conta no canal conta zero.
+2. Pelo fim da estatística: um por pessoa PF e um por empresa PJ, por canal remoto no
+   trimestre, com um empréstimo ou com dois. **Esta é a leitura adotada.**
+
+Quem aprova pode tirar a lista dos tomadores de `usuariosDeclarados`. Isso volta à leitura
+literal.
+
+**A lista no mapeamento.** Antes da geração final, escreva em `usuariosDeclarados` a lista
+dos tomadores sem uso, por canal remoto (`01` é `mobile`, `03` é `internet`; outro canal não
+faz usuário remoto) e por pessoa. Cada linha é a base do cliente mais a lista dos tomadores
+sem uso que a implantação entrega, sem:
+
+- todo tomador que os dados de canal do cliente já contam por uma conta contada, como titular
+  ou como cotitular;
+- quem o cliente já declarou à mão, como usuário ou como cotitular (quem só consulta, por
+  exemplo).
+
+A lista só testa o titular. O cotitular declarado é um número por canal e pessoa, e não uma
+lista de pessoas. Por isso o cliente tira da lista, à mão, os casos acima. Exemplo: o cotitular
+que sozinho usou uma conta conjunta e também é tomador não é o titular e não foi declarado
+(padrão 1, declarado 0). A lista o mostra, e ele sai da lista.
+
+A implantação entrega junto a saída dos tomadores que a lista excluiu por serem titulares de
+uma conta contada, cada um com a conta. Ela serve ao caso inverso: só o cotitular usou uma
+conta conjunta contada, e o titular tomador não movimentou a conta, não usou outra conta
+contada no mesmo canal remoto e não foi declarado. O padrão contou só o cotitular. O cliente
+confere cada tomador dessa saída com os dados de canal. Se só o cotitular usou a conta, ele
+declara o titular em `usuariosDeclarados.quantidade`, com `origem`, nunca em `cotitulares`, e
+a chave soma 2. Se o titular usou, ele tira o tomador da saída.
+
+Uma rodada nova da lista substitui a anterior e nunca soma de novo.
+
+**Quem é o tomador.** No Lender, o tomador é o titular da conta do principal no CRM. A conta
+é a do prefixo do plano mais o `loanAccountId` da metadata da transação, sem hífens e em
+minúsculas (veja "O Lender: papel, eventos e pré-condições"). Num plano antigo com a conta
+do principal compartilhada, que não tem titular, o tomador vem dos contratos do Lender:
+contrato, versão de produto e titular, unidos pelo `loanAccountId`. Fora do Lender, o tomador
+é o titular, no CRM, da conta de empréstimo debitada. Há duas formas:
+
+1. Uma conta de empréstimo por contrato, com titular, listada conta a conta. Uma conta de
+   empréstimo sem titular faz a lista falhar.
+2. Uma exportação do cliente (contrato e titular), unida por uma chave de metadata que ele
+   grava em cada liberação, com a lista das contas de empréstimo que essas liberações debitam,
+   inclusive a conta da casa sem titular. Aqui a lista não falha por conta sem titular, porque
+   o titular vem da exportação.
+
+A lista falha quando uma liberação do trimestre que não faz usuário pelo razão não resolve o
+tomador. Num conglomerado, as listas das organizações se juntam pela pessoa (CPF ou CNPJ do
+titular, no CRM de cada organização) antes da soma. O teste "ainda não conta naquele canal"
+roda contra os usuários de todas as organizações que o mapeamento lê.
+
+### As contas `deposit` do Lender
+
+O Lender cria as suas contas de natureza credora com o tipo `deposit`. O valor de `contas_ativas`
+é por **tipo** de conta, nunca por conta. Quando as contas do Lender dividem o tipo `deposit`
+com as contas dos clientes, a instituição lista `deposit` como `cliente`. Uma conta do Lender
+que uma perna contada alcança é então lida como cliente. Sem titular, ela recusa a geração.
+Com titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram
+essas contas: leia as duas antes de cada geração.
 
 ## Canal
 
