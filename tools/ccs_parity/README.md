@@ -171,6 +171,29 @@ sem na outra são duas; a parte da base externa se liga à conta da sua agência
 união, porque a chave a exige: `returned a row with no 'conta'`). `CCS_PARITY_CATALOG=<outra cópia do
 catálogo>` roda o mesmo teste sobre uma cópia, para ver um mutante reprovar.
 
+## O vínculo de titular encerrado com a base externa
+
+Com a base externa ao lado do Midaz, o catálogo lê o titular vigente de cada conta, ou o único titular encerrado de uma
+conta sem vigente. O titular que saiu e teve sucessor, e a pessoa consultada que só foi titular por um vínculo encerrado,
+nunca chegavam a `contas`: o pedido do período em que eles eram titulares saía sem eles (`SitInfDettPessoa` 02, ou
+`SitCt` 1 sem o titular da época). Agora o catálogo detecta o caso e recusa a geração, em vez de responder errado
+(`titularesEncerrados` no CCS0002 e no ACCS005, `titularesAnteriores` no CCS0004; os dois só detectam e não vão ao
+arquivo). Não há lado de hoje (o br-ccs lê só o Midaz), e a prova é o lado do catálogo (`externa_test.go`):
+
+| Cenário | Documento | Resultado |
+|---|---|---|
+| `eh-ex-titular-por-vinculo-encerrado-no-periodo` | ccs0002, accs005 | recusa: o vínculo de titular da pessoa consultada terminou dentro do período (antes: `SitInfDettPessoa` 02) |
+| `ei-ex-titular-por-vinculo-encerrado-antes-do-periodo` | ccs0002, accs005 | o vínculo terminou antes do período: resposta como antes, só com o depósito do Midaz |
+| `ej-titular-vigente-na-base-externa` | ccs0002, accs005 | titular vigente: resposta como antes |
+| `ek-ex-titular-sob-liminar-por-vinculo-encerrado-no-periodo` | ccs0002, accs005 | a pessoa sob liminar tem a resposta 01, que não depende das contas: não recusa |
+| `ep-ex-titular-que-a-conta-responde-por-outro-vinculo` | ccs0002, accs005 | a conta chega a `contas` por outro vínculo da pessoa e traz o titular encerrado: respondida, não recusa |
+| `el-conta-trocou-de-titular-pedido-do-periodo-antigo` | ccs0004 | recusa: o titular anterior tinha o vínculo no período pedido (antes: `SitCt` 1 sem ele) |
+| `eo-conta-trocou-de-titular-o-vigente-comeca-depois-da-referencia-com-representante` | ccs0004 | recusa (antes: `SitCt` 1 só com o representante) |
+| `em-conta-trocou-de-titular-pedido-do-periodo-atual` | ccs0004 | o vínculo anterior terminou antes do período: `SitCt` 1 com o titular vigente, como antes |
+| `en-conta-sem-titular-vigente-pedido-do-periodo-antigo` | ccs0004 | um só titular encerrado, sem sucessor: respondida pelo titular encerrado, não recusa |
+
+O mapeamento do Midaz não muda: declara os dois conjuntos vazios (`emptyReason`) e a prova byte a byte acima segue igual.
+
 ## A abertura que não é data
 
 A abertura da conta é texto livre no Midaz. O arquivo de hoje a escreve com `|date`, e o catálogo passou a escrever com o
