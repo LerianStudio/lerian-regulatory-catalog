@@ -3959,7 +3959,8 @@ def _check_additional_source_fields(doc_dir: Path, binding: dict) -> None:
         primary_names = set(primary) if isinstance(primary, dict) else set()
         for position, source in enumerate(sources[1:], start=1):
             fields = source.get("fields")
-            for field in sorted(set(fields) - primary_names if isinstance(fields, dict) else ()):
+            # `yaml.safe_load` mantém a chave inteira e a booleana: ordenar pelo texto, e não pelo tipo misto.
+            for field in sorted((set(fields) - primary_names if isinstance(fields, dict) else ()), key=str):
                 fail(f"{doc_dir.relative_to(ROOT)}: o `also[{position}]` do conjunto '{name}' mapeia '{field}', "
                      f"que o mapeamento do conjunto não mapeia; uma fonte adicional não mapeia campo a mais")
 

@@ -9385,6 +9385,30 @@ class CcsFamily(unittest.TestCase):
         self.assertNotEqual(0, code, out)
         self.assertIn("mapeia 'campoDeMais', que o mapeamento do conjunto não mapeia", out)
 
+    # --- o marcador, a constante e as chaves de uma origem valem também numa fonte adicional ---
+
+    def _validate_accs005_external_with(self, change: Callable[[dict], object]) -> tuple[int, str]:
+        """O ACCS005 é o que tem `whenBlank` dentro de `also`: a mutação quebra a primeira fonte adicional de `contas`."""
+        self.build()
+        self.mutate("accs005", change, file=self.EXTERNAL)
+        return _run(self.root)
+
+    @staticmethod
+    def _also_fields(binding: dict) -> dict:
+        return binding["datasets"]["contas"]["also"][0]["fields"]
+
+    def test_additional_source_fields_with_keys_of_mixed_types_are_reported_and_do_not_crash(self) -> None:
+        """`yaml.safe_load` mantém a chave inteira e a booleana: `sorted()` sobre chaves de tipos mistos estourava."""
+        def mixed(binding: dict) -> None:
+            self._also_fields(binding).update({7: {"from": "constant", "value": "x"}, True: {"from": "constant", "value": "y"},
+                                               "campoDeMais": {"from": "constant", "value": "z"}})
+
+        code, out = self._validate_accs005_external_with(mixed)
+        self.assertNotIn("Traceback", out)
+        self.assertNotEqual(0, code, out)
+        for name in ("7", "True", "campoDeMais"):
+            self.assertIn(f"mapeia '{name}', que o mapeamento do conjunto não mapeia", out)
+
     def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
         """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
         manual = (self.REPO / self.FAMILY / "ccs0004" / "manual.md").read_text(encoding="utf-8")
