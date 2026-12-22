@@ -118,6 +118,9 @@ VARIANTES = {
     "mesma-por-sentido": {"blocos": ["canal-coluna", "mesma-por-sentido"], "respostas": RESPOSTAS, "lacunas": []},
     "mesma-titular-comum-sem-respostas": {"blocos": ["mesma-titular-comum"], "respostas": None,
                                           "lacunas": sorted(LACUNAS_DA_REFERENCIA)},
+    # a devolução de Pix do BTG (a marca `transferType` que o trilho grava): o canal da coluna e o bloco de cada valor
+    "pix-btg-fora": {"blocos": ["canal-coluna", "devolucao-pix-btg-fora"], "respostas": RESPOSTAS, "lacunas": []},
+    "pix-btg-conta": {"blocos": ["canal-coluna", "devolucao-pix-btg-conta"], "respostas": RESPOSTAS, "lacunas": []},
 }
 
 
@@ -927,6 +930,191 @@ class MesmaTitularidade(unittest.TestCase):
             veredito = self.bloco(nome)["creditos_com_veredito"]
             self.assertEqual(esperado, [c for c in veredito["compute"] if c["as"] in
                                         ("operacaoDaMesma", "quantidadeDaMesma", "valorDaMesma")], nome)
+
+
+# ---------------------------------------------------------------- avaliador das linhas de amostra
+
+def avaliar(mapa, consultas, linhas):
+    """Passa `linhas` (dicts) pelas consultas `consultas` do mapeamento já lido (`mapa`, dict), na ordem dada, e devolve
+    `(linhas que saem, recusas)`; cada recusa é `(consulta, coluna)`. Conhece só o subconjunto que os blocos usam e
+    espelha o motor: por consulta, primeiro cada `compute` (um `case` com `column`, `when` de valor para
+    `{constant}` ou `{column}` e `otherwise` `refuse` ou uma resposta; a linha sem valor, chave ausente ou `None`,
+    vai ao `otherwise`: `rows_compute.go:180-199`), depois os `filters` (`eq`, `in`, `nin`; o `nin` mantém a linha
+    sem valor: `rows_compare.go:131-139`) e só então a recusa, apenas nas linhas não listadas que os filtros mantêm
+    (`stage.go:583-586`). Junção, agregação e `running` não são avaliados; forma que o avaliador não conhece levanta
+    `ValueError`, nunca passa calada."""
+    por_nome = {q["name"]: q for q in mapa["queries"]}
+    recusas = []
+    atuais = [dict(linha) for linha in linhas]
+    for nome in consultas:
+        q = por_nome[nome]
+        for chave in q:
+            if chave not in ("name", "description", "from", "compute", "filters"):
+                raise ValueError("%s: o avaliador não conhece a chave '%s'" % (nome, chave))
+        marcadas = []
+        for linha in atuais:
+            nova, recusadas = dict(linha), []
+            for item in q.get("compute") or []:
+                if set(item) != {"as", "case"}:
+                    raise ValueError("%s: o avaliador conhece só `compute` com `case`" % nome)
+                caso = item["case"]
+                if not set(caso) <= {"column", "when", "otherwise"} or "column" not in caso:
+                    raise ValueError("%s: forma de `case` que o avaliador não conhece" % nome)
+                valor = linha.get(caso["column"])
+                resposta = (caso.get("when") or {}).get(valor) if valor is not None else None
+                if resposta is None:
+                    resposta = caso["otherwise"]
+                if resposta == "refuse":
+                    recusadas.append(item["as"])
+                    continue
+                if set(resposta) == {"constant"}:
+                    nova[item["as"]] = resposta["constant"]
+                elif set(resposta) == {"column"}:
+                    nova[item["as"]] = linha.get(resposta["column"])
+                else:
+                    raise ValueError("%s: resposta de `case` que o avaliador não conhece" % nome)
+            marcadas.append((nova, recusadas))
+        mantidas = []
+        for nova, recusadas in marcadas:
+            ficou = True
+            for f in q.get("filters") or []:
+                valor = nova.get(f["field"])
+                if any(not isinstance(v, (str, int, bool)) for v in f["values"]):
+                    raise ValueError("%s: valor de filtro que o avaliador não conhece" % nome)
+                if f["operator"] == "eq":
+                    ficou = ficou and valor == f["values"][0]
+                elif f["operator"] == "in":
+                    ficou = ficou and valor in f["values"]
+                elif f["operator"] == "nin":
+                    ficou = ficou and (valor is None or valor not in f["values"])
+                else:
+                    raise ValueError("%s: operador '%s' que o avaliador não conhece" % (nome, f["operator"]))
+            if ficou:
+                mantidas.append((nova, recusadas))
+        atuais = []
+        for nova, recusadas in mantidas:
+            if recusadas:
+                recusas += [(nome, coluna) for coluna in recusadas]
+            else:
+                atuais.append(nova)
+    return atuais, recusas
+
+
+class Avaliador(unittest.TestCase):
+    def test_avaliador_espelha_o_motor(self):
+        mapa = yaml.safe_load("""
+queries:
+  - name: recusa
+    compute:
+      - as: v
+        case: {column: marca, when: {A: {constant: a}}, otherwise: refuse}
+  - name: sem_valor_fica
+    filters:
+      - {field: marca, operator: nin, values: [X]}
+  - name: filtra_antes
+    filters:
+      - {field: grupo, operator: eq, values: [dentro]}
+    compute:
+      - as: v
+        case: {column: marca, when: {A: {constant: a}}, otherwise: refuse}
+  - name: copia
+    compute:
+      - as: copiada
+        case: {column: marca, when: {A: {column: outra}}, otherwise: {column: marca}}
+""")
+        # 1. sem valor (chave ausente ou None) e `otherwise: refuse`: recusa; o valor listado passa
+        saida, recusas = avaliar(mapa, ["recusa"], [{"marca": "A"}, {}, {"marca": None}, {"marca": "Z"}])
+        self.assertEqual([{"marca": "A", "v": "a"}], saida)
+        self.assertEqual([("recusa", "v")] * 3, recusas)
+        # 2. `nin` mantém a linha sem valor e tira a que o filtro lista
+        saida, recusas = avaliar(mapa, ["sem_valor_fica"], [{}, {"marca": None}, {"marca": "X"}, {"marca": "Y"}])
+        self.assertEqual([{}, {"marca": None}, {"marca": "Y"}], saida)
+        self.assertEqual([], recusas)
+        # 3. o `case` que recusaria uma linha que o filtro tira não recusa
+        saida, recusas = avaliar(mapa, ["filtra_antes"], [{"grupo": "fora", "marca": "Z"}, {"grupo": "dentro", "marca": "A"}])
+        self.assertEqual([{"grupo": "dentro", "marca": "A", "v": "a"}], saida)
+        self.assertEqual([], recusas)
+        # 4. `{column: x}` copia o valor (na resposta listada e no `otherwise`)
+        saida, _ = avaliar(mapa, ["copia"], [{"marca": "A", "outra": "o"}, {"marca": "B"}])
+        self.assertEqual(["o", "B"], [linha["copiada"] for linha in saida])
+        # forma que o avaliador não conhece levanta
+        com_agregado = {"queries": [{"name": "q", "aggregate": {"groupBy": ["a"]}}]}
+        with self.assertRaises(ValueError):
+            avaliar(com_agregado, ["q"], [{}])
+
+
+class DevolucaoDePix(unittest.TestCase):
+    NAO_09 = ["01", "02", "03", "04", "06", "10", "fora"]
+    MARCAS_DO_RECEBIDO = [None, "CASHIN", "REFUND_CASHIN", "CASHIN_RELEASE_CREDIT", "CASHOUT", "XYZ"]
+    CADEIA = ["pix_btg_do_09", "pix_btg_classificado"]
+
+    def variante(self, nome):
+        v = VARIANTES[nome]
+        return yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+
+    def test_devolucao_pix_btg(self):
+        esperado_09 = {
+            "pix-btg-fora": {"CASHOUT": "09", "REFUND_CASHOUT": "fora", "CASHIN_CAUTELAR_HOLD": "fora",
+                             "CASHIN_RELEASE_DEBIT": "fora"},
+            "pix-btg-conta": {"CASHOUT": "09", "REFUND_CASHOUT": "09", "CASHIN_CAUTELAR_HOLD": "09",
+                              "CASHIN_RELEASE_DEBIT": "fora"},
+        }
+        for variante, valor in (("pix-btg-fora", "devolucao-pix-btg-fora"), ("pix-btg-conta", "devolucao-pix-btg-conta")):
+            texto = gerador.bloco(valor)
+            self.assertTrue(texto.startswith("# bloco %s\n" % valor), valor)
+            self.assertEqual("canal-coluna", gerador.BLOCOS[valor]["base"], valor)
+            self.assertFalse(gerador.BLOCOS[valor]["canal"], valor)
+            q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
+            # a marca só se lê nas linhas do produto 09; qualquer outro valor de `produto` leva `naoPix`
+            a = q["pix_btg_do_09"]["compute"][0]["case"]
+            self.assertEqual("produto", a["column"])
+            self.assertEqual("refuse", a["otherwise"])
+            self.assertEqual({"column": "marcaBruta"}, a["when"]["09"])
+            self.assertEqual({"constant": "naoPix"}, dict((k, v) for k, v in a["when"].items() if k != "09")["fora"])
+            self.assertEqual(set(self.NAO_09 + ["09"]), set(a["when"]))
+            b = q["pix_btg_classificado"]["compute"][0]["case"]
+            self.assertEqual("marcaDo09", b["column"])
+            self.assertEqual("refuse", b["otherwise"])
+            self.assertEqual({"naoPix", "CASHOUT", "REFUND_CASHOUT", "CASHIN_CAUTELAR_HOLD", "CASHIN_RELEASE_DEBIT"},
+                             set(b["when"]))
+            self.assertTrue(all("when" in c["case"] and c["case"]["when"] for c in q["pix_btg_classificado"]["compute"]))
+            # a cadeia lê o produto de B
+            self.assertEqual("pix_btg_classificado", q["operacoes_por_perna"]["from"])
+            self.assertEqual("partes_por_produto", q["pix_btg_do_09"]["from"])
+            self.assertEqual("pix_btg_do_09", q["pix_btg_classificado"]["from"])
+            # as linhas de amostra, pela variante montada
+            mapa = self.variante(variante)
+            for produto in self.NAO_09:
+                for marca in self.MARCAS_DO_RECEBIDO:
+                    linha = {"produto": produto}
+                    if marca is not None:
+                        linha["marcaBruta"] = marca
+                    saida, recusas = avaliar(mapa, self.CADEIA, [linha])
+                    self.assertEqual([], recusas, "%s %s %s" % (variante, produto, marca))
+                    self.assertEqual(1, len(saida), "%s %s %s" % (variante, produto, marca))
+                    self.assertEqual(produto, saida[0]["produto"], "%s %s %s" % (variante, produto, marca))
+            for marca, produto in esperado_09[variante].items():
+                saida, recusas = avaliar(mapa, self.CADEIA, [{"produto": "09", "marcaBruta": marca}])
+                self.assertEqual([], recusas, "%s %s" % (variante, marca))
+                self.assertEqual([produto], [linha["produto"] for linha in saida], "%s %s" % (variante, marca))
+            for linha in ({"produto": "09", "marcaBruta": "XYZ"}, {"produto": "09"}, {"produto": "09", "marcaBruta": None},
+                          {"produto": "09", "marcaBruta": "CASHIN"}):
+                saida, recusas = avaliar(mapa, self.CADEIA, [linha])
+                self.assertEqual([], saida, "%s %s" % (variante, linha))
+                self.assertEqual([("pix_btg_classificado", "produto")], recusas, "%s %s" % (variante, linha))
+
+    def test_a_marca_se_le_uma_vez_e_o_canal_fica(self):
+        for variante in ("pix-btg-fora", "pix-btg-conta"):
+            q = {x["name"]: x for x in self.variante(variante)["queries"]}
+            # a leitura da marca é uma só, por transação, e o `lancamentos` volta ao grão de antes com a marca
+            self.assertIn("marca_da_transacao", q)
+            self.assertEqual("transaction", q["marca_da_transacao"]["table"])
+            self.assertEqual("lancamentos_por_transacao", q["lancamentos"]["from"])
+            self.assertIn("marcaBruta", q["lancamentos"]["aggregate"]["groupBy"])
+            self.assertIn("canalBruto", q["lancamentos"]["aggregate"]["groupBy"])
+            self.assertIn("transaction_id", q["lancamentos_por_transacao"]["aggregate"]["groupBy"])
+            self.assertIn({"query": "lancamentos_por_transacao", "column": "route_id"},
+                          q["pernas_classificadas"]["filters"][0]["values"])
 
 
 class Manual(unittest.TestCase):

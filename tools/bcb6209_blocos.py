@@ -1050,6 +1050,156 @@ registrar("mesma-titular-comum", _corpo_titular_comum, retira=_RETIRADAS_DA_MESM
 registrar("mesma-por-sentido", _corpo_por_sentido, retira=_RETIRADAS_DA_MESMA)
 
 
+# ---------------------------------------------------------------- devolução de Pix (a marca que o trilho grava)
+
+MARCA_BRUTA = "marcaBruta"
+
+
+def _produtos_antes_da_marca():
+    """Os valores que `produto` pode ter em `partes_por_produto`, sem o 09: a lista do `case` de `produtoDaRota` na
+    referência. O 08 não está nela (vem de `liberacoes`)."""
+    texto = _consultas_da_referencia()["partes_da_rota"]
+    caso = [c for c in yaml.safe_load("queries:\n" + texto)["queries"][0]["compute"] if c["as"] == "produtoDaRota"][0]
+    return [str(v) for v in caso["case"]["when"] if str(v) != "09"]
+
+
+def _marca_por_transacao(base, saida, chave, trilho):
+    """A leitura da marca que o trilho grava na metadata da transação, escrita uma vez para todo bloco de devolução de
+    Pix. Parte do texto de `lancamentos` do bloco da base (a forma por coluna do canal): a leitura de tabela passa a
+    ter o grão da transação (`transaction_id` no `groupBy`), `marca_da_transacao` lê o valor cru de
+    `metadata.<chave>` na coleção `transaction` (sem `case`: o documento sem a marca não recusa nesta leitura) e a
+    composição `lancamentos` junta os dois e volta ao grão de antes, com `marcaBruta` como coluna. O nome da chave da
+    transação na leitura da marca não é `entity_id`: as junções de rota da cadeia já trazem esse nome. As consultas
+    de rota que filtravam pelos valores de `lancamentos` passam a filtrar pela leitura por transação."""
+    comentarios, corpo = _comentarios_e_corpo(base["lancamentos"])
+    leitura = _renomear("\n".join(corpo), "lancamentos", "lancamentos_por_transacao")
+    leitura = _trocar(leitura, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
+                      "groupBy: [mes, rotaTransacao, route_id, canalBruto, transaction_id, type, direction]")
+    leitura = _trocar(leitura, "description: Os lançamentos do trimestre, somados por rota.",
+                      "description: Os lançamentos do trimestre, somados por rota e por transação.")
+    saida["lancamentos_por_transacao"] = (
+        "\n".join(comentarios) + "\n"
+        "  # Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a junta.\n" + leitura)
+    saida["marca_da_transacao"] = (
+        "  # A marca que o trilho grava na transação (`metadata.%(c)s`, coleção `transaction` de\n"
+        "  # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a marca como\n"
+        "  # compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do trimestre. Esta\n"
+        "  # consulta só devolve o valor cru; o `case` que o lê fica em `%(t)s_classificado`, e só nas linhas do 09.\n"
+        "  - name: marca_da_transacao\n"
+        "    description: O valor cru da marca que o trilho gravou na metadata de cada transação lida.\n"
+        "    dataSource: midaz_transaction_mongodb\n"
+        "    table: transaction\n"
+        "    filters:\n"
+        "      - {field: entity_id, operator: in, values: [{query: lancamentos_por_transacao, column: transaction_id}]}\n"
+        "    compute:\n%(copias)s"
+        "    select: [metadata.%(c)s]" % {"c": chave, "t": trilho, "copias": _copia("transacaoDaMarca", "entity_id")
+                                         + _copia(MARCA_BRUTA, "metadata." + chave)})
+    saida["lancamentos"] = (
+        "  # Junta a marca crua e volta ao grão de antes. O `case` da marca não fica aqui: ele só pode ler a marca\n"
+        "  # nas linhas do produto 09, e o produto só existe mais abaixo na cadeia.\n"
+        "  - name: lancamentos\n"
+        "    description: Os lançamentos do trimestre, somados por rota, com o valor cru da marca da metadata.\n"
+        "    from: lancamentos_por_transacao\n"
+        "    join:\n"
+        "      - query: marca_da_transacao\n"
+        "        match: {transaction_id: transacaoDaMarca}\n"
+        "    aggregate:\n"
+        "      groupBy: [mes, rotaTransacao, route_id, canalBruto, %s, type, direction]\n"
+        "      measures:\n"
+        "        - {as: transacoes, fn: sum, of: transacoes}\n"
+        "        - {as: linhas, fn: sum, of: linhas}\n"
+        "        - {as: valor, fn: sum, of: valor}" % MARCA_BRUTA)
+    c = _consultas_da_referencia()
+    saida["pernas_classificadas"] = c["pernas_classificadas"].replace(
+        "{query: lancamentos, ", "{query: lancamentos_por_transacao, ")
+
+
+def _cadeia_da_marca(saida, trilho, respostas, comentario_do_trilho):
+    """As duas composições de todo bloco de devolução de Pix, entre `partes_por_produto` e `operacoes_por_perna`:
+    `<trilho>_do_09` copia a marca só nas linhas do 09 (as outras levam `naoPix`, qualquer que seja a marca) e
+    `<trilho>_classificado` troca o produto pelo `case` da marca (`respostas`: lista de marca -> resposta YAML). Uma
+    linha do 09 sem marca, ou com marca que o `case` não lista, recusa. Reescreve o `operacoes_por_perna` para ler a
+    segunda."""
+    quando = "".join('            "%s": {constant: naoPix}\n' % p for p in _produtos_antes_da_marca()
+                     ) .replace('"fora"', "fora")
+    saida[trilho + "_do_09"] = (
+        "  # Copia a marca só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que tiverem: a\n"
+        "  # tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case` recusa o produto que\n"
+        "  # não lista. `produtoDaPerna` guarda o produto de antes: a composição de baixo calcula `produto` de novo e\n"
+        "  # o motor não deixa um cálculo ler a coluna que ele mesmo devolve.\n"
+        "  - name: %(t)s_do_09\n"
+        "    description: A marca do trilho, lida só nas linhas do produto 09.\n"
+        "    from: partes_por_produto\n"
+        "    compute:\n"
+        "      - as: marcaDo09\n"
+        "        case:\n"
+        "          column: produto\n"
+        "          when:\n%(quando)s"
+        "            \"09\": {column: %(marca)s}\n"
+        "          otherwise: refuse\n" % {"t": trilho, "quando": quando, "marca": MARCA_BRUTA}
+        + _copia("produtoDaPerna", "produto", indice=6))
+    linhas = "".join("            %s: %s\n" % (marca, resposta) for marca, resposta in respostas)
+    saida[trilho + "_classificado"] = (
+        comentario_do_trilho +
+        "  - name: %(t)s_classificado\n"
+        "    description: O produto de cada linha, com a devolução do trilho no valor da opção.\n"
+        "    from: %(t)s_do_09\n"
+        "    compute:\n"
+        "      - as: produto\n"
+        "        case:\n"
+        "          column: marcaDo09\n"
+        "          when:\n"
+        "            naoPix: {column: produtoDaPerna}\n%(linhas)s"
+        "          otherwise: refuse\n" % {"t": trilho, "linhas": linhas})
+    saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
+                                           "    from: partes_por_produto\n",
+                                           "    from: %s_classificado\n" % trilho)
+
+
+def _devolucao_pix_btg(valor):
+    base = consultas_do_texto(bloco("canal-coluna"))
+    saida = OrderedDict()
+    _marca_por_transacao(base, saida, "transferType", "pix_btg")
+    conta = valor == "conta"
+    respostas = [("CASHOUT", "{column: produtoDaPerna}"),
+                 ("REFUND_CASHOUT", "{column: produtoDaPerna}" if conta else "{constant: fora}"),
+                 ("CASHIN_CAUTELAR_HOLD", "{column: produtoDaPerna}" if conta else "{constant: fora}"),
+                 ("CASHIN_RELEASE_DEBIT", "{constant: fora}")]
+    comentario = (
+        "  # Pix BTG, valor `%s`. Cada marca que o BTG grava no 09: `CASHOUT` é o Pix enviado (o de dentro do\n"
+        "  # mesmo PSP também) e conta no 09; `REFUND_CASHOUT` e `CASHIN_CAUTELAR_HOLD` são a devolução de um Pix\n"
+        "  # recebido, e %s; `CASHIN_RELEASE_DEBIT` é a liberação de um Pix bloqueado e fica fora do 09. Marca que\n"
+        "  # o bloco não lista, ou linha do 09 sem marca, recusa a geração: um Pix enviado que o trilho não marcou é\n"
+        "  # um fato que a instituição precisa ver.\n" % (
+            valor, "conta no 09" if conta else "fica fora do 09"))
+    _cadeia_da_marca(saida, "pix_btg", respostas, comentario)
+    return _texto_do_canal_so_consultas(saida, (
+        "# Devolução de Pix enviada pela instituição, no trilho Pix BTG, valor `%s`: %s. A marca é\n"
+        "# `metadata.transferType` da transação. O bloco lê a marca só nas linhas do produto 09; as outras linhas\n"
+        "# passam sem mudança. A devolução se conta no canal da transação (outro canal é mudança do mapeamento); a\n"
+        "# opção cobre a devolução voluntária e a do MED. O TED não é Pix: as devoluções dele não entram nesta opção.\n"
+        "# Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro): ele troca `lancamentos` pela\n"
+        "# leitura por transação e deixa o canal da coluna como está. Quem usa outra forma de canal faz a mesma mudança\n"
+        "# nas consultas dessa forma.\n"
+        "# Quando usar: com as rotas de fábrica, o trilho grava a devolução e a liberação na rota do Pix enviado, e só\n"
+        "# a rota contaria tudo isso como Pix enviado. A instituição que separa as rotas de devolução e de liberação\n"
+        "# (`MIDAZ_CASHOUT_REFUND_*` e `MIDAZ_CASHIN_RELEASE_*`) pode classificá-las pela rota e dispensar este bloco.\n"
+        "# O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre lançamentos.\n"
+        % (valor, "a devolução conta no 09" if conta else "a devolução fica fora do 09")))
+
+
+def _corpo_devolucao_pix_btg_fora(pares):
+    return _devolucao_pix_btg("fora")
+
+
+def _corpo_devolucao_pix_btg_conta(pares):
+    return _devolucao_pix_btg("conta")
+
+
+registrar("devolucao-pix-btg-fora", _corpo_devolucao_pix_btg_fora, base="canal-coluna")
+registrar("devolucao-pix-btg-conta", _corpo_devolucao_pix_btg_conta, base="canal-coluna")
+
+
 # ---------------------------------------------------------------- respostas
 
 # Campos que a resposta preenche com valor fixo (`from: constant`), por chave da resposta.
