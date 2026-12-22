@@ -437,7 +437,7 @@ knownGaps:
       `contas` não traz a pessoa como titular daquela conta (`consulted person was the holder through a holder link
       that ended in the requested period, which this answer does not carry`). Um vínculo encerrado fora do período
       não recusa. A pessoa consultada sob liminar também não recusa: o BDV dela leva só o `SitInfDettPessoa` 01
-      (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`) e nenhuma informação da pessoa sai, com ou sem a conta do vínculo encerrado. O
+      (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`; observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`) e nenhuma informação da pessoa sai, com ou sem a conta do vínculo encerrado. O
       que muda com a conta é a contagem de grupos: o arquivo leva um grupo 01 por BDV do período, então sem essa conta
       há um grupo 01 a menos (a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem BDV).
       A observação não diz quantos grupos 01 enviar: sem fonte. O mapeamento do Midaz não muda: o conjunto fica vazio

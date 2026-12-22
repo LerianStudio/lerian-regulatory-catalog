@@ -668,7 +668,7 @@ geração (a mesma lacuna).
   vínculo): `consulted person was the holder through a holder link that ended in the requested period, which
   this answer does not carry`. O produto aprovou a recusa em 2026-12-21, no lugar de responder errado. Fora
   do período pedido o vínculo encerrado não recusa e a resposta sai como antes. A pessoa consultada sob liminar
-  também não recusa: o BDV dela leva só a situação 01 (observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`) e nenhuma informação dela sai, com ou sem a conta do
+  também não recusa: o BDV dela leva só a situação 01 (observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`; a mesma regra é a observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`) e nenhuma informação dela sai, com ou sem a conta do
   vínculo encerrado. O que difere é a contagem de grupos: o arquivo leva um grupo 01 por BDV do período, então sem
   essa conta há um grupo 01 a menos; a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem
   BDV. Quantos grupos 01 o regulador espera: **sem fonte** (a observação não o diz). Textos oficiais lidos: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`), e a observação 4 do CCS0004: "No caso de requisição para período passado, todos os relacionamentos ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`). A regra de
