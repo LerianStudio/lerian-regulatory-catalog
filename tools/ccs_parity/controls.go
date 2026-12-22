@@ -122,6 +122,10 @@ func runControls(c settings, b *bridge, results []result, manuals map[string]map
 	// 5. The bridge is br-ccs: with the header of br-ccs's own goldens it emits the bytes the goldens pin.
 	controls = append(controls, goldenControls(c, b)...)
 
+	// 6. The Reporter refuses a read of the CRM that asks of an encrypted field what ciphertext cannot answer; the
+	// fixture would not, so the plans are asked the same question, and the question is shown to be able to fail.
+	controls = append(controls, encryptedControls(c.catalog)...)
+
 	var out strings.Builder
 
 	failed := 0

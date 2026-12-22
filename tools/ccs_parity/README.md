@@ -92,6 +92,12 @@ A ferramenta prova que sabe falhar (`controles.md`):
 - **`expected` que o catálogo não reproduz**: com um byte trocado na cópia do `expected`, o mesmo veredito que falha a
   execução aponta o cenário × documento.
 - **a ponte é o br-ccs**: com os dados dos goldens do próprio br-ccs, a ponte emite os bytes cujo sha256 o golden fixa.
+- **colunas cifradas do CRM**: o Reporter recusa a leitura do CRM que pede a um campo cifrado o que o texto cifrado não
+  responde (`binding.EncryptedFindings`, com a lista `crmfields`): por exemplo, um junte de tabela que traz o `name` do
+  titular, porque o campo de uma tabela juntada não é aberto. A fixture lê o que a consulta pede e não recusa, então a
+  ferramenta faz a mesma pergunta ao plano de toda consulta `plugin_crm` de todo binding da família (`encrypted.go`),
+  e prova que a pergunta sabe falhar: um junte de `holders` que traz o `name` tem de ser recusado. A fixture também
+  responde as colunas computadas (`compute`), para que o `titular_id` do junte de consulta exista nas linhas.
 
 ## As datas do ACCS001 escritas de várias formas
 
