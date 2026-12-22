@@ -37,6 +37,14 @@ func instruments() []scenario {
 			party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2026-12-08T00:00:00Z", nil))
 	}
 
+	// Two instruments of Maria with different numbers whose text order is the reverse of the order they were created in
+	// (the order of the ids, and the order the CRM keeps them in): c1, number 20002-2, opened on 2026-12-04 and closed on
+	// 2026-12-06, and c9, number 10001-1, opened on 2026-12-08.
+	numbered := func(first, second string, parties1, parties2 []row) (row, row) {
+		return alias("c1", hMaria, docMaria, "0001", first, "DEPOSIT", "2026-12-04", "2026-12-06T00:00:00Z", "2026-12-04T12:00:00Z", parties1...),
+			alias("c9", hMaria, docMaria, "0001", second, "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z", parties2...)
+	}
+
 	return []scenario{
 		{name: "fa-arquivo-numero-apagado-e-recriado-com-dias-de-intervalo", docs: []string{"accs001"}, system: sys,
 			desc: "Sintetico. Maria tem no espelho o relacionamento aceito desde 2020-05-01 de um instrumento da agencia 0001 e numero 10001-1, apagado em 2026-12-05, e em 2026-12-08 cadastrou outro instrumento com a mesma agencia e o mesmo numero: o arquivo traz o fim do antigo e o inicio do novo, como o arquivo de hoje, que le um instrumento por vez.",
@@ -67,5 +75,33 @@ func instruments() []scenario {
 		{name: "fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura", docs: []string{"accs001"}, system: sys,
 			desc: "Sintetico. Os mesmos dois instrumentos de Maria, lidos na ordem contraria a dos ids (c9 e depois c1): o arquivo de hoje escreve os periodos na ordem em que le os instrumentos, e o catalogo escreve na ordem dos ids, porque o motor ordena as linhas pela chave como texto.",
 			st:   fileStores(nil, nil, nil, hs, aliasC9(), aliasC1())},
+		{name: "ff-arquivo-numeros-diferentes-com-ids-na-ordem-de-leitura", docs: []string{"accs001"}, system: sys,
+			desc: "Sintetico. Maria tem dois instrumentos de numeros diferentes, lidos na ordem dos ids (c1 e depois c9), e a ordem de texto dos numeros e a inversa da dos ids: o c1, numero 20002-2, foi aberto em 2026-12-04 e encerrado em 2026-12-06, e o c9, numero 10001-1, foi aberto em 2026-12-08. Os dois periodos de Maria saem na ordem de leitura, que e a dos ids, como no arquivo de hoje.",
+			st: func() stores {
+				c1, c9 := numbered("20002-2", "10001-1", nil, nil)
+				return fileStores(nil, nil, nil, hs, c1, c9)
+			}()},
+
+		{name: "fg-arquivo-parte-em-dois-instrumentos-de-numeros-diferentes", docs: []string{"accs001"}, system: sys,
+			desc: "Sintetico. O cotitular Joao esta nos dois instrumentos de Maria, de numeros diferentes e em ordem de texto inversa a dos ids (c1, numero 20002-2, de 2026-12-04 a 2026-12-06, e c9, numero 10001-1, desde 2026-12-08), lidos na ordem dos ids: os dois periodos de Joao saem na ordem de leitura, como no arquivo de hoje.",
+			st: func() stores {
+				c1, c9 := numbered("20002-2", "10001-1",
+					[]row{party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil), party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil)},
+					[]row{party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil), party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-08T00:00:00Z", nil)})
+				return fileStores(nil, nil, nil, hs, c1, c9)
+			}()},
+
+		{name: "fh-arquivo-participantes-em-ordem-de-texto-inversa-a-dos-ids", docs: []string{"accs001"}, system: sys,
+			desc: "Sintetico. Dois participantes do conglomerado sem espelho, cada um com um instrumento de Maria: o do participante 99999999 foi cadastrado primeiro (c1) e o do 12345678 depois (c9). O arquivo de hoje escreve o grupo de cada participante na ordem em que le o primeiro instrumento dele.",
+			st: func() stores {
+				st := fileStores(nil, nil, nil, hs,
+					with(alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"), "regulatory_fields.participant_document", "99.999.999/0001-91"),
+					alias("c9", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z"))
+				st["plugin_ccs.snapshot_conglomerate"] = table{
+					{"config_id": config, "movement_date": movimento, "cnpj_base_part": partBase},
+					{"config_id": config, "movement_date": movimento, "cnpj_base_part": "99999999"},
+				}
+				return st
+			}()},
 	}
 }
