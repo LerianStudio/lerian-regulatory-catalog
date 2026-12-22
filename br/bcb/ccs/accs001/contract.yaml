@@ -540,16 +540,16 @@ knownGaps:
       cresce com o tempo: com a coleção na ordem de criação, os bytes são os de hoje. Só difere quando o CRM entrega os
       instrumentos fora da ordem dos ids. Isso pode acontecer com o Midaz: a leitura não pede ordem e este catálogo
       não verificou que a ordem natural da coleção é a da criação (a API do CRM lista por `_id` crescente,
-      `instrument_query.mongodb.go:57`, mas não é o caminho desta leitura). Ainda não aprovada pelo produto (ver o
-      manual).
+      `instrument_query.mongodb.go:57`, mas não é o caminho desta leitura). Diferença aprovada pelo produto em
+      2026-12-22 (ver o manual).
   - id: contas-antes-das-partes-na-ordem-da-pessoa
     description: >-
       Para uma pessoa, o template escreve primeiro as operações dos instrumentos de que ela é titular (`contas`) e
       depois as dos instrumentos de que ela é parte (`vinculos`) (`template.tpl:53`, `:59`). O template de hoje as
       intercala pela ordem dos instrumentos: a conta de um instrumento e depois as partes dele, instrumento a
       instrumento (`accs001.tpl:52`, `:63`). A pessoa que é parte de um instrumento mais antigo e titular de um mais novo, os dois do
-      mesmo participante, com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Ainda
-      não aprovada pelo produto (ver o manual).
+      mesmo participante, com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura.
+      Diferença aprovada pelo produto em 2026-12-22 (ver o manual).
   - id: ordem-das-partes-no-instrumento
     description: >-
       As linhas de `vinculos` de um mesmo instrumento saem na ordem dos ids das partes (`parteId`, logo depois do titular
@@ -558,8 +558,8 @@ knownGaps:
       cadastrá-la ou ao acrescentá-la ao instrumento, no fim da lista, então a ordem dos ids é a da lista e o arquivo sai como o
       de hoje. Só difere quando a lista do cadastro está fora da ordem dos ids (réplicas com relógios diferentes acrescentando
       partes ao mesmo instrumento, ou um cadastro gravado fora da API do Midaz): a mesma pessoa ligada duas vezes ao mesmo
-      instrumento, em períodos que não se tocam, tem as duas operações em ordem trocada. Ainda não aprovada pelo produto (ver o
-      manual).
+      instrumento, em períodos que não se tocam, tem as duas operações em ordem trocada. Diferença aprovada pelo produto em
+      2026-12-22 (ver o manual).
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
