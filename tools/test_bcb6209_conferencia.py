@@ -17,6 +17,9 @@ import ast
 import contextlib
 import io
 import re
+import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import warnings
@@ -99,7 +102,6 @@ TABELAS = {
 def registro_com_codigo(arq: str, campo: str, codigo: str) -> str:
     """Um registro certo do arquivo, com o código no campo; os outros campos acompanham as regras entre campos."""
     if arq == "ESTATCRT":
-        funcao, bandeira = "S", "00"
         if campo == "função":
             funcao, bandeira = codigo, ("00" if codigo == "S" else "01")
         else:
@@ -307,6 +309,14 @@ class ConferenciaTest(unittest.TestCase):
         self.assert_says(conf.conferir(d, hoje=HOJE).errors, "USUREMOT.TXT: tem mais de um registro")
 
     # ------------------------------------------------------------ regras de conjunto julgam pela posição
+    def test_usuremot_com_dois_registros_conta_o_de_largura_errada(self) -> None:
+        # a regra 28 conta linhas, como a regra da quantidade: duas linhas são dois registros
+        d = certo()
+        d["USUREMOT.TXT"] = arquivo("USUREMOT", USUREMOT_1, USUREMOT_1 + "0")
+        erros = conf.conferir(d, hoje=HOJE).errors
+        self.assert_says(erros, "USUREMOT.TXT registro 2: tem 60 posições")
+        self.assert_says(erros, "USUREMOT.TXT: tem mais de um registro")
+
     def test_nome_em_branco_nao_passa_pelo_ramo_do_alinhamento(self) -> None:
         d = certo()
         d["CONGLOME.TXT"] = d["CONGLOME.TXT"].replace(b("Participante Exemplo".ljust(50)), b" " * 50)
@@ -324,6 +334,8 @@ class ConferenciaTest(unittest.TestCase):
         self.assert_says(report.errors, "parece UTF-8")
         self.assertFalse(any("instituição líder" in e for e in report.errors), report.errors)
         self.assertEqual(2, len(report.errors), report.errors)
+        self.assertEqual(1, len(report.warnings), report.warnings)
+        self.assert_says(report.warnings, "CONGLOME.TXT: a regra da instituição líder não foi conferida por causa do erro de largura do registro 1")
 
     def test_lider_e_lido_pela_posicao_mesmo_com_largura_errada_no_segundo(self) -> None:
         d = certo()
@@ -331,6 +343,14 @@ class ConferenciaTest(unittest.TestCase):
         report = conf.conferir(d, hoje=HOJE)
         self.assert_says(report.errors, "CONGLOME.TXT registro 2: tem 64 posições")
         self.assertEqual(1, len(report.errors), report.errors)
+
+    def test_lider_errada_no_primeiro_e_julgada_mesmo_com_largura_errada_no_segundo(self) -> None:
+        d = certo()
+        d["CONGLOME.TXT"] = d["CONGLOME.TXT"].replace(b(CONGLOME_1), b(CONGLOME_1[:-8] + "11111111")).replace(b"87654321", b"876543210")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assert_says(report.errors, "CONGLOME.TXT registro 2: tem 64 posições")
+        self.assert_says(report.errors, "CONGLOME.TXT registro 1: o primeiro registro não é o da instituição líder")
+        self.assertEqual(2, len(report.errors), report.errors)
 
     def test_largura_errada_no_contatos_nao_gera_erro_do_quadro(self) -> None:
         for nome, de, para in (("linha larga", CONTATO_T2, CONTATO_T2 + "X"), ("linha curta", CONTATO_I, CONTATO_I[:-1])):
@@ -351,6 +371,15 @@ class ConferenciaTest(unittest.TestCase):
         self.assert_says(report.warnings, "CONTATOS.TXT: as regras do conjunto não foram conferidas por causa dos erros de largura")
 
     # ------------------------------------------------------------ as tabelas de código do manual
+    def test_as_tabelas_do_conferidor_sao_as_do_manual_nos_dois_sentidos(self) -> None:
+        # a lista à mão é a fonte (o manual); o conferidor não pode aceitar um código a mais nem a menos
+        do_conferidor = {(arq, campo): tabela for arq, campos in conf.FIELDS.items()
+                         for campo, _, _, tabela in campos if tabela is not None}
+        self.assertEqual(set(TABELAS), set(do_conferidor))
+        for chave, (validos, _) in TABELAS.items():
+            with self.subTest(chave):
+                self.assertEqual(set(validos), set(do_conferidor[chave]))
+
     def test_cada_codigo_valido_de_cada_tabela_passa_e_um_invalido_nao(self) -> None:
         for (arq, campo), (validos, invalido) in TABELAS.items():
             for codigo in validos:
@@ -503,7 +532,7 @@ class ConferenciaTest(unittest.TestCase):
     # ------------------------------------------------------------ biblioteca padrão
     def test_so_biblioteca_padrao(self) -> None:
         permitidos = {"__future__", "argparse", "ast", "collections", "contextlib", "datetime", "io", "pathlib", "re",
-                      "lzma", "sys", "tempfile", "unittest", "warnings", "zipfile", "zlib", "bcb6209_conferencia"}
+                      "lzma", "struct", "subprocess", "sys", "tempfile", "unittest", "warnings", "zipfile", "zlib", "bcb6209_conferencia"}
         for nome in ("bcb6209_conferencia.py", "test_bcb6209_conferencia.py"):
             with self.subTest(nome):
                 arvore = ast.parse((TOOLS / nome).read_text(encoding="utf-8"))
@@ -668,14 +697,29 @@ class LinhaDeComandoTest(unittest.TestCase):
                 self.assert_exit_2(self.grava(bytes(ruim)))
 
     def test_arquivo_que_acaba_no_meio_da_entrada_sai_com_2(self) -> None:
-        # O zipfile levanta EOFError quando o arquivo acaba antes do fim da entrada. O Python 3.12 recusa por
-        # antecipação (BadZipFile, entradas sobrepostas) todo zip que se possa montar assim, então a leitura
-        # é trocada por um EOFError com o texto real do zipfile.
-        zip_certo = self.grava_zip()
-        aviso = "Compressed file ended before the end-of-stream marker was reached"
-        with mock.patch.object(conf.zipfile.ZipFile, "read", side_effect=EOFError(aviso)):
-            err = self.assert_exit_2(zip_certo)
-        self.assertIn("EOFError: " + aviso, err)
+        # Um zip real que faz o zipfile levantar EOFError (sem texto) no Python 3.9 e no 3.12: dois registros do
+        # diretório central dividem o deslocamento 0 e o primeiro declara mais bytes do que o arquivo tem.
+        # O 3.12 só avisa da sobreposição (UserWarning).
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as zf:
+            zf.writestr("CONGLOME.TXT", b"a" * 40)
+            zf.writestr("USUREMOT.TXT", b"b" * 40)
+        dados = bytearray(buffer.getvalue())
+        central_1 = dados.index(b"PK\x01\x02")
+        central_2 = dados.index(b"PK\x01\x02", central_1 + 4)
+        dados[central_1 + 20:central_1 + 28] = struct.pack("<II", 4000, 4000)
+        dados[central_2 + 42:central_2 + 46] = struct.pack("<I", 0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            err = self.assert_exit_2(self.grava(bytes(dados)))
+        self.assertIn("EOFError", err)
+
+    def test_import_sem_o_modulo_lzma_nao_quebra(self) -> None:
+        codigo = ("import sys; sys.modules['_lzma'] = None; sys.path.insert(0, sys.argv[1]); "
+                  "import bcb6209_conferencia")
+        proc = subprocess.run([sys.executable, "-c", codigo, str(TOOLS)], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+        self.assertEqual(0, proc.returncode, proc.stderr)
 
     def test_caminho_com_controle_sai_escapado(self) -> None:
         err = self.assert_exit_2(self.pasta / "a\x07b\x1b[31m\nc.zip")
@@ -728,7 +772,8 @@ class LinhaDeComandoTest(unittest.TestCase):
         pasta = self.grava_esperado()
         (pasta / "TRANSOPA.TXT").unlink()
         err = self.assert_exit_2(self.grava_zip(), "--esperado", pasta)
-        self.assertIn("TRANSOPA.TXT", err)
+        self.assertTrue(err.startswith(f"não consegui ler --esperado {pasta / 'TRANSOPA.TXT'}: "), err)
+        self.assertIn("TRANSOPA.TXT não está na pasta", err)
 
     def test_argumento_recusado(self) -> None:
         zip_certo = self.grava_zip()
@@ -754,6 +799,23 @@ class LinhaDeComandoTest(unittest.TestCase):
         self.assertNotIn(TRANSOPA_3[:-1] + "9", out)
         self.assertIn("faltam, nas linhas do esperado: 4", out)
         self.assertIn("sobram, nas linhas do zip: 4", out)
+
+    def test_listagem_de_linhas_para_em_vinte_e_nao_traz_texto(self) -> None:
+        cabecalho = "OPEINTRA" + DATA + ID + "%08d" % 25
+        recebido = "\r\n".join([cabecalho] + ["recebido%02d" % i for i in range(25)]).encode("iso-8859-1")
+        esperado = "\r\n".join([cabecalho] + ["esperado%02d" % i for i in range(25)]).encode("iso-8859-1")
+        report = conf.Report()
+        conf.compare({"OPEINTRA.TXT": recebido}, {"OPEINTRA.TXT": esperado}, report)
+        self.assertEqual(1, len(report.errors), report.errors)
+        texto = report.errors[0]
+        self.assertIn("25 faltam e 25 sobram", texto)
+        for rotulo in ("faltam, nas linhas do esperado: ", "sobram, nas linhas do zip: "):
+            linha = next(l for l in texto.split("\n") if rotulo in l)
+            lista = linha.split(rotulo)[1]
+            self.assertTrue(lista.endswith(", ..."), lista)
+            self.assertEqual([str(n) for n in range(2, 22)], lista[:-len(", ...")].split(", "))
+        self.assertNotIn("recebido", texto)
+        self.assertNotIn("esperado0", texto)
 
     def test_esperado_so_a_data_do_cabecalho_muda(self) -> None:
         esperado = {n: c.replace(b(DATA), b"20270101", 1) for n, c in certo().items()}

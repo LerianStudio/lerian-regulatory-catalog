@@ -67,7 +67,6 @@ identificador do cabeçalho nunca sai.
 from __future__ import annotations
 
 import argparse
-import lzma
 import re
 import sys
 import zipfile
@@ -75,6 +74,13 @@ import zlib
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
+
+# O zipfile também guarda esse import: um Python sem o módulo _lzma só não lê entradas LZMA.
+try:
+    import lzma
+    _LZMA_ERRORS = (lzma.LZMAError,)
+except ImportError:
+    _LZMA_ERRORS = ()
 
 # Os oito arquivos da raiz do zip, na ordem de filing.archive.files (FC1).
 FILES = ["CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE"]
@@ -302,7 +308,7 @@ def _set_rules(name: str, values: list[dict[str, str] | None], ident: str, empty
     if name == "CONTATOS":
         if None in values:
             report.warn(f"{file}: as regras do conjunto não foram conferidas por causa dos erros de largura")
-        elif sorted(v["tipo"] for v in values if v) != ["D", "I", "T", "T"]:
+        elif sorted(v["tipo"] for v in values) != ["D", "I", "T", "T"]:
             report.error(f"{file}: não tem um diretor, dois técnicos e um e-mail institucional")
     if name == "CONGLOME" and values:
         if values[0] is None:
@@ -338,7 +344,7 @@ def read_zip(path: Path) -> dict[str, bytes]:
                 if times > 1:
                     raise ReadError(f"o nome {name!r} aparece mais de uma vez no zip")
             return {name: zf.read(name) for name in names}
-    except (OSError, EOFError, RuntimeError, ValueError, lzma.LZMAError, zipfile.BadZipFile, zlib.error) as exc:
+    except (OSError, EOFError, RuntimeError, ValueError, *_LZMA_ERRORS, zipfile.BadZipFile, zlib.error) as exc:
         raise ReadError(_safe(f"{type(exc).__name__}: {exc}")) from exc
 
 
@@ -352,7 +358,8 @@ def read_expected(folder: Path) -> dict[str, bytes]:
         try:
             files[name + ".TXT"] = file.read_bytes()
         except OSError as exc:
-            raise ReadError(f"{name}.TXT não está na pasta ({type(exc).__name__})", "--esperado") from exc
+            raise ReadError(f"{name}.TXT não está na pasta ({type(exc).__name__})",
+                            f"--esperado {_safe(str(file))}") from exc
     return files
 
 
