@@ -8,7 +8,7 @@
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/ccs0002",
-      "line": 25,
+      "line": 44,
       "field": 1
     }
   },
@@ -21,7 +21,7 @@
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/ccs0002",
-      "line": 63,
+      "line": 17,
       "field": 1
     }
   },
@@ -34,7 +34,7 @@
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/accs005",
-      "line": 25,
+      "line": 46,
       "field": 1
     }
   },
@@ -47,7 +47,7 @@
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/accs005",
-      "line": 66,
+      "line": 16,
       "field": 1
     }
   }
