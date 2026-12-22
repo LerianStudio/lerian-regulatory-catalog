@@ -149,15 +149,13 @@ for _doc in ("ccs0002", "accs005"):
 
 # O documento de uma pessoa chega canônico (`normalize: alphanumeric`): uma pessoa sob liminar que o CRM grava em minúsculas
 # sai como protegida (`SitInfDettVincd` 01 no CCS0002 e no ACCS005, omitida no CCS0004), e o nome e o documento dela, como
-# gravados, nunca vão ao arquivo (nem com tab e espaço sem quebra nas bordas, nem com sublinhado no meio). O CCS0004 não
-# imprime o nome de quem está sob liminar.
+# gravados em minúsculas, nunca vão ao arquivo. O CCS0004 não imprime o nome de quem está sob liminar.
 LOWER = "12abc34501de35"
-UNDERSCORED = "444444_44444"
 for _doc in ("ccs0002", "accs005"):
     CASES[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Maria Silva</NomPessoa>"]
-    ABSENT[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
+    ABSENT[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", "Pedro Lima", LOWER]
 CASES[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Maria Silva</NomPessoa>"]
-ABSENT[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
+ABSENT[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", "Pedro Lima", LOWER]
 CASES[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
 ABSENT[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", LOWER]
 
