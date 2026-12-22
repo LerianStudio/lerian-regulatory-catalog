@@ -122,7 +122,8 @@ func declare(scs []scenario) []scenario {
 	set("c-pessoa-negativa", "accs005", declared{ID: "negativa-sem-relacionamento", Side: "antigo", Message: "no relationship in the requested period"})
 	set("e-pessoa-liminar-sem-conta", "accs005", declared{ID: "negativa-sob-liminar", Side: "antigo", Message: "no relationship instruments for this request"})
 
-	for _, name := range []string{"g-conta-ativa", "i-conta-encerrada", "k-conta-com-um-vinculado-sob-liminar", "p-conta-partes-dentro-e-fora-do-periodo", "r-conta-instante-entre-meia-noite-e-3h-utc"} {
+	for _, name := range []string{"g-conta-ativa", "i-conta-encerrada", "k-conta-com-um-vinculado-sob-liminar", "p-conta-partes-dentro-e-fora-do-periodo", "r-conta-instante-entre-meia-noite-e-3h-utc",
+		"aw-conta-agencia-gravada-sem-zeros", "ax-conta-agencia-consultada-sem-zeros", "ay-conta-gravada-com-hifen-fora-do-digito"} {
 		set(name, "ccs0004", coHolderOfAccount("Joao Souza"))
 	}
 

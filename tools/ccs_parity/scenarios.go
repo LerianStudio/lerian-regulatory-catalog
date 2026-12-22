@@ -119,6 +119,7 @@ func allScenarios() []scenario {
 	out = append(out, extras()...)
 	out = append(out, dates()...)
 	out = append(out, accountKeys()...)
+	out = append(out, accountLookups()...)
 
 	return declare(out)
 }
