@@ -20,7 +20,18 @@
 # DE ONDE VEM CADA CONJUNTO: cabecalho, espelho, transferidos, conglomerado e liminares
 # vêm das visões publicadas do br-ccs (plugin_ccs, esquema fixo, Lerian); titulares,
 # contas e vinculos vêm do cadastro do cliente (no binding de referência, o CRM do
-# Midaz; um core legado entra como fonte adicional `also` de contas e vinculos).
+# Midaz).
+#
+# A IDENTIDADE DE UMA CONTA É O ID DO INSTRUMENTO: cada instrumento do cadastro (o `_id` do alias
+# no CRM) é uma linha de `contas`, e cada parte relacionada de um instrumento é uma linha de
+# `vinculos`, como o arquivo de hoje do br-ccs, que lê um instrumento por vez. O número da conta
+# não identifica o instrumento: o instrumento sem número, dois instrumentos vivos de mesmo número
+# e o instrumento apagado e cadastrado de novo com o mesmo número são todos instrumentos
+# diferentes, e cada um tem a sua linha (o arquivo é por pessoa e participante; o número da conta
+# não é impresso). Uma segunda base como fonte adicional (`also`) só entra se expuser um id estável
+# por instrumento, e só com a premissa de que uma conta vive numa base só: o mesmo instrumento nas
+# duas bases com ids diferentes seriam duas linhas, e a precedência da primeira fonte não valeria
+# para ele.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -262,29 +273,30 @@ datasets:
 
   - name: contas
     description: >-
-      Uma linha por conta (instrumento) por participante, agência e titular, viva ou não, com as datas que
-      delimitam o relacionamento. Lida de mais de uma base durante uma migração: a mesma conta, na mesma agência
-      e do mesmo titular, nas duas é uma linha só.
-    grain: [participante, agencia, conta, titularDocumento]
+      Uma linha por instrumento do cadastro (a conta), viva ou não, com as datas que delimitam o
+      relacionamento. A identidade é o id do instrumento: dois instrumentos do mesmo titular, participante,
+      agência e número (um apagado e o que o substituiu, ou dois vivos) são duas linhas.
+    grain: [participante, agencia, conta, titularDocumento, instrumentoId]
     consolidation:
-      # O titular é chave porque o Midaz só confere a unicidade da conta entre instrumentos VIVOS: o apagado do
-      # titular D1 e o vivo de D2 repartem participante e conta. Sem o titular na chave a dobra os juntaria,
-      # a coluna do titular veria D1 e D2 e a geração diária inteira seria recusada, para sempre. Com ele,
-      # cada titular tem a sua linha, como no template do br-ccs, que lê um instrumento por vez.
-      # A agência é chave porque o mesmo número de conta existe em agências diferentes do mesmo titular e do mesmo
-      # participante, e cada uma é um instrumento (o Midaz as aceita). Sem a agência na chave a geração do dia
-      # seria recusada. O binding escreve o marcador `-` (whenBlank) na agência que a fonte deixa vazia, antes de
-      # unir as linhas: uma chave precisa de um valor em toda linha, e a conta de pagamento não tem agência. A
-      # agência não chega ao arquivo (o template não a lê), então o marcador não aparece nele. O número da conta
-      # não tem marcador: um texto fixo daria a mesma chave a todo instrumento sem número, e a dobra de um apagado
-      # e um vivo do mesmo titular, participante e agência perderia o fim do apagado em silêncio.
-      key: [participante, agencia, conta, titularDocumento]
+      # O id do instrumento é a última parte da chave e é o que identifica a conta: cada instrumento do cadastro
+      # tem a sua linha, como no template do br-ccs, que lê um instrumento por vez. O arquivo é por pessoa e
+      # participante, e o template une os períodos por pessoa e participante e nunca lê a agência nem o número da
+      # conta; por isso o número não identifica nada. Com o id na chave, nada se junta e nada se recusa por causa do
+      # número: o instrumento sem número, os dois vivos de mesmo número e o apagado ao lado do que o substituiu saem
+      # como linhas próprias, e o arquivo é o de hoje. Só o id do alias distingue um instrumento apagado da sua
+      # recriação: o `account_id` pode ser reaproveitado, e o número, a agência e o titular são os mesmos.
+      # O participante, a agência, o número e o titular continuam na chave, antes do id: as linhas consolidadas saem
+      # ordenadas pela chave como texto, e só as que empatam nos quatro primeiros campos passam a se ordenar pelo id.
+      # A agência e o número levam o marcador `-` (whenBlank) do binding quando a fonte os deixa vazios: uma chave
+      # precisa de um valor em toda linha, a conta de pagamento não tem agência e o instrumento sem número não tem
+      # número. O marcador não junta nada, porque o id distingue os instrumentos, e não chega ao arquivo.
+      # `whenKeyRepeats: combine` e `columns` só valem para uma fonte adicional (`also`), que precisa expor um id
+      # estável por instrumento e vale a premissa de que uma conta vive numa base só; o mesmo id nas duas fontes é
+      # uma linha, unida pela regra de cada coluna. NÃO há `withinSource`: com o id na chave, uma só fonte nunca
+      # repete a chave de propósito, e a mesma linha de instrumento chegada duas vezes (a leitura repetida) é
+      # recusada pela conferência do grão, como em qualquer conjunto.
+      key: [participante, agencia, conta, titularDocumento, instrumentoId]
       whenKeyRepeats: combine
-      # Uma fonte pode repetir a conta do mesmo titular: o instrumento apagado ao lado do que o substituiu
-      # (apagado e cadastrado de novo). Vale o vivo e, entre apagados, o apagado por último. Dois vivos do
-      # mesmo titular, da mesma agência e da mesma conta, que a ordem não distingue, recusam a geração.
-      withinSource:
-        prefer: {field: removidoEm, order: descending, empty: first}
       columns:
         titularRemovidoEm: first
         abertura: first
@@ -303,22 +315,30 @@ datasets:
         type: string
         required: true
         description: >-
-          Agência como gravada; chave junto com o participante, a conta e o titular, comparada como a fonte escreve.
-          O instrumento sem agência (a conta de pagamento, DR-33) chega com o marcador `-` do binding, que não
-          vai ao arquivo.
+          Agência como gravada; chave junto com o participante, a conta, o titular e o id do instrumento. O
+          instrumento sem agência (a conta de pagamento, DR-33) chega com o marcador `-` do binding, que não vai
+          ao arquivo.
       - name: conta
         type: string
         required: true
         description: >-
-          Número da conta como gravado; chave junto com o participante, a agência e o titular, comparada como a
-          fonte escreve. Sem marcador: o instrumento sem número recusa a geração.
+          Número da conta como gravado; chave junto com o participante, a agência, o titular e o id do
+          instrumento, mas não é o que identifica a conta (é o id). O instrumento sem número chega com o marcador
+          `-` do binding, que não vai ao arquivo: o id distingue os instrumentos, então o marcador não junta nenhum.
       - name: titularDocumento
         type: string
         required: true
         normalize: alphanumeric
         description: >-
-          CPF/CNPJ do titular da conta. Chave, junto com o participante e a conta, comparado COMO A FONTE O
-          ESCREVE: a mesma conta com titulares diferentes são duas linhas, e cada uma gera o seu relacionamento.
+          CPF/CNPJ do titular da conta. Chave, junto com o participante, a agência, a conta e o id do instrumento,
+          comparado COMO A FONTE O ESCREVE.
+      - name: instrumentoId
+        type: string
+        required: true
+        description: >-
+          Id do instrumento na fonte, o `_id` do cadastro no CRM. É a identidade da conta e a última parte da
+          chave: cada instrumento é uma linha, e o apagado e o que o substituiu, com o mesmo número, são duas.
+          Uma fonte adicional (`also`) precisa expor um id estável por instrumento.
       - name: titularRemovidoEm
         type: date
         required: false
@@ -352,17 +372,16 @@ datasets:
     # O papel é chave: a mesma pessoa com dois papéis na mesma conta desde o mesmo dia são duas linhas.
     # Duas bases que grafam o papel diferente (TITULAR x PRIMARY_HOLDER) deixam o vínculo em duas linhas,
     # o que não muda o arquivo: o template une os períodos por pessoa e participante.
-    # O titular é chave, como em contas: o Midaz só confere a unicidade da conta entre instrumentos VIVOS, e o
-    # apagado do titular D1 e o vivo de D2 repartem participante e conta; a mesma parte, com o mesmo papel e o
-    # mesmo início, consta nos dois. Sem o titular na chave a dobra ficaria com a linha do vivo e o vínculo da
-    # era de D1 (com o fim pelo apagamento) sumiria do arquivo em silêncio. Com ele, cada era tem a sua linha,
-    # como no template do br-ccs, que lê um instrumento por vez.
-    grain: [participante, agencia, conta, titularDocumento, documento, inicio, papel]
+    # O id do instrumento é a última parte da chave, como em contas: o mesmo vínculo (a mesma parte, com o mesmo
+    # papel e início) no instrumento apagado e no que o substituiu, com o mesmo número, são duas linhas, cada uma
+    # com o contexto do seu instrumento (e o fim pelo apagamento do antigo), como no template do br-ccs, que lê um
+    # instrumento por vez. O titular continua na chave, antes do id, como em contas. A mesma parte, com o mesmo
+    # papel e início, duas vezes no MESMO instrumento, repete a chave e recusa a geração (lacuna
+    # `parte-repetida-no-instrumento`).
+    grain: [participante, agencia, conta, titularDocumento, documento, inicio, papel, instrumentoId]
     consolidation:
-      key: [participante, agencia, conta, titularDocumento, documento, inicio, papel]
+      key: [participante, agencia, conta, titularDocumento, documento, inicio, papel, instrumentoId]
       whenKeyRepeats: combine
-      withinSource:
-        prefer: {field: contaRemovidoEm, order: descending, empty: first}
       columns:
         fim: first
         titularRemovidoEm: first
@@ -383,7 +402,9 @@ datasets:
       - name: conta
         type: string
         required: true
-        description: O número da conta, grafado como em contas (o instrumento sem número recusa a geração).
+        description: >-
+          O número da conta, grafado como em contas (o instrumento sem número chega com o marcador, e o id do
+          instrumento o distingue dos outros).
       - name: documento
         type: string
         required: true
@@ -406,8 +427,16 @@ datasets:
         required: true
         normalize: alphanumeric
         description: >-
-          Titular da conta; a pessoa ligada que é o próprio titular não gera vínculo. Chave, junto com a conta e o
-          vínculo, comparado COMO A FONTE O ESCREVE: o mesmo vínculo sob titulares diferentes são duas linhas.
+          Titular da conta; a pessoa ligada que é o próprio titular não gera vínculo. Chave, junto com a conta, o
+          vínculo e o id do instrumento, comparado COMO A FONTE O ESCREVE: o mesmo vínculo sob titulares diferentes
+          são duas linhas.
+      - name: instrumentoId
+        type: string
+        required: true
+        description: >-
+          Id do instrumento da conta na fonte (o `_id` do cadastro no CRM), o mesmo de `contas.instrumentoId`.
+          Última parte da chave: o mesmo vínculo no instrumento apagado e no que o substituiu, com o mesmo número,
+          são duas linhas.
       - name: titularRemovidoEm
         type: date
         required: false
@@ -438,54 +467,37 @@ knownGaps:
       holders e aliases por organization_id in [{query: conglomerado, column: crm_organization_id}].
   - id: chave-da-conta-como-escrita
     description: >-
-      A consolidação compara participante, agência, conta e titular como cada fonte os escreve (a normalização do
-      campo vem depois). Uma conta, uma agência ou o documento do titular grafado diferente nas duas bases vira
-      duas linhas: o
-      relacionamento sai certo pela união dos períodos, mas a precedência da primeira fonte (first) não vale
-      para ela.
-  - id: instrumento-sem-conta
-    description: >-
-      Um instrumento sem número de conta, ou dois instrumentos VIVOS do mesmo titular com o mesmo participante,
-      a mesma agência e o mesmo número na mesma base, recusam a geração (a chave é a da consolidação, que roda
-      mesmo com uma base só porque o contrato declara withinSource). O número da conta não tem marcador de vazio
-      de propósito: um texto fixo daria a mesma chave a todo instrumento sem número do mesmo titular,
-      participante e agência, e a dobra de um apagado e um vivo deixaria o fim do apagado de fora do arquivo, em
-      silêncio. O motor ainda não tem "usar outra coluna quando vazia" (o id do instrumento no lugar do número)
-      nem "combinar com alerta" duas linhas vivas de mesma chave. O template de hoje lê por instrumento e não
-      tem essa precondição. O mesmo número em duas agências passa. Isto foi aprovado pelo produto em 2026-12-21 como
-      temporário, com a consequência aceita: uma instituição com conta sem número ou repetida, viva ou apagada, não
-      gera o ACCS001 por este documento, e um instrumento apagado não é editável no Midaz, então um instrumento sem
-      número já apagado recusa todo arquivo diário seguinte. Condição de uso: não habilitar este documento para um
-      cliente enquanto o motor do Reporter não souber identificar a conta sem número por outra coluna do mesmo
-      registro (o id do instrumento) e manter como dois períodos um instrumento apagado e outro vivo de mesma
-      identidade, quando o vivo foi criado depois do apagamento; até lá o arquivo diário de hoje do br-ccs continua
-      sendo o usado. Filtrar essas contas na leitura não é opção: a Resolução BCB 179/2022 trata o ativo sem número
-      como parte do cadastro (art. 1º, parágrafo único, e art. 2º, § 2º, II).
+      Só vale para uma fonte adicional (`also`), que esta versão do catálogo não traz mapeada. A consolidação
+      compara participante, agência, conta, titular e id do instrumento como cada fonte os escreve (a normalização
+      do campo vem depois), e a identidade da conta é o id: uma base precisa expor um id estável por instrumento, e
+      vale a premissa de que uma conta vive numa base só. O mesmo instrumento nas duas bases com ids diferentes, ou
+      com a agência ou o documento do titular grafado diferente, vira duas linhas: o relacionamento sai certo pela
+      união dos períodos por pessoa e participante, mas a precedência da primeira fonte (first) não vale para ele.
   - id: motor-sem-marcador-de-vazio
     description: >-
-      O binding de referência escreve o marcador `-` na agência da conta com `whenBlank`, e a agência é
-      obrigatória e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do contrato). O `whenBlank` existe no
-      Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao carregá-lo
-      (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento é a
-      4.16.0-beta.5. Nenhuma release publicou a família ccs: as mudanças do documento depois do 0.2.0 (as datas
-      como instantes, a abertura como texto) saem sob a mesma versão, e os quatro documentos da família saem
-      juntos em 0.2.0.
-  - id: instrumento-recriado-sem-arquivo-no-meio
+      O binding de referência escreve o marcador `-` na agência e no número da conta com `whenBlank`, e a agência, o
+      número e o id do instrumento são obrigatórios e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do
+      contrato). O marcador não junta instrumentos (o id os distingue) e não chega ao arquivo. O `whenBlank` existe
+      no Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao
+      carregá-lo (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento
+      é a 4.16.0-beta.5. Nenhuma release publicou a família ccs: as mudanças do documento depois do 0.2.0 (as datas
+      como instantes, a abertura como texto, o id do instrumento na chave) saem sob a mesma versão, e os quatro
+      documentos da família saem juntos em 0.2.0.
+  - id: parte-repetida-no-instrumento
     description: >-
-      O mesmo titular apaga o instrumento de uma conta e o cadastra de novo (mesmo participante e número), e
-      o apagamento e o novo cadastro caem antes do próximo arquivo que o BCB aceita (uma queda, um dia
-      perdido, uma recuperação em lote). A consolidação junta os dois numa linha só, a do instrumento novo, e
-      o apagado não deixa rastro: o arquivo não traz o `DtFim` do período antigo nem o `DtIni` do novo, e o
-      espelho (o que o BCB já aceitou) segue com o período antigo em aberto. O template do br-ccs, que lê um instrumento por vez,
-      emitiria o fim do antigo e o início do novo. Com um arquivo aceito entre o apagamento e o novo cadastro,
-      o arquivo sai certo; apagado e recriado no mesmo dia, nenhum dos dois templates emite nada (o período
-      segue contínuo). Conta recriada por OUTRO titular não entra aqui: o titular é chave de `contas` e de
-      `vinculos`, e cada um tem a sua linha (e os seus vínculos). Isto foi aprovado pelo produto em 2026-12-21 como
-      temporário, com a consequência aceita: o arquivo do dia sai sem o fim do período antigo e sem o início do novo.
-      Condição de uso: não habilitar este documento para um cliente enquanto o motor do Reporter não souber
-      identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento) e manter como dois
-      períodos um instrumento apagado e outro vivo de mesma identidade, quando o vivo foi criado depois do
-      apagamento; até lá o arquivo diário de hoje do br-ccs continua sendo o usado.
+      Um instrumento cujo cadastro traz a mesma pessoa ligada duas vezes, com o mesmo papel e o mesmo início,
+      repete a chave de `vinculos` (o id do instrumento é o mesmo nas duas linhas) e recusa a geração do dia
+      (RPT-0138), enquanto o arquivo de hoje do br-ccs, que lê o instrumento por vez, sai com a pessoa uma vez. O
+      contrato não declara preferência entre as linhas de uma fonte (`withinSource`): duas linhas que nada
+      distingue não têm uma preferida. O id da própria parte relacionada, que o Midaz grava, distinguiria as duas
+      linhas, e o contrato ainda não o lê.
+  - id: ordem-dos-periodos-por-id-do-instrumento
+    description: >-
+      O motor ordena as linhas de `contas` e de `vinculos` pela chave como texto, e o id do instrumento é a última
+      parte dela. Dois instrumentos do mesmo titular, participante, agência e número saem na ordem do id, e o
+      template de hoje escreve na ordem em que o cadastro entrega os instrumentos: com os ids fora dessa ordem, as
+      operações de uma pessoa saem em outra ordem no arquivo, sem mudar o que ele diz de cada uma. Ainda não
+      aprovada pelo produto (ver o manual).
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
