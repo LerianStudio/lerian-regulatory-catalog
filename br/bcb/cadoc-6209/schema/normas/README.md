@@ -19,9 +19,9 @@ Vigência:
 - IN 793: o art. 1º (`IN-BCB-793-2026.md` linha 23) atualiza o leiaute para a v2.0.8; o art. 3º (linha 27)
   fixa 1º/04/2027 para receber os dados do 1º trimestre de 2027 e 30/07/2027 para a retificação dos
   trimestres anteriores, desde o 1º trimestre de 2023; o art. 4º (linha 29) a põe em vigor em 04/01/2027.
-  O anexo (linha 35) muda a tabela "Canal de Acesso" do TRANSOPA: o código 05 muda de nome e de descrição,
+  O anexo (linha 37) muda a tabela "Canal de Acesso" do TRANSOPA: o código 05 muda de nome e de descrição,
   o 08 ganha descrição nova e o 99 (outros) é novo.
-- A IN BCB 622/2025 (leiaute v2.0.4) foi substituída pela IN 793 e não é transcrita aqui.
+- O leiaute v2.0.4 que a IN BCB 622/2025 fixou foi superado pela v2.0.8 (IN 793); a IN 622 não foi revogada e não é transcrita aqui.
 
 Não edite estes arquivos. Se o BCB publicar nova versão, copie de novo a transcrição conferida e
 atualize o sha256 acima.

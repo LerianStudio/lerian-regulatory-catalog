@@ -113,7 +113,7 @@ datasets:
         required: true
         domain: ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
         description: >-
-          Canal de acesso, pela tabela "Canal de Acesso - vigência a partir de 01/04/2027" (M p.17). 01 Dispositivos móveis via app (telefone celular, tablet etc.); 02 Centrais de atendimento (call center); 03 Internet Banking (via navegador); 04 Correspondentes no País; 05 Agências - Postos tradicionais (guichês das agências físicas e postos tradicionais físicos); 06 ATM; 07 Posto de Atendimento Cooperativo; 08 API (integração sistêmica, BaaS, Open Finance); 99 Outros (processos internos, rotinas sistêmicas, operações de colaboradores em nome de clientes, pagamentos de obrigações próprias e demais situações não contempladas nos canais anteriores).
+          Canal de acesso, pela tabela "Canal de Acesso – vigência a partir de 01/04/2027" (M p.17). 01 Dispositivos móveis via app (telefone celular, tablet etc.); 02 Centrais de atendimento (call center); 03 Internet Banking (via navegador); 04 Correspondentes no País; 05 Agências – Postos tradicionais (guichês das agências físicas e postos tradicionais físicos); 06 ATM; 07 Posto de Atendimento Cooperativo; 08 API (integração sistêmica, BaaS, Open Finance); 99 Outros (processos internos, rotinas sistêmicas, operações de colaboradores em nome de clientes, pagamentos de obrigações próprias e demais situações não contempladas nos canais anteriores).
       - name: produto
         type: string
         required: true
@@ -149,7 +149,7 @@ datasets:
         required: true
         domain: ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
         description: >-
-          Canal, pela tabela "Canal de Acesso - vigência a partir de 01/04/2027" (M p.17). 01 Dispositivos móveis via app (telefone celular, tablet etc.); 02 Centrais de atendimento (call center); 03 Internet Banking (via navegador); 04 Correspondentes no País; 05 Agências - Postos tradicionais (guichês das agências físicas e postos tradicionais físicos); 06 ATM; 07 Posto de Atendimento Cooperativo; 08 API (integração sistêmica, BaaS, Open Finance); 99 Outros (processos internos, rotinas sistêmicas, operações de colaboradores em nome de clientes, pagamentos de obrigações próprias e demais situações não contempladas nos canais anteriores).
+          Canal, pela tabela "Canal de Acesso – vigência a partir de 01/04/2027" (M p.17). 01 Dispositivos móveis via app (telefone celular, tablet etc.); 02 Centrais de atendimento (call center); 03 Internet Banking (via navegador); 04 Correspondentes no País; 05 Agências – Postos tradicionais (guichês das agências físicas e postos tradicionais físicos); 06 ATM; 07 Posto de Atendimento Cooperativo; 08 API (integração sistêmica, BaaS, Open Finance); 99 Outros (processos internos, rotinas sistêmicas, operações de colaboradores em nome de clientes, pagamentos de obrigações próprias e demais situações não contempladas nos canais anteriores).
       - name: produto
         type: string
         required: true
@@ -262,7 +262,7 @@ datasets:
         type: integer
         required: false
         pattern: '^[0-9]{1,9}$'
-        description: Os outros titulares das contas de PF contadas, do CRM, um por conta. Não vai ao arquivo. É o teto de usuariosDeclarados.cotitulares da mesma chave (diagnóstico e teto).
+        description: Os outros titulares (PRIMARY_HOLDER menos o titular) das contas de PF contadas, do CRM; cada um conta uma vez por conta, e uma conta com três titulares dá 2. Não vai ao arquivo. É o teto de usuariosDeclarados.cotitulares da mesma chave (diagnóstico e teto).
 
   - name: usuariosDeclarados
     description: Usuários que a base não mostra (USUREMOT). Quem só consulta ou só recebe alerta por SMS, todo usuário de home e office banking, outra empresa do conglomerado que nenhuma fonte adicional lê, os tomadores sem uso no canal e o cotitular de conta que só existe numa linha declarada. Somam-se aos lidos da base.
@@ -339,7 +339,7 @@ datasets:
     emptyOnlyWhenDeclared: true
     fields:
       - {name: nome, type: string, required: true, pattern: '^[^\t\r\n]+$', description: Nome da instituição. O arquivo leva os 50 primeiros caracteres.}
-      - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: ISPB ou raiz do CNPJ da instituição.}
+      - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: 'Código do participante (M p.6, CONGLOME 056-063, 9(008): código ISPB da instituição participante). Leitura nossa (FC2): sem ISPB, vale a raiz do CNPJ (os 8 primeiros caracteres, alfanuméricos aceitos), como no cabeçalho; por isso o padrão aceita letras, que o 9(008) do manual não mostra. Na linha 1 vai a líder do conglomerado.'}
 
   # CONTATOS (M p.22-23). Quatro linhas: o diretor, dois técnicos e o e-mail institucional.
   - name: contatos
@@ -481,7 +481,7 @@ warnWhen:
 knownGaps:
   - id: canal-fora-do-ledger
     description: >-
-      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai: a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo serve só para a instituição que tem um canal só.
+      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai (o acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em operacoesDeclaradas): a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo serve só para a instituição que tem um canal só.
   - id: operacoes-fora-do-ledger
     description: >-
       Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), tentativas e tipos de boleto, variação do crédito rotativo e uso do limite não são lançamentos do ledger. A instituição os escreve nos conjuntos declarados.
@@ -490,7 +490,7 @@ knownGaps:
       O Midaz não sabe qual titular usou o canal nem quem tem cadastro nele. O padrão conta uma pessoa por conta usada. A instituição declara os cotitulares que usaram o canal em usuariosDeclarados.cotitulares, e o total por chave não passa da contagem do CRM para a mesma chave (usuarios.cotitulares).
   - id: usuarios-que-so-consultam
     description: >-
-      Quem só consulta saldo ou extrato é usuário do canal para o BCB, e o ledger não o mostra. O tomador sem uso do canal e o usuário de home e office banking também não aparecem. A instituição escreve todos em usuariosDeclarados.
+      Quem só consulta saldo ou extrato, e quem só recebe alerta por SMS, é usuário do canal para o BCB, e o ledger não os mostra. O tomador sem uso do canal e o usuário de home e office banking também não aparecem. A instituição escreve todos em usuariosDeclarados.
   - id: estorno-maior-que-a-tarifa
     description: >-
       Se o estorno de tarifas do trimestre passar das tarifas cobradas, o valor da operação 09 fica negativo e a geração é recusada: o leiaute não tem sinal e o manual não diz o que fazer.
