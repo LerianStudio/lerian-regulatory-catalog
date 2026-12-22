@@ -51,9 +51,9 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   Grupo Vinculado do titular e, quando ela é a pessoa consultada, o `TpVincBDV`. `RESPONSIBLE_PARTY` e
   `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
   cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
-  consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:42-44` (a tradução do papel),
-  `template.tpl:152` (o laço), `template.tpl:159` e `template.tpl:173` (o código impresso) e `template.tpl:144` e
-  `template.tpl:185` (o código 1 do titular).
+  consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:46-48` (a tradução do papel),
+  `template.tpl:156` (o laço), `template.tpl:163` e `template.tpl:177` (o código impresso) e `template.tpl:148` e
+  `template.tpl:189` (o código 1 do titular).
 - **Observações 1 e 2 do CCS0002**: continuam valendo. "Se a pessoa consultada não for a titular do
   Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular." (`Vol_III_v513.txt:5921-5922`): quando a
   consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro cotitular.
@@ -72,7 +72,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `internal/detail/negative/emitter.go`, `EmitByPerson` (`:152-180`), com um só `Grupo_CCS0002_BDV` que leva apenas
   o `SitInfDettPessoa` 02.
 - **Neste documento**: o template não recusa por falta de BDV no período. Emite o mesmo `Grupo_CCS0002_BDV` só com o
-  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:115-120`), para que a geração termine e as linhas
+  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:119-124`), para que a geração termine e as linhas
   existam. Quem decide que a resposta é essa continua sendo o br-ccs (seção "Quem pede e o que fica fora"). Com o
   mesmo cabeçalho, o texto do XML é o do emissor de hoje (o arquivo de referência
   `tests/parity/baseline/bacen/CCS0002-negative-by-person.golden` do br-ccs), salvo o fim do arquivo
@@ -90,8 +90,8 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   (`internal/detail/crmscope/resolve.go:251-258`). Com BDV no período e a pessoa consultada bloqueada, o template de
   hoje já emite o 01 em cada BDV (`ccs0002.tpl:135-137`): isso não muda.
 - **Neste documento**: sem BDV no período, o template emite o 01 quando a pessoa consultada está no retrato de
-  liminares, e o 02 quando não está (`template.tpl:118`). Com BDV no período e a pessoa bloqueada, emite o 01 em
-  cada BDV, como hoje (`template.tpl:125-127`).
+  liminares, e o 02 quando não está (`template.tpl:122`). Com BDV no período e a pessoa bloqueada, emite o 01 em
+  cada BDV, como hoje (`template.tpl:129-131`).
 - **Âncora oficial**: a observação 3 do CCS0002: "Caso a IF esteja impedida de enviar informações sobre a pessoa
   consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
   preenchido e o Grupo Participante não deve ser informado." (`Vol_III_v513.txt:5926-5928`). O valor 01 é o
@@ -104,7 +104,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   instrumento ou repetida nele (`ccs0002.tpl:99-113`).
 - **Neste documento**: `contas` e `partes` trazem todas as candidatas, sem filtro de período (seção "Quem pede e o
   que fica fora"). As recusas de dado valem só para o BDV que sai, isto é, o que cai no período
-  (`template.tpl:85-98`, a condição em `template.tpl:87`): uma conta fora do período não imprime e não recusa. A recusa
+  (`template.tpl:89-102`, a condição em `template.tpl:91`): uma conta fora do período não imprime e não recusa. A recusa
   "consulted person not found in relationship instruments" (`ccs0002.tpl:109`) deixa de existir, porque o instrumento
   sem a pessoa consultada não imprime BDV. O arquivo de uma resposta que sai é o mesmo.
 - **Âncora oficial**: mecânica de leitura, sem regra do BCB por trás.
@@ -113,7 +113,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 
 - **Hoje**: o `|date` escreve o dia do `created_at` no fuso do processo do worker do Reporter, UTC quando o pod não
   define TZ (`ccs0002.tpl:84`).
-- **Neste documento**: `metadata.timezone: UTC` corta o instante no mesmo dia (`template.tpl:62`). É exceção
+- **Neste documento**: `metadata.timezone: UTC` corta o instante no mesmo dia (`template.tpl:66`). É exceção
   temporária, e o fuso é **sem fonte**: ver a seção "Dia UTC dos instantes (exceção temporária)".
 
 **Diferença de mecânica, sem mudança no arquivo: os dados vêm dos conjuntos do contrato.** (id: `dados-dos-conjuntos-do-contrato`)
@@ -122,7 +122,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `related_parties` dentro de cada instrumento (`ccs0002.tpl:22-47`, `ccs0002.tpl:131`, `ccs0002.tpl:161`).
 - **Neste documento**: lê os conjuntos `alvo`, `cabecalho`, `liminares`, `contas` e `partes`, com as datas como
   `AAAA-MM-DD` comparadas como inteiros e as partes num conjunto plano ligado à conta (`template.tpl:20-33`,
-  `template.tpl:45-60`). Com os mesmos dados de um dado válido, o XML sai igual.
+  `template.tpl:49-64`). Com os mesmos dados de um dado válido, o XML sai igual.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás.
 
 **Diferença de mecânica, sem equivalente hoje: o vínculo do titular com datas próprias existe só na base externa.** (id: `vinculo-do-titular-base-externa`)
@@ -130,18 +130,20 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 - **Hoje**: não existe base externa. O titular vale pela vida da conta: começa na abertura e termina no
   encerramento (`ccs0002.tpl:83-89`).
 - **Neste documento**: `titularInicio` e `titularFim`, que só o mapeamento da base externa preenche, valem no lugar
-  das datas da conta (`template.tpl:64-74`), com a recusa `holder link starts after its end or after the account
-  closing` (`template.tpl:89`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
+  das datas da conta (`template.tpl:68-78`), com a recusa `holder link starts after its end or after the account
+  closing` (`template.tpl:93`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
 - **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
 
 **Diferença aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
 
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
-- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pelo número da conta e as
-  partes por conta, documento, papel e início (`template.tpl:121`, `template.tpl:150`; chaves em `contract.yaml`).
+- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pela agência e pelo
+  número da conta (a conta sem agência vem antes das demais, porque o marcador `-` ordena antes dos dígitos) e as
+  partes por agência, conta, documento, papel e início (`template.tpl:125`, `template.tpl:154`; chaves em `contract.yaml`).
   Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
-  (conferido: duas contas gravadas com o número maior primeiro, e dois vinculados com o documento maior primeiro).
+  (conferido: duas contas gravadas com o número maior primeiro, uma conta de pagamento sem agência gravada depois
+  das contas com agência, e dois vinculados com o documento maior primeiro).
   Os dois arquivos validam no `CCS0002.xsd`, que não fixa a ordem entre repetições do mesmo grupo.
 - **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
 - **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
@@ -150,7 +152,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 
 - **Hoje**: o emissor Go escreve o arquivo até `</DOC>`, sem quebra de linha, e o arquivo de referência tem 1.302
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:205`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:209`), e nenhum passo do
   Reporter a retira: o arquivo tem dois bytes a mais (o `\n`). Os templates de hoje que respondem com contas terminam
   do mesmo modo.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
@@ -162,14 +164,21 @@ As diferenças abaixo existem nos dois templates e não constam da lista aprovad
 declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
 poder aceitá-la.
 
-**Diferença ainda não aprovada: duas contas com o mesmo número, ou uma conta sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
+**Diferença ainda não aprovada: duas contas da mesma agência com o mesmo número, ou duas sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
 
-- **Hoje**: cada instrumento sai como um BDV: o mesmo número em agências diferentes sai duas vezes, e a conta de
-  outros investimentos (`TpBDV` 4) sem número sai sem `CtCli` (`ccs0002.tpl:99-113`).
-- **Neste documento**: `contas` tem uma linha por número de conta (chave `[conta]`), e a consolidação recusa a
-  geração quando a chave se repete na mesma fonte, com o mesmo número em agências diferentes, ou em duas contas sem
-  número (RPT-0138; lacunas `chave-de-conta-entre-fontes` e `conta-sem-numero` do contrato). Uma conta sem número,
-  sozinha, passa.
+- **Hoje**: cada instrumento sai como um BDV, sem chave: duas contas com a mesma agência e o mesmo número saem as
+  duas, e a conta de outros investimentos (`TpBDV` 4) sem número sai sem `CtCli`, quantas houver
+  (`ccs0002.tpl:99-113`).
+- **Neste documento**: `contas` tem uma linha por agência e número de conta (chave `[agencia, conta]`; as partes se
+  ligam à conta pelos dois), e o motor recusa a geração quando a chave se repete na mesma fonte (RPT-0138; lacunas
+  `chave-de-conta-entre-fontes` e `conta-sem-numero` do contrato). **Saem como hoje**: o mesmo número em agências
+  diferentes (dois BDVs), a conta de pagamento sem agência (o binding escreve o marcador `-` no lugar da agência
+  vazia, com `whenBlank`, antes de unir as linhas, e o marcador não chega ao arquivo) e uma conta sem número,
+  sozinha na agência. **Ainda recusam**: duas contas com a mesma agência e o mesmo número, duas contas sem agência
+  com o mesmo número e duas contas sem número na mesma agência (ou ambas sem agência). O número da conta não tem
+  marcador, de propósito: um texto fixo no lugar dele daria a mesma chave a toda conta sem número da mesma agência,
+  juntaria contas diferentes numa linha só e ligaria as partes de uma à outra. O motor ainda não tem "usar outra
+  coluna quando vazia" (o id da conta no lugar do número) nem "combinar com alerta" duas linhas de mesma chave.
 - **Âncora oficial**: as observações 5 a 7 do CCS0002 exigem agência e conta só para o tipo 1, 2, 3 ou 5 e
   tornam a conta opcional nos demais: "Os campos Conta Cliente e Conta Pagamento são opcionais" (`Vol_III_v513.txt:5932-5936`).
   Como o BCB identifica a conta por número e agência, e o que ele espera de duas contas de mesmo número: **sem fonte**.
@@ -178,7 +187,7 @@ poder aceitá-la.
 
 - **Hoje**: o titular sem nome sai com `<NomPessoa>` vazio (`ccs0002.tpl:156`, `ccs0002.tpl:199`).
 - **Neste documento**: o template recusa (`relationship instrument without the holder's name`,
-  `template.tpl:89`) quando o BDV sai; `contas.titularNome` é opcional no contrato.
+  `template.tpl:93`) quando o BDV sai; `contas.titularNome` é opcional no contrato.
 - **Âncora oficial**: `NomPessoa` é `[1..1]` (`Vol_III_v513.txt:5958`) e `NomPessoaVincd` também
   (`Vol_III_v513.txt:5966`). O que a instituição faz com um titular sem nome: **sem fonte**.
 
@@ -191,12 +200,11 @@ poder aceitá-la.
 - **Âncora oficial**: `CNPJ_CPFPessoaVincd` e `DtIniVinc` são `[1..1]` (`Vol_III_v513.txt:5965`, `:5967`). O que
   fazer com a parte que não tem um deles: **sem fonte**.
 
-**Diferença ainda não aprovada: a abertura que não é data sai como veio.** (id: `abertura-que-nao-e-data`)
-
-- **Hoje**: o `|date` recusa um texto de abertura que não é data (`ccs0002.tpl:84`, `ccs0002.tpl:88`).
-- **Neste documento**: `abertura` é texto livre, e o template imprime os 10 primeiros caracteres (`template.tpl:62`);
-  um texto que não é data sai como veio, e a comparação do período vira um número sem sentido.
-- **Âncora oficial**: mecânica, **sem fonte**. O Midaz grava a abertura como texto livre.
+**Sem diferença: a abertura que não é data recusa a geração, nos dois.** A abertura é texto livre no Midaz e o
+template a escreve com `|date:"2006-01-02"` (`template.tpl:66`), o filtro que o template de hoje usa: um
+texto que não é data (`2026-02-30`, `hoje`) recusa com "the input is not a date", e a abertura vazia vale a criação
+da conta, como hoje. O br-ccs de hoje recusa antes, ao ler o cadastro (o cliente do CRM só aceita um dia ou um
+instante RFC 3339), e a prova byte a byte confere os dois caminhos.
 
 ## Dia UTC dos instantes (exceção temporária)
 
@@ -235,13 +243,20 @@ O binding de referência (`binding.example.yaml`) lê duas fontes:
 | `plugin_ccs` | PostgreSQL do br-ccs | A pessoa consultada, o cabeçalho do pedido, a data de movimento e o retrato de liminares da tentativa |
 | `plugin_crm` | MongoDB do CRM do Midaz (uma organização por geração) | Os titulares (`holders`) e os instrumentos (`aliases`), com as partes relacionadas de cada um |
 
+**Versão mínima do Reporter: 4.16.0-beta.5.** O binding de referência escreve o marcador `-` na agência da conta e da
+parte com `whenBlank`, e o contrato 0.2.0 faz da agência um campo obrigatório e parte da chave. O `whenBlank`
+existe no motor a partir do Reporter 4.16.0-beta.5. Um Reporter anterior (a 4.16.0-rc.2, por exemplo) recusa o
+binding ao carregá-lo, por chave desconhecida, e o CCS0002 0.2.0 não gera nele; a lacuna `motor-sem-marcador-de-vazio` do
+contrato registra o mesmo limite.
+
 O caminho é por pessoa: documento consultado, titulares, instrumentos dos titulares; e o documento
 consultado como parte relacionada de outros instrumentos. As duas listas se unem, uma conta uma vez
 só, com todas as partes de cada instrumento. Instrumento e titular excluídos logicamente não entram.
 
 Cada leitura é filtrada **na fonte**, encadeada à pessoa consultada. Uma conta que aparece em mais
-de uma fonte se une pelo número como gravado, com a agência igual nas fontes; as lacunas dessa união
-estão em `knownGaps` no contrato (`chave-de-conta-entre-fontes`, `conta-sem-numero`).
+de uma fonte se une pela agência e pelo número como gravados, e a conta sem agência leva o marcador `-` nas duas
+fontes; as lacunas dessa união estão em `knownGaps` no contrato (`chave-de-conta-entre-fontes`,
+`conta-sem-numero`).
 
 Fica no snapshot da geração, e não na purga do br-ccs, o dado pessoal da resposta (documentos e
 nomes de titulares e partes e o retrato de liminares): ver `dado-pessoal-no-snapshot`.
@@ -407,7 +422,7 @@ Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os 
 ### O que ele lê
 
 O Midaz é lido como no binding de referência. A base externa entra como segunda fonte (`also`) dos
-conjuntos `contas` e `partes`, e o contrato une as fontes pelo número da conta, com a agência igual. O
+conjuntos `contas` e `partes`, e o contrato une as fontes pela agência e pelo número da conta. O
 pedido é por **pessoa**, e a pessoa chega à base externa só por um vínculo de conta da instituição. Cada
 leitura da base externa só acontece depois da anterior:
 
@@ -471,13 +486,16 @@ conta de cada uma:
 ### Conta nos dois cadastros
 
 A conta migrada para o Midaz (`migrada_em` preenchida) é lida só do Midaz, e a lançada por engano
-(`excluida_em`) não é lida de lugar nenhum. A consolidação do contrato une as fontes pelo número da conta
-**como gravado**, com a agência igual: a mesma conta nas duas fontes sairia unida, e a filtragem por
+(`excluida_em`) não é lida de lugar nenhum. A consolidação do contrato une as fontes pela agência e pelo número da conta
+**como gravados**: a mesma conta nas duas fontes sairia unida, e a filtragem por
 `migrada_em` evita que ela chegue pelas duas. O número da base externa é um texto de dígitos e o Midaz pode
 gravá-lo com hífen; duas grafias do mesmo número não se unem e saem como duas contas (ver
-`chave-de-conta-entre-fontes` no contrato). Duas contas da base externa com o mesmo número em agências
-diferentes, ou dois titulares vigentes na mesma conta (ou dois encerrados numa conta sem titular
-vigente), repetem a chave na mesma fonte e recusam a geração (a mesma lacuna).
+`chave-de-conta-entre-fontes` no contrato). O mesmo número em agências diferentes, nas duas fontes ou numa só, são
+duas contas. A conta de pagamento sem agência se une nas duas fontes pelo marcador `-` (`whenBlank` em todas as
+leituras que alimentam `contas`); a mesma conta com agência numa fonte e sem agência na outra tem duas chaves e
+sai como duas contas. Duas contas da base externa com a mesma agência e o mesmo número, ou dois titulares vigentes
+na mesma conta (ou dois encerrados numa conta sem titular vigente), repetem a chave na mesma fonte e recusam a
+geração (a mesma lacuna).
 
 ### O que o mapeamento não faz
 
