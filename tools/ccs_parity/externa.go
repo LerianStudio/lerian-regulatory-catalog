@@ -116,7 +116,8 @@ func externalScenarios() []scenario {
 				externalLink("v2", "m1", "p-joao", "RESPONSIBLE_PARTY", "2022-01-01", nil, "0002", "77777-7", "DEPOSIT", "2020-01-02")}),
 
 		// The same id, branch and number in both sources is one account, the one of the first source, and a party only the
-		// account base has for it has no BDV to come out in: the generation is refused, not answered without the party.
+		// account base has for it, in the requested period, has no BDV to come out in once the BDV of the account is in the
+		// answer and the consulted person is not under injunction: the generation is refused, not answered without the party.
 		externalScenario("fx-mesma-conta-nas-duas-fontes-com-parte-so-na-base-externa",
 			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), e a base externa tem Pedro como procurador dela, que o Midaz nao tem: a conta e uma so, a do Midaz, e o BDV dela nao tem onde levar Pedro: a mesma conta esta nas duas bases, e a geracao e recusada, em vez de Pedro sair da resposta em silencio. Vale a premissa de que uma conta vive numa base so.",
 			docMaria,
@@ -171,6 +172,43 @@ func externalScenarios() []scenario {
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
 				party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2022-01-01T00:00:00Z", nil))},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// The same account in both bases refuses only when a row of the other source would come out of the answer. A row
+		// outside the requested period is never printed, and an answer under injunction carries only the 01, so in those
+		// cases the answer comes out as it did before the refusal existed.
+		externalScenario("hi-titular-encerrado-fora-do-periodo-na-mesma-conta-das-duas-bases",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), e a base externa tem um vinculo de titular de Pedro que terminou em 2015-12-31, antes do periodo: o vinculo nao sairia da resposta de qualquer modo, e a geracao nao e recusada. O arquivo traz um BDV so, o da conta de Maria, sem Pedro.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "PRIMARY_HOLDER", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2010-01-01")}),
+
+		underInjunction(externalScenario("hj-parte-so-na-base-externa-da-mesma-conta-com-a-pessoa-consultada-sob-liminar",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), e a base externa tem Pedro como procurador dela, no periodo, que o Midaz nao tem. Maria e a pessoa consultada e esta sob liminar: a resposta e SitInfDettPessoa 01 e nenhuma informacao dela ou de seus vinculados sai, com ou sem Pedro, e a geracao nao e recusada.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}), docMaria),
+
+		externalScenario("hk-parte-encerrada-antes-do-periodo-so-na-base-externa-da-mesma-conta",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1), e a base externa tem Pedro como procurador dela ate 2015-12-31, antes do periodo, que o Midaz nao tem: Pedro nao sairia da resposta de qualquer modo, e a geracao nao e recusada. O arquivo traz um BDV so, o da conta de Maria, sem Pedro.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2010-01-01")}),
+
+		// The account is in the answer only when its BDV is printed. A Midaz account that closed before the period has no BDV
+		// in the answer, so nothing of the other source for it would come out of the answer either: the answer is 02.
+		externalScenario("hl-parte-so-na-base-externa-de-conta-do-midaz-encerrada-antes-do-periodo",
+			"Sintetico. A conta de Maria (agencia 0001, 12345-6) esta no Midaz, encerrada em 2025-06-30, e na base externa com o mesmo id (m1), e a base externa tem Pedro como procurador dela desde 2022-01-01, que o Midaz nao tem. O BDV da conta nao sai no periodo de 2026, entao Pedro nao sairia da resposta de qualquer modo: a resposta e 02, e a geracao nao e recusada.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", "2025-06-30", "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
 			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),

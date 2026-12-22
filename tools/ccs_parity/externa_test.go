@@ -199,7 +199,8 @@ func requireSameAccountRefusal(t *testing.T, name, doc string) {
 
 // The premise is that an account lives in one base only. With the same id in both sources the consolidation makes the
 // account one, the Midaz one, and the parties the account base has for that id would be left out of the answer in
-// silence: a real link of the same account that no BDV carries. The generation is refused instead.
+// silence when they fall in the requested period, the consulted person is not under injunction and the BDV of the account
+// is in the answer: a real link of the same account that no BDV carries. The generation is refused instead.
 func TestTheSameInstrumentInBothSourcesWithAPartyOnlyInTheAccountBaseIsRefused(t *testing.T) {
 	for doc := range bdvTag {
 		requireSameAccountRefusal(t, "fx-mesma-conta-nas-duas-fontes-com-parte-so-na-base-externa", doc)
@@ -246,6 +247,56 @@ func TestTheSameAccountWithNoBranchOrNoNumberInBothBasesIsRefused(t *testing.T) 
 	} {
 		for doc := range bdvTag {
 			requireSameAccountRefusal(t, name, doc)
+		}
+	}
+}
+
+// The refusal of the same account in both bases is for a row of the other source that would come out of the answer. A
+// holder link of the account base that ended before the period, or a party of it that ended before the period, is never
+// printed, so the answer comes out as it did before the refusal existed: the one account of the Midaz, and nobody else.
+func TestARowOfTheOtherSourceOutsideThePeriodDoesNotRefuseTheSameAccountInBothBases(t *testing.T) {
+	for _, name := range []string{
+		"hi-titular-encerrado-fora-do-periodo-na-mesma-conta-das-duas-bases",
+		"hk-parte-encerrada-antes-do-periodo-so-na-base-externa-da-mesma-conta",
+	} {
+		for doc, tag := range bdvTag {
+			out, err := renderExternalOrRefusal(t, name, doc)
+			if err != nil {
+				t.Fatalf("%s %s: the generation must not be refused, got %v", name, doc, err)
+			}
+
+			if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<AgIF>0001</AgIF>") || strings.Contains(out, "Pedro Lima") {
+				t.Errorf("%s %s: %d BDVs, want the one account of Maria, branch 0001, and nobody else\n%s", name, doc, got, out)
+			}
+		}
+	}
+}
+
+// Under injunction the answer carries only the 01, whatever the other source has for the account.
+func TestAPartOfTheOtherSourceDoesNotRefuseTheSameAccountWhenTheConsultedPersonIsUnderInjunction(t *testing.T) {
+	for doc := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "hj-parte-so-na-base-externa-da-mesma-conta-com-a-pessoa-consultada-sob-liminar", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
+		}
+
+		if !strings.Contains(out, "<SitInfDettPessoa>01</SitInfDettPessoa>") || strings.Contains(out, "Pedro Lima") || strings.Contains(out, "Maria Silva") {
+			t.Errorf("%s: want SitInfDettPessoa 01 and nobody named\n%s", doc, out)
+		}
+	}
+}
+
+// The account is in the answer only when its BDV is printed: the account of the Midaz that closed before the period has
+// none, and nothing of the other source for it would come out of the answer, which is 02.
+func TestAPartOfTheOtherSourceDoesNotRefuseTheSameAccountWhenTheBDVOfTheAccountIsNotPrinted(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "hl-parte-so-na-base-externa-de-conta-do-midaz-encerrada-antes-do-periodo", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
+		}
+
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Contains(out, "Pedro Lima") {
+			t.Errorf("%s: want the one group of SitInfDettPessoa 02 and nobody named\n%s", doc, out)
 		}
 	}
 }

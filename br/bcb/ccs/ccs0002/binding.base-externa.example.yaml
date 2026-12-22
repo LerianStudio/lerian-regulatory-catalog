@@ -39,7 +39,11 @@
 # titular encerrado dela (`titularesEncerrados` leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a
 # mesma agência e o mesmo número nas duas fontes a conta é a mesma nas duas bases, o que a premissa não admite: uma
 # parte ou um vínculo de titular encerrado da base externa para ela recusa a geração (`the same account appears in
-# both account bases`), em vez de sair da resposta em silêncio. O mesmo id com outra agência, outro número ou outro
+# both account bases`), em vez de sair da resposta em silêncio, quando essa linha sairia da resposta se não fosse
+# descartada: a pessoa consultada não está sob liminar, o BDV da conta sai no período pedido e a linha cai no período (a
+# parte pelas datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado). Fora disso a
+# resposta sai como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a
+# situação 01 e a conta cujo BDV não sai não leva linha nenhuma. O mesmo id com outra agência, outro número ou outro
 # titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,

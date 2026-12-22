@@ -10308,10 +10308,21 @@ class CcsFamily(unittest.TestCase):
     SAME_ACCOUNT_REFUSAL = "the same account appears in both account bases"
     # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id, a agência e o número de
     # uma conta que ficou com a outra fonte. A agência e o número só dizem que é a mesma conta (a regra de `equal` da
-    # consolidação de `contas`); a ligação da linha à conta é o id e a fonte.
+    # consolidação de `contas`); a ligação da linha à conta é o id e a fonte. A macro devolve o BDV dessa conta no período,
+    # e a recusa só vale quando ele sai.
+    SAME_ACCOUNT_MACRO_HEAD = "{%- macro bdv_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
     SAME_ACCOUNT_MACRO = (
         "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
-        "and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}{% endfor -%}")
+        "and c.agencia == x.agencia and c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
+    # A recusa só vale quando a linha SAIRIA da resposta: a pessoa consultada fora de liminar, a linha no período pedido (a
+    # parte pelas datas dela; o vínculo encerrado pelas condições da recusa do vínculo encerrado) e o BDV da conta que sai.
+    SAME_ACCOUNT_PARTY_GATES = (
+        "{% if under_injunction(cd)|length == 0 and party_in_period(p, from, ref)|length != 0 "
+        "and bdv_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 %}")
+    SAME_ACCOUNT_LINK_GATES = (
+        '{% if under_injunction(cd)|length == 0 and (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) '
+        'and (former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) '
+        "and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}")
 
     def _instrument_comparison_findings(self, template: str) -> list[str]:
         """Toda comparação de `instrumentoId` entre dois conjuntos, qualquer par de variáveis, leva a fonte ao lado.
@@ -10358,20 +10369,24 @@ class CcsFamily(unittest.TestCase):
                         self.assertNotEqual([], self._instrument_comparison_findings(mutated))
 
     def _same_account_findings(self, template: str) -> list[str]:
-        """A mesma conta nas duas bases recusa: o detector olha `partes` e `titularesEncerrados`, antes da recusa do vínculo encerrado."""
+        """A mesma conta nas duas bases recusa só o que sairia da resposta, antes da recusa do vínculo encerrado."""
         found: list[str] = []
-        if self.SAME_ACCOUNT_MACRO not in template or "{%- macro same_account_in_other_source(x) -%}" not in template:
-            found.append("o template não tem a macro same_account_in_other_source: a fonte diferente, o mesmo id, a mesma agência e o mesmo número")
-        for dataset, var in (("partes", "p"), ("titularesEncerrados", "v")):
-            loop = (f"{{%- for {var} in {dataset} %}}{{% if same_account_in_other_source({var})|length != 0 %}}"
-                    f"{{% fail \"{self.SAME_ACCOUNT_REFUSAL}")
+        if self.SAME_ACCOUNT_MACRO not in template or self.SAME_ACCOUNT_MACRO_HEAD not in template:
+            found.append("o template não tem a macro bdv_of_the_same_account_in_other_source: a fonte diferente, o mesmo id, a mesma agência "
+                         "e o mesmo número, e o BDV da conta no período")
+        for dataset, var, gates in (("partes", "p", self.SAME_ACCOUNT_PARTY_GATES), ("titularesEncerrados", "v", self.SAME_ACCOUNT_LINK_GATES)):
+            loop = f"{{%- for {var} in {dataset} %}}{gates}{{% fail \"{self.SAME_ACCOUNT_REFUSAL}"
             if loop not in template:
-                found.append(f"o template não recusa a linha de {dataset} que é da mesma conta que ficou com a outra fonte")
+                found.append(f"o template não recusa a linha de {dataset} que é da mesma conta que ficou com a outra fonte só quando ela sairia "
+                             f"da resposta: fora de liminar, no período pedido e com o BDV da conta")
         if template.count(self.SAME_ACCOUNT_REFUSAL) != 2:
             found.append(f"o template não recusa com '{self.SAME_ACCOUNT_REFUSAL}' exatamente duas vezes (partes e vínculos encerrados)")
         main = template.find("consulted person was the holder through a holder link that ended")
         if main < 0 or template.rfind(self.SAME_ACCOUNT_REFUSAL) > main:
             found.append("a recusa da mesma conta nas duas bases vem depois da recusa do vínculo encerrado: a mensagem dela não apareceria")
+        used = template.find("{%- macro former_end(v) -%}")
+        if used < 0 or template.find(self.SAME_ACCOUNT_REFUSAL) < used:
+            found.append("a recusa da mesma conta nas duas bases usa `former_end` antes de a macro existir")
         return found
 
     def test_the_same_account_in_both_account_bases_refuses_before_the_ended_holder_refusal(self) -> None:
@@ -10395,10 +10410,26 @@ class CcsFamily(unittest.TestCase):
             "a agência removida": lambda t: t.replace(" and c.agencia == x.agencia", "", 1),
             "o número removido": lambda t: t.replace(" and c.conta == x.conta", "", 1),
             "a recusa das partes removida": lambda t: t.replace(
-                '{%- for p in partes %}{% if same_account_in_other_source(p)|length != 0 %}', '{%- for p in partes %}{% if false %}', 1),
+                "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if false and ", 1),
             "a recusa dos vínculos encerrados removida": lambda t: t.replace(
-                '{%- for v in titularesEncerrados %}{% if same_account_in_other_source(v)|length != 0 %}',
-                '{%- for v in titularesEncerrados %}{% if false %}', 1),
+                "{%- for v in titularesEncerrados %}{% if under_injunction(cd)|length == 0 and ",
+                "{%- for v in titularesEncerrados %}{% if false and ", 1),
+            "a recusa das partes sob liminar": lambda t: t.replace(
+                "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if ", 1),
+            "a recusa dos vínculos encerrados sob liminar": lambda t: t.replace(
+                "{%- for v in titularesEncerrados %}{% if under_injunction(cd)|length == 0 and ", "{%- for v in titularesEncerrados %}{% if ", 1),
+            "a parte fora do período": lambda t: t.replace(
+                "party_in_period(p, from, ref)|length != 0 and bdv_of_the_same", "bdv_of_the_same", 1),
+            "o vínculo encerrado antes do período": lambda t: t.replace(
+                '(former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) and bdv_of_the_same', "bdv_of_the_same", 1),
+            "o vínculo encerrado que começa depois do período": lambda t: t.replace(
+                '(v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) and ', "", 1),
+            "a parte sem o BDV da conta": lambda t: t.replace(
+                " and bdv_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 %}", " %}", 1),
+            "o vínculo encerrado sem o BDV da conta": lambda t: t.replace(
+                " and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}", " %}", 1),
+            "o BDV da conta sem a regra do período": lambda t: t.replace(
+                "c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}", "c.conta == x.conta %}s", 1),
             "a recusa de outra frase": lambda t: t.replace(self.SAME_ACCOUNT_REFUSAL, "outra frase", 1),
             "a recusa depois da do vínculo encerrado": lambda t: self._move_same_account_loops_after_the_ended_holder_refusal(t),
         }
@@ -11375,8 +11406,8 @@ class CcsFamily(unittest.TestCase):
     CITED_LINES = {
         "ccs0002": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:118": "@documentoConsultado", "contract.yaml:194": "@documento",
-            "contract.yaml:280": "@titularDocumento", "contract.yaml:411": "@documento",
+            "contract.yaml:122": "@documentoConsultado", "contract.yaml:198": "@documento",
+            "contract.yaml:284": "@titularDocumento", "contract.yaml:415": "@documento",
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
@@ -11393,8 +11424,8 @@ class CcsFamily(unittest.TestCase):
         },
         "accs005": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:113": "@documentoConsultado", "contract.yaml:188": "@documento",
-            "contract.yaml:274": "@titularDocumento", "contract.yaml:405": "@documento",
+            "contract.yaml:117": "@documentoConsultado", "contract.yaml:192": "@documento",
+            "contract.yaml:278": "@titularDocumento", "contract.yaml:409": "@documento",
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
