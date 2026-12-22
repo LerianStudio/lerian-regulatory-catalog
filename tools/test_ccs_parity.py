@@ -102,6 +102,19 @@ class CcsParityTool(unittest.TestCase):
         self.assertIn("- ok: expected do repositório que o lado do catálogo não reproduz falha a execução", controls)
 
     @unittest.skipUnless(BRCCS, "BRCCS_CHECKOUT não aponta um checkout do br-ccs")
+    def test_an_only_that_selects_no_scenario_fails_the_run(self) -> None:
+        # Um nome escrito errado não seleciona cenário: a execução comparava zero pares, rodava só os controles fixos e
+        # saía com 0, e a exportação não escrevia nada e saía com 0. Sem cenário a prova não provou nada.
+        for flags in (("-only", "nao-existe"), ("-only", "nao-existe", "-export", os.path.join(self._work, "exported"))):
+            with self.subTest(flags=flags):
+                proc = _run("run", os.path.join(self._work, "no-scenario"), 600, *flags)
+                out = proc.stdout + proc.stderr
+                self.assertNotEqual(proc.returncode, 0, out[-3000:])
+                self.assertIn('-only "nao-existe" selects no scenario', out)
+                self.assertIsNone(SUMMARY.search(out), "a ferramenta não deveria chegar ao resumo")
+        self.assertFalse(Path(self._work, "exported").exists(), "a exportação recusada não escreve nada")
+
+    @unittest.skipUnless(BRCCS, "BRCCS_CHECKOUT não aponta um checkout do br-ccs")
     def test_an_expected_file_the_catalog_side_does_not_reproduce_fails_the_run(self) -> None:
         scenario, doc = "d-pessoa-liminar-com-conta", "ccs0002"
         catalog = Path(self._work, "catalog-copy")

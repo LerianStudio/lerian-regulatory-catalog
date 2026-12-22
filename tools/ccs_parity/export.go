@@ -19,6 +19,10 @@ import (
 // bytes the pipeline of the catalog renders, and the Reporter's own homologation test then confirms them. The
 // binding edits and the mutants are written by a person, so an export never overwrites an edits file that exists.
 func exportHomologation(c settings) error {
+	if err := refuseEmptySelection(c); err != nil {
+		return err
+	}
+
 	for _, sc := range selected(c) {
 		dir := filepath.Join(c.export, sc.name)
 

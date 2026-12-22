@@ -21,7 +21,7 @@ pulado.
   diff do controle de fuso.
 - O módulo só compila pelo `run.sh` (que monta o `go.work`): o `go.mod` não tem `require` nem `replace`, e um
   `go mod tidy` nele o quebraria.
-- `-only <cenário>` roda um cenário. A ferramenta sai com 0 só quando todo cenário é igual ou só tem diferença
+- `-only <cenário>` roda um cenário; um nome que não seleciona cenário nenhum é recusado (a ferramenta sai com 2 e lista os cenários), porque uma execução que compara zero pares não provou nada. A ferramenta sai com 0 só quando todo cenário é igual ou só tem diferença
   aprovada (a aprovada como temporária, se um manual a listar, está aprovada), o lado do catálogo reproduz o `expected` de cada cenário que o
   repositório entrega, e todo controle falha como deve; com diferença não aprovada sai com 1, porque a prova ainda não
   fechou. O resumo conta à parte os cenários que só têm diferença aprovada como temporária.

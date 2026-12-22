@@ -64,6 +64,8 @@ func main() {
 		return
 	}
 
+	must(refuseEmptySelection(c))
+
 	if c.brccs == "" {
 		fatal("BRCCS_CHECKOUT não aponta um checkout do br-ccs")
 	}
@@ -113,6 +115,21 @@ func selected(c settings) []scenario {
 	}
 
 	return out
+}
+
+// refuseEmptySelection refuses an -only that selects no scenario: a misspelled name would otherwise run only the
+// fixed controls, compare no pair and end as a success, having proved nothing.
+func refuseEmptySelection(c settings) error {
+	if len(selected(c)) > 0 {
+		return nil
+	}
+
+	var names []string
+	for _, sc := range allScenarios() {
+		names = append(names, sc.name)
+	}
+
+	return fmt.Errorf("-only %q selects no scenario; the scenarios are %s", c.only, strings.Join(names, ", "))
 }
 
 func key(sc scenario, doc string) string { return sc.name + "|" + doc }

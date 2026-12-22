@@ -7,6 +7,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,39 @@ func TestExportKeepsTheBindingEditsAPersonWrote(t *testing.T) {
 	got, err = os.ReadFile(edits)
 	if err != nil || string(got) != string(written) {
 		t.Errorf("the export overwrote the edits a person wrote: %q, %v", got, err)
+	}
+}
+
+// An -only that names no scenario proves nothing: it selects none, and a run that compares zero pairs, or an export
+// that writes nothing, must not end as a success.
+func TestAnOnlyThatSelectsNoScenarioIsRefused(t *testing.T) {
+	registerTags(t)
+
+	dir := t.TempDir()
+	c := settings{catalog: catalogRoot(t), export: dir, only: "h-conta-inexistent"}
+
+	err := exportHomologation(c)
+	if err == nil {
+		t.Fatal("an export that selects no scenario wrote nothing and succeeded")
+	}
+
+	if !strings.Contains(err.Error(), "h-conta-inexistent") || !strings.Contains(err.Error(), "h-conta-inexistente") {
+		t.Errorf("the refusal names the -only it received and the scenarios there are: %v", err)
+	}
+
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("a refused export wrote %d entries", len(entries))
+	}
+
+	if err := refuseEmptySelection(c); err == nil {
+		t.Error("a run that selects no scenario is refused before it compares anything")
+	}
+
+	if err := refuseEmptySelection(settings{only: "h-conta-inexistente"}); err != nil {
+		t.Errorf("an -only that names a scenario is accepted: %v", err)
+	}
+
+	if err := refuseEmptySelection(settings{}); err != nil {
+		t.Errorf("no -only selects every scenario: %v", err)
 	}
 }
