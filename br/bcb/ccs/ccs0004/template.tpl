@@ -14,7 +14,9 @@ encerrada até a referência é a divergência c4: recusa. 1 e 3 exigem um instr
 DR-11: a pessoa sob liminar é omitida. DtFimVinc só quando o fim é até a referência.
 Titular: com `titularInicio` (a fonte guarda o vínculo dele com datas próprias) o vínculo é o dele, com o mesmo
 corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrados no período pesquisado); sem ele
-(o Midaz) o titular vale pela vida da conta, e o arquivo sai como sempre saiu.
+(o Midaz) o titular vale pela vida da conta, do dia de início da conta (a abertura ou, sem abertura, a criação do
+instrumento) ao encerramento: o mesmo dia corta o período e sai como `DtIniVinc`, e o titular de uma conta sem
+abertura criada depois da referência não entra no período, como no arquivo de hoje do br-ccs.
 {% endcomment -%}
 {%- if alvo.tipo != "by_account" %}{% fail "CCS0004 answers only a by-account detail request" %}{% endif -%}
 {%- set nci = cabecalho.numCtrlIF -%}
@@ -43,11 +45,15 @@ corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrad
 {%- macro holder_end(c) -%}
 {%- if c.titularFim and c.encerramento and c.encerramento|cut:"-"|integer < c.titularFim|cut:"-"|integer %}{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}{% elif c.encerramento %}{{ c.encerramento }}{% endif -%}
 {%- endmacro -%}
-{%- comment %}Vínculo do titular, intervalo fechado. O início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta (desde sempre, se não informada). O fim é `holder_end`: o do vínculo ou o encerramento da conta, o que vier primeiro. Cada data se trata por si: só uma informada vale como a da conta na outra. Sem início (base externa sem abertura nem `titularInicio`) ou com `titularInicio` depois do fim, a recusa de dado em `conta` (o `titularInicio` só existe no mapeamento da base externa).{% endcomment -%}
+{%- comment %}Dia de início da conta: a abertura ou, sem abertura, a criação do instrumento (dia UTC). É a data que o `DtIniVinc` imprime e a que corta o período do titular que não traz `titularInicio`.{% endcomment -%}
+{%- macro start_day(a) -%}
+{%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm }}{% endif -%}
+{%- endmacro -%}
+{%- comment %}Vínculo do titular, intervalo fechado. O início é o próprio (`titularInicio`) ou, sem ele, o dia de início da conta (`start_day`: a abertura ou, sem abertura, a criação do instrumento), o mesmo que o `DtIniVinc` imprime. O fim é `holder_end`: o do vínculo ou o encerramento da conta, o que vier primeiro. Cada data se trata por si: só uma informada vale como a da conta na outra. Sem início (base externa sem abertura, sem criação e sem `titularInicio`: o vínculo conta como do período e a recusa de dado o barra) ou com `titularInicio` depois do fim, a recusa de dado em `conta` (o `titularInicio` só existe no mapeamento da base externa).{% endcomment -%}
 {%- macro holder_link(c, from, ref) -%}
 {%- if c.titularInicio %}
 {%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
-{%- elif (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
+{%- elif (start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_link(p, from, ref) -%}
 {%- if p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
@@ -77,9 +83,6 @@ corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrad
 {%- endmacro -%}
 {%- comment %}TpVinc pelo papel da parte (Dicionário de Domínios do BCB: 1 Titular, 2 Co-Titular, 3 Outros). PRIMARY_HOLDER numa parte é o cotitular (2): o titular do instrumento vem de `titulares.documento` (`holder_doc`) e sai com 1 pelo próprio documento, fora desta tradução e da lista de partes impressas (`pd != hd`).{% endcomment -%}{%- macro tp_vinc(p) -%}
 {%- if p.papel == "PRIMARY_HOLDER" %}2{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
-{%- endmacro -%}
-{%- macro start_day(a) -%}
-{%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm }}{% endif -%}
 {%- endmacro -%}
 {%- macro holder_start(a) -%}
 {%- if a.titularInicio %}{{ a.titularInicio }}{% else %}{{ start_day(a) }}{% endif -%}
