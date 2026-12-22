@@ -356,9 +356,10 @@ O motor cerca o texto que a limpeza de zeros do renderizador reescreveria, e uma
 deles; o `|date` não lê o texto cercado e recusaria o dia que o arquivo de hoje escreve. Por isso o template lê
 `aberturaDia`, os 10 primeiros caracteres da abertura, que o motor corta do texto sem a cerca (`prefixOf`), e o
 `pattern` de `abertura` confere a hora, os minutos, os segundos e o deslocamento que o corte deixa de fora, nos
-mesmos limites do `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`). O que o `|date`
-recusava continua recusado: `2026-12-08T25:00:00Z` pelo `pattern` e `2026-02-30` pelo `|date` do dia cortado. A prova
-byte a byte confere a abertura com fração zero, com fração diferente de zero e com fração zero e deslocamento, e a
+mesmos limites do `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`, fração com ponto ou
+com vírgula: `2026-12-08T00:00:00,000Z` também sai `2026-12-08`). O que o `|date` recusava continua recusado:
+`2026-12-08T25:00:00Z` pelo `pattern` e `2026-02-30` pelo `|date` do dia cortado. A prova byte a byte confere a
+abertura com fração zero, com fração diferente de zero, com fração zero e deslocamento e com fração em vírgula, e a
 hora que não existe.
 
 ## Dia UTC dos instantes (exceção temporária)

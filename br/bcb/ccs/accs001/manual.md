@@ -166,7 +166,7 @@ primeiros caracteres da abertura, que o motor corta do texto sem a cerca (`prefi
 do `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`; o instante sem fuso e a fração com
 vírgula são lidos, como hoje). O que o `|date` recusava continua recusado: `2026-12-08T25:00:00Z` pelo `pattern` e
 `2026-02-30` pelo `|date` do dia cortado. A prova byte a byte confere a abertura com fração zero, com fração diferente
-de zero, com fração zero e deslocamento, sem fuso e com a hora que não existe.
+de zero, com fração zero e deslocamento, com fração em vírgula, sem fuso e com a hora que não existe.
 
 ## Diferenças para o `accs001.tpl` do br-ccs de hoje
 

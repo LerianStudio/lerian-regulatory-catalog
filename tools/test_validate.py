@@ -8500,10 +8500,12 @@ class CcsFamily(unittest.TestCase):
         """Com o corte, o `|date` só confere o dia: a hora e o fuso quem confere é o padrão, e ele aceita o que o
         `|date` de hoje lê e recusa o que ele recusa (confrontado com o `time.Parse` do Go em 4 milhões de textos)."""
         accepted = ("2026-12-08", "2026-12-08T10:00:00Z", "2026-12-08T00:00:00.000Z", "2026-12-08T00:00:00.000-03:00",
-                    "2026-12-08T00:00:00.123Z", "2026-12-08T1:02:03Z", "2026-12-08T10:00:00+24:00", "2026-12-08T10:00:59-03:00")
+                    "2026-12-08T00:00:00.123Z", "2026-12-08T1:02:03Z", "2026-12-08T10:00:00+24:00", "2026-12-08T10:00:59-03:00",
+                    "2026-12-08T00:00:00,000Z", "2026-12-08T10:00:00,5Z", "2026-12-08T10:00:00,123456789-03:00")
         refused = ("2026-12-08T25:00:00Z", "2026-12-08T10:00:60Z", "2026-12-08T10:00Z", "2026-12-08t10:00:00z",
-                   "2026-12-08T10:00:00+25:00", "2026-12-08 10:00:00", "hoje", "2026-12-08T10:00:00.Z", "2026-12-08T10:60:00Z")
-        zoneless = ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "2026-12-08T10:00:00,5Z")
+                   "2026-12-08T10:00:00+25:00", "2026-12-08 10:00:00", "hoje", "2026-12-08T10:00:00.Z", "2026-12-08T10:60:00Z",
+                   "2026-12-08T10:00:00,Z")
+        zoneless = ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "2026-12-08T10:00:00,5")
         for doc, days in self.OPENING_DAYS.items():
             contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
             for dataset, source, _ in days:

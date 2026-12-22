@@ -110,8 +110,9 @@ Recusas (a geração falha, não sai arquivo):
   dia escrito, como hoje: o motor cerca uma fração que termina em zero e o `|date` não lê o texto cercado, então o
   template lê `aberturaDia`, os 10 primeiros caracteres da abertura que o motor corta do texto sem a cerca
   (`prefixOf`), e o `pattern` de `abertura` confere a hora e o deslocamento que o corte deixa de fora, nos limites do
-  `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`). A prova byte a byte confere a
-  fração zero, a diferente de zero, a zero com deslocamento e a hora que não existe.
+  `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`, fração com ponto ou com vírgula). A
+  prova byte a byte confere a fração zero, a diferente de zero, a zero com deslocamento, a com vírgula e a hora que
+  não existe.
 - **Pessoa sob liminar** é omitida do arquivo (o CCS0004 não tem situação por pessoa).
 - **Agência**: comparada pela forma canônica, sem espaços e como número (`0001` é `1`). Instrumento
   sem agência, ou com agência não numérica, nunca casa: a AgIF do BCB é numérica.
