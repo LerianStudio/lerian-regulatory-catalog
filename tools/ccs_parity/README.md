@@ -42,14 +42,18 @@ passar.
   processo (`bson.DateTime.Time()`), a abertura da conta como texto, e as visões do br-ccs com o dia como
   `AAAA-MM-DD`. A decisão do que o br-ccs responde (template ou resposta negativa) e as respostas negativas e
   `SitCt` 2 e 4 vêm do próprio código do br-ccs: a ponte (`bridge/bridge.go.tmpl`) roda `crmscope.Resolver` e
-  `negative.EmitByPerson` e `EmitByAccount` sobre um CRM em memória. O ACCS005 não tem emissor de negativa: o
-  template é rodado sobre as contas da pessoa e recusa.
+  `negative.EmitByPerson` e `EmitByAccount` sobre um CRM em memória. A busca por agência e conta é o próprio cliente
+  do CRM do br-ccs (`AliasesByBranchAccount`), apontado para um servidor de teste que responde como o CRM: ver
+  "A busca da conta e a agência" abaixo. O ACCS005 não tem emissor de negativa: o template é rodado sobre as contas da
+  pessoa e recusa.
 - **Catálogo.** O mesmo caminho do teste de homologação do Reporter: contrato, binding, leituras derivadas, estágio
   de consulta, materialização, renderização e `EncodeOutput`, lendo da fixture.
 - **`detail_scope_lookup`.** O CCS0004 do catálogo lê uma visão que o br-ccs de hoje ainda não tem. A linha é
   **derivada** das visões de hoje: agência e conta (nas duas grafias) da visão da parte consultada, o tipo e o
   período do cabeçalho, a data de movimento da tentativa, e a base do participante do instrumento que a agência e a
-  conta consultadas nomeiam (a do emissor quando nenhum nomeia).
+  conta consultadas nomeiam (a do emissor quando nenhum nomeia). As duas grafias da conta vêm de
+  `banking.AccountLookupKeys` e a raiz do CNPJ de `documents.CNPJ.Radical`, ambas do lib-br-validators; um documento
+  do participante que não é um CNPJ não tem raiz, e fica a base do emissor.
 
 ## Diferenças declaradas
 
@@ -183,3 +187,24 @@ um instante RFC 3339 e recusa o cadastro inteiro (`ErrIncompleteAlias`, `client.
 `-export <diretório> -only <cenário>` escreve o cenário de homologação (as linhas que cada consulta devolve, o arquivo que o
 motor gera e o `scenario.json`) de um cenário daqui, sem o br-ccs; o `expected` de `tools/homologation/ccs/` é esse arquivo, e
 o teste do Reporter confere os mesmos bytes. Os mutantes e o `binding-edits.json` ficam por conta de quem escreve o cenário.
+
+## A busca da conta e a agência
+
+O br-ccs procura a conta no CRM assim (`internal/integration/adapters/http/crm/client.go`, `AliasesByBranchAccount`):
+as chaves são `banking.AccountLookupKeys` do lib-br-validators (a conta colada e a conta com o dígito separado), o CRM
+devolve os instrumentos cuja conta gravada é **exatamente** uma das chaves, e a agência é comparada aqui, na forma
+canônica (sem espaços e, se numérica, sem zeros à esquerda: `1` é `0001`); instrumento sem agência nunca casa. A ponte
+não copia isso: ela chama o cliente do br-ccs contra um servidor de teste que lista os instrumentos pela conta gravada
+exata, então o lado de hoje responde como a produção, inclusive a versão do lib que o `go.mod` do br-ccs fixa (v1.8.0 na
+cópia usada na prova). A ferramenta usa o mesmo lib: o `go.work` do `run.sh` o traz pelo `go.mod` do Reporter, sem
+`require` nem `go mod tidy` no módulo da ferramenta. O lib não tem comparação de agência, e o módulo da ferramenta não
+importa o pacote interno do br-ccs; por isso `newside.go` (`sameBranch`) escolhe o instrumento que nomeia o participante
+com a mesma forma canônica, e só ali.
+
+| Cenário | O que é | Estado |
+|---|---|---|
+| `aw-conta-agencia-gravada-sem-zeros` | consulta a agência `0001`; o cadastro grava `1` | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: o lado de hoje respondia `SitCt` 2) |
+| `ax-conta-agencia-consultada-sem-zeros` | consulta a agência `1`; o cadastro grava `0001` | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: `SitCt` 2) |
+| `ay-conta-gravada-com-hifen-fora-do-digito` | ao lado da conta `12345-6`, outro instrumento da mesma agência grava `1234-56` | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: o lado de hoje tirava todo hífen, achava dois instrumentos e recusava) |
+
+Nenhum dos outros cenários mudou de estado com a troca: a ponte antiga e o cliente do br-ccs concordavam em todos eles.
