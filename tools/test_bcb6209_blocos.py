@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 import yaml
@@ -1446,6 +1447,188 @@ class Motor(unittest.TestCase):
         for arquivo in arquivos:
             self.assertIn("--- PASS: TestCatalogConformance/br.bcb.cadoc-6209/%s" % arquivo, saida)
         self.assertNotIn("--- SKIP", saida)
+
+LEDGER = ROOT / "tools" / "homologation" / "cadoc6209-ledger"
+ENTRADAS = ("CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE")
+TAMANHO_DO_REGISTRO = {"TRANSOPA": 38, "OPEINTRA": 34, "USUREMOT": 59}
+
+# O que cada cenário de ledger conta, por rodada: TRANSOPA por produto e OPEINTRA por operação, como
+# (quantidade, "valor"). Copiado da tabela dos casos de ledger; o teste nunca lê fora do repositório.
+NUMEROS = {
+    "referencia": {
+        "2027-03-tipos": {
+            "TRANSOPA": {"03": (1, "1000.00"), "09": (1, "100.00")},
+            "OPEINTRA": {"09": (1, "2.00")},
+        },
+    },
+    "t-pix-ted": {
+        "2027-03": {
+            "TRANSOPA": {"03": (4, "3990.00"), "09": (5, "205.00"), "10": (1, "200.00")},
+            "OPEINTRA": {"09": (3, "12.00")},
+        },
+        "2026-12": {"TRANSOPA": {"09": (1, "8.00")}, "OPEINTRA": {}},
+        "2027-06": {"TRANSOPA": {"03": (1, "500.00"), "09": (1, "2.00")}, "OPEINTRA": {}},
+    },
+    "t-contas": {
+        "2027-03": {
+            "TRANSOPA": {"01": (1, "300.00"), "02": (2, "650.00"), "03": (7, "3755.00"), "04": (5, "375.00"),
+                         "06": (2, "5500.00"), "09": (1, "80.00")},
+            "OPEINTRA": {"01": (1, "150.00"), "02": (2, "135.00"), "03": (4, "455.00"), "04": (2, "1300.00"),
+                         "05": (4, "5300.00"), "06": (1, "45.00"), "07": (1, "75.00"), "08": (1, "66.00"),
+                         "09": (1, "1.00"), "10": (1, "3000.00")},
+        },
+    },
+    "t-tarifas-emprestimos": {
+        "2027-03": {
+            "TRANSOPA": {"02": (1, "500.00"), "03": (1, "5000.00"), "08": (3, "20200.00"), "09": (1, "10.00")},
+            "OPEINTRA": {"09": (4, "15.34"), "10": (2, "14900.00")},
+        },
+        "2026-12": {"TRANSOPA": {}, "OPEINTRA": {"09": (1, "15.00")}},
+    },
+    "t25b-bruto": {
+        "2027-03": {"TRANSOPA": {"08": (1, "5000.00")}, "OPEINTRA": {"10": (1, "4900.00")}},
+    },
+}
+
+# Os totais do trimestre inteiro (casos de ledger do protótipo): quantidade e valor por código.
+ESPERADO = {
+    "2027-03": {
+        "TRANSOPA": {"01": (1, "300"), "02": (3, "1150"), "03": (22, "13344"), "04": (5, "375"), "06": (2, "5500"),
+                     "08": (3, "20200"), "09": (7, "295"), "10": (1, "200")},
+        "OPEINTRA": {"01": (1, "150"), "02": (2, "135"), "03": (8, "505"), "04": (2, "1300"), "05": (4, "5300"),
+                     "06": (1, "45"), "07": (1, "75"), "08": (1, "66"), "09": (9, "29.34"), "10": (3, "17900")},
+    },
+    "2026-12": {"TRANSOPA": {"09": (1, "8")}, "OPEINTRA": {"09": (1, "15")}},
+    "2027-06": {"TRANSOPA": {"03": (1, "500"), "09": (1, "2")}, "OPEINTRA": {}},
+}
+
+# O que os casos de mesma titularidade (adiados) somam em 2027-03.
+MESMA_TITULARIDADE = {
+    "2027-03": {"TRANSOPA": {"03": (10, "599.00")}, "OPEINTRA": {"03": (4, "50.00"), "09": (1, "1.00")}},
+}
+
+# Cenários que esta entrega já traz: a pasta tem de existir com todos os gabaritos.
+ENTREGUES = ("referencia",)
+
+
+def ler_cenario(pasta):
+    return yaml.safe_load((pasta / "ledger.yaml").read_text(encoding="utf-8"))
+
+
+def rodada_do_cenario(pasta, nome):
+    for r in ler_cenario(pasta)["runs"]:
+        if r["name"] == nome:
+            return r
+    raise AssertionError("%s: o ledger.yaml não tem a rodada %s" % (pasta.name, nome))
+
+
+def gabaritos_do_ledger():
+    return sorted(LEDGER.glob("*/expected/*/")) if LEDGER.is_dir() else []
+
+
+def ler_entrada(pasta, entrada):
+    bruto = (pasta / (entrada + ".TXT")).read_bytes()
+    return bruto.decode("iso-8859-1").split("\r\n")
+
+
+def contar_registros(pasta, entrada, de, ate):
+    """Lê os registros de TRANSOPA ou OPEINTRA e devolve {código: (quantidade, valor)}."""
+    contados = {}
+    for reg in ler_entrada(pasta, entrada)[1:]:
+        codigo = reg[de:ate]
+        assert codigo not in contados, "%s: %s repete o código %s" % (pasta, entrada, codigo)
+        valor = Decimal(int(reg[-15:])) / 100
+        quantidade = int(reg[-27:-15])
+        contados[codigo] = (quantidade, valor)
+    return contados
+
+
+def numeros_da_rodada(pasta):
+    return {
+        "TRANSOPA": contar_registros(pasta, "TRANSOPA", 7, 9),
+        "OPEINTRA": contar_registros(pasta, "OPEINTRA", 5, 7),
+    }
+
+
+def como_decimal(tabela):
+    return {c: (q, Decimal(v)) for c, (q, v) in tabela.items()}
+
+
+class Gabaritos(unittest.TestCase):
+    def test_gabaritos_tem_o_leiaute(self):
+        for pasta in gabaritos_do_ledger():
+            cenario = pasta.parent.parent
+            with self.subTest(pasta=str(pasta.relative_to(LEDGER))):
+                rodada = rodada_do_cenario(cenario, pasta.name)
+                parametros = rodada["parameters"]
+                self.assertIn("dataGeracao", parametros, "a rodada de gabarito diz a data de geração")
+                geracao = parametros["dataGeracao"].replace("-", "")
+                base = parametros["dataBase"]
+                tri = "%s%d" % (base[:4], int(base[5:]) // 3)
+                self.assertEqual(sorted(ENTRADAS), sorted(p.stem for p in pasta.iterdir()))
+                for entrada in ENTRADAS:
+                    arquivo = pasta / (entrada + ".TXT")
+                    self.assertEqual(entrada + ".TXT", arquivo.name)
+                    bruto = arquivo.read_bytes()
+                    texto = bruto.decode("iso-8859-1")
+                    self.assertFalse(texto.endswith("\r\n"), "%s termina com CR LF" % arquivo)
+                    partes = texto.split("\r\n")
+                    cabecalho, registros = partes[0], partes[1:]
+                    self.assertEqual(30 if entrada == "DATABASE" else 32, len(cabecalho), arquivo.name)
+                    self.assertTrue(cabecalho.startswith(entrada + geracao + "12345678"), cabecalho)
+                    if entrada == "DATABASE":
+                        self.assertEqual([], registros)
+                        self.assertTrue(cabecalho.endswith(base.replace("-", "")), cabecalho)
+                        continue
+                    self.assertEqual(len(registros), int(cabecalho[24:32]), arquivo.name)
+                    for reg in registros:
+                        self.assertTrue(reg.startswith(tri), "%s: %r" % (arquivo.name, reg))
+                        if entrada in TAMANHO_DO_REGISTRO:
+                            self.assertEqual(TAMANHO_DO_REGISTRO[entrada], len(reg), "%s: %r" % (arquivo.name, reg))
+                    if entrada not in ("TRANSOPA", "OPEINTRA", "USUREMOT"):
+                        self.assertEqual([], registros, "%s: o conjunto é vazio nesta rodada" % arquivo.name)
+
+    def test_gabaritos_conferem_com_a_tabela(self):
+        for cenario in ENTREGUES:
+            self.assertIn(cenario, NUMEROS)
+            self.assertTrue((LEDGER / cenario / "expected").is_dir(), "falta a pasta de gabaritos de %s" % cenario)
+        for pasta in sorted(LEDGER.glob("*/expected")) if LEDGER.is_dir() else []:
+            self.assertIn(pasta.parent.name, NUMEROS, "o cenário %s tem gabaritos e nenhuma linha em NUMEROS"
+                          % pasta.parent.name)
+        for cenario, rodadas in NUMEROS.items():
+            if not (LEDGER / cenario).is_dir():
+                continue
+            for rodada, numeros in rodadas.items():
+                with self.subTest(cenario=cenario, rodada=rodada):
+                    pasta = LEDGER / cenario / "expected" / rodada
+                    self.assertTrue(pasta.is_dir(), "falta o gabarito de %s/%s" % (cenario, rodada))
+                    lido = numeros_da_rodada(pasta)
+                    for entrada in ("TRANSOPA", "OPEINTRA"):
+                        self.assertEqual(como_decimal(numeros[entrada]), lido[entrada], "%s/%s %s"
+                                         % (cenario, rodada, entrada))
+
+    def test_tabela_soma_o_esperado(self):
+        soma = {}
+        for cenario, rodadas in NUMEROS.items():
+            if not cenario.startswith("t-"):
+                continue
+            for rodada, numeros in rodadas.items():
+                for entrada in ("TRANSOPA", "OPEINTRA"):
+                    for codigo, (q, v) in numeros[entrada].items():
+                        antes = soma.setdefault(rodada, {}).setdefault(entrada, {}).get(codigo, (0, Decimal(0)))
+                        soma[rodada][entrada][codigo] = (antes[0] + q, antes[1] + Decimal(v))
+        esperado = {}
+        for rodada, entradas in ESPERADO.items():
+            for entrada, tabela in entradas.items():
+                for codigo, (q, v) in tabela.items():
+                    esperado.setdefault(rodada, {}).setdefault(entrada, {})[codigo] = (q, Decimal(v))
+        if "t-mesma-titularidade" not in NUMEROS:
+            for rodada, entradas in MESMA_TITULARIDADE.items():
+                for entrada, tabela in entradas.items():
+                    for codigo, (q, v) in tabela.items():
+                        antes = esperado[rodada][entrada][codigo]
+                        esperado[rodada][entrada][codigo] = (antes[0] - q, antes[1] - Decimal(v))
+        self.assertEqual(esperado, soma)
 
 
 if __name__ == "__main__":

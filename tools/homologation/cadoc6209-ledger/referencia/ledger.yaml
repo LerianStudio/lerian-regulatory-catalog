@@ -1,0 +1,36 @@
+# O mapeamento de referência sozinho e com os tipos de conta do ledger listados.
+description: A referência sozinha recusa um ledger com conta de cliente, porque o tipo da conta não está listado; com o tipo listado ela gera e deixa as doze lacunas para o cliente.
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+runs:
+  # Leitura simples da tabela de contas: o motor para na primeira linha de tipo sem caso, por isso a conta é 1.
+  - name: sem-tipos
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+    refused: {code: RPT-0285, contains: "The read of 'contas_ativas' stopped at 1 row(s) whose column 'type'"}
+  # A conta de cliente do ledger (deposit) entra na lista de tipos; external já está lá.
+  - name: 2027-03-tipos
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+    edits:
+      - old: "            external: {constant: fora}\n"
+        new: "            deposit: {constant: cliente}\n            external: {constant: fora}\n"
+        count: 1
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  routes:
+    pix-enviado: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    ted-enviada: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-recebido: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    receita: {metadata: {cadoc6209Papel: tarifa}}
+  accounts:
+    ana: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    bia: {type: deposit, person: LEGAL_PERSON, route: cliente}
+    externa: {type: external, route: contraparte}
+    tarifas: {type: revenue, route: receita}
+  transactions:
+    - {name: Pix enviado, route: pix-enviado, from: {ana: "100.00"}, to: {externa: "100.00"}, direct: "2027-02-01T10:00:00-03:00", fee: {from: ana, to: tarifas, amount: "2.00", routeTo: receita}}
+    - {name: TED enviada, route: ted-enviada, from: {bia: "1000.00"}, to: {externa: "1000.00"}, direct: "2027-02-02T10:00:00-03:00"}
+    - {name: Pix recebido, route: pix-recebido, from: {externa: "50.00"}, to: {ana: "50.00"}, direct: "2027-02-03T10:00:00-03:00"}
