@@ -56,7 +56,8 @@ Recusas (a geração falha, não sai arquivo):
 - tipo de conta sem mapa, papel de parte sem mapa, documento que não é CPF nem CNPJ, titular sem
   documento, e `SitCt` 1 que não listaria nenhuma pessoa;
 - vínculo de titular que sai no arquivo sem data de início, ou com início depois do fim do vínculo ou do
-  encerramento da conta (base externa; ver "Datas e agência").
+  encerramento da conta, ou só com fim (`titularFim`)
+  antes do início que o arquivo imprimiria (base externa; ver "Datas e agência").
 
 ### Datas e agência
 
@@ -94,7 +95,9 @@ Recusas (a geração falha, não sai arquivo):
   externa sem `data_abertura`), o corte não tem data para deixar o titular fora do período, o vínculo conta como
   do período, e o `DtIniVinc` sairia vazio, que o `CCS0004.xsd` exige (`Vol_III_v513.txt:6065`, [1..1]); com
   `titularInicio` depois do fim do vínculo, ou depois do encerramento da conta, o início sairia depois do fim
-  (inclusive quando só há `titularInicio` e a conta encerrou antes dele). Nos dois casos a geração recusa
+  (inclusive quando só há `titularInicio` e a conta encerrou antes dele); o vínculo que traz só o fim (`titularFim`),
+  com esse fim antes do início que o arquivo imprimiria (a abertura da conta ou, sem abertura, a criação do
+  instrumento), sai igualmente com o início depois do fim. Nos dois casos a geração recusa
   (`holder link without a start date`; `holder link starts after its end or after the account closing`). A
   recusa só vale para o titular que sai no arquivo: fora do período, ou sob liminar, o vínculo não é
   impresso e não recusa. O que o regulador espera de um vínculo assim é **sem fonte**. O CCS0002 e o ACCS005 recusam o primeiro caso do mesmo modo, na conta que a resposta traz; o contrato registra isso em `inicio-do-titular-sem-abertura` (`knownGaps`). O Midaz não
@@ -448,6 +451,7 @@ descrito acima:
 | Base externa, conta sem titular vigente e com um só titular encerrado, pedido do período antigo | `SitCt` 1 com o titular da época e o `DtFimVinc` do vínculo, como antes |
 | Base externa, dois titulares encerrados e nenhum vigente | recusa: a chave de `contas` se repete na mesma fonte |
 | Base externa, conta encerrada, vínculo do titular que começa depois do encerramento (com ou sem fim próprio) | recusa: vínculo do titular com início depois do fim ou do encerramento da conta |
+| Base externa, vínculo do titular sem início e com fim antes da abertura da conta, pedido de um período que inclui esse fim | recusa: vínculo do titular com início depois do fim ou do encerramento da conta |
 | Base externa, sem abertura e sem início do vínculo do titular | recusa: vínculo do titular sem data de início |
 | Base externa, conta sem titular vigente, a titular encerrada é hoje representante, pedido do período do vínculo de representante | `SitCt` 1 com a pessoa como representante (`TpVincBDV` 3) |
 | Base externa, o mesmo caso com o início do vínculo de titular vazio (a abertura da conta vale por ele), com ou sem outro representante | `SitCt` 1 com a pessoa como representante (`TpVincBDV` 3), como com o início preenchido |

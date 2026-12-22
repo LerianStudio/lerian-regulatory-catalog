@@ -430,7 +430,9 @@ como o Midaz sempre saiu (**sem fonte** para a regra).
 **Recusa de dado.** O vínculo do titular que sai no arquivo precisa de um intervalo possível: com
 `titularInicio` depois do fim do vínculo, ou depois do encerramento da conta (inclusive quando só há
 `titularInicio` e a conta encerrou antes dele), o início sairia depois do fim, e a geração recusa
-(`holder link starts after its end or after the account closing`). A recusa só vale para o titular que
+(`holder link starts after its end or after the account closing`). O vínculo que traz só o fim (`titularFim`),
+com esse fim antes do início que o arquivo imprimiria (a abertura da conta ou, sem abertura, a criação do cadastro),
+também recusa pelo mesmo motivo. A recusa só vale para o titular que
 sai no arquivo: fora do período, ou sob liminar, o vínculo não é impresso e não recusa. O que o regulador
 espera de um vínculo assim é **sem fonte**. O `titularInicio` só existe no mapeamento da base externa: o
 arquivo do Midaz não chega a esse caso. **Sem início** (sem `titularInicio`, sem abertura e sem criação do cadastro), não se sabe se o vínculo está no período, e a resposta o deixaria de fora (a pessoa consultada que é o titular sairia com a situação 02, e o titular de uma parte sairia sem o Grupo Vinculado): a geração recusa (`holder link without a start date`), como o CCS0004 (`inicio-do-titular-sem-abertura`, em `knownGaps`). A recusa vale para a conta que a resposta traz (a pessoa consultada é o titular, ou parte dela no período) enquanto o vínculo não terminou antes do período; a pessoa consultada sob liminar não recusa, porque nenhuma informação dela sai. O Midaz não chega a esse caso: a criação do instrumento vem sempre.
