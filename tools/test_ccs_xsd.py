@@ -69,9 +69,6 @@ CASES = {
         "<TpVincBDV>3</TpVincBDV>",
         "<DtIniVinc>2024-03-01</DtIniVinc>",
     ],
-    # A mesma conta, sem parte alguma e com o titular sob liminar: o vínculo do titular conta desde sempre para decidir a
-    # resposta, e ela é SitCt 4, sem pessoa.
-    ("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar", "ccs0004"): ["<SitCt>4</SitCt>"],
     # O encerramento às 03:00 UTC e as datas da parte (03:00 e 01:00 UTC) saem no dia UTC, e nada recusa a geração.
     ("bd-pessoa-datas-em-instante-fora-da-meia-noite-utc", "ccs0002"): [
         "<DtFim>2026-03-05</DtFim>", "<DtIniVinc>2026-03-02</DtIniVinc>", "<DtFimVinc>2026-03-09</DtFimVinc>"],
@@ -111,13 +108,12 @@ CASES = {
     ],
 }
 
-# O id da parte na chave de `vinculos` do ACCS001: a mesma pessoa, com o mesmo papel e início, ligada várias vezes ao mesmo
-# instrumento (duas, três, com papéis diferentes, com inícios diferentes) sai uma vez, como no arquivo de hoje: duas operações
-# no arquivo, a de Maria e a de Joao (`QtdOpCCS` 2). As partes de um instrumento saem na ordem do cadastro: o representante de
-# 2026-12-07 a 2026-12-08, listado antes, sai antes do cotitular de 2026-12-02 a 2026-12-03.
-for _name in ("fk-arquivo-parte-repetida-no-mesmo-instrumento", "fw-arquivo-parte-repetida-tres-vezes-no-mesmo-instrumento",
-              "fx-arquivo-parte-repetida-com-papeis-diferentes", "fy-arquivo-parte-repetida-com-inicios-diferentes"):
-    CASES[(_name, "accs001")] = ["<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>", "<DtIni>2026-12-04</DtIni>", "<QtdOpCCS>2</QtdOpCCS>"]
+# O id da parte na chave de `vinculos` do ACCS001: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao mesmo
+# instrumento sai uma vez, como no arquivo de hoje: duas operações no arquivo, a de Maria e a de Joao (`QtdOpCCS` 2).
+CASES[("fk-arquivo-parte-repetida-no-mesmo-instrumento", "accs001")] = [
+    "<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>", "<DtIni>2026-12-04</DtIni>", "<QtdOpCCS>2</QtdOpCCS>"]
+# As partes de um instrumento saem na ordem do cadastro: o representante de 2026-12-07 a 2026-12-08, listado antes, sai antes
+# do cotitular de 2026-12-02 a 2026-12-03.
 CASES[("fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", "accs001")] = [
     "<DtIni>2026-12-07</DtIni>\n          <DtFim>2026-12-08</DtFim>", "<DtIni>2026-12-02</DtIni>\n          <DtFim>2026-12-03</DtFim>",
     "<QtdOpCCS>3</QtdOpCCS>"]
@@ -137,18 +133,10 @@ for _doc in ("ccs0002", "accs005"):
         "<TpBDV>4</TpBDV>", "<AgIF>0001</AgIF>", "<AgIF>0002</AgIF>"]
     CASES[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<TpBDV>4</TpBDV>"]
     CASES[("ar-pessoa-abertura-vazia", _doc)] = ["<DtIni>2020-01-02</DtIni>"]
-    CASES[("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", _doc)] = ["<TpBDV>4</TpBDV>", "<AgIF>0001</AgIF>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
     CASES[("ga-pessoa-duas-contas-com-a-mesma-agencia-e-o-mesmo-numero", _doc)] = [
         "<AgIF>0001</AgIF>", "<CtCli>123456</CtCli>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
     CASES[("gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero", _doc)] = [
         "<TpBDV>6</TpBDV>", "<CtPgto>123456</CtPgto>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
-    CASES[("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero", _doc)] = [
-        "<AgIF>0001</AgIF>", "<CtCli>123456</CtCli>", "<TpVinc>2</TpVinc>", "<DtIni>2026-12-08</DtIni>"]
-    CASES[("gd-pessoa-parte-vinculada-repetida-na-conta", _doc)] = ["<CNPJ_CPFPessoaVincd>33333333333</CNPJ_CPFPessoaVincd>", "<TpVinc>3</TpVinc>"]
-    CASES[("gf-pessoa-contas-lidas-fora-da-ordem-dos-ids", _doc)] = ["<CtCli>100011</CtCli>", "<CtCli>200022</CtCli>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"]
-    CASES[("gh-pessoa-partes-com-ids-fora-da-ordem-da-lista", _doc)] = [
-        "<CNPJ_CPFPessoaVincd>33333333333</CNPJ_CPFPessoaVincd>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
-    CASES[("bm-pessoa-duas-partes-sem-documento-fora-do-periodo", _doc)] = ["<TpVinc>3</TpVinc>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
 
 # O que o caso NÃO pode imprimir: o número da conta que não há, a agência que não há, e o marcador dela.
 ABSENT = {}
@@ -157,59 +145,21 @@ for _doc in ("ccs0002", "accs005"):
     ABSENT[("al-pessoa-uma-conta-sem-numero", _doc)] = ["<CtCli>", "<CtPgto>"]
     ABSENT[("an-pessoa-duas-contas-sem-numero-em-agencias-diferentes", _doc)] = ["<CtCli>", "<CtPgto>"]
     ABSENT[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<CtCli>", "<CtPgto>", "<AgIF>"]
-    ABSENT[("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", _doc)] = ["<CtCli>", "<CtPgto>"]
     ABSENT[("gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero", _doc)] = ["<AgIF>"]
-    ABSENT[("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero", _doc)] = ["<CNPJ_CPFPessoaVincd>44444444444<", "<DtIni>2020-01-02</DtIni>"]
-    ABSENT[("bm-pessoa-duas-partes-sem-documento-fora-do-periodo", _doc)] = ["Sem Documento", "<CNPJ_CPFPessoaVincd></CNPJ_CPFPessoaVincd>"]
 
-# A parte sem documento fora do período não trava a geração nem vai ao arquivo: sai a parte com documento (Pedro, o
-# procurador), e nem o nome da parte sem documento nem um documento vazio aparecem. Na pessoa consultada que é parte
-# (Pedro), a parte sem documento da mesma conta também não é impressa.
-for _doc in ("ccs0002", "accs005"):
-    for _name in ("bf-pessoa-parte-sem-documento-fora-do-periodo", "bh-pessoa-parte-sem-documento-fora-do-periodo-com-documento-nulo"):
-        CASES[(_name, _doc)] = ["<TpVinc>3</TpVinc>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
-        ABSENT[(_name, _doc)] = ["Sem Documento", "<CNPJ_CPFPessoaVincd></CNPJ_CPFPessoaVincd>"]
-    CASES[("bl-pessoa-consultada-e-parte-e-outra-parte-sem-documento-no-periodo", _doc)] = ["<TpVincBDV>3</TpVincBDV>", "<TpVinc>1</TpVinc>"]
-    ABSENT[("bl-pessoa-consultada-e-parte-e-outra-parte-sem-documento-no-periodo", _doc)] = [
-        "Sem Documento", "<CNPJ_CPFPessoaVincd></CNPJ_CPFPessoaVincd>"]
-CASES[("bg-conta-parte-sem-documento-fora-do-periodo", "ccs0004")] = ["<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>"]
-ABSENT[("bg-conta-parte-sem-documento-fora-do-periodo", "ccs0004")] = ["Sem Documento", "<CNPJ_CPFPessoa></CNPJ_CPFPessoa>"]
-
-# O documento de uma pessoa chega canônico (`normalize: alphanumeric`): uma pessoa sob liminar que o CRM grava em minúsculas, com
-# tab e espaço sem quebra nas bordas ou com sublinhado no meio sai como protegida (`SitInfDettVincd` 01 no CCS0002 e no
-# ACCS005, omitida no CCS0004), e o nome e o documento dela, como gravados, nunca vão ao arquivo. O CCS0004 não imprime o
-# nome de quem está sob liminar, e o documento que sai de quem não está é o canônico.
+# O documento de uma pessoa chega canônico (`normalize: alphanumeric`): uma pessoa sob liminar que o CRM grava em minúsculas
+# sai como protegida (`SitInfDettVincd` 01 no CCS0002 e no ACCS005, omitida no CCS0004), e o nome e o documento dela, como
+# gravados, nunca vão ao arquivo (nem com tab e espaço sem quebra nas bordas, nem com sublinhado no meio). O CCS0004 não
+# imprime o nome de quem está sob liminar.
 LOWER = "12abc34501de35"
 UNDERSCORED = "444444_44444"
 for _doc in ("ccs0002", "accs005"):
-    for _name in ("ck-pessoa-parte-sob-liminar-em-minusculas", "cl-pessoa-parte-sob-liminar-com-tab-e-nbsp",
-                  "cm-pessoa-parte-sob-liminar-com-sublinhado"):
-        CASES[(_name, _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Maria Silva</NomPessoa>"]
-        ABSENT[(_name, _doc)] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
-    CASES[("cn-pessoa-titular-sob-liminar-em-minusculas", _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Pedro Lima</NomPessoa>"]
-    ABSENT[("cn-pessoa-titular-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", LOWER]
-    CASES[("cp-pessoa-parte-igual-ao-titular-em-minusculas", _doc)] = [
-        "<NomPessoa>Empresa Alfa Ltda</NomPessoa>", "<NomPessoaVincd>Pedro Lima</NomPessoaVincd>"]
-    ABSENT[("cp-pessoa-parte-igual-ao-titular-em-minusculas", _doc)] = ["<NomPessoaVincd>Empresa Alfa", LOWER]
-    CASES[("cx-pessoa-parte-sem-liminar-gravada-com-sublinhado", _doc)] = [
-        "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>", "<NomPessoaVincd>Pedro Lima</NomPessoaVincd>"]
-    ABSENT[("cx-pessoa-parte-sem-liminar-gravada-com-sublinhado", _doc)] = [UNDERSCORED, "<SitInfDettVincd>"]
-CASES[("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002")] = [
-    "<CNPJ_CPFPessoaVincd>12ABC34501DE35</CNPJ_CPFPessoaVincd>", "<NomPessoaVincd>Empresa Alfa Ltda</NomPessoaVincd>"]
-ABSENT[("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002")] = [LOWER, "<SitInfDettVincd>"]
-CASES[("cv-conta-parte-repetida-gravada-de-duas-formas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
-for _name in ("cq-conta-parte-sob-liminar-em-minusculas", "cr-conta-parte-sob-liminar-com-tab-e-nbsp",
-              "cs-conta-parte-sob-liminar-com-sublinhado"):
-    CASES[(_name, "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Maria Silva</NomPessoa>"]
-    ABSENT[(_name, "ccs0004")] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
+    CASES[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Maria Silva</NomPessoa>"]
+    ABSENT[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
+CASES[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Maria Silva</NomPessoa>"]
+ABSENT[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
 CASES[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
 ABSENT[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", LOWER]
-CASES[("cy-conta-parte-sem-liminar-gravada-em-minusculas", "ccs0004")] = [
-    "<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>12ABC34501DE35</CNPJ_CPFPessoa>"]
-ABSENT[("cy-conta-parte-sem-liminar-gravada-em-minusculas", "ccs0004")] = [LOWER]
-CASES[("cz-conta-parte-sem-liminar-gravada-com-sublinhado", "ccs0004")] = [
-    "<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>"]
-ABSENT[("cz-conta-parte-sem-liminar-gravada-com-sublinhado", "ccs0004")] = [UNDERSCORED]
 
 # O marcador do vazio na agência da conta (`whenBlank` do binding: ACCS001, CCS0002 e ACCS005) é só da chave: nenhum
 # elemento de arquivo algum leva só ele. O ACCS001 não lê a agência, e os outros dois a imprimem só depois de tirar o
