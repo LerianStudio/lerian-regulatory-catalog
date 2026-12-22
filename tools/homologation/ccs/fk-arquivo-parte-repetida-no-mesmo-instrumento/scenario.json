@@ -5,7 +5,7 @@
       "from": "binding.example.yaml"
     }
   },
-  "description": "Sintetico. O cadastro de um instrumento de Maria traz o cotitular Joao duas vezes, com o mesmo papel e o mesmo inicio: o arquivo de hoje escreve Joao uma vez, e o catalogo recusa a geracao (RPT-0138) porque a combinacao chegou mais de uma vez.",
+  "description": "Sintetico. O cadastro de um instrumento de Maria traz o cotitular Joao duas vezes, com o mesmo papel e o mesmo inicio: as duas partes tem ids diferentes, e o arquivo de hoje escreve Joao uma vez, e o catalogo tambem.",
   "documents": [
     "br/bcb/ccs/accs001"
   ],
