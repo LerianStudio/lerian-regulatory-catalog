@@ -121,6 +121,9 @@ VARIANTES = {
     # a devolução de Pix do BTG (a marca `transferType` que o trilho grava): o canal da coluna e o bloco de cada valor
     "pix-btg-fora": {"blocos": ["canal-coluna", "devolucao-pix-btg-fora"], "respostas": RESPOSTAS, "lacunas": []},
     "pix-btg-conta": {"blocos": ["canal-coluna", "devolucao-pix-btg-conta"], "respostas": RESPOSTAS, "lacunas": []},
+    # a devolução de Pix do JD e da Lerian (formas que vêm só da documentação do Midaz)
+    "pix-jd-fora": {"blocos": ["canal-coluna", "devolucao-pix-jd"], "respostas": RESPOSTAS, "lacunas": []},
+    "pix-lerian-fora": {"blocos": ["canal-coluna", "devolucao-pix-lerian"], "respostas": RESPOSTAS, "lacunas": []},
 }
 
 
@@ -1115,6 +1118,90 @@ class DevolucaoDePix(unittest.TestCase):
             self.assertIn("transaction_id", q["lancamentos_por_transacao"]["aggregate"]["groupBy"])
             self.assertIn({"query": "lancamentos_por_transacao", "column": "route_id"},
                           q["pernas_classificadas"]["filters"][0]["values"])
+
+    def test_blocos_de_devolucao_do_jd_e_da_lerian(self):
+        for nome in ("devolucao-pix-jd", "devolucao-pix-lerian"):
+            texto = gerador.bloco(nome)
+            self.assertTrue(texto.startswith("# bloco %s\n" % nome), nome)
+            self.assertEqual("canal-coluna", gerador.BLOCOS[nome]["base"], nome)
+            self.assertFalse(gerador.BLOCOS[nome]["canal"], nome)
+            self.assertIn("documentação", texto, nome)
+            self.assertIn("conferida sobre lançamentos reais", texto, nome)
+        q = {x["name"]: x for x in yaml.safe_load(gerador.bloco("devolucao-pix-jd"))["queries"]}
+        c = q["pix_jd_classificado"]["compute"][0]["case"]
+        self.assertEqual("marcaJd", c["column"])
+        self.assertEqual("refuse", c["otherwise"])
+        self.assertEqual({"naoPix", "envio", "OUT"}, set(c["when"]))
+        self.assertEqual({"constant": "fora"}, c["when"]["OUT"])
+        q = {x["name"]: x for x in yaml.safe_load(gerador.bloco("devolucao-pix-lerian"))["queries"]}
+        self.assertEqual({"field": "metadata.refund_id", "operator": "notNull"},
+                         dict((k, v) for k, v in q["marca_da_transacao"]["filters"][1].items()))
+        self.assertEqual([{"field": "marcaDo09", "operator": "nin", "values": ["devolucao"]}],
+                         q["pix_lerian_classificado"]["filters"])
+        self.assertNotIn("compute", q["pix_lerian_classificado"])
+
+    def test_marca_so_no_09(self):
+        """A prova do isolamento nas quatro variantes de Pix, sobre o YAML montado (nunca uma cópia)."""
+        marcas_cruas = {"pix-btg-fora": ["marcaBruta"], "pix-btg-conta": ["marcaBruta"],
+                        "pix-jd-fora": ["marcaFluxo", "marcaDirecao"], "pix-lerian-fora": ["marcaDevolucao"]}
+        for variante, colunas in marcas_cruas.items():
+            mapa = self.variante(variante)
+            lidas = 0
+            for consulta in mapa["queries"]:
+                if consulta["name"] in ("marca_da_transacao", "lancamentos"):
+                    continue
+                for item in consulta.get("compute") or []:
+                    caso = item["case"]
+                    for chave, resposta in (caso.get("when") or {}).items():
+                        if resposta.get("column") in colunas:
+                            lidas += 1
+                            self.assertEqual("produto", caso["column"], "%s %s" % (variante, consulta["name"]))
+                            self.assertEqual("09", str(chave), "%s %s" % (variante, consulta["name"]))
+                            self.assertEqual("refuse", caso["otherwise"], "%s %s" % (variante, consulta["name"]))
+                    for resposta in [caso["otherwise"]]:
+                        if isinstance(resposta, dict):
+                            self.assertNotIn(resposta.get("column"), colunas, "%s %s" % (variante, consulta["name"]))
+            self.assertEqual(len(colunas), lidas, variante)
+        # comportamento, de A até a última consulta do bloco: nenhuma linha fora do 09 chega aos valores do trilho
+        cadeias = {"pix-btg-fora": ["pix_btg_do_09", "pix_btg_classificado"],
+                   "pix-btg-conta": ["pix_btg_do_09", "pix_btg_classificado"],
+                   "pix-jd-fora": ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado"],
+                   "pix-lerian-fora": ["pix_lerian_do_09", "pix_lerian_classificado"]}
+        recebidas = {"pix-btg-fora": [{}, {"marcaBruta": "CASHIN"}, {"marcaBruta": "REFUND_CASHIN"},
+                                      {"marcaBruta": "CASHIN_RELEASE_CREDIT"}, {"marcaBruta": "CASHOUT"}],
+                     "pix-jd-fora": [{}, {"marcaFluxo": "CASH_IN", "marcaDirecao": "IN"},
+                                     {"marcaFluxo": "REFUND", "marcaDirecao": "IN"},
+                                     {"marcaFluxo": "MED", "marcaDirecao": "OUT"},
+                                     {"marcaFluxo": "CASH_OUT", "marcaDirecao": "OUT"}],
+                     "pix-lerian-fora": [{}, {"marcaDevolucao": "devolucao"}]}
+        recebidas["pix-btg-conta"] = recebidas["pix-btg-fora"]
+        for variante, cadeia in cadeias.items():
+            mapa = self.variante(variante)
+            for produto in self.NAO_09:
+                for marcas in recebidas[variante]:
+                    linha = dict(marcas, produto=produto)
+                    saida, recusas = avaliar(mapa, cadeia, [linha])
+                    self.assertEqual([], recusas, "%s %s %s" % (variante, produto, marcas))
+                    self.assertEqual([produto], [x["produto"] for x in saida], "%s %s %s" % (variante, produto, marcas))
+        # as linhas do 09, como os blocos dizem
+        jd = self.variante("pix-jd-fora")
+        for fluxo, direcao, esperado in (("CASH_OUT", "OUT", "09"), ("P2P", "OUT", "09"), ("REFUND", "OUT", "fora"),
+                                         ("MED", "OUT", "fora")):
+            saida, recusas = avaliar(jd, cadeias["pix-jd-fora"], [{"produto": "09", "marcaFluxo": fluxo,
+                                                                    "marcaDirecao": direcao}])
+            self.assertEqual([], recusas, "%s %s" % (fluxo, direcao))
+            self.assertEqual([esperado], [x["produto"] for x in saida], "%s %s" % (fluxo, direcao))
+        for linha in ({"produto": "09", "marcaFluxo": "REFUND", "marcaDirecao": "IN"},
+                      {"produto": "09", "marcaFluxo": "CASH_IN", "marcaDirecao": "IN"},
+                      {"produto": "09"}, {"produto": "09", "marcaFluxo": "REFUND"}):
+            saida, recusas = avaliar(jd, cadeias["pix-jd-fora"], [linha])
+            self.assertEqual([], saida, str(linha))
+            self.assertEqual(1, len(recusas), str(linha))
+        lerian = self.variante("pix-lerian-fora")
+        saida, recusas = avaliar(lerian, cadeias["pix-lerian-fora"], [{"produto": "09", "marcaDevolucao": "devolucao"}])
+        self.assertEqual(([], []), (saida, recusas))
+        saida, recusas = avaliar(lerian, cadeias["pix-lerian-fora"], [{"produto": "09"}])
+        self.assertEqual(([], ["09"]), (recusas, [x["produto"] for x in saida]))
 
 
 class Manual(unittest.TestCase):
