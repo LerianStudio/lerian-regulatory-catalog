@@ -10142,9 +10142,9 @@ class CcsFamily(unittest.TestCase):
     TWIN_DIFFS = {
         "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
         "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
-        "ordem-das-contas-e-partes",
+        "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio",
     }
-    TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio"}
+    TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "parte-sem-documento-na-chave"}
     # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
     # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa.
     TODAY_DIFF_IDS = {
@@ -10157,8 +10157,9 @@ class CcsFamily(unittest.TestCase):
             {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
              "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo",
              "titular-encerrado-recusado-base-externa",
-             "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa"},
-            {"parte-sem-documento-ou-inicio"}),
+             "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa",
+             "parte-sem-documento-ou-inicio"},
+            set()),
         "accs001": (
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
@@ -10254,6 +10255,113 @@ class CcsFamily(unittest.TestCase):
                 with self.subTest(doc=doc, label=label):
                     self.assertNotEqual(manual, mutated)
                     self.assertNotEqual([], self._today_diff_findings(doc, mutated))
+
+    # --- a pessoa vinculada sem documento só recusa a geração quando iria para o arquivo ---
+    # O produto decidiu em 2026-12-21: o documento da parte deixa de ser exigência do contrato; o template recusa só a
+    # parte que ele imprime (no período, como vinculada do titular consultado), e a parte sem data de início segue
+    # recusando, porque sem a data não se sabe se ela está no período.
+
+    UNDOCUMENTED_REFUSAL = "linked person without a document in the requested period"
+    APPROVED_ON = "aprovado pelo produto em 2026-12-21"
+
+    def _party_document_findings(self, doc: str, contract: dict, bindings: dict[str, dict], template: str,
+                                 manual: str) -> list[str]:
+        found = []
+        parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+        declared = {f["name"]: f for f in parts["fields"]}
+        if declared["documento"].get("required") is not False:
+            found.append("partes.documento é obrigatório no contrato: a parte sem documento fora do período travaria a geração")
+        if declared["inicio"].get("required") is not True:
+            found.append("partes.inicio não é obrigatório: a parte sem início deixaria de recusar")
+        if doc in self.PERSON_DOCS:
+            for file, binding in bindings.items():
+                if any("whenBlank" in source for field, source in self._field_sources(binding["datasets"]["partes"])
+                       if field == "documento"):
+                    found.append(f"{file}: um marcador fixo no documento juntaria duas partes sem documento numa só")
+            gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
+            for needle in ("RPT-0138", "RPT-0143", "this combination arrived more than once",
+                           "returned a row with no 'documento'", "ordem aprovada"):
+                if needle not in gaps.get("parte-sem-documento-na-chave", ""):
+                    found.append(f"o contrato não diz em `parte-sem-documento-na-chave`: {needle}")
+            refusal = [line for line in template.splitlines() if self.UNDOCUMENTED_REFUSAL in line]
+            if len(refusal) != 1:
+                found.append("o template não recusa a parte sem documento que ele imprime")
+            else:
+                for needle in ("cd and hd == cd", "party_in_period(p, from, ref)|length != 0", "under_injunction(cd)|length == 0",
+                               "digits(p.documento)|length == 0"):
+                    if needle not in refusal[0]:
+                        found.append(f"a recusa da parte sem documento não confere `{needle}`")
+        flat = " ".join(manual.split())
+        approved = flat[:flat.index("### Diferenças ainda não aprovadas")] if "### Diferenças ainda não aprovadas" in flat else flat
+        ids = ["parte-sem-documento-ou-inicio"] + (["titular-sem-nome"] if doc in self.PERSON_DOCS else [])
+        for diff_id in ids:
+            at = approved.find(f"(id: `{diff_id}`)")
+            if at < 0:
+                found.append(f"o manual não traz a diferença `{diff_id}` entre as aprovadas")
+                continue
+            rest = approved[at:]
+            nxt = rest.find("**Diferença", 1)
+            block = rest[: nxt if nxt > 0 else len(rest)]
+            if self.APPROVED_ON not in block:
+                found.append(f"a diferença `{diff_id}` não diz '{self.APPROVED_ON}'")
+        return found
+
+    def _party_document_files(self, doc: str) -> tuple[dict, dict[str, dict], str, str]:
+        base = self.REPO / self.FAMILY / doc
+        names = self.PERSON_BINDINGS if doc in self.PERSON_DOCS else ()
+        return (yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8")),
+                {name: yaml.safe_load((base / name).read_text(encoding="utf-8")) for name in names},
+                (base / "template.tpl").read_text(encoding="utf-8"), self._manual(doc))
+
+    def test_a_linked_person_without_a_document_refuses_only_when_the_file_would_print_it(self) -> None:
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._party_document_findings(doc, *self._party_document_files(doc)))
+
+    def test_the_party_document_rule_is_caught_when_one_of_its_pieces_is_undone(self) -> None:
+        def document_required(c, b, t, m):
+            next(f for d in c["datasets"] if d["name"] == "partes" for f in d["fields"]
+                 if f["name"] == "documento")["required"] = True
+            return t, m
+
+        def start_optional(c, b, t, m):
+            next(f for d in c["datasets"] if d["name"] == "partes" for f in d["fields"]
+                 if f["name"] == "inicio")["required"] = False
+            return t, m
+
+        def gap_dropped(c, b, t, m):
+            c["knownGaps"] = [g for g in c["knownGaps"] if g["id"] != "parte-sem-documento-na-chave"]
+            return t, m
+
+        def marker_on_document(c, b, t, m):
+            b["binding.example.yaml"]["datasets"]["partes"]["fields"]["documento"]["whenBlank"] = "-"
+            return t, m
+
+        def no_refusal(c, b, t, m):
+            return re.sub(r"\{% if cd and hd == cd and under_injunction\(cd\)\|length == 0 %\}\{% for p in partes %\}"
+                          r"[^\n]*?" + re.escape(self.UNDOCUMENTED_REFUSAL) + r"[^\n]*?\{% endfor %\}\{% endif %\}", "", t), m
+
+        def refuse_whatever_the_period(c, b, t, m):
+            return t.replace("digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0",
+                             "digits(p.documento)|length == 0"), m
+
+        def unapproved(c, b, t, m):
+            return t, m.replace(self.APPROVED_ON, "ainda sem aprovação")
+
+        common = {"documento obrigatório de volta": document_required, "início opcional": start_optional,
+                  "manual sem a aprovação": unapproved}
+        twins = {"ressalva da chave sem registro no contrato": gap_dropped, "marcador fixo no documento": marker_on_document,
+                 "recusa da parte sem documento removida": no_refusal,
+                 "recusa da parte sem documento fora do período": refuse_whatever_the_period}
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            for label, mutate in {**common, **(twins if doc in self.PERSON_DOCS else {})}.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, bindings, template, manual = self._party_document_files(doc)
+                    before = (copy.deepcopy(contract), copy.deepcopy(bindings), template, manual)
+                    mutated = mutate(contract, bindings, template, manual)
+                    self.assertNotEqual(before, (contract, bindings, *mutated), f"{label}: a troca não aconteceu")
+                    self.assertNotEqual([], self._party_document_findings(doc, contract, bindings, *mutated),
+                                        f"{label} deveria reprovar")
 
     def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
         """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
