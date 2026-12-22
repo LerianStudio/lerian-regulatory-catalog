@@ -9889,8 +9889,8 @@ class CcsFamily(unittest.TestCase):
             if "under_injunction(cd)|length == 0" not in template.split(f"for v in {name} %}}\n")[1].splitlines()[0]:
                 found.append("o template recusa a pessoa consultada sob liminar, que tem a resposta 01")
             for needle in ('former_end(v)|cut:"-"|integer >= from', "former_holder_answered(v)|length == 0",
-                           "digits(c.titularDocumento) == digits(v.documento)", "former_holder_account_printed(v, cd, from, ref)|length != 0",
-                           "digits(v.documento) == cd"):
+                           "c.titularDocumento == v.documento", "former_holder_account_printed(v, cd, from, ref)|length != 0",
+                           "v.documento == cd"):
                 if needle not in template:
                     found.append(f"o template não confere {needle} na recusa do vínculo encerrado")
         else:
@@ -9989,7 +9989,7 @@ class CcsFamily(unittest.TestCase):
                 template_mutations["o vínculo termina no fim gravado, sem o teto do encerramento"] = template.replace(
                     "former_end(v)|length == 0 or former_end(v)|cut", "v.fim|length == 0 or v.fim|cut")
                 template_mutations["o titular de outra pessoa nunca é o da conta"] = template.replace(
-                    "digits(c.titularDocumento) == digits(v.documento)", "digits(c.titularDocumento) == cd")
+                    "c.titularDocumento == v.documento", "c.titularDocumento == cd")
             else:
                 template_mutations["o fim do vínculo anterior sem o teto do encerramento"] = template.replace(
                     "former_end(v, c)", "v.fim")
@@ -10978,7 +10978,7 @@ class CcsFamily(unittest.TestCase):
                 found.append("o template não recusa a parte sem documento que ele imprime")
             else:
                 for needle in ("as_holder(c, hd, cd, from, ref)|length != 0", "party_in_period(p, from, ref)|length != 0", "under_injunction(cd)|length == 0",
-                               "digits(p.documento)|length == 0"):
+                               "p.documento|length == 0"):
                     if needle not in refusal[0]:
                         found.append(f"a recusa da parte sem documento não confere `{needle}`")
         flat = " ".join(manual.split())
@@ -11032,8 +11032,8 @@ class CcsFamily(unittest.TestCase):
                           r"[^\n]*?" + re.escape(self.UNDOCUMENTED_REFUSAL) + r"[^\n]*?\{% endfor %\}\{% endif %\}", "", t), m
 
         def refuse_whatever_the_period(c, b, t, m):
-            return t.replace("digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0",
-                             "digits(p.documento)|length == 0"), m
+            return t.replace("p.documento|length == 0 and party_in_period(p, from, ref)|length != 0",
+                             "p.documento|length == 0"), m
 
         def unapproved(c, b, t, m):
             return t, m.replace(self.APPROVED_ON, "ainda sem aprovação")

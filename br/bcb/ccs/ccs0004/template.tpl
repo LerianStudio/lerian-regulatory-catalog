@@ -40,8 +40,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- if c.agencia %}{% set b = c.agencia|cut:" " %}{% if b and nondigits(b)|length == 0 and b|integer == ag %}s{% endif %}{% endif -%}
 {%- endmacro -%}
 {%- macro under_injunction(doc) -%}
-{%- set d = doc|cut:"."|cut:"/"|cut:"-"|cut:" " -%}
-{%- for i in liminares %}{% if d and i.documento == d %}s{% endif %}{% endfor -%}
+{%- for i in liminares %}{% if doc and i.documento == doc %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- comment %}Fim do vínculo do titular: o do próprio vínculo (`titularFim`) ou, sem ele, o encerramento da conta; se a conta encerrou antes do fim do vínculo, o encerramento (o que vier primeiro); vazio é aberto.{% endcomment -%}
 {%- macro holder_end(c) -%}
@@ -79,7 +78,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- for c in contas %}{% if in_branch(c, ag)|length %}{% if holder_counted(c, from, ref)|length and under_injunction(c.titularDocumento)|length %}s{% endif %}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and party_link(p, from, ref)|length and under_injunction(p.documento)|length %}s{% endif %}{% endfor %}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro holder_doc(a) -%}
-{%- for t in titulares %}{% if t.fonte == a.fonte and t.titularId == a.titularId %}{{ t.documento|cut:"."|cut:"/"|cut:"-"|cut:" " }}{% endif %}{% endfor -%}
+{%- for t in titulares %}{% if t.fonte == a.fonte and t.titularId == a.titularId %}{{ t.documento }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro holder_name(a) -%}
 {%- for t in titulares %}{% if t.fonte == a.fonte and t.titularId == a.titularId %}{{ t.nome }}{% endif %}{% endfor -%}
@@ -105,7 +104,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- comment %}Pessoas que a resposta lista: o titular e cada outra parte, no período e fora de liminar.{% endcomment -%}
 {%- macro visible_persons(a, hd, from, ref) -%}
 {%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}
-{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}s{% endif %}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento %}{% if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}s{% endif %}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- comment %}O Grupo_CCS0004_Conta de SitCt 1 ou 3 do instrumento a; hd e tp chegam como parâmetros.{% endcomment -%}
 {%- macro conta(a, hd, tp, sit, from, ref) -%}
@@ -113,7 +112,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- if tp|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif -%}
 {%- if sit == 1 and visible_persons(a, hd, from, ref)|length == 0 %}{% fail "by-account response would list no person" %}{% endif -%}
 {%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and tp_pessoa(hd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif -%}{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and holder_start(a)|length == 0 %}{% fail "holder link without a start date" %}{% endif -%}{%- if a.titularInicio and holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and holder_end(a)|length != 0 and a.titularInicio|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif -%}
-{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}{% if tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% if tp_pessoa(pd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif %}{% endif %}{% endif %}{% endfor %}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento %}{% if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}{% if tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% if tp_pessoa(pd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif %}{% endif %}{% endif %}{% endfor %}
       <CNPJBasePart>{{ a.documentoParticipante|cut:"."|cut:"/"|cut:"-"|cut:" "|slice:":8" }}</CNPJBasePart>
       <NumCtrlCCSOr>{{ cabecalho.numCtrlCCSOr }}</NumCtrlCCSOr>
       <Grupo_CCS0004_Conta>
@@ -132,7 +131,7 @@ a criação só escolhe quem o arquivo imprime.
         </Grupo_CCS0004_Pessoa>
 {%- endif %}
 {%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}
-{%- set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
+{%- set pd = p.documento %}
 {%- if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}
         <Grupo_CCS0004_Pessoa>
           <TpPessoa>{{ tp_pessoa(pd) }}</TpPessoa>
