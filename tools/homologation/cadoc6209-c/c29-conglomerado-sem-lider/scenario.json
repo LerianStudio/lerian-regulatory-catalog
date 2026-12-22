@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Conglomerado cujos participantes não incluem a líder (o ISPB do cabeçalho): recusa. A líder vai na primeira linha do CONGLOME (M p.6; M p.25, item 4).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "A instituição líder não está em participantes."
+    ]
+  }
+}

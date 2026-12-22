@@ -1,0 +1,26 @@
+[
+  {
+    "linha": "D",
+    "nome": "Maria 1.500",
+    "telefone": "11.0000.1000",
+    "email": "maria1.500@instituicao.example"
+  },
+  {
+    "linha": "T1",
+    "nome": "João Exemplo",
+    "cargo": "Analista 2.50",
+    "telefone": "0000.1000",
+    "email": "joao@instituicao.example"
+  },
+  {
+    "linha": "T2",
+    "nome": "Ana Exemplo",
+    "cargo": "Analista",
+    "telefone": "11 0000-0002",
+    "email": "ana@instituicao.example"
+  },
+  {
+    "linha": "I",
+    "email": "spb@instituicao.example"
+  }
+]

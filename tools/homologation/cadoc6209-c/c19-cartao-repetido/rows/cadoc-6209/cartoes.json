@@ -1,0 +1,16 @@
+[
+  {
+    "funcao": "S",
+    "bandeira": "00",
+    "quantidadeCartoes": 1,
+    "quantidade": 1,
+    "valor": "1.00"
+  },
+  {
+    "funcao": "S",
+    "bandeira": "00",
+    "quantidadeCartoes": 2,
+    "quantidade": 2,
+    "valor": "2.00"
+  }
+]

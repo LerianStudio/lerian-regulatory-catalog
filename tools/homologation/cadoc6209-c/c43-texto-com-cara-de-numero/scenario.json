@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Textos com cara de número (1.500, 2.50, 10.00) saem como foram escritos: dentro dos oito arquivos não há limpeza numérica. Nome, cargo e telefone são texto (M p.23); o nome do participante também (M p.6).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

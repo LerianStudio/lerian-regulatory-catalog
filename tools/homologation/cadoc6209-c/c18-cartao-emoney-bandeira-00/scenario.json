@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Cartão de função E (e-money) com bandeira 00: recusa. Na função E, a bandeira é 01, 02, 03, 04 ou 99 (M p.10-11).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'bandeira' of set 'cartoes'",
+      "cartoes-emoney-tem-bandeira"
+    ]
+  }
+}

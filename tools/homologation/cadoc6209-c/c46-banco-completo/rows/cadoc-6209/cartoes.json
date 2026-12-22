@@ -1,0 +1,44 @@
+[
+  {
+    "funcao": "S",
+    "bandeira": "00",
+    "quantidadeCartoes": 1500000,
+    "quantidade": 820000,
+    "valor": "98765432.10"
+  },
+  {
+    "funcao": "E",
+    "bandeira": "01",
+    "quantidadeCartoes": 30000,
+    "quantidade": 45000,
+    "valor": "1234567.89"
+  },
+  {
+    "funcao": "E",
+    "bandeira": "02",
+    "quantidadeCartoes": 20000,
+    "quantidade": 31000,
+    "valor": "765432.01"
+  },
+  {
+    "funcao": "E",
+    "bandeira": "03",
+    "quantidadeCartoes": 5000,
+    "quantidade": 7000,
+    "valor": "54321.00"
+  },
+  {
+    "funcao": "E",
+    "bandeira": "04",
+    "quantidadeCartoes": 12000,
+    "quantidade": 15000,
+    "valor": "300000.50"
+  },
+  {
+    "funcao": "E",
+    "bandeira": "99",
+    "quantidadeCartoes": 100,
+    "quantidade": 90,
+    "valor": "999.99"
+  }
+]

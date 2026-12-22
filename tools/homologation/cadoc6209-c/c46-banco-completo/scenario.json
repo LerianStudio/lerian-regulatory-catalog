@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Cartões e caixas eletrônicos de um banco completo, só declarados: uma linha de saque com a bandeira 00 e uma de e-money por bandeira (01, 02, 03, 04, 99) (M p.9-11); um caixa de cada função 01 a 08, com as três localizações, os três compartilhamentos e várias UFs (M p.11-13). Os registros saem na ordem das linhas.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

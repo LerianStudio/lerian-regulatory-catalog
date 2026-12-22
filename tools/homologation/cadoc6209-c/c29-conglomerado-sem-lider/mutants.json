@@ -1,0 +1,14 @@
+[
+  {
+    "name": "conglomerado sem líder",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{% if institution.participantes and not lideres() %}{% fail \"A instituição líder não está em participantes. Inclua a líder, com o mesmo ISPB ou raiz do CNPJ do cabeçalho.\" %}{% endif %}",
+    "new": "",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "accepted": true
+    }
+  }
+]
