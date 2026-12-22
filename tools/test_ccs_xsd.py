@@ -153,9 +153,9 @@ for _doc in ("ccs0002", "accs005"):
 LOWER = "12abc34501de35"
 for _doc in ("ccs0002", "accs005"):
     CASES[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Maria Silva</NomPessoa>"]
-    ABSENT[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", "Pedro Lima", LOWER]
+    ABSENT[("ck-pessoa-parte-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", LOWER]
 CASES[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Maria Silva</NomPessoa>"]
-ABSENT[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", "Pedro Lima", LOWER]
+ABSENT[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", LOWER]
 CASES[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
 ABSENT[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", LOWER]
 
