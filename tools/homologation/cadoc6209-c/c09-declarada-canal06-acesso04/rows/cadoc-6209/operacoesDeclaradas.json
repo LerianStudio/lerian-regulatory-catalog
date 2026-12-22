@@ -1,0 +1,10 @@
+[
+  {
+    "canal": "06",
+    "produto": "05",
+    "acessoAtm": "04",
+    "quantidade": 300,
+    "valor": "0.00",
+    "origem": "consultas de saldo nos caixas eletrônicos"
+  }
+]

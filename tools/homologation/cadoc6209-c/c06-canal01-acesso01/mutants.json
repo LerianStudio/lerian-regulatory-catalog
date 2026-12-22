@@ -1,0 +1,14 @@
+[
+  {
+    "name": "acesso 04",
+    "document": "br/bcb/cadoc-6209",
+    "file": "contract.yaml",
+    "old": "appliesTo: operacoes\n    where: {field: canal, notIn: [\"06\"]}",
+    "new": "appliesTo: operacoes\n    where: {field: canal, notIn: [\"01\", \"06\"]}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "accepted": true
+    }
+  }
+]

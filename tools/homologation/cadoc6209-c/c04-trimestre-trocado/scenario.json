@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Geração do 2T2027 com os dados escritos à mão do 1T2027 (conferidoEm 2027-03) e um conjunto declarado com linha: o template recusa. O Banco Central não recusa um trimestre errado; ele sobrescreve os dados aceitos (M p.26, item 11).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-06",
+    "dataGeracao": "2027-07-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Os dados escritos à mão são de outro trimestre",
+      "conferidoEm"
+    ]
+  }
+}

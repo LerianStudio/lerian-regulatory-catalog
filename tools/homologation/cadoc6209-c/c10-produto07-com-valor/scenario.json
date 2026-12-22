@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Produto 07 (outras operações não financeiras) declarado com valor: recusa. O manual pede só a quantidade, com o valor zero (M p.18).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "No produto 07 (outras operações não financeiras), o valor é zero."
+    ]
+  }
+}
