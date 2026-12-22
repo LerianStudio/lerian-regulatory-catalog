@@ -210,6 +210,7 @@ datasets:
     from:
       query: partes_dados
     fields:
+      fonte: {from: constant, value: midaz}
       instrumentoId: {from: query, column: _id}
       parteId: {from: query, column: related_parties._id}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}

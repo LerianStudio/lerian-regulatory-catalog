@@ -8427,6 +8427,18 @@ class CcsFamily(unittest.TestCase):
                 found.append(f"{name}.agencia é obrigatória: o marcador garante o valor")
         if sets["contas"]["fields"][[f["name"] for f in sets["contas"]["fields"]].index("conta")].get("required") is True:
             found.append("contas.conta é obrigatória: a conta sem número deixaria de sair como hoje")
+        # A parte leva a fonte, como a conta: os ids das duas fontes são espaços diferentes, e a parte se liga à conta pelo
+        # id do instrumento E pela fonte. A fonte não é chave (a mesma parte do mesmo instrumento nas duas fontes é uma
+        # linha só, a da primeira, como a conta) e entra na consolidação como `first`, no mesmo domínio fechado de `contas`.
+        source = next((f for f in sets["partes"]["fields"] if f["name"] == "fonte"), None)
+        if source is None:
+            found.append("partes não tem o campo `fonte`: a parte da base externa se ligaria à conta do Midaz de mesmo id")
+        elif source.get("required") is not True or source.get("domain") != ["midaz", "base-externa"]:
+            found.append("partes.fonte deve ser obrigatória e de domínio fechado [midaz, base-externa], como contas.fonte")
+        if "fonte" in sets["partes"]["consolidation"]["key"]:
+            found.append("partes.fonte está na chave: a parte repetida nas duas fontes viraria duas linhas")
+        if sets["partes"]["consolidation"].get("columns", {}).get("fonte") != "first":
+            found.append("partes.fonte precisa da regra `first` na consolidação, como contas.fonte")
         for file, binding in bindings.items():
             for name, id_fields in (("contas", ("instrumentoId",)), ("partes", ("instrumentoId", "parteId"))):
                 for field, source in self._field_sources(binding["datasets"][name]):
@@ -8448,6 +8460,11 @@ class CcsFamily(unittest.TestCase):
             if main.get("instrumentoId") != {"from": "query", "column": "_id"}:
                 found.append(f"{file}: contas.instrumentoId não lê o `_id` do instrumento: {main.get('instrumentoId')}")
             main_parts = binding["datasets"]["partes"]["fields"]
+            if main_parts.get("fonte") != {"from": "constant", "value": "midaz"}:
+                found.append(f"{file}: partes.fonte não é a constante `midaz`: {main_parts.get('fonte')}")
+            for extra in binding["datasets"]["partes"].get("also") or []:
+                if extra["fields"].get("fonte") != {"from": "constant", "value": "base-externa"}:
+                    found.append(f"{file}: a parte da base externa não escreve a constante `base-externa` em `fonte`")
             if main_parts.get("instrumentoId") != {"from": "query", "column": "_id"}:
                 found.append(f"{file}: partes.instrumentoId não lê o `_id` do instrumento")
             if main_parts.get("parteId") != {"from": "query", "column": "related_parties._id"}:
@@ -8494,6 +8511,9 @@ class CcsFamily(unittest.TestCase):
             found.append("uma parte se liga à conta pela agência ou pelo número: duas contas de mesmo número trocariam as partes")
         if template.count("p.instrumentoId == c.instrumentoId") == 0:
             found.append("o template não liga a parte à conta pelo id do instrumento")
+        if template.count("p.instrumentoId == c.instrumentoId") != template.count("p.fonte == c.fonte and p.instrumentoId == c.instrumentoId"):
+            found.append("o template liga a parte à conta pelo id do instrumento sem a fonte: o id de uma fonte pode ser o mesmo texto "
+                         "que o da outra, e a parte da base externa sairia vinculada à conta do Midaz")
         return found
 
     def test_person_documents_key_account_and_party_by_id_with_a_marker_that_never_reaches_the_file(self) -> None:
@@ -8601,6 +8621,38 @@ class CcsFamily(unittest.TestCase):
         def trust_agency(c: dict, b: dict, t: str) -> str:
             return t.replace("branch(c)|length == 0 or not c.conta", "not c.agencia or not c.conta")
 
+        def link_without_source(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd",
+                             "p.instrumentoId == c.instrumentoId and pd != hd")
+
+        def link_without_source_in_party_of(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and cd and p.documento == cd",
+                             "p.instrumentoId == c.instrumentoId and cd and p.documento == cd")
+
+        def drop_party_source(c: dict, b: dict, t: str) -> str:
+            dataset = next(d for d in c["datasets"] if d["name"] == "partes")
+            dataset["fields"] = [f for f in dataset["fields"] if f["name"] != "fonte"]
+            del dataset["consolidation"]["columns"]["fonte"]
+            return t
+
+        def party_source_open_domain(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "partes" for f in d["fields"] if f["name"] == "fonte").pop("domain")
+            return t
+
+        def party_source_in_key(c: dict, b: dict, t: str) -> str:
+            dataset = next(d for d in c["datasets"] if d["name"] == "partes")
+            dataset["consolidation"]["key"].append("fonte")
+            dataset["grain"].append("fonte")
+            return t
+
+        def party_source_unfolded(c: dict, b: dict, t: str) -> str:
+            del next(d for d in c["datasets"] if d["name"] == "partes")["consolidation"]["columns"]["fonte"]
+            return t
+
+        def party_source_label(c: dict, b: dict, t: str) -> str:
+            b["binding.base-externa.example.yaml"]["datasets"]["partes"]["also"][0]["fields"]["fonte"]["value"] = "midaz"
+            return t
+
         mutants = {
             "chave de contas sem o id do instrumento": drop_key("contas", "instrumentoId"),
             "chave de partes sem o id do instrumento": drop_key("partes", "instrumentoId"),
@@ -8632,6 +8684,15 @@ class CcsFamily(unittest.TestCase):
             "parte ligada à conta só pelo número": link_by_number,
             "parte ligada à conta pela agência e pelo número": link_by_branch_and_number,
             "obs 5 que aceita o marcador como agência": trust_agency,
+            "parte ligada à conta sem a fonte, na lista de vinculados": link_without_source,
+            "parte ligada à conta sem a fonte, na pessoa consultada": link_without_source_in_party_of,
+            "partes sem o campo `fonte`": drop_party_source,
+            "`fonte` de partes sem domínio fechado": party_source_open_domain,
+            "`fonte` na chave de partes": party_source_in_key,
+            "`fonte` de partes sem regra de coluna": party_source_unfolded,
+            "`fonte` de partes do Midaz sem mapeamento": unmap("binding.example.yaml", "partes", "fonte"),
+            "`fonte` das partes da base externa sem mapeamento": unmap_also("partes", "fonte"),
+            "`fonte` das partes da base externa com o rótulo do Midaz": party_source_label,
         }
         for doc in self.PERSON_DOCS:
             for label, mutate in mutants.items():
@@ -10757,8 +10818,8 @@ class CcsFamily(unittest.TestCase):
     # A condição que tira o titular da lista de partes impressas: sem ela o titular sairia também como cotitular.
     PARTY_PRINT_GUARD = {
         "ccs0004": '{%- if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
-        "ccs0002": '{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
-        "accs005": '{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "ccs0002": '{%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "accs005": '{%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
     }
 
     def _tp_vinc_findings(self, doc: str, template: str) -> list[str]:
@@ -11176,8 +11237,8 @@ class CcsFamily(unittest.TestCase):
     CITED_LINES = {
         "ccs0002": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:110": "@documentoConsultado", "contract.yaml:186": "@documento",
-            "contract.yaml:270": "@titularDocumento", "contract.yaml:387": "@documento",
+            "contract.yaml:115": "@documentoConsultado", "contract.yaml:191": "@documento",
+            "contract.yaml:276": "@titularDocumento", "contract.yaml:406": "@documento",
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
@@ -11186,6 +11247,7 @@ class CcsFamily(unittest.TestCase):
             "template.tpl:122": "without the holder", "template.tpl:125": "linked person without a document",
             "template.tpl:148-153": "SitInfDettPessoa", "template.tpl:151": "SitInfDettPessoa",
             "template.tpl:154": "for c in contas", "template.tpl:158-160": "<SitInfDettPessoa>01<",
+            "template.tpl:163": "digits(c.cnpjParticipante)",
             "template.tpl:177": "<TpVincBDV>1<", "template.tpl:183": "for p in partes",
             "template.tpl:184": "set pd", "template.tpl:185": "pd != hd", "template.tpl:187": "under_injunction(pd)",
             "template.tpl:192": "tp_vinc(p)", "template.tpl:206": "party_tp",
@@ -11193,8 +11255,8 @@ class CcsFamily(unittest.TestCase):
         },
         "accs005": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:105": "@documentoConsultado", "contract.yaml:180": "@documento",
-            "contract.yaml:264": "@titularDocumento", "contract.yaml:381": "@documento",
+            "contract.yaml:110": "@documentoConsultado", "contract.yaml:185": "@documento",
+            "contract.yaml:270": "@titularDocumento", "contract.yaml:400": "@documento",
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
@@ -11203,6 +11265,7 @@ class CcsFamily(unittest.TestCase):
             "template.tpl:113": "without the holder", "template.tpl:116": "linked person without a document",
             "template.tpl:138-143": "SitInfDettPessoa", "template.tpl:141": "SitInfDettPessoa",
             "template.tpl:144": "for c in contas", "template.tpl:148-150": "<SitInfDettPessoa>01<",
+            "template.tpl:153": "digits(c.cnpjParticipante)",
             "template.tpl:167": "<TpVincBDV>1<", "template.tpl:175": "for p in partes",
             "template.tpl:176": "set pd", "template.tpl:177": "pd != hd", "template.tpl:179": "under_injunction(pd)",
             "template.tpl:184": "tp_vinc(p)", "template.tpl:201": "party_tp",

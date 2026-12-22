@@ -33,7 +33,9 @@
 # (excluida_em preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do
 # contrato une pelo id do instrumento (instrumentoId): o `conta.id` da base externa, que o Midaz não conhece, é
 # outro id, e a mesma conta nas duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e
-# o filtro acima a garante.
+# o filtro acima a garante. A parte se liga à conta da própria fonte: `partes` leva `fonte`, como `contas`, e o
+# template liga a parte à conta pelo id do instrumento E pela fonte. O id da base externa que for o mesmo texto que o
+# `_id` de um alias do Midaz não faz da parte da base externa uma vinculada da conta do Midaz.
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
 # porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem
@@ -512,6 +514,7 @@ datasets:
     from:
       query: partes_dados
     fields:
+      fonte: {from: constant, value: midaz}
       instrumentoId: {from: query, column: _id}
       parteId: {from: query, column: related_parties._id}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
@@ -525,6 +528,7 @@ datasets:
       - from:
           query: ext_partes
         fields:
+          fonte: {from: constant, value: base-externa}
           instrumentoId: {from: query, column: conta_id}
           parteId: {from: query, column: id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}

@@ -31,7 +31,12 @@
 # número, duas sem número, duas partes sem documento e a mesma pessoa listada duas vezes no mesmo instrumento
 # são linhas diferentes e saem como saem hoje. Uma fonte adicional (`also`) só entra se expuser um id estável por
 # instrumento e por parte, e vale a premissa de que uma conta vive numa base só: o mesmo instrumento nas duas
-# bases com ids diferentes seriam duas linhas, e a precedência da primeira fonte não valeria para ele.
+# bases com ids diferentes seriam duas linhas, e a precedência da primeira fonte não valeria para ele. Os ids das
+# duas fontes são espaços de ids diferentes (o `_id` do alias do Midaz e o `conta.id` da base externa podem ser o
+# mesmo texto para duas contas), e por isso `partes` leva `fonte`, como `contas`: o template liga a parte à conta
+# pelo id do instrumento e pela fonte, e a parte de uma fonte nunca é da conta de outra. Com o mesmo id nas duas
+# fontes a conta é uma só e vale a da primeira (a do Midaz), com as partes dela: as da base externa nessa conta não
+# entram.
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -238,7 +243,8 @@ datasets:
           no vínculo, como o titular da conta é julgado: na `base-externa` a fonte guarda uma linha por vínculo, cada
           um com as datas dele (`titularInicio` e `titularFim`, que podem vir vazias: a abertura da conta vale pelo
           início que falta), e a pessoa é julgada por cada um dos vínculos dela; no `midaz` o titular vale pela vida
-          da conta. Não vai ao arquivo. Com o mesmo instrumento nas duas fontes (o mesmo id) vale a da primeira (a do Midaz).
+          da conta. Não vai ao arquivo. Com o mesmo instrumento nas duas fontes (o mesmo id) vale a da primeira (a do Midaz), e as partes dele são as da
+          mesma fonte (`partes.fonte`).
       - name: instrumentoId
         type: string
         required: true
@@ -331,7 +337,8 @@ datasets:
   - name: partes
     description: >-
       As partes relacionadas de TODAS as contas candidatas, sem filtro de documento, papel ou período, num
-      conjunto plano: cada linha diz o instrumento (o id dele) a que pertence, e o template as liga por ele.
+      conjunto plano: cada linha diz o instrumento (o id dele) e a fonte a que pertence, e o template as liga pelos
+      dois: o id de uma fonte pode ser o mesmo texto que o de outra, e a parte de uma fonte não é da conta de outra.
       Uma linha por parte, e o id da parte é a identidade dela: a mesma pessoa, com o mesmo papel e início, ligada
       duas vezes ao mesmo instrumento são duas partes. Plano, e não filho de `contas`, porque um conjunto filho não
       se consolida entre fontes.
@@ -340,6 +347,7 @@ datasets:
       key: [instrumentoId, parteId]
       whenKeyRepeats: combine
       columns:
+        fonte: first
         agencia: first
         conta: first
         documento: first
@@ -364,6 +372,17 @@ datasets:
           template escreve as duas, como o de hoje; duas partes sem documento são duas linhas. As partes de um
           instrumento saem na ordem dos ids (UUID v7 no Midaz, gerado ao acrescentar a parte, a ordem da lista do
           cadastro). Uma fonte adicional (`also`) precisa expor um id estável por parte. Não vai ao arquivo.
+      - name: fonte
+        type: string
+        required: true
+        domain: ["midaz", "base-externa"]
+        description: >-
+          De que cadastro veio a parte: `midaz` ou `base-externa`, e nenhum outro texto (o mesmo domínio fechado de
+          `contas.fonte`). O template liga a parte à conta pelo id do instrumento E por esta fonte, igual à da conta:
+          os ids das duas fontes são espaços diferentes, e o id de um vínculo da base externa que fosse o mesmo texto
+          que o `_id` de um alias do Midaz faria da pessoa dele um vinculado da conta do Midaz. Não entra na chave:
+          com o mesmo instrumento e a mesma parte nas duas fontes (os dois ids iguais) a linha é uma só, a da
+          primeira fonte (a do Midaz), como a conta, e a parte da fonte seguinte não entra. Não vai ao arquivo.
       - name: agencia
         type: string
         required: true
@@ -496,7 +515,11 @@ knownGaps:
       base externa padrão tem `conta.id` e `vinculo.id`), e vale a premissa de que uma conta vive numa base só:
       o mesmo instrumento nas duas bases com ids diferentes são duas linhas, e saem como duas contas (dois BDVs), e
       com o mesmo id são uma linha só, unida pela regra de cada coluna (a precedência é da primeira fonte, a do
-      Midaz, e a agência, o número e o titular têm de ser iguais). O binding da base externa não lê a conta migrada para o Midaz (`migrada_em`), que é o caso em que a mesma conta
+      Midaz, e a agência, o número e o titular têm de ser iguais). As partes seguem a conta: ligam-se a ela pelo id do
+      instrumento e pela fonte (`partes.fonte`), então a parte da base externa de uma conta que tem o mesmo id de um
+      instrumento do Midaz não é parte da conta do Midaz (os ids das duas fontes são espaços diferentes, e o texto igual
+      não faz da parte de uma a vinculada da conta da outra), e com o mesmo id a conta é a do Midaz, com as partes do
+      Midaz. O binding da base externa não lê a conta migrada para o Midaz (`migrada_em`), que é o caso em que a mesma conta
       estaria nas duas. Uma conta com dois titulares vigentes na base externa (ou dois encerrados numa conta sem
       titular vigente) repete a chave na mesma fonte e recusa a geração: `contas` guarda um titular por conta.
   - id: motor-sem-marcador-de-vazio

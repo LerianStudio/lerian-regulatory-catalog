@@ -295,7 +295,7 @@ quando sobra uma.
 **Diferença aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`accs005.tpl:180`) e do titular (`:47`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:43-45`, `:183`, `:214`); a pessoa consultada é comparada como o br-ccs a grava (`:36`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:105`, `:180`, `:264`, `:381`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:176`, `template.tpl:179`), titular × liminar (`template.tpl:210`), pessoa consultada × titular (`template.tpl:79`) e parte × titular (`pd != hd`, `template.tpl:177`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:110`, `:185`, `:270`, `:400`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:176`, `template.tpl:179`), titular × liminar (`template.tpl:210`), pessoa consultada × titular (`template.tpl:79`) e parte × titular (`pd != hd`, `template.tpl:177`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. O template não limpa mais esses documentos: a cadeia `cut` que o fazia saiu de `cd`, `hd`, `pd`, da parte e do titular, porque o contrato já os entrega na forma comparada. Só o `digits()` do `cnpjParticipante` ficou (`template.tpl:153`), campo que o contrato não normaliza. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado** (CPF ou CNPJ só com algarismos, com `.`, `/`, `-` e espaço, ou CNPJ alfanumérico em maiúsculas): nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
   - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico, e não como gravado: só os algarismos, no caso do sublinhado (`cx`). O CNPJ alfanumérico em minúsculas (`cw`) só roda no CCS0002, porque o XSD do ACCS005 só aceita 11 ou 14 algarismos nesse elemento (`schema/ACCS005.xsd:108-113`), e o arquivo com um CNPJ alfanumérico não passa nele, hoje nem aqui. Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: saem as duas, como hoje, porque cada parte é uma linha pelo id dela e o documento não é chave (`cu`, `IGUAL`).
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
@@ -311,7 +311,7 @@ hoje, com o binding do Midaz e com a base externa ao lado dele (cenários `am`, 
 `IGUAL`; o `bn` recusa pela diferença `parte-sem-documento-ou-inicio`, e o `ge`, a pessoa consultada listada duas vezes,
 recusa nos dois). `contas` tem uma linha por instrumento (chave `[instrumentoId]`: o `_id` do alias no CRM do Midaz e
 `conta.id` na base externa) e `partes`, uma por parte (chave `[instrumentoId, parteId]`: o `_id` da parte relacionada e
-`vinculo.id`), e o template liga a parte à conta pelo id do instrumento, e não pela agência e pelo número. A agência é
+`vinculo.id`), e o template liga a parte à conta pelo id do instrumento e pela fonte, e não pela agência e pelo número. A agência é
 obrigatória e leva o marcador `-` (`whenBlank`) quando vazia, que o template trata como vazio e nunca imprime; o número da
 conta não tem marcador. O nome do titular chega por um junte de consulta (`titulares_das_contas`, uma leitura de `holders`), porque
 o nome é cifrado no CRM e o Reporter não abre o campo de uma tabela juntada: a leitura que o trouxesse por um junte da tabela
@@ -319,8 +319,12 @@ o nome é cifrado no CRM e o Reporter não abre o campo de uma tabela juntada: a
 lugar do id do instrumento; por isso a consulta expõe o `_id` do titular como `titular_id` e casa por ele. **Pré-requisito de uma fonte adicional
 (`also`)**: expor um id estável por conta e por vínculo. A base externa padrão tem (`conta.id` e `vinculo.id`). A premissa é
 que uma conta vive numa base só: o mesmo instrumento nas duas bases com ids diferentes são duas contas (dois BDVs), e a mesma
-agência e o mesmo número em dois ids também; a precedência da primeira fonte só vale para o mesmo id (lacuna
-`chave-de-conta-entre-fontes` do contrato).
+agência e o mesmo número em dois ids também; a precedência da primeira fonte só vale para o mesmo id. A parte se liga à
+conta pelo id do instrumento e pela fonte (`partes.fonte`, no mesmo domínio fechado de `contas.fonte`): os ids das duas
+fontes são espaços diferentes, e o `conta.id` da base externa que for o mesmo texto que o `_id` de um alias do Midaz não
+faz da parte da base externa uma vinculada da conta do Midaz. Com o mesmo id nas duas fontes a conta é uma só, a do
+Midaz, e as partes dela são as do Midaz: as da base externa nessa conta não entram (lacuna `chave-de-conta-entre-fontes`
+do contrato).
 
 **Sem diferença: a abertura que não é data recusa a geração, nos dois.** A abertura é texto livre no Midaz e o
 template a escreve com `|date:"2006-01-02"` (`template.tpl:61`), o filtro que o template de hoje usa: um
@@ -391,7 +395,8 @@ consultado como parte relacionada de outros instrumentos. As duas listas se unem
 só, com todas as partes de cada instrumento. Instrumento e titular excluídos logicamente não entram.
 
 Cada leitura é filtrada **na fonte**, encadeada à pessoa consultada. Uma conta que aparece em mais
-de uma fonte se une pelo id do instrumento, e só com o mesmo id; a conta sem agência leva o marcador `-` nas duas
+de uma fonte se une pelo id do instrumento, e só com o mesmo id (a parte segue a conta: pelo id do instrumento e pela
+fonte); a conta sem agência leva o marcador `-` nas duas
 fontes, que não entra na chave; a lacuna dessa união está em `knownGaps` no contrato (`chave-de-conta-entre-fontes`).
 
 Fica no snapshot da geração, e não na purga do br-ccs, o dado pessoal da resposta (documentos e
@@ -564,7 +569,7 @@ Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os 
 
 O Midaz é lido como no binding de referência. A base externa entra como segunda fonte (`also`) dos
 conjuntos `contas` e `partes`, e o contrato une as fontes pelo id do instrumento (`instrumentoId`) e pelo id da parte (`parteId`). O
-mapeamento escreve em `contas.fonte` o rótulo da fonte (`midaz` ou `base-externa`), e o template decide o
+mapeamento escreve em `contas.fonte` e em `partes.fonte` o rótulo da fonte (`midaz` ou `base-externa`), e o template decide o
 julgamento do titular por ele: `fonte` só admite esses dois valores (`domain` do contrato), e outro rótulo
 (`legado`, uma grafia errada) recusa a geração, em vez de ganhar as regras do Midaz em silêncio. O
 pedido é por **pessoa**, e a pessoa chega à base externa só por um vínculo de conta da instituição. Cada
@@ -636,7 +641,9 @@ A conta migrada para o Midaz (`migrada_em` preenchida) é lida só do Midaz, e a
 (`instrumentoId`): a mesma conta nas duas fontes só sairia unida se tivesse o mesmo id, e a filtragem por
 `migrada_em` evita que ela chegue pelas duas. O `conta.id` da base externa não é o `_id` do Midaz, então a conta que
 estivesse nas duas bases sairia como duas contas (dois BDVs): a premissa é que uma conta vive numa base só (ver
-`chave-de-conta-entre-fontes` no contrato). A agência e o número não identificam a conta: o mesmo número em agências
+`chave-de-conta-entre-fontes` no contrato). A parte se liga à conta pelo id e pela fonte: o `vinculo` de uma conta da base
+externa cujo `conta.id` seja o mesmo texto que o `_id` de um alias do Midaz não entra como parte da conta do Midaz, e com
+o mesmo id nas duas a conta vale a do Midaz, com as partes do Midaz. A agência e o número não identificam a conta: o mesmo número em agências
 diferentes, ou na mesma, são contas diferentes, cada uma com o seu id, como no arquivo de hoje. A conta de pagamento sem
 agência leva o marcador `-` (`whenBlank` em todas as leituras que alimentam `contas`), que não entra na chave. Dois
 titulares vigentes na mesma conta (ou dois encerrados numa conta sem titular vigente) repetem a chave, o id da conta,
