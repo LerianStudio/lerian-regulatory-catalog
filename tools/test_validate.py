@@ -8362,7 +8362,7 @@ class CcsFamily(unittest.TestCase):
         # As duas diferenças aprovadas como temporárias e a condição de uso deixaram de existir.
         for gone in ("conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio", "TEMPORÁRIA",
                      "Antes de habilitar este documento para um cliente", "usar outra coluna quando vazia",
-                     "combinar com alerta", self.TEMPORARY_HEADING):
+                     "combinar com alerta", "### Diferenças aprovadas como temporárias"):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, manual)
         # As diferenças que sobram da chave nova são só de ordem das operações de uma pessoa (os instrumentos fora da
@@ -11016,10 +11016,6 @@ class CcsFamily(unittest.TestCase):
              "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento"},
             set()),
     }
-    # As diferenças que o produto aprovou como TEMPORÁRIAS (2026-12-21) ficam na subseção própria, entre as aprovadas
-    # e as ainda não aprovadas; a ferramenta da prova byte a byte as lê como aprovadas, com o estado próprio.
-    TEMPORARY_HEADING = "### Diferenças aprovadas como temporárias"
-    TODAY_TEMPORARY_IDS: dict[str, set[str]] = {}
 
     def _today_diff_findings(self, doc: str, manual: str) -> list[str]:
         """A seção diz o template de hoje (commit e sha256), dá um identificador único a cada diferença e põe à
@@ -11056,14 +11052,8 @@ class CcsFamily(unittest.TestCase):
             found.append(f"o manual tem a subseção '{self.UNAPPROVED_HEADING}' e nenhuma diferença está sem aprovação")
         if held != unapproved:
             found.append(f"as diferenças ainda não aprovadas são {sorted(held)}, e deviam ser {sorted(unapproved)}")
-        temporary = self.TODAY_TEMPORARY_IDS.get(doc, set())
-        held_temporary = set(self.DIFF_ID.findall(self._section(manual, self.TEMPORARY_HEADING)))
-        if temporary and not self._section(manual, self.TEMPORARY_HEADING):
-            found.append(f"o manual não tem a subseção '{self.TEMPORARY_HEADING}'")
-        if held_temporary != temporary:
-            found.append(f"as diferenças aprovadas como temporárias são {sorted(held_temporary)}, e deviam ser {sorted(temporary)}")
-        if set(ids) - held - held_temporary != approved:
-            found.append(f"as diferenças aprovadas ou de mecânica são {sorted(set(ids) - held - held_temporary)}, e deviam ser {sorted(approved)}")
+        if set(ids) - held != approved:
+            found.append(f"as diferenças aprovadas ou de mecânica são {sorted(set(ids) - held)}, e deviam ser {sorted(approved)}")
         outside = section.replace(self._section(manual, self.UNAPPROVED_HEADING), "")
         if "ainda não aprovada**" in outside:
             found.append("uma diferença ainda não aprovada está fora da subseção própria")

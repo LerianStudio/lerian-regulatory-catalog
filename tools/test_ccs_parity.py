@@ -6,8 +6,7 @@
 
 A ferramenta (`tools/ccs_parity/`) renderiza cada cenário dos dois lados, com os mesmos dados, e compara os
 bytes. Este teste não decide se a prova fechou (ela só fecha quando o produto aprovar cada diferença ainda não
-aprovada, e a ferramenta sai com código diferente de zero até lá; a diferença aprovada como temporária está
-aprovada e não impede o código 0). Ele confere que a ferramenta funciona:
+aprovada, e a ferramenta sai com código diferente de zero até lá). Ele confere que a ferramenta funciona:
 
   1. compila, passa no `go vet` e nos testes da lógica de julgamento;
   2. roda todos os cenários dos quatro documentos, sem nenhuma falha (diferença não declarada, declarada que não
@@ -36,9 +35,9 @@ from pathlib import Path
 TOOL = Path(__file__).resolve().parent / "ccs_parity"
 REPORTER = os.environ.get("REPORTER_CHECKOUT", "")
 BRCCS = os.environ.get("BRCCS_CHECKOUT", "")
-# O título da diferença aprovada que os dois casos abaixo movem de subseção, numa cópia do manual do ACCS001.
+# O título da diferença aprovada que o caso abaixo move de subseção, numa cópia do manual do ACCS001.
 APPROVED_DIFFERENCE = "**Diferença aprovada: a conta sem registro de titular entra no arquivo.**"
-SUMMARY = re.compile(r"(\d+) cenário\(s\) × documento\(s\); (\d+) dependem de diferença não aprovada; (\d+) só com diferença aprovada como temporária; (\d+) falhas; (\d+) controles falharam")
+SUMMARY = re.compile(r"(\d+) cenário\(s\) × documento\(s\); (\d+) dependem de diferença não aprovada; (\d+) falhas; (\d+) controles falharam")
 
 
 def _run(mode: str, work: str, timeout: int, *flags: str) -> subprocess.CompletedProcess:
@@ -68,14 +67,11 @@ class CcsParityTool(unittest.TestCase):
         out = proc.stdout + proc.stderr
         found = SUMMARY.search(out)
         self.assertIsNotNone(found, f"a ferramenta não chegou ao resumo:\n{out[-3000:]}")
-        scenarios, pending, temporary, failures, controls = (int(n) for n in found.groups())
+        scenarios, pending, failures, controls = (int(n) for n in found.groups())
         self.assertGreater(scenarios, 0)
         self.assertEqual(failures, 0, f"cenários com falha:\n{out[-6000:]}")
         self.assertEqual(controls, 0, f"controles que não falharam como deviam:\n{out[-6000:]}")
-        # A prova só fecha sem diferença pendente; enquanto houver, a ferramenta sai com 1, e só por isso. A diferença
-        # aprovada como temporária está aprovada: não conta como pendente. Nenhum manual a usa hoje (o estado da
-        # ferramenta fica, coberto pelos testes dela e pelos dois casos abaixo), então nenhum cenário depende dela.
-        self.assertEqual(temporary, 0, "nenhum manual lista diferença aprovada como temporária")
+        # A prova só fecha sem diferença pendente; enquanto houver, a ferramenta sai com 1, e só por isso.
         self.assertEqual(proc.returncode, 1 if pending else 0, out[-3000:])
         self.assertIn("IGUAL", out)
 
@@ -132,9 +128,9 @@ class CcsParityTool(unittest.TestCase):
         out = proc.stdout + proc.stderr
         found = SUMMARY.search(out)
         self.assertIsNotNone(found, f"a ferramenta não chegou ao resumo:\n{out[-3000:]}")
-        _, pending, temporary, failures, controls = (int(n) for n in found.groups())
+        _, pending, failures, controls = (int(n) for n in found.groups())
         self.assertEqual(proc.returncode, 1, out[-3000:])
-        self.assertEqual((pending, temporary, failures, controls), (0, 0, 1, 0), out[-3000:])
+        self.assertEqual((pending, failures, controls), (0, 1, 0), out[-3000:])
         self.assertIn(f"FALHA {scenario} {doc}: o lado do catálogo não reproduz o expected do repositório", out)
         self.assertNotIn(f"FALHA {scenario} accs005", out)
 
@@ -152,24 +148,6 @@ class CcsParityTool(unittest.TestCase):
         return catalog
 
     @unittest.skipUnless(BRCCS, "BRCCS_CHECKOUT não aponta um checkout do br-ccs")
-    def test_a_difference_approved_as_temporary_does_not_fail_the_run(self) -> None:
-        # Nenhum manual traz a subseção das temporárias: a cópia do manual a abre antes da diferença aprovada da conta
-        # sem registro de titular, e o cenário que a declara passa a depender só de uma diferença temporária.
-        def as_temporary(text: str) -> str:
-            return text.replace(APPROVED_DIFFERENCE, "### Diferenças aprovadas como temporárias\n\n" + APPROVED_DIFFERENCE, 1)
-
-        scenario = "s-arquivo-conta-sem-registro-de-titular"
-        catalog = self._catalog_copy("temporary-copy", as_temporary)
-        proc = _run("run", os.path.join(self._work, "temporary"), 600, "-catalog", str(catalog), "-only", scenario)
-        out = proc.stdout + proc.stderr
-        found = SUMMARY.search(out)
-        self.assertIsNotNone(found, f"a ferramenta não chegou ao resumo:\n{out[-3000:]}")
-        _, pending, temporary, failures, controls = (int(n) for n in found.groups())
-        self.assertEqual((pending, temporary, failures, controls), (0, 1, 0, 0), out[-3000:])
-        self.assertEqual(proc.returncode, 0, out[-3000:])
-        self.assertIn("IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA", out)
-
-    @unittest.skipUnless(BRCCS, "BRCCS_CHECKOUT não aponta um checkout do br-ccs")
     def test_a_difference_the_manual_lists_as_not_approved_still_fails_the_run(self) -> None:
         # O mesmo cenário, com o manual a listar a diferença entre as ainda não aprovadas: a única mudança é essa.
         def not_approved(text: str) -> str:
@@ -182,8 +160,8 @@ class CcsParityTool(unittest.TestCase):
         out = proc.stdout + proc.stderr
         found = SUMMARY.search(out)
         self.assertIsNotNone(found, f"a ferramenta não chegou ao resumo:\n{out[-3000:]}")
-        _, pending, temporary, failures, controls = (int(n) for n in found.groups())
-        self.assertEqual((pending, temporary, failures, controls), (1, 0, 0, 0), out[-3000:])
+        _, pending, failures, controls = (int(n) for n in found.groups())
+        self.assertEqual((pending, failures, controls), (1, 0, 0), out[-3000:])
         self.assertEqual(proc.returncode, 1, out[-3000:])
 
 

@@ -14,15 +14,12 @@ const manualFixture = "# Doc\n\n## Antes\n\n**Diferenca aprovada** (id: `fora-da
 	"**Diferença aprovada: a.** (id: `uma-aprovada`)\n\n- corpo\n\n" +
 	"**Diferença de mecânica, sem mudança no arquivo: b.** (id: `uma-de-mecanica`)\n\n" +
 	"- (id: `item-aprovado`) Diferença aprovada: c.\n\n" +
-	"### Diferenças aprovadas como temporárias\n\n" +
-	"**Diferença aprovada como temporária: t.** (id: `uma-temporaria`)\n\n" +
-	"- (id: `item-temporario`) Diferença aprovada como temporária: u.\n\n" +
 	"### Diferenças ainda não aprovadas\n\n" +
 	"**Diferença ainda não aprovada: d.** (id: `uma-pendente`)\n\n" +
 	"- (id: `item-pendente`) Diferença ainda não aprovada: e.\n\n" +
 	"## Outra seção\n\n**Diferença aprovada: z.** (id: `depois-da-secao`)\n"
 
-func TestManualDiffsReadsApprovedTemporaryAndPendingByHeading(t *testing.T) {
+func TestManualDiffsReadsApprovedAndPendingByHeading(t *testing.T) {
 	got, err := parseManualDiffs(manualFixture, "ccs0002")
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +27,6 @@ func TestManualDiffsReadsApprovedTemporaryAndPendingByHeading(t *testing.T) {
 
 	want := map[string]approval{
 		"uma-aprovada": approvedFinal, "uma-de-mecanica": approvedFinal, "item-aprovado": approvedFinal,
-		"uma-temporaria": approvedTemporary, "item-temporario": approvedTemporary,
 		"uma-pendente": notApproved, "item-pendente": notApproved,
 	}
 	if len(got) != len(want) {
@@ -73,7 +69,7 @@ func TestDecodeRefusesWhatIsNotUTF16BigEndianWithBOM(t *testing.T) {
 	}
 }
 
-var manualIDs = map[string]approval{"aprovada": approvedFinal, "temporaria": approvedTemporary, "pendente": notApproved}
+var manualIDs = map[string]approval{"aprovada": approvedFinal, "pendente": notApproved}
 
 func judgeText(old, novo string, d []declared) verdict {
 	return judge(side{Bytes: utf16be(old)}, side{Bytes: utf16be(novo)}, d, manualIDs)
@@ -100,71 +96,31 @@ func TestJudgeADeclaredApprovedDifferenceIsApproved(t *testing.T) {
 	}
 }
 
-func TestJudgeADeclaredTemporaryDifferenceIsApprovedAsTemporary(t *testing.T) {
-	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "temporaria", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
-	if v.State != stateTemporary || len(v.IDs) != 1 || v.IDs[0] != "temporaria" || len(v.Temporary) != 1 || v.Temporary[0] != "temporaria" {
-		t.Fatalf("got %+v", v)
-	}
-}
-
-func TestJudgeATemporaryRefusalOfTheNewSideIsApprovedAsTemporary(t *testing.T) {
-	v := judge(side{Bytes: utf16be("<a/>\n")}, side{Refusal: "Field 'conta' is required, no 'conta'"},
-		[]declared{{ID: "temporaria", Side: "novo", Message: "no 'conta'"}}, manualIDs)
-	if v.State != stateTemporary || len(v.Temporary) != 1 {
-		t.Fatalf("got %+v", v)
-	}
-}
-
-func TestJudgeATemporaryNextToAPendingOneStaysPending(t *testing.T) {
-	v := judgeText("<b>1</b>\n<c>1</c>\n", "<b>2</b>\n<c>2</c>\n", []declared{
-		{ID: "temporaria", De: "<b>1</b>", Para: "<b>2</b>", N: 1}, {ID: "pendente", De: "<c>1</c>", Para: "<c>2</c>", N: 1}})
-	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" || len(v.Approved) != 1 || v.Approved[0] != "temporaria" {
-		t.Fatalf("got %+v", v)
-	}
-}
-
-func TestJudgeATemporaryNextToAnApprovedOneIsTemporary(t *testing.T) {
-	v := judgeText("<b>1</b>\n<c>1</c>\n", "<b>2</b>\n<c>2</c>\n", []declared{
-		{ID: "temporaria", De: "<b>1</b>", Para: "<b>2</b>", N: 1}, {ID: "aprovada", De: "<c>1</c>", Para: "<c>2</c>", N: 1}})
-	if v.State != stateTemporary || len(v.IDs) != 2 || len(v.Temporary) != 1 {
-		t.Fatalf("got %+v", v)
-	}
-}
-
-// The evidence line names each approved difference once: a temporary one is listed as temporary only, not also as
-// approved.
-func TestTheEvidenceLineListsATemporaryDifferenceOnce(t *testing.T) {
-	v := verdict{State: statePending, IDs: []string{"pendente"}, Approved: []string{"aprovada", "temporaria"}, Temporary: []string{"temporaria"}}
-
-	want := "pendente, (aprovadas: aprovada), (temporárias: temporaria)"
-	if got := ids(v); got != want {
-		t.Errorf("ids = %q, want %q", got, want)
-	}
-
-	only := verdict{State: statePending, IDs: []string{"pendente"}, Approved: []string{"temporaria"}, Temporary: []string{"temporaria"}}
-	if got, want := ids(only), "pendente, (temporárias: temporaria)"; got != want {
-		t.Errorf("ids = %q, want %q", got, want)
-	}
-}
-
-// With one final approved difference and one temporary one, the verdict that rests on approved differences lists the
-// temporary one once, as temporary; a verdict with only temporary ones lists them without the repetition.
-func TestTheEvidenceLineListsATemporaryDifferenceOnceInAnApprovedVerdict(t *testing.T) {
-	mixed := verdict{State: stateTemporary, IDs: []string{"final", "temporaria"}, Temporary: []string{"temporaria"}}
-	if got, want := ids(mixed), "final, (temporárias: temporaria)"; got != want {
-		t.Errorf("ids = %q, want %q", got, want)
-	}
-
-	only := verdict{State: stateTemporary, IDs: []string{"temporaria"}, Temporary: []string{"temporaria"}}
-	if got, want := ids(only), "temporaria"; got != want {
-		t.Errorf("ids = %q, want %q", got, want)
-	}
-}
-
 func TestJudgeADeclaredPendingDifferenceDependsOnIt(t *testing.T) {
 	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "pendente", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
 	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" {
 		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAnApprovedNextToAPendingOneStaysPending(t *testing.T) {
+	v := judgeText("<b>1</b>\n<c>1</c>\n", "<b>2</b>\n<c>2</c>\n", []declared{
+		{ID: "aprovada", De: "<b>1</b>", Para: "<b>2</b>", N: 1}, {ID: "pendente", De: "<c>1</c>", Para: "<c>2</c>", N: 1}})
+	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" || len(v.Approved) != 1 || v.Approved[0] != "aprovada" {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+// The evidence line names the ids the verdict rests on; a pending one carries the approved ids that came with it.
+func TestTheEvidenceLineListsTheApprovedIdsNextToThePendingOnes(t *testing.T) {
+	pending := verdict{State: statePending, IDs: []string{"pendente"}, Approved: []string{"aprovada"}}
+	if got, want := ids(pending), "pendente, (aprovadas: aprovada)"; got != want {
+		t.Errorf("ids = %q, want %q", got, want)
+	}
+
+	approved := verdict{State: stateApproved, IDs: []string{"aprovada", "outra"}}
+	if got, want := ids(approved), "aprovada, outra"; got != want {
+		t.Errorf("ids = %q, want %q", got, want)
 	}
 }
 

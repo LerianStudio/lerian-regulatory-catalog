@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/LerianStudio/reporter/v2/pkg/reporter/pongo"
@@ -239,22 +238,19 @@ func runAll(c settings, b *bridge, toolDir string) int {
 	failed := writeEvidence(c, results)
 	controlsFailed := runControls(c, b, results, manuals)
 
-	pending, temporary := 0, 0
+	pending := 0
 
 	for _, r := range results {
-		switch r.verdict.State {
-		case statePending:
+		if r.verdict.State == statePending {
 			pending++
-		case stateTemporary:
-			temporary++
 		}
 	}
 
-	fmt.Printf("\n%d cenário(s) × documento(s); %d dependem de diferença não aprovada; %d só com diferença aprovada como temporária; %d falhas; %d controles falharam\nevidência: %s\n",
-		len(results), pending, temporary, failed, controlsFailed, c.out)
+	fmt.Printf("\n%d cenário(s) × documento(s); %d dependem de diferença não aprovada; %d falhas; %d controles falharam\nevidência: %s\n",
+		len(results), pending, failed, controlsFailed, c.out)
 
 	// The run fails when a scenario fails, one depends on a difference not approved yet, or a control did not fail as
-	// it should. A difference approved as temporary is approved: it never makes the run fail by itself.
+	// it should.
 	if failed > 0 || pending > 0 || controlsFailed > 0 {
 		return 1
 	}
@@ -340,42 +336,9 @@ func (r result) failures() []string {
 
 func ids(v verdict) string {
 	out := append([]string{}, v.IDs...)
-	temporaryListed := false
 
-	if v.State == stateTemporary {
-		// IDs hold every approved id, the temporary ones among them: list the final ones, and the temporary ones
-		// once, in their own group. With only temporary ones they are the line itself.
-		out = out[:0]
-
-		for _, id := range v.IDs {
-			if !slices.Contains(v.Temporary, id) {
-				out = append(out, id)
-			}
-		}
-
-		if len(out) == 0 {
-			out = append(out, v.IDs...)
-			temporaryListed = true
-		}
-	}
-
-	if v.State == statePending {
-		// A temporary difference is in Approved too: it is listed once, with the temporary ones.
-		var final []string
-
-		for _, id := range v.Approved {
-			if !slices.Contains(v.Temporary, id) {
-				final = append(final, id)
-			}
-		}
-
-		if len(final) > 0 {
-			out = append(out, "(aprovadas: "+strings.Join(final, ", ")+")")
-		}
-	}
-
-	if len(v.Temporary) > 0 && !temporaryListed {
-		out = append(out, "(temporárias: "+strings.Join(v.Temporary, ", ")+")")
+	if v.State == statePending && len(v.Approved) > 0 {
+		out = append(out, "(aprovadas: "+strings.Join(v.Approved, ", ")+")")
 	}
 
 	return strings.Join(out, ", ")

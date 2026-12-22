@@ -17,25 +17,21 @@ import (
 
 var (
 	diffID            = regexp.MustCompile("\\(id: `([a-z0-9]+(?:-[a-z0-9]+)*)`\\)")
-	temporaryHeading  = "### Diferenças aprovadas como temporárias"
 	unapprovedHeading = "### Diferenças ainda não aprovadas"
 )
 
-// approval is where a manual puts a difference: approved for good (or "de mecânica"), approved as temporary (the
-// product accepted it for now, on a condition the manual states) or not approved yet.
+// approval is where a manual puts a difference: approved (or "de mecânica") or not approved yet.
 type approval int
 
 const (
 	notApproved approval = iota
 	approvedFinal
-	approvedTemporary
 )
 
 // parseManualDiffs reads the section "Diferenças para o `<doc>.tpl` do br-ccs de hoje"
 // of a manual and answers every difference it lists, by id: true when the product
-// approved it (the section before the headings of the subsections, a difference
-// "de mecânica" included, which changes no valid file), approvedTemporary when it
-// sits in the subsection of the ones approved as temporary, notApproved when it
+// approved it (the section before the heading of the subsection, a difference
+// "de mecânica" included, which changes no valid file), notApproved when it
 // sits in the subsection of the ones not approved yet. Only a line that titles a
 // difference counts ("**Diferença ..." or "- (id: ..."), as the repository's own
 // test of the manuals reads them: an id cited in running text is not a listing.
@@ -64,12 +60,7 @@ func parseManualDiffs(manual, doc string) (map[string]approval, error) {
 			break
 		}
 
-		switch strings.TrimRight(l, " ") {
-		case temporaryHeading:
-			state = approvedTemporary
-
-			continue
-		case unapprovedHeading:
+		if strings.TrimRight(l, " ") == unapprovedHeading {
 			state = notApproved
 
 			continue
@@ -139,11 +130,8 @@ const (
 	// either side, and the catalog does what the file of today does.
 	stateEqualRefusal = "IGUAL (OS DOIS RECUSAM)"
 	stateApproved     = "IGUAL SÓ COM DIFERENÇAS APROVADAS"
-	// stateTemporary is equal after the declarations, all approved, and at least one approved only as temporary: the
-	// product accepted it for now and the manual states the condition for using the document.
-	stateTemporary = "IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA"
-	statePending   = "DEPENDE DE DIFERENÇA NÃO APROVADA"
-	stateFail      = "FALHA"
+	statePending      = "DEPENDE DE DIFERENÇA NÃO APROVADA"
+	stateFail         = "FALHA"
 )
 
 // side is what one side delivers: the bytes of a file or the refusal of the generation.
@@ -159,10 +147,8 @@ type verdict struct {
 	IDs []string
 	// Approved lists, on a pending verdict, the approved ids that came with them.
 	Approved []string
-	// Temporary lists the ids approved only as temporary among the declared ones.
-	Temporary []string
-	Why       string
-	Diff      string
+	Why      string
+	Diff     string
 }
 
 func fail(why, diff string) verdict { return verdict{State: stateFail, Why: why, Diff: diff} }
@@ -249,7 +235,7 @@ func classify(declares []declared, manual map[string]approval) verdict {
 
 	seen := map[string]bool{}
 
-	var approved, pending, temporary []string
+	var approved, pending []string
 
 	for _, d := range declares {
 		if seen[d.ID] {
@@ -261,9 +247,6 @@ func classify(declares []declared, manual map[string]approval) verdict {
 		switch manual[d.ID] {
 		case approvedFinal:
 			approved = append(approved, d.ID)
-		case approvedTemporary:
-			approved = append(approved, d.ID)
-			temporary = append(temporary, d.ID)
 		default:
 			pending = append(pending, d.ID)
 		}
@@ -271,13 +254,9 @@ func classify(declares []declared, manual map[string]approval) verdict {
 
 	sort.Strings(approved)
 	sort.Strings(pending)
-	sort.Strings(temporary)
 
-	switch {
-	case len(pending) > 0:
-		return verdict{State: statePending, IDs: pending, Approved: approved, Temporary: temporary}
-	case len(temporary) > 0:
-		return verdict{State: stateTemporary, IDs: approved, Temporary: temporary}
+	if len(pending) > 0 {
+		return verdict{State: statePending, IDs: pending, Approved: approved}
 	}
 
 	return verdict{State: stateApproved, IDs: approved}

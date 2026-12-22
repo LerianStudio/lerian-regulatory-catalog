@@ -22,9 +22,9 @@ pulado.
 - O módulo só compila pelo `run.sh` (que monta o `go.work`): o `go.mod` não tem `require` nem `replace`, e um
   `go mod tidy` nele o quebraria.
 - `-only <cenário>` roda um cenário; um nome que não seleciona cenário nenhum é recusado (a ferramenta sai com 2 e lista os cenários), porque uma execução que compara zero pares não provou nada. A ferramenta sai com 0 só quando todo cenário é igual ou só tem diferença
-  aprovada (a aprovada como temporária, se um manual a listar, está aprovada), o lado do catálogo reproduz o `expected` de cada cenário que o
+  aprovada, o lado do catálogo reproduz o `expected` de cada cenário que o
   repositório entrega, e todo controle falha como deve; com diferença não aprovada sai com 1, porque a prova ainda não
-  fechou. O resumo conta à parte os cenários que só têm diferença aprovada como temporária.
+  fechou.
 
 ## O que cada lado é
 
@@ -62,7 +62,7 @@ passar.
 Cada cenário declara as diferenças em `declarations.go`, cada uma com o id que ela tem no manual do documento. Três
 formas: uma substituição (`De` no arquivo de hoje vira `Para`, `N` vezes), uma reordenação de blocos (`Tag`,
 `Order`) e uma recusa (`Side`: o lado que recusa a geração, `Message`: o que ele diz). A ferramenta lê do manual se
-o id está entre as aprovadas (ou de mecânica), na subseção "Diferenças aprovadas como temporárias" ou na subseção
+o id está entre as aprovadas (ou de mecânica) ou na subseção
 "Diferenças ainda não aprovadas", aplica as
 declarações ao arquivo de hoje e exige igualdade exata. Estados por cenário e documento:
 
@@ -70,7 +70,6 @@ declarações ao arquivo de hoje e exige igualdade exata. Estados por cenário e
 |---|---|
 | `IGUAL` | nada declarado e os bytes são os mesmos |
 | `IGUAL SÓ COM DIFERENÇAS APROVADAS` | igual depois das declarações, e todas aprovadas |
-| `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` | igual depois das declarações, todas aprovadas, e ao menos uma só como temporária (o id vai na tabela, entre parênteses; o manual diz a condição de uso do documento). Não é pendência: não faz a ferramenta sair com 1 |
 | `DEPENDE DE DIFERENÇA NÃO APROVADA` | igual depois das declarações, e alguma ainda não aprovada (os ids vão na tabela) |
 | `IGUAL (OS DOIS RECUSAM)` | os dois lados recusam a geração, cada um com a mensagem que o cenário declara (`Side: "ambos"`, sem id): não há arquivo a comparar nem diferença a listar |
 | `FALHA` | diferença não declarada, declarada que não ocorre como declarada, ou id que o manual não lista |
@@ -164,10 +163,6 @@ gerado quando ela é acrescentada ao instrumento, no fim da lista): sem isso a m
 duas linhas colidiriam na própria fixture. Como o id vem antes do documento, do início e do papel, as partes de um
 instrumento saem na ordem da lista, e o `fj-` sai `IGUAL`; só o `fz-`, com os ids fora da ordem da lista
 (`withPartyIds`), troca os dois períodos.
-
-O estado "aprovada como temporária" da ferramenta (`stateTemporary`, a subseção "Diferenças aprovadas como temporárias" do
-manual) continua nela, coberto pelos testes dela (`proof_test.go`) e por `tools/test_ccs_parity.py`, e **nenhum manual o usa
-mais**: o resumo traz sempre `0 só com diferença aprovada como temporária`.
 
 ## A conta pelo id do instrumento e a parte pelo id dela, no CCS0002 e no ACCS005
 
