@@ -11,8 +11,10 @@ import (
 	"testing"
 )
 
-// The binding edits of an exported scenario are written by a person: exporting the scenario again keeps them.
-func TestExportKeepsTheBindingEditsAPersonWrote(t *testing.T) {
+// The binding edits of an exported scenario are written by a person, and the export renders the binding without
+// them: exporting a scenario that has edits would ship an expected file the Reporter's own test does not render, so
+// the export is refused, naming the file, and touches nothing.
+func TestExportRefusesAScenarioWhoseBindingEditsAreNotEmpty(t *testing.T) {
 	registerTags(t)
 
 	dir := t.TempDir()
@@ -28,18 +30,39 @@ func TestExportKeepsTheBindingEditsAPersonWrote(t *testing.T) {
 		t.Fatalf("a new scenario starts with no edits: %q, %v", got, err)
 	}
 
-	written := []byte(`[{"query": "contas_da_conta", "old": "a", "new": "b"}]` + "\n")
-	if err := os.WriteFile(edits, written, 0o644); err != nil {
+	// An empty list, however it is written, is no edit: the export goes on.
+	for _, empty := range []string{"[]", "[]\n", " [ ]\n"} {
+		if err := os.WriteFile(edits, []byte(empty), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := exportHomologation(c); err != nil {
+			t.Errorf("edits %q are empty and must not refuse the export: %v", empty, err)
+		}
+	}
+
+	expected := filepath.Join(dir, "h-conta-inexistente", "expected", "ccs0004.txt")
+	if err := os.WriteFile(expected, []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := exportHomologation(c); err != nil {
-		t.Fatal(err)
-	}
+	for _, written := range []string{`[{"query": "contas_da_conta", "old": "a", "new": "b"}]` + "\n", "null\n", "{}\n", "not json\n"} {
+		if err := os.WriteFile(edits, []byte(written), 0o644); err != nil {
+			t.Fatal(err)
+		}
 
-	got, err = os.ReadFile(edits)
-	if err != nil || string(got) != string(written) {
-		t.Errorf("the export overwrote the edits a person wrote: %q, %v", got, err)
+		err := exportHomologation(c)
+		if err == nil || !strings.Contains(err.Error(), "binding-edits.json") || !strings.Contains(err.Error(), "h-conta-inexistente") {
+			t.Errorf("edits %q: the export must be refused, naming the scenario and the edits file, got %v", written, err)
+		}
+
+		if got, err := os.ReadFile(edits); err != nil || string(got) != written {
+			t.Errorf("edits %q: the refused export changed the edits a person wrote: %q, %v", written, got, err)
+		}
+
+		if got, err := os.ReadFile(expected); err != nil || string(got) != "stale" {
+			t.Errorf("edits %q: the refused export wrote the expected file: %q, %v", written, got, err)
+		}
 	}
 }
 

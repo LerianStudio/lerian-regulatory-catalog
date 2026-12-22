@@ -19,10 +19,19 @@ import (
 // (tools/homologation/ccs/<name>/): the rows each query of the binding returns, the file the engine generates
 // from them (the expected file) and the scenario itself. The expected file is never written by hand: it is the
 // bytes the pipeline of the catalog renders, and the Reporter's own homologation test then confirms them. The
-// binding edits and the mutants are written by a person, so an export never overwrites an edits file that exists.
+// binding edits and the mutants are written by a person: an export never overwrites an edits file, and refuses a
+// scenario whose edits are not empty, because it renders the binding without them.
 func exportHomologation(c settings) error {
 	if err := refuseEmptySelection(c); err != nil {
 		return err
+	}
+
+	// Before anything is written: the export renders the binding with no edits, so a scenario that has some would
+	// ship an expected file that the Reporter's test, which applies them, does not render.
+	for _, sc := range selected(c) {
+		if err := refuseBindingEdits(filepath.Join(c.export, sc.name), sc.name); err != nil {
+			return err
+		}
 	}
 
 	for _, sc := range selected(c) {
@@ -99,6 +108,29 @@ func exportHomologation(c settings) error {
 	}
 
 	return nil
+}
+
+// refuseBindingEdits refuses a scenario whose binding-edits.json holds anything but an empty list. A file that does not
+// exist is no edit: the export writes it empty.
+func refuseBindingEdits(dir, name string) error {
+	raw, err := os.ReadFile(filepath.Join(dir, "binding-edits.json"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	var edits any
+	if json.Unmarshal(raw, &edits) == nil {
+		if list, ok := edits.([]any); ok && len(list) == 0 {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%s: binding-edits.json is not an empty list, and the export renders the binding without edits, "+
+		"so the expected file would not be the one the Reporter's test renders; empty the edits (or render them) before exporting", name)
 }
 
 // removeQueriesNoLongerRead deletes, from the directory of a document's queries, the files of a query the generation
