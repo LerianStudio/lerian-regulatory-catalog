@@ -501,8 +501,8 @@ pararia nela):
 
 O valor vale pelo texto ESCRITO, como o motor o lê (`model.ParseAmount`): um número decimal com sinal e
 expoente opcionais (`0`, `-1.5`, `1e3`). `0x1A`, `1_000`, `1:30` e `.inf` não são números para o motor,
-mesmo sem aspas, embora o YAML leia alguns deles como número; um expoente além de ±1000 (`1e1001`) também
-é recusado.
+mesmo sem aspas, embora o YAML leia alguns deles como número; o expoente do decimal, o escrito menos as
+casas depois do `.`, também tem de ficar em ±1000 (`0.5e1001` vale, `0.1e-1000` é recusado).
 
 Para reduzir os grupos fora dessa forma, filtre as linhas numa composição sobre a leitura. Numa leitura do
 MongoDB, de um arquivo ou do CRM o Reporter não executa o `having`, e a prontidão bloqueia a geração; o
