@@ -120,6 +120,7 @@ func allScenarios() []scenario {
 	out = append(out, dates()...)
 	out = append(out, accountKeys()...)
 	out = append(out, accountLookups()...)
+	out = append(out, linkedPeople()...)
 
 	return declare(out)
 }

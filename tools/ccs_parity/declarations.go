@@ -180,5 +180,37 @@ func declare(scs []scenario) []scenario {
 	set("x-arquivo-sem-numero-apagada-e-viva", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
 	set("u-arquivo-numero-repetido", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "repeats a key"})
 
+	// The person linked to an account without a document, without the start of the bond, and the holder without a
+	// name. The catalog refuses what would reach the file with a clear message, and refuses a party with no start
+	// whatever its period; the CRM client of the br-ccs of today refuses before the template, so the whole-flow
+	// scenarios have today refuse where the catalog answers (outside the period) or both refuse.
+	const (
+		noDocument    = "linked person without a document in the requested period"
+		noStart       = "Field 'inicio' of set 'partes'"
+		clientRefusal = "alias without id, account, holder or document"
+		partyDiffID   = "parte-sem-documento-ou-inicio"
+		unnamedHolder = "relationship instrument without the holder's name"
+		bothRefuseDoc = "bound person document is neither a CPF nor a CNPJ"
+	)
+
+	for _, doc := range []string{"ccs0002", "accs005"} {
+		set("bi-pessoa-parte-sem-documento-no-periodo", doc, declared{ID: partyDiffID, Side: "novo", Message: noDocument})
+
+		for _, name := range []string{"bm-pessoa-duas-partes-sem-documento-fora-do-periodo", "bn-pessoa-duas-partes-sem-documento-uma-no-periodo"} {
+			set(name, doc, declared{ID: "parte-sem-documento-na-chave", Side: "novo", Message: "arrived more than once"})
+		}
+
+		set("bo-pessoa-parte-sem-inicio", doc, declared{ID: partyDiffID, Side: "novo", Message: noStart})
+		set("bq-pessoa-titular-sem-nome", doc, declared{ID: "titular-sem-nome", Side: "novo", Message: unnamedHolder})
+		set("bt-pessoa-parte-sem-documento-fora-do-periodo-no-fluxo-do-br-ccs", doc, declared{ID: partyDiffID, Side: "antigo", Message: clientRefusal})
+		set("bv-pessoa-parte-sem-documento-no-periodo-no-fluxo-do-br-ccs", doc, declared{Side: "ambos", Message: clientRefusal, MessageNovo: noDocument})
+		set("bw-pessoa-parte-sem-inicio-no-fluxo-do-br-ccs", doc, declared{Side: "ambos", Message: clientRefusal, MessageNovo: noStart})
+	}
+
+	set("bj-conta-parte-sem-documento-no-periodo", "ccs0004", declared{Side: "ambos", Message: bothRefuseDoc, MessageNovo: bothRefuseDoc})
+	set("bp-conta-parte-sem-inicio", "ccs0004", declared{ID: partyDiffID, Side: "novo", Message: noStart})
+	set("bu-conta-parte-sem-documento-fora-do-periodo-no-fluxo-do-br-ccs", "ccs0004", declared{ID: partyDiffID, Side: "antigo", Message: clientRefusal})
+	set("bx-conta-parte-sem-inicio-no-fluxo-do-br-ccs", "ccs0004", declared{Side: "ambos", Message: clientRefusal, MessageNovo: noStart})
+
 	return scs
 }
