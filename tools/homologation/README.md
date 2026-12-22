@@ -784,6 +784,185 @@ o gabarito escrito à mão.
 | `e-renda-ausente-3042` | **Sintético.** SCR 3042 sobre a comparação do `b-comparacao-3042` com um titular PF e um PJ sem renda ou faturamento no CRM: `FatAnual` em branco só nos dois `Cli`, o resto da comparação como no `b`. Um mutante: o template que escreve `0.01` |
 | `e-valor-justo-3040` | **Sintético.** SCR 3040 com o valor justo que o Lender publica, data-base 2027-02: operação a valor justo viva (`VlrJusto` diferente de `VlrContBr`, sem `TJE`), a custo amortizado (sem `VlrJusto`), a valor justo baixada a prejuízo (`VlrContBr` e `VlrJusto` em `0.00`) e a que saiu no mês por cessão (`Inf` 0304 com a data de aceite da cessão como `Cd`, sem `ProvConsttd`, `ClasAtFin`, `VlrContBr`, `VlrJusto` nem `CartProvMin`). Um mutante: o template que escreve `VlrJusto` sem conferir o valor |
 
+## CADOC 6209: cenários C, sem Midaz (`cadoc6209-c/`)
+
+Mesma forma do `simba/`. O motor do Reporter recebe as linhas de cada conjunto do contrato
+**já como a extração as entrega**, gera o `BACEN.ZIP` do 6209 e compara cada um dos oito
+arquivos, byte a byte, com um gabarito **escrito à mão**. Prova o contrato e o template:
+as regras dos campos e dos conjuntos, as recusas do template, o arredondamento, o
+cabeçalho e as posições de cada registro. A leitura do razão e o mapeamento de referência
+ficam fora desta família.
+
+```
+cadoc6209-c/<cenario>/
+  scenario.json                     a descrição (a regra que o cenário prova, com a página do manual),
+                                    o documento (br/bcb/cadoc-6209), a data-base e a data de geração
+                                    (system), a instituição e, quando a geração tem de recusar, refused
+  rows/cadoc-6209/<conjunto>.json   as linhas de um conjunto do contrato; conjunto sem arquivo = vazio
+  expected/cadoc-6209/<ARQUIVO>     os oito arquivos esperados: CONGLOME.TXT, USUREMOT.TXT, ESTATCRT.TXT,
+                                    ESTATATM.TXT, TRANSOPA.TXT, OPEINTRA.TXT, CONTATOS.TXT e DATABASE.TXT
+  mutants.json                      as quebras que o cenário tem de pegar (opcional)
+```
+
+- **O gabarito é escrito à mão**, a partir das linhas e do manual do BCB
+  (`br/bcb/cadoc-6209/schema/6209-manual-v2.0.8.pdf`), campo a campo, nunca copiado da
+  saída do motor. Os arquivos são ISO-8859-1. Cada registro vem depois de CR LF, e nada
+  vem depois do último registro. Um arquivo sem registro é só o cabeçalho, com a
+  quantidade `00000000`.
+- **Valor decimal vai como texto JSON** (`"1.005"`), nunca como número. O harness lê
+  número JSON como float64, como o worker; `1.005` em float64 arredonda para `1.00`, e
+  o texto arredonda para `1.01`. Quantidade vai como número.
+- **`refused`** (`{"br/bcb/cadoc-6209": ["texto", ...]}`): a geração tem de recusar, e a
+  recusa tem de trazer cada texto (o código, o campo, o conjunto, a regra ou a frase do
+  template). Documento recusado não tem `expected/`.
+- **Mutante** (`mutants.json`): troca um trecho (`old`) de um arquivo do documento por
+  outro (`new`). `count` diz quantas vezes o trecho aparece; outro número reprova, para a
+  quebra não deixar de se aplicar calada. Num cenário que gera, `expect` diz onde o
+  arquivo gerado tem de divergir primeiro do gabarito: o arquivo (os oito são lidos na
+  ordem do contrato), a linha (o cabeçalho é a linha 1), o campo (1 num registro de
+  posições) e a coluna (o byte na linha). Num cenário que recusa, `expect.accepted: true`
+  diz que, sem a regra, a geração passa.
+- **Mudou o template ou o contrato num trecho que um mutante cita: o mutante muda
+  junto, aqui.**
+
+| Cenário | Resultado | O que prova |
+|---|---|---|
+| `c01-trimestre-cheio` | gera | trimestre cheio, os oito arquivos com registro; líder na primeira linha e nome cortado em 50 (M p.6); lido + declarado na mesma chave numa linha, chave só declarada com linha própria; produto 07 com valor zero (M p.18); USUREMOT internet PF 1 e mobile PF 42, sem os cotitulares do CRM no campo (M p.8, nota 2) |
+| `c02-sem-movimento` | gera | sem movimento e fora de conglomerado: só o cabeçalho, com 00000000, em seis arquivos (notas 1 das p.6, 8, 9, 11, 20) |
+| `c04-trimestre-trocado` | recusa: dados de outro trimestre | conferidoEm diferente do trimestre da geração, com declarado (M p.26, item 11) |
+| `c05-trimestre-trocado-tudo-vazio` | recusa: dados de outro trimestre | o mesmo, com todos os declarados vazios |
+| `c06-canal01-acesso01` | recusa: `operacao-acesso-04-fora-do-atm` | acesso ATM 01 fora do canal 06, no lido (M p.19) |
+| `c07-canal06-acesso04` | recusa: `operacao-acesso-do-atm` | acesso 04 no canal 06, no lido (M p.19) |
+| `c08-declarada-canal01-acesso01` | recusa: `declarada-acesso-04-fora-do-atm` | acesso 01 fora do canal 06, no declarado |
+| `c09-declarada-canal06-acesso04` | recusa: `declarada-acesso-do-atm` | acesso 04 no canal 06, no declarado |
+| `c10-produto07-com-valor` | recusa: produto 07 com valor | produto 07 só com quantidade e valor zero (M p.18) |
+| `c11-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` | quantidade de 13 dígitos; o campo tem 12 (M p.15) |
+| `c12-valor-16-digitos` | recusa: `RPT-0138` em `valor` | valor acima de 15 posições (M p.15) |
+| `c13-soma-passa-do-campo` | recusa: a soma passa do campo | cada linha cabe, a soma do lido com o declarado não (M p.15) |
+| `c14-soma-no-limite` | gera | a soma exatamente no limite de cada largura (M p.7-8, p.10, p.12, p.15, p.20) |
+| `c15-devolucao-maior-que-a-tarifa` | recusa: `RPT-0138` em `valor` de `intrabancarias` | 09 negativa: o campo não tem sinal (FAQ 6.5.6, M p.34; M p.20) |
+| `c16-centavo-fracionado` | gera | 1,005 dá 1,01 e 2,675 dá 2,68 (aritmética decimal) |
+| `c17-cartao-saque-bandeira-01` | recusa: `cartoes-saque-bandeira-00` | função S só com bandeira 00 (M p.10) |
+| `c18-cartao-emoney-bandeira-00` | recusa: `cartoes-emoney-tem-bandeira` | função E nunca com 00 (M p.10-11) |
+| `c19-cartao-repetido` | recusa: `cartoes-uma-linha-por-bandeira` | chave repetida (M p.26, item 7) |
+| `c20-contatos-sem-t2` | recusa: `contatos-tem-tecnico-2` | falta T2 (M p.23, Obs.) |
+| `c20b-contatos-sem-d` | recusa: `contatos-tem-diretor` | falta D |
+| `c20c-contatos-sem-t1` | recusa: `contatos-tem-tecnico-1` | falta T1 |
+| `c20d-contatos-sem-i` | recusa: `contatos-tem-institucional` | falta I |
+| `c21-contatos-dois-d` | recusa: `contatos-linha-unica` | duas linhas D |
+| `c22-linha-i-com-nome` | recusa: linha I com nome | I só com o e-mail (M p.23, nota 2) |
+| `c23-d-com-cargo` | recusa: cargo na linha D | o arquivo escreve Diretor de SPB (M p.23) |
+| `c24-d-sem-telefone` | recusa: D sem telefone | D, T1 e T2 com nome e telefone |
+| `c24b-t1-sem-cargo` | recusa: T1 sem cargo | T1 e T2 com cargo |
+| `c25-email-maiusculo` | recusa: `RPT-0138` em `email` | e-mail em minúsculas (M p.23) |
+| `c26-email-51` | recusa: `RPT-0138` em `email`, 51 | e-mail acima de 50 recusa, com o nome do campo |
+| `c27-telefone-51` | recusa: `RPT-0138` em `telefone`, 51 | telefone acima de 50 recusa, com o nome do campo |
+| `c28-nome-e-cargo-cortados` | gera | nome e cargo cortados em 50 (M p.23) |
+| `c29-conglomerado-sem-lider` | recusa: líder fora de participantes | a líder vai na primeira linha (M p.6; M p.25, item 4) |
+| `c30-participante-repetido` | recusa: `participantes-ispb-unico` | cada instituição uma vez (M p.6, nota 2) |
+| `c31-nome-com-travessao` | recusa: fora do ISO-8859-1 | a recusa diz arquivo, linha e coluna (M p.25, item 2) |
+| `c32-declarada-repetida` | recusa: `declarada-uma-linha-por-chave` | chave repetida no declarado (M p.26, item 7) |
+| `c32b-intrabancaria-declarada-repetida` | recusa: `intrabancaria-uma-linha-por-codigo` | operação repetida no declarado |
+| `c33-home-pj` | recusa: `usuarios-declarados-home-so-pf` | home banking só PF (M p.8; p.9, nota 5) |
+| `c33b-usuarios-declarados-repetidos` | recusa: `usuarios-uma-linha-por-canal` | uma linha por canal remoto e pessoa |
+| `c33c-home-pj-lido` | recusa: `usuarios-home-so-pf` | home de PJ no lido |
+| `c33d-office-pf` | recusa: `usuarios-declarados-office-so-pj` | office banking só PJ (M p.8; p.9, nota 6) |
+| `c33e-office-pf-lido` | recusa: `usuarios-office-so-pj` | office de PF no lido |
+| `c34-cnpj-alfanumerico-sem-ispb` | gera | sem ISPB, o cabeçalho leva os 8 primeiros caracteres do CNPJ alfanumérico (M p.6); a líder pela raiz |
+| `c35-usuario-zero-declarado` | gera | canal com zero uso escreve o registro, com zeros (M p.8, nota 1) |
+| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606) com canal 99, sem aviso (M p.17; M p.26, seção 4.1) |
+| `c37-canal-vazio-numa-linha` | recusa: `RPT-0138` em `canal`, linha 2 | canal obrigatório (M p.14) |
+| `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal` | canal fora da tabela (M p.17) |
+| `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição |
+| `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 (M p.6; p.8, nota 2) |
+| `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (80 lidas, 55 declaradas, cabeçalho 95) e as 1.944 de ESTATATM (M p.11-19) |
+| `c43-texto-com-cara-de-numero` | gera | texto com cara de número sai como foi escrito (M p.6, p.23) |
+| `c45-rotativo-declarado` | gera | o rotativo do exemplo do manual, declarado: OPEINTRA 10 com 24 e 3.860,00 (M p.35-36) |
+| `c46-banco-completo` | gera | cartões por bandeira e caixas de cada função, só declarados (M p.9-13) |
+| `c46b-caixa-repetido` | recusa: `caixas-uma-linha-por-chave` | chave repetida no ESTATATM |
+| `c47-cotitulares-dentro-do-teto` | gera | cotitulares declarados até o teto do CRM entram no campo: internet PF 4, mobile PF 2 (M p.8, nota 2) |
+| `c48-cotitulares-acima-do-teto` | recusa: teto de cotitulares, mobile PF | declarado acima do teto; a mensagem nomeia a chave e os dois campos |
+| `c48b-teto-zero-sem-coluna` | recusa: teto de cotitulares, mobile PF | linha lida sem a coluna cotitulares: teto 0 |
+| `c48c-teto-zero-sem-linha` | recusa: teto de cotitulares, home PF | chave sem linha lida: teto 0 |
+| `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
+| `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
+
+Os mutantes:
+
+| Mutante | Cenário | O que troca | Onde o gabarito pega |
+|---|---|---|---|
+| `cargo do diretor` | `c01-trimestre-cheio` | `template.tpl`: o cargo da linha D, `Diretor de SPB` vira `Diretor SPB` | CONTATOS, linha 2, coluna 65 |
+| `trimestre calculado errado` | `c01-trimestre-cheio` | `template.tpl`: o trimestre do registro, mês dividido por 3 vira o mês | CONGLOME, linha 2, coluna 5 |
+| `produto só declarado some` | `c01-trimestre-cheio` | `template.tpl`: tira o laço das chaves só declaradas do TRANSOPA | TRANSOPA, linha 8, coluna 39 |
+| `acesso 04` | `c06-canal01-acesso01` | `contract.yaml`: a regra do acesso 04 fora do caixa eletrônico deixa passar o canal 01 | gera (`accepted`) |
+| `produto 07` | `c10-produto07-com-valor` | `template.tpl`: tira a recusa do produto 07 com valor | gera (`accepted`) |
+| `e-mail de 51` | `c26-email-51` | `contract.yaml`: o padrão de `email` vai a 51 caracteres | gera (`accepted`) |
+| `conglomerado sem líder` | `c29-conglomerado-sem-lider` | `template.tpl`: tira a recusa da líder fora de `participantes` | gera (`accepted`) |
+| `soma usuarios.cotitulares ao campo` | `c47-cotitulares-dentro-do-teto` | `template.tpl`: soma o teto do CRM ao campo do USUREMOT | USUREMOT, linha 2, coluna 14 |
+| `tira a conferência do teto` | `c48-cotitulares-acima-do-teto` | `template.tpl`: tira a conferência do teto dos cotitulares | gera (`accepted`) |
+
+Ficam fora desta família, porque precisam do mapeamento (`bindings`) com as consultas e o
+texto do mapeamento de referência:
+
+- a referência como publicada: gera um rascunho com lacunas, e o rascunho não se aprova;
+- os valores de uma tabela do cliente, com o trimestre e sem ele: a tabela sem linha do
+  trimestre recusa (RPT-0195) só quando o mapeamento lê o conjunto declarado dela;
+- o conglomerado de duas organizações somadas pelo mapeamento (`also`). Aqui, o
+  `c40-conglomerado` traz as linhas já somadas;
+- a variante de tabela pelo mapeamento (`emptyReason` nos conjuntos lidos e as linhas da
+  tabela em `queries/cadoc-6209/<consulta>.json`). Aqui, o `c49-variante-de-tabela` e o
+  `c50-variante-com-cotitulares` trazem as linhas declaradas.
+
+Esses cenários ficam numa família que nomeia `bindings`, como o `scr/`.
+
+### Rodar o harness
+
+O teste fica no Reporter, em `pkg/reporter/binding`, e lê
+`tools/homologation/*/*/scenario.json` a partir da raiz do catálogo em
+`REGULATORY_CATALOG_HOMOLOGATION_DIR`. Não precisa de Midaz, de banco nem de fila:
+
+    cd <checkout do Reporter>
+    REGULATORY_CATALOG_HOMOLOGATION_DIR=<raiz do catálogo> \
+      go test ./pkg/reporter/binding -run 'TestCatalogHomologation' -count=1 -v
+
+Cada cenário é um subteste `TestCatalogHomologation/cadoc6209-c/<cenario>`. Cada mutante é
+um subteste `TestCatalogHomologation_MutantsDie/cadoc6209-c/<cenario>/<mutante>`, com os
+espaços do nome trocados por `_`. Um cenário com `bindings` roda em
+`TestCatalogHomologationBinding`.
+
+### Rodar o conferidor sobre um gabarito
+
+O conferidor (`tools/bcb6209_conferencia.py`) lê só os oito arquivos de um zip e só
+conhece o manual do BCB: ele não usa o contrato nem o motor. Por isso ele confere o
+gabarito por outro caminho. Monte o zip na pasta do gabarito e rode da raiz do catálogo:
+
+    cd tools/homologation/cadoc6209-c/<cenario>/expected/cadoc-6209
+    python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED); [z.write(n) for n in sys.argv[2:]]; z.close()' /tmp/<cenario>.zip CONGLOME.TXT USUREMOT.TXT ESTATCRT.TXT ESTATATM.TXT TRANSOPA.TXT OPEINTRA.TXT CONTATOS.TXT DATABASE.TXT
+    cd -
+    python3 tools/bcb6209_conferencia.py /tmp/<cenario>.zip --trimestre 2027-03 --identificador 12345678 --lider NÃO
+
+Saída 0: sem erro. Saída 1: com erro. Saída 2: o conferidor não leu o zip. Todo gabarito
+desta família dá `0 erro(s)`. Os avisos são esperados: a data de geração do cabeçalho
+(15/04/2027) não é a de hoje, e o TRANSOPA ou o USUREMOT sem registro dá um aviso.
+
+| Cenário | `--trimestre` | `--identificador` | `--lider` | Avisos |
+|---|---|---|---|---|
+| `c01-trimestre-cheio` | 2027-03 | 12345678 | SIM | 1 |
+| `c02-sem-movimento` | 2027-03 | 12345678 | NÃO | 3 |
+| `c14-soma-no-limite` | 2027-03 | 12345678 | NÃO | 1 |
+| `c16-centavo-fracionado` | 2027-03 | 12345678 | NÃO | 2 |
+| `c28-nome-e-cargo-cortados` | 2027-03 | 12345678 | NÃO | 3 |
+| `c34-cnpj-alfanumerico-sem-ispb` | 2027-03 | 12ABC345 | SIM | 2 |
+| `c35-usuario-zero-declarado` | 2027-03 | 12345678 | NÃO | 2 |
+| `c36-retificacao-2t2026` | 2026-06 | 12345678 | NÃO | 2 |
+| `c40-conglomerado` | 2027-03 | 12345678 | SIM | 1 |
+| `c42-todas-as-chaves` | 2027-03 | 12345678 | NÃO | 2 |
+| `c43-texto-com-cara-de-numero` | 2027-03 | 12345678 | SIM | 3 |
+| `c45-rotativo-declarado` | 2027-03 | 12345678 | NÃO | 3 |
+| `c46-banco-completo` | 2027-03 | 12345678 | NÃO | 3 |
+| `c47-cotitulares-dentro-do-teto` | 2027-03 | 12345678 | NÃO | 2 |
+| `c49-variante-de-tabela` | 2026-06 | 12345678 | NÃO | 1 |
+
 ## O que esta ferramenta já encontrou
 
 - **Contrato sem `filing.eventId` não casa o retorno da Receita.** Os contratos 1.0.0
