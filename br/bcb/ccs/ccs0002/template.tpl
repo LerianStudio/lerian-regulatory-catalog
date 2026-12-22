@@ -46,21 +46,28 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- comment %}TpVinc pelo papel da parte (Dicionário de Domínios do BCB: 1 Titular, 2 Co-Titular, 3 Outros). PRIMARY_HOLDER numa parte é o cotitular (2): o titular do instrumento vem de `titularDocumento` e sai com 1 pelo próprio documento, fora desta tradução e da lista de partes impressas (`pd != hd`).{% endcomment -%}{%- macro tp_vinc(p) -%}
 {%- if p.papel == "PRIMARY_HOLDER" %}2{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
 {%- endmacro -%}
+{%- macro party_in_period(p, from, ref) -%}
+{%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
+{%- endmacro -%}
+{%- comment %}As linhas de `partes` que são da pessoa consultada na conta `c` (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), que guarda uma linha por vínculo com as datas dele, contam só as linhas no período: o representante com um vínculo antigo e um vigente tem um vínculo no pedido que cobre só o vigente. Na conta do Midaz contam todas as linhas, como no template de hoje, que recusa a pessoa repetida seja qual for o período.{% endcomment -%}
+{%- macro party_of(p, c, cd, from, ref) -%}
+{%- if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd and (not c.titularInicio or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}
+{%- endmacro -%}
 {%- comment %}As partes de uma conta: as linhas de `partes` com a mesma agência e o mesmo número de conta (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Não `where`: uma conta sem número não casaria.{% endcomment -%}
-{%- macro party_hits(c, cd) -%}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}s{% endif %}{% endfor -%}
+{%- macro party_hits(c, cd, from, ref) -%}
+{%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- macro party_name(c, cd) -%}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.nome }}{% endif %}{% endfor -%}
+{%- macro party_name(c, cd, from, ref) -%}
+{%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 %}{{ p.nome }}{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- macro party_tp(c, cd) -%}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}
+{%- macro party_tp(c, cd, from, ref) -%}
+{%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- macro party_start(c, cd) -%}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.inicio }}{% endif %}{% endfor -%}
+{%- macro party_start(c, cd, from, ref) -%}
+{%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 %}{{ p.inicio }}{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- macro party_end(c, cd, ref) -%}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd and p.fim and p.fim|cut:"-"|integer <= ref %}{{ p.fim }}{% endif %}{% endfor -%}
+{%- macro party_end(c, cd, from, ref) -%}
+{%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 and p.fim and p.fim|cut:"-"|integer <= ref %}{{ p.fim }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro start_day(c) -%}
 {%- if c.abertura %}{{ c.aberturaDia|date:"2006-01-02" }}{% else %}{{ c.criacao }}{% endif -%}
@@ -75,9 +82,6 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- comment %}DR-22 regra 1: um vínculo entra só se [início, fim] cruza [from, ref]; fim ausente é aberto. O titular entra pela mesma regra, com as datas do próprio vínculo quando a fonte as tem.{% endcomment -%}
 {%- macro holder_in_period(c, from, ref) -%}
 {%- if holder_start(c)|length != 0 and holder_start(c)|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
-{%- endmacro -%}
-{%- macro party_in_period(p, from, ref) -%}
-{%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_cd_in_period(c, cd, from, ref) -%}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
@@ -102,8 +106,8 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if cd and hd == cd and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
 {%- if not (cd and hd == cd) %}
-{%- if party_hits(c, cd)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
-{%- if party_tp(c, cd)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
+{%- if party_hits(c, cd, from, ref)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
+{%- if party_tp(c, cd, from, ref)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
 {%- endif %}
 {%- endif %}
 {%- endfor -%}
@@ -181,11 +185,11 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- endfor %}
 {%- else %}
 {%- comment %}Caso vinculado (obs 1): o BDV leva o vínculo da própria pessoa consultada; o Grupo Vinculado só o titular, TpVinc 1.{% endcomment %}
-          <TpVincBDV>{{ party_tp(c, cd) }}</TpVincBDV>
-          <NomPessoa>{{ party_name(c, cd) }}</NomPessoa>
-          <DtIni>{{ party_start(c, cd) }}</DtIni>
-{%- if party_end(c, cd, ref)|length != 0 %}
-          <DtFim>{{ party_end(c, cd, ref) }}</DtFim>
+          <TpVincBDV>{{ party_tp(c, cd, from, ref) }}</TpVincBDV>
+          <NomPessoa>{{ party_name(c, cd, from, ref) }}</NomPessoa>
+          <DtIni>{{ party_start(c, cd, from, ref) }}</DtIni>
+{%- if party_end(c, cd, from, ref)|length != 0 %}
+          <DtFim>{{ party_end(c, cd, from, ref) }}</DtFim>
 {%- endif %}
 {%- if holder_in_period(c, from, ref)|length != 0 %}
           <Grupo_CCS0002_Vincd>
