@@ -6881,7 +6881,9 @@ def check_warn_when(doc_dir: Path, contract: dict) -> list[dict]:
             continue
 
         _unknown_keys(f"{where}.{kind}", block, FILING_REACH_KEYS)
-        reaches.append(_check_filing_reach(f"{where}.{kind}", block, params))
+        reach = _check_filing_reach(f"{where}.{kind}", block, params)
+        reach["warning"] = True  # marca estruturada: _check_named_documents deixa o aviso olhar o próprio documento
+        reaches.append(reach)
 
     return reaches
 
@@ -6913,7 +6915,8 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
     julga o documento alcançado no pedido, e o `yields.field` contra o contrato a que
     a entrega lida foi fixada (Parameter.ResolveYieldField). Aqui, com a árvore
     inteira à mão, um id errado ou um campo que não existe aparece antes de qualquer
-    cliente gerar.
+    cliente gerar. Um aviso (`warnWhen`) pode nomear o próprio documento; um parâmetro derivado,
+    não.
     """
     documents = catalog.get("documents") if isinstance(catalog, dict) else None
     indexed = {e["id"] for e in documents if isinstance(e, dict) and isinstance(e.get("id"), str)} \
@@ -6924,7 +6927,9 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
             where, document = reach["where"], reach["document"]
             if not document.strip():
                 continue  # já reprovado como em branco
-            if document == doc_id:
+            # Um AVISO pode olhar as entregas do próprio documento (já existe uma deste período);
+            # um parâmetro derivado não: ele leria a entrega que está nascendo.
+            if document == doc_id and not reach.get("warning"):
                 fail(f"{where}.document é o próprio documento ('{doc_id}'); o alcance lê as entregas de OUTRO "
                      "documento do mesmo declarante")
                 continue

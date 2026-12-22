@@ -201,6 +201,13 @@ class EngineParity(unittest.TestCase):
                 code, out = self._conform({path: data[path]}, [doc_id])
                 self.assertEqual(code, 0, out[-4000:])
 
+    def test_a_warning_over_its_own_document_loads_in_the_engine(self) -> None:
+        """O motor nunca recusou o aviso sobre o próprio documento (a regra era só do catálogo): carrega."""
+        data = fixtures.bundle()
+        test_validate.warning(data, 1)["filing"]["document"] = "zz.fixture.split"
+        code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+        self.assertEqual(code, 0, out[-4000:])
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

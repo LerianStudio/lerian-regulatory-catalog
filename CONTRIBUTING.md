@@ -722,7 +722,9 @@ alcance é o mesmo de `fromFilings` (`document`, `within`/`covering`, `result`, 
 e não é o conjunto dividido nem um pendurado nele, cujas linhas são de cada entrega filha.
 Cada aviso declara exatamente uma condição, um `id` de letras minúsculas, dígitos e hífens
 (até 64, único no contrato) e uma `message` de uma linha, até 300 caracteres. O documento
-nomeado é um id do `catalog.yaml` e não o próprio documento.
+nomeado é um id do `catalog.yaml`. Um aviso pode nomear o próprio documento (por exemplo,
+já existe uma entrega aceita deste período); um parâmetro derivado (`fromFilings`) não pode,
+porque leria a entrega que está nascendo.
 
 ## Revisão
 

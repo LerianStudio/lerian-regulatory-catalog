@@ -5992,14 +5992,6 @@ MUTATIONS: list[Mutation] = [
         catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
-        "aviso-do-proprio-documento",
-        "o alcance lê as entregas de outro documento",
-        lambda b: warning(b, 1)["filing"].update({"document": "zz.fixture.split"}),
-        "warnWhen[1].filing.document é o próprio documento ('zz.fixture.split')",
-        engine=False,
-        catalog_only=CATALOG_ONLY_SELF_REFERENCE,
-    ),
-    Mutation(
         "aviso-linhas-conjunto-desconhecido",
         "o aviso é sobre as linhas de um conjunto declarado",
         lambda b: warning(b, 2)["hasRows"].update({"set": "semTitular"}),
@@ -6431,6 +6423,8 @@ _NOT_CONTRACT_KEYS = {
     "byPrefix", "sha256",
     # a grafia antiga do parâmetro múltiplo: lida só para ser recusada, nomeando `multiple`
     "list",
+    # a marca interna de um alcance de entregas que é de um aviso (`warnWhen`): é do validador, não do contrato
+    "warning",
     # o calendário de dias úteis que o contrato anuncia (metadata.sourceOfTruth.calendar)
     "covers", "until",
     # tools/release-guard-exemptions.yaml — as isenções da guarda de versão (ReleasedVersions)
@@ -7049,6 +7043,15 @@ class ValidatorSuite(unittest.TestCase):
         for text in false_texts:
             with self.subTest(texto=text, esperado=False):
                 self.assertFalse(validate._reads_as_amount(text))
+
+    def test_a_warning_over_its_own_document_is_valid(self) -> None:
+        """Um aviso pode olhar as entregas do próprio documento (já existe uma deste período), nas duas formas."""
+        for index, kind in ((1, "filing"), (0, "noFiling")):
+            with self.subTest(forma=kind):
+                data = fixtures.bundle()
+                warning(data, index)[kind]["document"] = "zz.fixture.split"
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, out)
 
     def test_a_having_on_a_narrowed_read_is_valid(self) -> None:
         """Uma leitura estreitada por `narrowBy` não é fonte do conjunto dividido: o having roda depois da dobra."""
