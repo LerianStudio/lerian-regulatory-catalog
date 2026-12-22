@@ -1,0 +1,15 @@
+[
+  {
+    "name": "o template sem a conferência do início já escrito escreve a parte repetida duas vezes (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": " and seen_start(p.0|integer, p.1, ix)|length == 0",
+    "new": "",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 23,
+      "field": 1
+    }
+  }
+]

@@ -111,6 +111,17 @@ CASES = {
     ],
 }
 
+# O id da parte na chave de `vinculos` do ACCS001: a mesma pessoa, com o mesmo papel e início, ligada várias vezes ao mesmo
+# instrumento (duas, três, com papéis diferentes, com inícios diferentes) sai uma vez, como no arquivo de hoje: duas operações
+# no arquivo, a de Maria e a de Joao (`QtdOpCCS` 2). As partes de um instrumento saem na ordem do cadastro: o representante de
+# 2026-12-07 a 2026-12-08, listado antes, sai antes do cotitular de 2026-12-02 a 2026-12-03.
+for _name in ("fk-arquivo-parte-repetida-no-mesmo-instrumento", "fw-arquivo-parte-repetida-tres-vezes-no-mesmo-instrumento",
+              "fx-arquivo-parte-repetida-com-papeis-diferentes", "fy-arquivo-parte-repetida-com-inicios-diferentes"):
+    CASES[(_name, "accs001")] = ["<CNPJ_CPFPessoa>33333333333</CNPJ_CPFPessoa>", "<DtIni>2026-12-04</DtIni>", "<QtdOpCCS>2</QtdOpCCS>"]
+CASES[("fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", "accs001")] = [
+    "<DtIni>2026-12-07</DtIni>\n          <DtFim>2026-12-08</DtFim>", "<DtIni>2026-12-02</DtIni>\n          <DtFim>2026-12-03</DtFim>",
+    "<QtdOpCCS>3</QtdOpCCS>"]
+
 # A agência na chave da conta do CCS0002 e do ACCS005 (os dois leem os mesmos cenários de pessoa): o mesmo número em
 # duas agências são dois BDVs, cada um com as pessoas da sua conta; a conta sem agência não imprime AgIF; a conta sem
 # número, sozinha na agência, sai sem CtCli; e a abertura vazia vale a criação da conta.

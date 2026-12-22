@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Joao e parte do mesmo instrumento de Maria duas vezes, em papeis e periodos que nao se tocam, e o cadastro entrega a parte mais tardia antes da mais antiga: o representante de 2026-12-07 a 2026-12-08 e depois o cotitular de 2026-12-02 a 2026-12-03. O arquivo de hoje escreve os periodos na ordem do cadastro, e o catalogo, na ordem do documento, do inicio e do papel.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

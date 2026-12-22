@@ -1,0 +1,15 @@
+[
+  {
+    "name": "o id da parte depois do papel na chave põe as partes do instrumento na ordem do documento, do início e do papel (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "contract.yaml",
+    "old": "titularDocumento, parteId, documento, inicio, papel]",
+    "new": "titularDocumento, documento, inicio, papel, parteId]",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 22,
+      "field": 1
+    }
+  }
+]
