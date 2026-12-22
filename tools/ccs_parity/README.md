@@ -225,3 +225,15 @@ decide é `holder_counted`, o que imprime é `holder_link`.
 | `y-conta-sem-abertura-criada-depois-da-referencia` | com um procurador no período: o titular conta para decidir e não é impresso | `IGUAL` |
 | `az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar` | sem parte alguma, titular sob liminar: o vínculo do titular é o único e está bloqueado | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`SitCt` 4, só a quebra de linha final da negativa) (antes: o catálogo recusava com a divergência c4) |
 | `ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa` | o mesmo, com o titular livre | `IGUAL (OS DOIS RECUSAM)`: "by-account response would list no person", nos dois (antes: o catálogo dizia c4) |
+
+## O encerramento e as datas das partes, em instante fora da meia-noite UTC
+
+O encerramento e o início e o fim das partes são instantes no CRM. O arquivo de hoje os escreve com `|date`, o dia UTC (o
+fuso do processo do worker), qualquer que seja a hora; o cliente do CRM do br-ccs lê o dia como escrito para decidir a
+resposta. O catálogo os lê sem `civilDate` (que recusaria o instante fora da meia-noite UTC, RPT-0143) e o motor corta o
+dia no fuso UTC do contrato, como já fazia no ACCS001.
+
+| Cenário | Dado | Estado |
+|---|---|---|
+| `bd-pessoa-datas-em-instante-fora-da-meia-noite-utc` | encerramento `2026-03-05T03:00:00Z`, vínculo de `2026-03-02T03:00:00Z` a `2026-03-09T01:00:00Z`, por pessoa (CCS0002 e ACCS005) | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa); o controle de fuso difere |
+| `be-conta-datas-em-instante-fora-da-meia-noite-utc` | os mesmos dados, por conta (CCS0004) | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa); o controle de fuso difere |

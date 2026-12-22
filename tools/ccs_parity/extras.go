@@ -87,6 +87,26 @@ func extras() []scenario {
 	alone.st["plugin_ccs.detail_request_header"] = table{requestHeader("by_account", "2024-01-01", "2024-12-31")}
 	out = append(out, alone)
 
+	// The closing and the dates of the parties are instants in the CRM, and not always at 00:00 UTC (03:00 UTC is
+	// midnight in Brasilia): the file of today writes their UTC day, whatever the hour. The end of Joao's bond falls
+	// between 00:00 and 03:00 UTC, so the control that runs today's side in America/Sao_Paulo has a day to change.
+	offMidnight := func() row {
+		return alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2026-01-10", "2026-03-05T03:00:00Z", "2026-01-10T12:00:00Z",
+			titularP(), party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-03-02T03:00:00Z", "2026-03-09T01:00:00Z"))
+	}
+
+	byPersonInstants := person("bd-pessoa-datas-em-instante-fora-da-meia-noite-utc",
+		"Sintetico. A conta de Maria (agencia 0001, 12345-6, aberta em 2026-01-10) foi encerrada em 2026-03-05 as 03:00 UTC, que e a meia-noite de Brasilia e nao a meia-noite UTC, e o vinculo do cotitular Joao vai de 2026-03-02 as 03:00 UTC a 2026-03-09 as 01:00 UTC: as datas saem no dia UTC e a geracao nao recusa.",
+		both, crm(personPlugin(docMaria, noBlock), baseHolders, offMidnight()))
+	byPersonInstants.utc00to03 = true
+	out = append(out, byPersonInstants)
+
+	byAccountInstants := account("be-conta-datas-em-instante-fora-da-meia-noite-utc",
+		"Sintetico. A conta (agencia 0001, 12345-6, aberta em 2026-01-10) foi encerrada em 2026-03-05 as 03:00 UTC, que e a meia-noite de Brasilia e nao a meia-noite UTC, e o vinculo do cotitular Joao vai de 2026-03-02 as 03:00 UTC a 2026-03-09 as 01:00 UTC: as datas saem no dia UTC e a geracao nao recusa.",
+		"0001", noBlock, offMidnight())
+	byAccountInstants.utc00to03 = true
+	out = append(out, byAccountInstants)
+
 	zoneless := account("bc-conta-abertura-instante-sem-fuso",
 		"Sintetico. A abertura da conta (agencia 0001, 12345-6) esta escrita como instante sem fuso (2026-12-08T10:00:00), e o pedido e de 2026-12: o cliente do CRM do br-ccs so aceita um dia ou um instante com fuso (RFC 3339) e recusa o cadastro, e o catalogo recusa a abertura que o contrato nao aceita. Os dois lados recusam a geracao.",
 		"0001", noBlock,

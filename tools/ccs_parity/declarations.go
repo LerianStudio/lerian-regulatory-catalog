@@ -36,9 +36,19 @@ var layouts = map[string]layout{
 // text from the account number to the first linked person, whose document names
 // the co-holder.
 func coHolderListed(doc, account, holderName, start, coHolder string) declared {
+	return coHolderListedUntil(doc, account, holderName, start, "", coHolder)
+}
+
+// coHolderListedUntil is coHolderListed for an account closed on end (empty: still open), whose DtFim comes after
+// the DtIni of the holder.
+func coHolderListedUntil(doc, account, holderName, start, end, coHolder string) declared {
 	l := layouts[doc]
 	de := "<CtCli>" + account + "</CtCli>\n" + sp(l.field) + "<TpVincBDV>1</TpVincBDV>\n" + sp(l.field) + "<NomPessoa>" + holderName + "</NomPessoa>\n" +
 		sp(l.field) + "<DtIni>" + start + "</DtIni>"
+	if end != "" {
+		de += "\n" + sp(l.field) + "<DtFim>" + end + "</DtFim>"
+	}
+
 	indent := l.field
 
 	for i, tag := range l.vincdLines {
@@ -135,6 +145,7 @@ func declare(scs []scenario) []scenario {
 	set("ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa", "ccs0004",
 		declared{Side: "ambos", Message: "by-account response would list no person", MessageNovo: "by-account response would list no person"})
 	set("bc-conta-abertura-instante-sem-fuso", "ccs0004", declared{Side: "ambos", Message: "alias without id", MessageNovo: refusedByTheOpeningPattern})
+	set("be-conta-datas-em-instante-fora-da-meia-noite-utc", "ccs0004", coHolderOfAccount("Joao Souza"))
 	set("h-conta-inexistente", "ccs0004", endsWithLineBreak())
 	set("j-conta-sob-liminar", "ccs0004", endsWithLineBreak())
 
@@ -150,6 +161,7 @@ func declare(scs []scenario) []scenario {
 
 		set("aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia", doc, coHolderListed(doc, "123456", "Maria Silva", "2021-03-04", docJoao))
 		set("ak-pessoa-parte-em-duas-contas-de-mesmo-numero", doc, coHolderConsulted(doc, "123456"))
+		set("bd-pessoa-datas-em-instante-fora-da-meia-noite-utc", doc, coHolderListedUntil(doc, "123456", "Maria Silva", "2026-01-10", "2026-03-05", docJoao))
 		set("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", doc, declared{ID: "conta-repetida-ou-sem-numero", Side: "novo", Message: "arrived more than once"})
 
 		for _, name := range []string{"ap-pessoa-abertura-que-nao-e-data", "at-pessoa-parte-em-conta-de-abertura-que-nao-e-data"} {
