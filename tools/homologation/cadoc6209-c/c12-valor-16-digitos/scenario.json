@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Valor de 16 dígitos (14 inteiros e 2 decimais) numa linha lida: recusa. O campo tem 15 posições, com duas casas decimais (M p.15).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'valor' of set 'operacoes'",
+      "17 characters"
+    ]
+  }
+}

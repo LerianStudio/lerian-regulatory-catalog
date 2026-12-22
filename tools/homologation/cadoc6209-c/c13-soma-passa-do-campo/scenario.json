@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Cada linha cabe no campo, mas a soma do lido com o declarado da mesma chave passa das 15 posições do valor (M p.15): o template recusa. O limite exato passa (cenário c14).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "A soma da base com o declarado passa do tamanho do campo no arquivo."
+    ]
+  }
+}
