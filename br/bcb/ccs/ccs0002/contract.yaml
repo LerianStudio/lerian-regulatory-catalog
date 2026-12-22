@@ -426,21 +426,33 @@ knownGaps:
       purga do br-ccs.
   - id: titular-anterior-nao-informado
     description: >-
-      Quem foi titular e deixou de ser, tendo a conta um sucessor, não sai: o contrato guarda um titular por
-      instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). Numa
-      resposta sobre período passado, o titular daquele período não é informado se a conta trocou de titular
-      depois. No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior sai
-      só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como
-      cotitular (TpVinc 2), não como titular. Informar os
-      titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
-      por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
-      Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa consultada que é ex-titular com o vínculo
-      encerrado também não é achada: a leitura por CPF/CNPJ (`ext_vinculo_titular`) só acha o titular vigente
-      (vínculo sem `data_fim`), e o vínculo de titular encerrado não a acha como parte (`ext_vinculo_parte` lê
-      os outros papéis). A resposta sai com `SitInfDettPessoa` 02 ainda que o vínculo encerrado caia no
-      período pedido.
-      Sem fonte oficial: o Catálogo de Serviços v5.13 trata dos relacionamentos encerrados no período só no
-      CCS0004 (observação 4); o texto lido do CCS0002 e do ACCS005 não diz o mesmo.
+      Quem foi titular e deixou de ser não sai: o contrato guarda um titular por instrumento e fonte (`contas`), e a
+      base externa entrega o vigente (ou, sem vigente, o encerrado). Com a base externa ao lado do Midaz
+      (`binding.base-externa.example.yaml`), o catálogo DETECTA o caso e RECUSA a geração, em vez de responder
+      errado (o produto aprovou a recusa em 2026-12-21). Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa
+      consultada que é ex-titular, por um vínculo encerrado, não é achada: a leitura por CPF/CNPJ
+      (`ext_vinculo_titular`) só acha o titular vigente (vínculo sem `data_fim`), e `ext_vinculo_parte` lê os outros
+      papéis. A resposta sairia `SitInfDettPessoa` 02, relacionamento inexistente, ainda que o vínculo encerrado
+      caia no período pedido. Uma leitura à parte (`ext_vinculo_titular_encerrado`, conjunto `titularesEncerrados`)
+      traz esses vínculos só para detectar, e o template recusa a geração quando um deles cai no período pedido e
+      `contas` não traz a pessoa como titular daquela conta (`consulted person was the holder through a holder link
+      that ended in the requested period, which this answer does not carry`). Um vínculo encerrado fora do período
+      não recusa, e a pessoa consultada sob liminar tem a resposta 01 (observação 3 do CCS0002,
+      `Vol_III_v513.txt:5926-5928`), com ou sem a conta. O mapeamento do Midaz não muda: o conjunto fica vazio
+      (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta é o histórico completo de titulares
+      (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao instrumento por `fonte` e
+      `instrumentoId`, e um template que deixe de contar uma linha de `contas` por instrumento): sem ele o catálogo
+      não responde com o titular da época, e ele é pré-requisito para adotar a base externa. No cadastro do Midaz o
+      instrumento tem um titular só, que vale pela vida da conta; o anterior sai só se o cliente o guarda como parte
+      relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como cotitular (TpVinc 2), não como
+      titular. Textos oficiais lidos: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem
+      manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos
+      após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`); e a
+      observação 4 do CCS0004: "No caso de requisição para período passado, todos os relacionamentos ativos ou
+      encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`). A regra de período
+      passado do Catálogo de Serviços v5.13 está só no CCS0004; o texto lido do CCS0002 e do ACCS005 não a repete,
+      e o que a Resolução pede para o detalhamento por pessoa é manter a base pelo prazo, sem dizer como o período
+      corta os vínculos encerrados (sem fonte).
   - id: parte-sem-limite-do-encerramento
     description: >-
       O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro; o

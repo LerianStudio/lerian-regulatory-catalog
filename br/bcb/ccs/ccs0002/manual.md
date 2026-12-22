@@ -135,6 +135,21 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   closing` (`template.tpl:93`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
 - **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
 
+**Diferença aprovada, sem equivalente hoje: o vínculo de titular encerrado no período recusa a geração, só com a base externa.** (id: `titular-encerrado-recusado-base-externa`)
+
+- **Hoje**: não existe base externa. O titular vale pela vida da conta, e o cadastro do Midaz não tem vínculo de
+  titular com fim.
+- **Neste documento**: com o binding da base externa, a pessoa consultada que foi titular só por um vínculo
+  encerrado que cai no período pedido, e que `contas` não traz como titular daquela conta, recusa a geração
+  (`consulted person was the holder through a holder link that ended in the requested period, which this answer does
+  not carry`, `template.tpl:92-94`), em vez de sair com a situação 02. Fora do período, ou com a pessoa sob liminar, o
+  arquivo sai como antes. Com o binding do Midaz o conjunto `titularesEncerrados` fica vazio e nada muda.
+- **Âncora oficial**: a Resolução BCB 179/2022, art. 3º, parágrafo único (`resolucao-bcb-179-2022-ccs.txt:37`), manter a
+  base para atender detalhamentos por 10 anos após o término do relacionamento, e a observação 4 do CCS0004
+  (`Vol_III_v513.txt:6042-6043`). O que o CCS0002 espera de um vínculo encerrado no período: **sem fonte**. A resposta
+  completa, com o titular da época, ainda não existe e é pré-requisito para adotar a base externa.
+- **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
+
 **Diferença aprovada: a ordem das contas e dos vinculados segue a chave do conjunto.** (id: `ordem-das-contas-e-partes`)
 
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
@@ -405,7 +420,7 @@ tem um número só por conta, e ainda não imprime o número da época num perí
 - **Troca de titular.** O titular carrega o início e o fim do próprio vínculo (`titularInicio` e
   `titularFim`): o titular que assumiu depois da abertura sai com o início do vínculo dele, e não com a
   abertura da conta. Só um titular por conta e fonte sai: o titular anterior de uma conta que trocou de
-  titular não é informado (ver "O que o mapeamento não faz"). O cadastro do Midaz não tem essas datas, e o
+  titular não é informado, e a pessoa consultada que é esse ex-titular é recusada (ver "O que o mapeamento não faz"). O cadastro do Midaz não tem essas datas, e o
   titular dele segue valendo pela vida da conta.
 - **Titular sem documento.** `contas.titularDocumento` é obrigatório: uma linha sem ele recusa o
   documento inteiro.
@@ -440,7 +455,10 @@ leitura da base externa só acontece depois da anterior:
    `pessoa` na própria leitura, e filtram pelo documento da pessoa (`pessoa_documento`) **e** pela raiz
    (`conta_instituicao`, que o junte da conta traz de `instituicao_cnpj_base`). Os dois caminhos são os do
    Midaz: a pessoa consultada é o titular vigente (`PRIMARY_HOLDER` sem `data_fim`) ou é parte (qualquer
-   outro papel). Só leem o `conta_id`.
+   outro papel). Só leem o `conta_id`. `ext_vinculo_titular_encerrado` lê, com o mesmo junte e o mesmo corte, os
+   vínculos `PRIMARY_HOLDER` **com** `data_fim` da pessoa consultada, sem a conta lançada por engano nem a
+   migrada para o Midaz: é só para detectar, não alimenta `ext_conta` nem `contas`, e o template recusa a
+   geração quando um deles cai no período pedido (ver o limite abaixo).
 3. `ext_conta` lê `conta` pelo `id` desses vínculos **e** pela raiz (`instituicao_cnpj_base` em
    `issuer_cnpj_base`), em qualquer agência. Não entram a conta lançada por engano (`excluida_em`
    preenchida) nem a migrada para o Midaz (`migrada_em` preenchida). A conta em que a pessoa tem os dois
@@ -520,14 +538,25 @@ geração (a mesma lacuna).
   br-ccs, fora deste mapeamento, e este manual não afirma regra do BACEN sobre isso (**sem fonte**).
 - **Um parceiro não gera por este mapeamento.** O plano tem leitura sem corte, e o motor recusa a
   credencial de parceiro com `RPT-0297`. Gera a credencial do próprio cliente ou a de serviço.
-- **Não acha a pessoa pelo vínculo de titular encerrado.** Esta é a leitura da pessoa **consultada**: só o
+- **Recusa a pessoa consultada que foi titular só por um vínculo encerrado no período.** Esta é a leitura da pessoa **consultada**: só o
   titular vigente (`PRIMARY_HOLDER` sem `data_fim`) a acha como titular (`ext_vinculo_titular`), e o vínculo
-  de titular encerrado também não a acha como parte (`ext_vinculo_parte` lê os outros papéis). Quem foi
-  titular e deixou de ser não acha a conta por esse vínculo. É outra leitura que traz o titular encerrado de
-  uma conta que a pessoa consultada alcançou por outro vínculo (o limite abaixo). Com a pessoa consultada
-  ex-titular de vínculo encerrado, a resposta sai com a situação 02 (`SitInfDettPessoa`), ainda que o vínculo
-  encerrado caia no período pedido. O contrato registra esse limite em `titular-anterior-nao-informado`
-  (`knownGaps`).
+  de titular encerrado também não a acha como parte (`ext_vinculo_parte` lê os outros papéis). Sem outra
+  leitura, quem foi titular e deixou de ser não acharia a conta por esse vínculo, e a resposta sairia com a
+  situação 02 (`SitInfDettPessoa`, relacionamento inexistente) ainda que o vínculo encerrado caísse no
+  período pedido. `ext_vinculo_titular_encerrado` lê esses vínculos só para detectar (o conjunto
+  `titularesEncerrados` não vai ao arquivo), e **o template recusa a geração** quando um deles cai no período
+  pedido e `contas` não traz a pessoa como titular daquela conta (mesma agência, mesmo número e mesmo início do
+  vínculo): `consulted person was the holder through a holder link that ended in the requested period, which
+  this answer does not carry`. O produto aprovou a recusa em 2026-12-21, no lugar de responder errado. Fora
+  do período pedido o vínculo encerrado não recusa e a resposta sai como antes; a pessoa consultada sob liminar
+  tem a resposta 01, que não depende das contas (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`), e
+  também não recusa. Textos oficiais lidos: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`), e a observação 4 do CCS0004: "No caso de requisição para período passado, todos os relacionamentos ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`). A regra de
+  período passado do Catálogo de Serviços v5.13 está só no CCS0004; o texto lido do CCS0002 não a repete, e o
+  que a Resolução pede para o detalhamento por pessoa é manter a base pelo prazo, sem dizer como o período
+  corta os vínculos encerrados (**sem fonte**). A resposta completa, com a conta e o titular da época, **ainda
+  não existe** e é pré-requisito para adotar a base externa (ver o limite abaixo). É outra leitura que traz o
+  titular encerrado de uma conta que a pessoa consultada alcançou por outro vínculo (o limite abaixo). O
+  contrato registra esse limite em `titular-anterior-nao-informado` (`knownGaps`).
 - **Conta sem titular vigente.** `ext_titular` lê só o titular vigente (`PRIMARY_HOLDER` sem `data_fim`); a
   conta que não tem um (por exemplo, a alcançada só pelo vínculo de uma parte) sai pelo titular encerrado
   (`ext_titular_encerrado`), como o Midaz mantém o titular no instrumento. Sem essa leitura a conta sairia
@@ -548,17 +577,19 @@ geração (a mesma lacuna).
   partes. O que o fim do vínculo de um titular muda na resposta também é **sem fonte**: o Catálogo de
   Mensagens v5.13 descreve `DtFimVinc` só como a data de término do vínculo.
 - **Não informa o titular anterior de uma conta que trocou de titular.** Quem foi titular e deixou de ser,
-  tendo a conta um sucessor, não é lido: a base externa entrega o titular vigente (`ext_titular`) ou, sem
-  vigente, o encerrado (`ext_titular_encerrado`). Numa resposta sobre um período em que ele era o titular,
-  a resposta não o informa: o Grupo Vinculado leva o titular vigente quando ele está no período, e sai sem
-  titular quando o vigente começa depois da referência. O Midaz tem o mesmo limite: o instrumento tem um
-  titular só, que vale pela vida da conta, e o anterior só sai se o cliente o guarda como parte relacionada
-  de papel `PRIMARY_HOLDER`, com as datas dele. É **sem fonte** para o CCS0002: o Catálogo de Serviços v5.13 trata
-  dos relacionamentos encerrados no período só no CCS0004 (observação 4, `Vol_III_v513.txt:6042-6043`), e o
-  texto lido do CCS0002 não diz o mesmo. O contrato registra o limite em `titular-anterior-nao-informado`
-  (`knownGaps`). Corrigir pede o histórico de titulares da conta: um conjunto de vínculos de titular com uma
-  linha por vínculo e um template que deixe de contar uma linha de `contas` por instrumento. Este documento
-  não o constrói.
+  tendo a conta um sucessor, não é lido como titular da conta: a base externa entrega o titular vigente
+  (`ext_titular`) ou, sem vigente, o encerrado (`ext_titular_encerrado`). A pessoa consultada que é esse
+  ex-titular é detectada e recusada (o limite acima). Já a conta que a pessoa consultada alcança por outro
+  vínculo (como parte, por exemplo) e que trocou de titular **não é recusada**: sai com o titular vigente quando
+  ele está no período, e sem o Grupo Vinculado do titular quando o vigente começa depois da referência, e a
+  resposta não informa o titular anterior. O Midaz tem o mesmo limite: o instrumento tem um titular só, que
+  vale pela vida da conta, e o anterior só sai se o cliente o guarda como parte relacionada de papel
+  `PRIMARY_HOLDER`, com as datas dele. É **sem fonte** para o CCS0002: o Catálogo de Serviços v5.13 trata dos
+  relacionamentos encerrados no período só no CCS0004 (observação 4, `Vol_III_v513.txt:6042-6043`), e o texto
+  lido do CCS0002 não diz o mesmo. O contrato registra o limite em `titular-anterior-nao-informado`
+  (`knownGaps`). Responder com o titular da época pede o histórico de titulares da conta: um conjunto de
+  vínculos de titular com uma linha por vínculo e um template que deixe de contar uma linha de `contas` por
+  instrumento. Este documento não o constrói, e ele é pré-requisito para adotar a base externa.
 - **Não limita o vínculo de uma parte ao encerramento da conta.** O fim do vínculo do titular é o do vínculo
   ou o encerramento da conta, o que vier primeiro; o de uma parte (representante, responsável) é só o dele.
   Por isso, numa resposta sobre um período inteiramente depois do encerramento, o BDV da parte consultada

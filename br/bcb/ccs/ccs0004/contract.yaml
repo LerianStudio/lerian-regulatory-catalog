@@ -384,20 +384,28 @@ knownGaps:
   - id: titular-anterior-nao-informado
     description: >-
       Quem foi titular e deixou de ser, tendo a conta um sucessor, não sai: o contrato guarda um titular por
-      instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). A
-      observação 4 do CCS0004 (`Vol_III_v513.txt:6042-6043`) pede, para período passado, "todos os
-      relacionamentos ativos ou encerrados no período pesquisado": o titular daquele período não é informado se
-      a conta trocou de titular depois, e o arquivo sai só com as demais partes do período (ou recusa, se não
-      há nenhuma). No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior
-      sai só se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como
-      cotitular (TpVincBDV 2), não como titular. Informar os
-      titulares de uma conta, um por vínculo, pede um conjunto de vínculos de titular (ligado ao instrumento
-      por `fonte` e `instrumentoId`) e um template que deixe de contar uma linha de `contas` por instrumento.
-      Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa consultada que é ex-titular com o vínculo
-      encerrado também não é achada: a leitura por CPF/CNPJ (`ext_vinculo_titular`) só acha o titular vigente
-      (vínculo sem `data_fim`), e o vínculo de titular encerrado não a acha como parte (`ext_vinculo_parte` lê
-      os outros papéis). A resposta sai com `SitInfDettPessoa` 02 ainda que o vínculo encerrado caia no
-      período pedido.
+      instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). Com a base
+      externa ao lado do Midaz (`binding.base-externa.example.yaml`), o catálogo DETECTA o caso e RECUSA a geração, em
+      vez de responder sem o titular da época (o produto aprovou a recusa em 2026-12-21). A observação 4 do CCS0004
+      (`Vol_III_v513.txt:6042-6043`) pede, para período passado, "todos os relacionamentos ativos ou encerrados no
+      período pesquisado", e a conta que trocou de titular só traz o vigente: o pedido de um período em que o titular
+      anterior tinha o vínculo sairia `SitCt` 1 sem ele (ou recusaria, se não houvesse mais ninguém). Uma leitura à
+      parte (`ext_titular_anterior`, conjunto `titularesAnteriores`) traz os vínculos de titular encerrados das contas
+      que têm titular vigente, só para detectar, e o template recusa a geração quando um deles cai no período pedido,
+      numa conta da agência consultada (`the account had a holder link that ended in the requested period, which
+      this answer does not carry`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
+      com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). O mapeamento
+      do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta
+      é o histórico completo de titulares (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao
+      instrumento por `fonte` e `instrumentoId`, e um template que deixe de contar uma linha de `contas` por
+      instrumento): sem ele o catálogo não responde com o titular da época, e ele é pré-requisito para adotar a base
+      externa. No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior sai só
+      se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como
+      cotitular (TpVincBDV 2), não como titular. Textos oficiais lidos: a observação 4 acima e a Resolução BCB
+      179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações
+      de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus
+      clientes" (`resolucao-bcb-179-2022-ccs.txt:37`). Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa
+      consultada que foi titular só por um vínculo encerrado também é detectada e recusada, no contrato de cada um.
   - id: parte-sem-limite-do-encerramento
     description: >-
       O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro; o
