@@ -21,7 +21,7 @@
 #   - o escopo de cada visão do br-ccs é o config_id do lote, e o dos dois retratos
 #     datados também a data de movimento, como em buildBatchRenderFilters.
 #
-# A identidade da conta é o id do instrumento (`_id` do alias no CRM, `instrumentoId`), a última parte da chave de
+# A identidade da conta é o id do instrumento (`_id` do alias no CRM, `instrumentoId`), a primeira parte da chave de
 # `contas` e de `vinculos`: cada instrumento do cadastro é uma linha, como no arquivo de hoje do br-ccs, que lê um
 # instrumento por vez. O arquivo é por pessoa e participante, e o número da conta não é impresso. Por isso o instrumento
 # sem número, os dois vivos de mesmo número e o apagado ao lado do que o substituiu são linhas diferentes, e nada se

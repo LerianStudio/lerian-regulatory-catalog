@@ -276,17 +276,23 @@ datasets:
       Uma linha por instrumento do cadastro (a conta), viva ou não, com as datas que delimitam o
       relacionamento. A identidade é o id do instrumento: dois instrumentos do mesmo titular, participante,
       agência e número (um apagado e o que o substituiu, ou dois vivos) são duas linhas.
-    grain: [participante, agencia, conta, titularDocumento, instrumentoId]
+    grain: [instrumentoId, participante, agencia, conta, titularDocumento]
     consolidation:
-      # O id do instrumento é a última parte da chave e é o que identifica a conta: cada instrumento do cadastro
+      # O id do instrumento é a primeira parte da chave e é o que identifica a conta: cada instrumento do cadastro
       # tem a sua linha, como no template do br-ccs, que lê um instrumento por vez. O arquivo é por pessoa e
       # participante, e o template une os períodos por pessoa e participante e nunca lê a agência nem o número da
       # conta; por isso o número não identifica nada. Com o id na chave, nada se junta e nada se recusa por causa do
       # número: o instrumento sem número, os dois vivos de mesmo número e o apagado ao lado do que o substituiu saem
       # como linhas próprias, e o arquivo é o de hoje. Só o id do alias distingue um instrumento apagado da sua
       # recriação: o `account_id` pode ser reaproveitado, e o número, a agência e o titular são os mesmos.
-      # O participante, a agência, o número e o titular continuam na chave, antes do id: as linhas consolidadas saem
-      # ordenadas pela chave como texto, e só as que empatam nos quatro primeiros campos passam a se ordenar pelo id.
+      # O participante, a agência, o número e o titular continuam na chave, depois do id. O motor ordena as linhas
+      # pela chave como texto, e o template escreve as operações de uma pessoa na ordem das linhas de `contas`: com o
+      # id primeiro, os instrumentos saem na ordem dos ids, qualquer que seja o número da conta, e não na ordem de
+      # texto do participante, da agência e do número. O número e a agência já ordenavam o conjunto antes de o id
+      # entrar na chave, e com o id depois deles dois instrumentos da mesma pessoa de números diferentes, em ordem de
+      # texto inversa à dos ids, saíam trocados em relação ao arquivo de hoje. O `_id` é um UUID v7 (a ordem do texto
+      # é a da criação), e o template de hoje escreve na ordem em que o Reporter lê o CRM (lacuna
+      # `ordem-dos-periodos-por-id-do-instrumento`).
       # A agência e o número levam o marcador `-` (whenBlank) do binding quando a fonte os deixa vazios: uma chave
       # precisa de um valor em toda linha, a conta de pagamento não tem agência e o instrumento sem número não tem
       # número. O marcador não junta nada, porque o id distingue os instrumentos, e não chega ao arquivo.
@@ -295,7 +301,7 @@ datasets:
       # uma linha, unida pela regra de cada coluna. NÃO há `withinSource`: com o id na chave, uma só fonte nunca
       # repete a chave de propósito, e a mesma linha de instrumento chegada duas vezes (a leitura repetida) é
       # recusada pela conferência do grão, como em qualquer conjunto.
-      key: [participante, agencia, conta, titularDocumento, instrumentoId]
+      key: [instrumentoId, participante, agencia, conta, titularDocumento]
       whenKeyRepeats: combine
       columns:
         titularRemovidoEm: first
@@ -336,7 +342,7 @@ datasets:
         type: string
         required: true
         description: >-
-          Id do instrumento na fonte, o `_id` do cadastro no CRM. É a identidade da conta e a última parte da
+          Id do instrumento na fonte, o `_id` do cadastro no CRM. É a identidade da conta e a primeira parte da
           chave: cada instrumento é uma linha, e o apagado e o que o substituiu, com o mesmo número, são duas.
           Uma fonte adicional (`also`) precisa expor um id estável por instrumento.
       - name: titularRemovidoEm
@@ -372,15 +378,17 @@ datasets:
     # O papel é chave: a mesma pessoa com dois papéis na mesma conta desde o mesmo dia são duas linhas.
     # Duas bases que grafam o papel diferente (TITULAR x PRIMARY_HOLDER) deixam o vínculo em duas linhas,
     # o que não muda o arquivo: o template une os períodos por pessoa e participante.
-    # O id do instrumento é a última parte da chave, como em contas: o mesmo vínculo (a mesma parte, com o mesmo
+    # O id do instrumento é a primeira parte da chave, como em contas: o mesmo vínculo (a mesma parte, com o mesmo
     # papel e início) no instrumento apagado e no que o substituiu, com o mesmo número, são duas linhas, cada uma
     # com o contexto do seu instrumento (e o fim pelo apagamento do antigo), como no template do br-ccs, que lê um
-    # instrumento por vez. O titular continua na chave, antes do id, como em contas. A mesma parte, com o mesmo
-    # papel e início, duas vezes no MESMO instrumento, repete a chave e recusa a geração (lacuna
+    # instrumento por vez. O titular continua na chave, depois do id, como em contas, e as linhas de um mesmo
+    # instrumento saem ordenadas pelo documento da parte, pelo início e pelo papel, e não na ordem em que o
+    # cadastro lista as partes (lacuna `ordem-das-partes-no-instrumento`). A mesma parte, com o mesmo papel e
+    # início, duas vezes no MESMO instrumento, repete a chave e recusa a geração (lacuna
     # `parte-repetida-no-instrumento`).
-    grain: [participante, agencia, conta, titularDocumento, documento, inicio, papel, instrumentoId]
+    grain: [instrumentoId, participante, agencia, conta, titularDocumento, documento, inicio, papel]
     consolidation:
-      key: [participante, agencia, conta, titularDocumento, documento, inicio, papel, instrumentoId]
+      key: [instrumentoId, participante, agencia, conta, titularDocumento, documento, inicio, papel]
       whenKeyRepeats: combine
       columns:
         fim: first
@@ -435,7 +443,7 @@ datasets:
         required: true
         description: >-
           Id do instrumento da conta na fonte (o `_id` do cadastro no CRM), o mesmo de `contas.instrumentoId`.
-          Última parte da chave: o mesmo vínculo no instrumento apagado e no que o substituiu, com o mesmo número,
+          Primeira parte da chave: o mesmo vínculo no instrumento apagado e no que o substituiu, com o mesmo número,
           são duas linhas.
       - name: titularRemovidoEm
         type: date
@@ -493,11 +501,33 @@ knownGaps:
       linhas, e o contrato ainda não o lê.
   - id: ordem-dos-periodos-por-id-do-instrumento
     description: >-
-      O motor ordena as linhas de `contas` e de `vinculos` pela chave como texto, e o id do instrumento é a última
-      parte dela. Dois instrumentos do mesmo titular, participante, agência e número saem na ordem do id, e o
-      template de hoje escreve na ordem em que o cadastro entrega os instrumentos: com os ids fora dessa ordem, as
-      operações de uma pessoa saem em outra ordem no arquivo, sem mudar o que ele diz de cada uma. Ainda não
-      aprovada pelo produto (ver o manual).
+      O motor ordena as linhas de `contas` e de `vinculos` pela chave como texto, e o id do instrumento é a primeira
+      parte dela: as operações de uma pessoa saem na ordem dos ids, qualquer que seja o número da conta. O template de
+      hoje as escreve na ordem em que o Reporter lê os instrumentos do CRM, e essa leitura não pede ordem ao Mongo
+      (`pkg/reporter/mongodb/datasource_query.go:187-206`, `:447` e `pkg/reporter/engine/connector_mongo.go:608-635`,
+      sem `SetSort`, em `reporter@5ba729fc`). O `_id` é um UUID v7 gerado na criação do instrumento
+      (`components/ledger/internal/crm/services/create-instrument.go:54`, `midaz origin/develop@f57fb2d1b`), que
+      cresce com o tempo: com a coleção na ordem de criação, os bytes são os de hoje. Só difere quando o CRM entrega os
+      instrumentos fora da ordem dos ids. Isso pode acontecer com o Midaz: a leitura não pede ordem e este catálogo
+      não verificou que a ordem natural da coleção é a da criação (a API do CRM lista por `_id` crescente,
+      `instrument_query.mongodb.go:57`, mas não é o caminho desta leitura). Ainda não aprovada pelo produto (ver o
+      manual).
+  - id: contas-antes-das-partes-na-ordem-da-pessoa
+    description: >-
+      Para uma pessoa, o template escreve primeiro as operações dos instrumentos de que ela é titular (`contas`) e
+      depois as dos instrumentos de que ela é parte (`vinculos`) (`template.tpl:53`, `:59`). O template de hoje as
+      intercala pela ordem dos instrumentos: a conta de um instrumento e depois as partes dele, instrumento a
+      instrumento (`accs001.tpl:52`, `:63`). A pessoa que é parte de um instrumento mais antigo e titular de um mais novo,
+      com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Ainda
+      não aprovada pelo produto (ver o manual).
+  - id: ordem-das-partes-no-instrumento
+    description: >-
+      As linhas de `vinculos` de um mesmo instrumento saem ordenadas pelo documento da parte, pelo início e pelo papel
+      (a chave). O template de hoje as escreve na ordem em que o cadastro lista as partes do instrumento
+      (`accs001.tpl:58`, `:63`, o laço de `related_parties` e o seu contador). A mesma pessoa ligada duas vezes ao mesmo
+      instrumento, em períodos que não se tocam, com a parte de início mais tardio listada antes da de início mais
+      cedo, tem as duas operações em ordem trocada. O id da própria parte, que o Midaz grava, daria a ordem de
+      cadastro das partes, e o contrato ainda não o lê. Ainda não aprovada pelo produto (ver o manual).
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
