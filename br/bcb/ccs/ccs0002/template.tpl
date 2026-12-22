@@ -109,6 +109,11 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if former_holder_account_printed(v, cd, from, ref)|length != 0 %}{% fail "the account had a holder link that ended in the requested period, which this answer does not carry" %}{% endif %}
 {%- endif %}
 {%- endfor -%}
+{%- comment %}O titular sem data de início: o vínculo dele não traz início (`data_inicio` vazio) e a conta não traz abertura nem criação para valer por ele. Sem início não se sabe se o vínculo está no período, e a resposta o deixaria de fora (a pessoa consultada que é o titular sairia 02; o titular vinculado de uma parte sairia sem o Grupo Vinculado). Recusa, como o CCS0004. Vale para a conta que a resposta traz (a pessoa consultada é o titular, ou parte dela no período) e para o vínculo que não terminou antes do período. A pessoa consultada sob liminar não recusa: nenhuma informação dela sai. No Midaz o início existe sempre (a criação do instrumento), e nada muda.{% endcomment -%}
+{%- for c in contas %}
+{%- set hd = c.titularDocumento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
+{%- if cd and under_injunction(cd)|length == 0 and holder_start(c)|length == 0 and not (holder_end(c)|length != 0 and holder_end(c)|cut:"-"|integer < from) and (hd == cd or party_cd_in_period(c, cd, from, ref)|length != 0) %}{% fail "holder link without a start date" %}{% endif %}
+{%- endfor -%}
 {%- comment %}As recusas de dado, só para o BDV que sai (no período). Fora do período a conta é linha para o br-ccs, não BDV.{% endcomment -%}
 {%- for c in contas %}
 {%- set hd = c.titularDocumento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
