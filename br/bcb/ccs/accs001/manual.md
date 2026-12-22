@@ -153,6 +153,17 @@ e saem no dia UTC (seção "Dia UTC dos instantes"). Nenhuma data é lida como d
 instante fora da meia-noite UTC: nenhuma data bem escrita recusa a geração, como no arquivo de hoje. Um texto que não é
 data (`2026-02-30`) recusa nos dois lados, com o `|date` ("the input is not a date").
 
+A abertura escrita com fração de segundo (`2026-12-08T00:00:00.000Z`, a forma do `toISOString` do JavaScript, ou
+`2026-12-08T00:00:00.000-03:00`) também sai o dia escrito, como hoje. O motor cerca o texto que a limpeza de zeros do
+renderizador reescreveria, e uma fração que termina em zero é um deles; o `|date` não lê o texto cercado e recusaria o
+dia que o arquivo de hoje escreve. Por isso o template lê `contas.aberturaDia` e `vinculos.contaAberturaDia`, os 10
+primeiros caracteres da abertura, que o motor corta do texto sem a cerca (`prefixOf`), e o `pattern` de `abertura` e de
+`contaAbertura` confere a hora, os minutos, os segundos e o deslocamento que o corte deixa de fora, nos mesmos limites
+do `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`; o instante sem fuso e a fração com
+vírgula são lidos, como hoje). O que o `|date` recusava continua recusado: `2026-12-08T25:00:00Z` pelo `pattern` e
+`2026-02-30` pelo `|date` do dia cortado. A prova byte a byte confere a abertura com fração zero, com fração diferente
+de zero, com fração zero e deslocamento, sem fuso e com a hora que não existe.
+
 ## Diferenças para o `accs001.tpl` do br-ccs de hoje
 
 Referência: `reporter-templates/accs001.tpl` do br-ccs (`origin/develop@07a3e457`, sha256 `7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381`).

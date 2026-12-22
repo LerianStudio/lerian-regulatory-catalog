@@ -260,6 +260,17 @@ instante RFC 3339), e a prova byte a byte confere os dois caminhos. O instante *
 o `|date` do Reporter lê, e o cliente do CRM recusa: o contrato recusa o que não é um dia nem um instante com fuso
 (`pattern` de `abertura`), então a geração recusa nos dois, e a prova o confere.
 
+**A abertura escrita com fração de segundo sai o dia escrito, como hoje.** `2026-12-08T00:00:00.000Z` (a forma do
+`toISOString` do JavaScript) e `2026-12-08T00:00:00.000-03:00` saem `2026-12-08`, e `2026-12-08T00:00:00.123Z` também.
+O motor cerca o texto que a limpeza de zeros do renderizador reescreveria, e uma fração que termina em zero é um
+deles; o `|date` não lê o texto cercado e recusaria o dia que o arquivo de hoje escreve. Por isso o template lê
+`aberturaDia`, os 10 primeiros caracteres da abertura, que o motor corta do texto sem a cerca (`prefixOf`), e o
+`pattern` de `abertura` confere a hora, os minutos, os segundos e o deslocamento que o corte deixa de fora, nos
+mesmos limites do `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`). O que o `|date`
+recusava continua recusado: `2026-12-08T25:00:00Z` pelo `pattern` e `2026-02-30` pelo `|date` do dia cortado. A prova
+byte a byte confere a abertura com fração zero, com fração diferente de zero e com fração zero e deslocamento, e a
+hora que não existe.
+
 ## Dia UTC dos instantes (exceção temporária)
 
 - **O que sai.** A criação do cadastro da conta (`created_at` do Midaz, `contas.criacao`) chega do Mongo

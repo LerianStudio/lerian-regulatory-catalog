@@ -108,6 +108,12 @@ Recusas (a geração falha, não sai arquivo):
   também um instante sem fuso (`2026-12-08T10:00:00`): o `|date` do Reporter o lê, mas o cliente do CRM do br-ccs de hoje
   só aceita um dia ou um instante RFC 3339 e recusa o cadastro, então o contrato recusa o que não tem fuso (`pattern` de
   `abertura`) e a geração recusa nos dois.
+  A abertura escrita com fração de segundo (`2026-12-08T00:00:00.000Z`, a forma do `toISOString` do JavaScript) sai o
+  dia escrito, como hoje: o motor cerca uma fração que termina em zero e o `|date` não lê o texto cercado, então o
+  template lê `aberturaDia`, os 10 primeiros caracteres da abertura que o motor corta do texto sem a cerca
+  (`prefixOf`), e o `pattern` de `abertura` confere a hora e o deslocamento que o corte deixa de fora, nos limites do
+  `time.Parse` do Go que o `|date` usa (hora de 0 a 23, deslocamento até `24:00`). A prova byte a byte confere a
+  fração zero, a diferente de zero, a zero com deslocamento e a hora que não existe.
 - **Pessoa sob liminar** é omitida do arquivo (o CCS0004 não tem situação por pessoa).
 - **Agência**: comparada pela forma canônica, sem espaços e como número (`0001` é `1`). Instrumento
   sem agência, ou com agência não numérica, nunca casa: a AgIF do BCB é numérica.
