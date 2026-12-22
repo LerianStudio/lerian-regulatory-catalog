@@ -140,9 +140,13 @@ grava. Esta versão do catálogo **não traz** o mapeamento de referência para 
 versão posterior.
 
 Um instrumento apagado de vez e uma parte removida do instrumento somem da leitura: o espelho fica
-sem cobertura (`apagados-de-vez`). As datas de abertura, encerramento e das partes são lidas como
-**dia civil**: um instante fora da meia-noite UTC recusa a geração em vez de mudar de dia pelo fuso
-(comentário do `binding.example.yaml`).
+sem cobertura (`apagados-de-vez`). A abertura é texto livre no Midaz (`AAAA-MM-DD` ou RFC 3339, com ou sem
+deslocamento): chega como foi gravada (`contas.abertura` e `vinculos.contaAbertura` são `string`) e o template a escreve
+com `|date:"2006-01-02"`, o mesmo filtro do arquivo de hoje (`accs001.tpl:52`, `:55`, `:91`), que sai o **dia escrito**.
+`2026-12-08T22:00:00-03:00` sai `2026-12-08`, e não o dia UTC. O encerramento e as datas das partes são instantes do CRM
+e saem no dia UTC (seção "Dia UTC dos instantes"). Nenhuma data é lida como dia civil (`civilDate`), que recusaria o
+instante fora da meia-noite UTC: nenhuma data bem escrita recusa a geração, como no arquivo de hoje. Um texto que não é
+data (`2026-02-30`) recusa nos dois lados, com o `|date` ("the input is not a date").
 
 ## Diferenças para o `accs001.tpl` do br-ccs de hoje
 
@@ -179,8 +183,6 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 
 - (id: `documentos-normalizados`) Os documentos chegam normalizados pelo contrato (`normalize: alphanumeric`: letras
   maiúsculas e dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
-- (id: `datas-dia-civil`) As datas de abertura, encerramento e das partes são dia civil (`civilDate`). Hoje o `|date` as
-  corta em silêncio.
 - (id: `chave-da-conta`) A conta passa a ter chave: `[participante, agencia, conta, titularDocumento]` (`contract.yaml`,
   conjunto `contas`). O template de hoje lê por instrumento e não tem chave. A agência é chave porque o mesmo número de
   conta existe em agências diferentes do mesmo titular e do mesmo participante, e cada uma é um instrumento. Uma chave
@@ -262,7 +264,9 @@ poder aceitá-la.
 - **O que sai.** Os instantes do CRM do Midaz chegam do Mongo como instante RFC 3339: o apagamento do
   titular, da conta e do instrumento (`titulares.removidoEm`, `contas.removidoEm`,
   `contas.titularRemovidoEm`, `vinculos.contaRemovidoEm`, `vinculos.titularRemovidoEm`) e a criação da
-  conta (`contas.criadaEm`, `vinculos.contaCriadaEm`). A criação é o `DtIni` quando não há abertura, e a
+  conta (`contas.criadaEm`, `vinculos.contaCriadaEm`), e o encerramento e as datas das partes
+  (`contas.encerramento`, `vinculos.inicio`, `vinculos.fim`, `vinculos.contaEncerramento`), que o binding lê sem
+  `civilDate`. A criação é o `DtIni` quando não há abertura, e a
   exclusão é o `DtFim` quando não há encerramento. O contrato declara `metadata.timezone: UTC`, e o
   motor corta o instante nesse fuso: sai o **dia UTC**, o mesmo que o `|date` do template de hoje do
   br-ccs escreve (`accs001.tpl:48`, `:52`, `:55-57`). O arquivo sai igual, byte a byte, ao de hoje. O
@@ -280,7 +284,11 @@ poder aceitá-la.
   seguinte. Um evento às 23h de Brasília, que é 02:00 UTC do dia seguinte, sai com o dia seguinte; um
   evento até as 20h59 de Brasília cai no mesmo dia nos dois fusos. Uma conta sem abertura criada às
   22h30 de 01/03/2026 em Brasília (01:30 UTC de 02/03) sai com `DtIni` 2026-03-02; uma exclusão no mesmo
-  horário sai com `DtFim` 2026-03-02.
+  horário sai com `DtFim` 2026-03-02. O mesmo vale para o encerramento e as datas das partes: o vínculo de uma parte
+  que termina às 22h de 08/12/2026 em Brasília (01:00 UTC de 09/12) sai com `DtFim` 2026-12-09, e o encerramento de
+  uma conta à meia-noite de Brasília (03:00 UTC) sai no mesmo dia. Nenhum instante recusa a geração.
+- **A abertura não é instante.** Ela é texto: sai o dia escrito, em qualquer deslocamento, e não depende do fuso do
+  contrato nem do processo.
 - **Se o fuso for trocado.** Passar `metadata.timezone` para `America/Sao_Paulo` faz esses eventos
   saírem com o dia de Brasília, o que altera arquivos já gerados e aceitos: versão **major**, com a
   explicação do que muda para quem já adotou (`CONTRIBUTING.md` do catálogo, seção Versionar). Os testes
