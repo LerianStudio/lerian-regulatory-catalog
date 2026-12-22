@@ -10324,21 +10324,35 @@ class CcsFamily(unittest.TestCase):
         'and (former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) '
         "and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}")
 
+    def _detector_span(self, template: str) -> range:
+        """Onde fica a macro do detector da mesma conta nas duas bases, o único lugar em que a fonte se compara com `!=`."""
+        head = template.find(self.SAME_ACCOUNT_MACRO_HEAD)
+        if head < 0:
+            return range(0)
+        return range(head, template.find("{%- endmacro -%}", head))
+
+    def _source_operators(self, template: str, position: int) -> str:
+        """Os operadores que valem para a fonte ao lado de uma comparação de id: `==` numa ligação, `==` ou `!=` no detector."""
+        return "==|!=" if position in self._detector_span(template) else "=="
+
     def _instrument_comparison_findings(self, template: str) -> list[str]:
         """Toda comparação de `instrumentoId` entre dois conjuntos, qualquer par de variáveis, leva a fonte ao lado.
 
         O id do instrumento de uma fonte pode ser o mesmo texto que o de outra (o `_id` do alias do Midaz e o `conta.id` da
         base externa são espaços de ids diferentes), então ligar duas linhas só por ele liga a linha de uma fonte à conta da
-        outra. A fonte vem logo antes, com `==` (a ligação) ou `!=` (o detector da mesma conta nas duas bases), nas duas
-        ordens dos operandos.
+        outra. A fonte vem logo antes, nas duas ordens dos operandos, e a ligação a compara com `==`: só o detector da mesma
+        conta nas duas bases compara com `!=`, de propósito, e uma ligação com a fonte invertida (`c.fonte != v.fonte`) ligaria
+        a linha à conta da outra fonte.
         """
         found: list[str] = []
         for match in self.INSTRUMENT_COMPARISON.finditer(template):
             left, right = re.escape(match.group(1)), re.escape(match.group(2))
+            operators = self._source_operators(template, match.start())
             before = template[:match.start()]
-            if not re.search(rf"\b(?:{left}\.fonte\s*(?:==|!=)\s*{right}\.fonte|{right}\.fonte\s*(?:==|!=)\s*{left}\.fonte)\s+and\s+$", before):
+            if not re.search(rf"\b(?:{left}\.fonte\s*(?:{operators})\s*{right}\.fonte|{right}\.fonte\s*(?:{operators})\s*{left}\.fonte)\s+and\s+$", before):
                 found.append(f"template.tpl:{before.count(chr(10)) + 1}: `{match.group(0)}` liga dois conjuntos pelo id do instrumento "
-                             f"sem a fonte ao lado: o id de uma fonte pode ser o mesmo texto que o da outra")
+                             f"sem a fonte ao lado, ou com a fonte comparada com `!=` fora do detector da mesma conta: o id de uma fonte "
+                             f"pode ser o mesmo texto que o da outra")
         return found
 
     def test_every_instrument_id_comparison_between_two_sets_carries_the_source(self) -> None:
@@ -10355,7 +10369,8 @@ class CcsFamily(unittest.TestCase):
             template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
             for index, match in enumerate(self.INSTRUMENT_COMPARISON.finditer(template)):
                 left, right = match.group(1), match.group(2)
-                qualified = re.compile(rf"(?:{left}\.fonte\s*(?:==|!=)\s*{right}\.fonte|{right}\.fonte\s*(?:==|!=)\s*{left}\.fonte)\s+and\s+$")
+                operators = self._source_operators(template, match.start())
+                qualified = re.compile(rf"(?:{left}\.fonte\s*(?:{operators})\s*{right}\.fonte|{right}\.fonte\s*(?:{operators})\s*{left}\.fonte)\s+and\s+$")
                 found = qualified.search(template[:match.start()])
                 self.assertIsNotNone(found, f"{doc}: a comparação {index} não leva a fonte")
                 for label, mutated in (
@@ -10367,6 +10382,32 @@ class CcsFamily(unittest.TestCase):
                     with self.subTest(doc=doc, comparison=index, label=label):
                         self.assertNotEqual(template, mutated)
                         self.assertNotEqual([], self._instrument_comparison_findings(mutated))
+
+    def test_a_join_with_the_source_compared_by_not_equal_is_caught_and_the_same_account_detector_is_not(self) -> None:
+        """A ligação por id e fonte invertida (`c.fonte != v.fonte`) liga a linha à conta da outra fonte: a guarda a reprova.
+
+        Só o detector da mesma conta nas duas bases compara a fonte com `!=`, e a guarda não o reprova.
+        """
+        inverted = 0
+        for doc in CCS_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            detector = self._detector_span(template)
+            for index, match in enumerate(self.INSTRUMENT_COMPARISON.finditer(template)):
+                if match.start() in detector:
+                    continue
+                source = re.search(r"(\w+\.fonte)\s*==\s*(\w+\.fonte)\s+and\s+$", template[:match.start()])
+                self.assertIsNotNone(source, f"{doc}: a ligação {index} não leva a fonte com `==`")
+                mutated = template[:source.start()] + f"{source.group(1)} != {source.group(2)} and " + template[match.start():]
+                with self.subTest(doc=doc, join=index):
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._instrument_comparison_findings(mutated))
+                inverted += 1
+            if doc in self.PERSON_DOCS:
+                in_detector = [m for m in self.INSTRUMENT_COMPARISON.finditer(template) if m.start() in detector]
+                self.assertEqual(1, len(in_detector), f"{doc}: o detector da mesma conta tem uma comparação de id")
+                self.assertIn("c.fonte != x.fonte and c.instrumentoId == x.instrumentoId", template)
+            self.assertEqual([], self._instrument_comparison_findings(template), f"{doc}: o detector, com `!=`, não é reprovado")
+        self.assertGreater(inverted, 0, "nenhuma ligação por id e fonte achada: a guarda não olha nada")
 
     def _same_account_findings(self, template: str) -> list[str]:
         """A mesma conta nas duas bases recusa só o que sairia da resposta, antes da recusa do vínculo encerrado."""
