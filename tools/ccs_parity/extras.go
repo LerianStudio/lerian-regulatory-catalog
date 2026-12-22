@@ -59,6 +59,16 @@ func extras() []scenario {
 	c.utc00to03 = true
 	out = append(out, c)
 
+	// An instrument with no opening date, created after the period (2024): its holder is not in the
+	// period, only the representative whose bond the register dates inside it is listed.
+	late := account("y-conta-sem-abertura-criada-depois-da-referencia",
+		"Sintetico. A conta (agencia 0001, 12345-6) nao tem data de abertura e foi criada em 2025-06-01, depois do periodo pedido (2024): o titular nao entra no periodo e a resposta sai so com o procurador, cujo vinculo o cadastro data em 2024-03-01.",
+		"0001", noBlock,
+		alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", nil, nil, "2025-06-01T12:00:00Z",
+			titularP(), party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2024-03-01T00:00:00Z", nil)))
+	late.st["plugin_ccs.detail_request_header"] = table{requestHeader("by_account", "2024-01-01", "2024-12-31")}
+	out = append(out, late)
+
 	out = append(out, scenario{name: "s-arquivo-conta-sem-registro-de-titular", docs: []string{"accs001"}, system: sys,
 		desc: "Sintetico. Maria abriu uma conta em 2026-12-08, e o cadastro de titular dela nao existe: o instrumento aponta um titular que o cadastro nao tem.",
 		st: fileStores(nil, nil, nil, table{holder(hJoao, docJoao, "Joao Souza")},
