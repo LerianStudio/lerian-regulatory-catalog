@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // exportHomologation writes, for each selected scenario, the files of a homologation scenario of the repository
@@ -51,6 +53,10 @@ func exportHomologation(c settings) error {
 				}
 			}
 
+			if err := removeQueriesNoLongerRead(filepath.Join(dir, "queries", doc), names); err != nil {
+				return err
+			}
+
 			if err := writeFile(filepath.Join(dir, "expected", doc+".txt"), raw); err != nil {
 				return err
 			}
@@ -84,6 +90,28 @@ func exportHomologation(c settings) error {
 				return err
 			}
 		} else if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// removeQueriesNoLongerRead deletes, from the directory of a document's queries, the files of a query the generation
+// does not read now (one that was read by an earlier export, or that the scenario now skips): the Reporter's
+// homologation test rejects the rows of a query nothing reads. Only the `<query>.json` files are the tool's.
+func removeQueriesNoLongerRead(dir string, read []string) error {
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		if slices.Contains(read, strings.TrimSuffix(filepath.Base(file), ".json")) {
+			continue
+		}
+
+		if err := os.Remove(file); err != nil {
 			return err
 		}
 	}
