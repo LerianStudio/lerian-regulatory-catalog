@@ -1,0 +1,28 @@
+[
+  {
+    "name": "a abertura vazia nao cai na criacao da conta (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{% else %}{{ c.criacao }}{% endif -%}",
+    "new": "{% else %}{{ c.encerramento }}{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 15,
+      "field": 1
+    }
+  },
+  {
+    "name": "a abertura vazia nao cai na criacao da conta (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{% else %}{{ c.criacao }}{% endif -%}",
+    "new": "{% else %}{{ c.encerramento }}{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 14,
+      "field": 1
+    }
+  }
+]
