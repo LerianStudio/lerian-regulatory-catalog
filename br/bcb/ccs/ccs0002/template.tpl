@@ -86,8 +86,12 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro party_cd_in_period(c, cd, from, ref) -%}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
+{%- comment %}A pessoa consultada que é o titular da conta é julgada pelo vínculo de titular. Na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), o titular que terminou antes do período e que é hoje parte da mesma conta (o ex-titular que ficou como representante, sem sucessor) é julgado pelo vínculo que cai no período, o de parte: sem isso a resposta sairia 02 com um vínculo dela no período. Sem `titularInicio` (o Midaz) vale sempre o vínculo de titular, como hoje.{% endcomment -%}
+{%- macro as_holder(c, hd, cd, from, ref) -%}
+{%- if cd and hd == cd and (not c.titularInicio or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}
+{%- endmacro -%}
 {%- macro bdv_in_period(c, hd, cd, from, ref) -%}
-{%- if cd and hd == cd %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
+{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
 {%- endmacro -%}
 {%- comment %}Vínculo de titular ENCERRADO da pessoa consultada (`titularesEncerrados`, que só o mapeamento da base externa preenche). A leitura por CPF/CNPJ acha o titular vigente e as partes, então a pessoa que foi titular só por um vínculo encerrado não chega a `contas`, e a resposta sairia 02 (relacionamento inexistente) ainda que o vínculo caia no período pedido. O catálogo ainda não responde esse caso (falta o histórico de titulares): recusa a geração em vez de responder errado. Recusa só o vínculo que cruza [from, ref] e que `contas` não traz como o titular dele (mesma conta, mesmo documento, mesmo início). Fora do período não recusa. A pessoa sob liminar também não recusa: o BDV dela leva só a situação 01 (obs 3) e nenhuma informação da pessoa sai, com ou sem a conta do vínculo encerrado. O que muda com a conta é a contagem de grupos: o arquivo traz um grupo 01 por BDV do período, então sem essa conta há um grupo 01 a menos (a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem BDV); quantos grupos 01 o regulador espera é sem fonte. Sem linha em `titularesEncerrados` (o Midaz), nada muda.{% endcomment -%}
 {%- macro former_holder_answered(v, cd) -%}
@@ -104,8 +108,8 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif %}
 {%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if branch(c)|length == 0 or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
 {%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if cd and hd == cd and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
-{%- if not (cd and hd == cd) %}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if as_holder(c, hd, cd, from, ref)|length != 0 and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
+{%- if as_holder(c, hd, cd, from, ref)|length == 0 %}
 {%- if party_hits(c, cd, from, ref)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
 {%- if party_tp(c, cd, from, ref)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
 {%- endif %}
@@ -154,7 +158,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
           <CtCli>{{ c.conta|cut:"-" }}</CtCli>
 {%- endif %}
 {%- endif %}
-{%- if cd and hd == cd %}
+{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}
 {%- comment %}Caso titular (obs 2): o Grupo Vinculado lista toda pessoa vinculada no período, menos o próprio titular.{% endcomment %}
           <TpVincBDV>1</TpVincBDV>
           <NomPessoa>{{ c.titularNome }}</NomPessoa>

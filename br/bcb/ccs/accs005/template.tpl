@@ -74,8 +74,12 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- macro party_cd_in_period(c, cd, from, ref) -%}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
+{%- comment %}A pessoa consultada que é o titular da conta é julgada pelo vínculo de titular. Na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), o titular que terminou antes do período e que é hoje parte da mesma conta (o ex-titular que ficou como representante, sem sucessor) é julgado pelo vínculo que cai no período, o de parte: sem isso a resposta sairia 02 com um vínculo dela no período. Sem `titularInicio` (o Midaz) vale sempre o vínculo de titular, como hoje.{% endcomment -%}
+{%- macro as_holder(c, hd, cd, from, ref) -%}
+{%- if cd and hd == cd and (not c.titularInicio or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}
+{%- endmacro -%}
 {%- macro bdv_in_period(c, hd, cd, from, ref) -%}
-{%- if cd and hd == cd %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
+{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
 {%- endmacro -%}
 {%- macro linked_count(c, hd, from, ref) -%}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " != hd and party_in_period(p, from, ref)|length != 0 %}s{% endif %}{% endfor -%}
@@ -95,8 +99,8 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif %}
 {%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if branch(c)|length == 0 or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
 {%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if cd and hd == cd and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
-{%- if not (cd and hd == cd) %}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if as_holder(c, hd, cd, from, ref)|length != 0 and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and digits(p.documento)|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
+{%- if as_holder(c, hd, cd, from, ref)|length == 0 %}
 {%- if party_hits(c, cd, from, ref)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
 {%- if party_tp(c, cd, from, ref)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
 {%- endif %}
@@ -144,7 +148,7 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
             <CtCli>{{ c.conta|cut:"-" }}</CtCli>
 {%- endif %}
 {%- endif %}
-{%- if cd and hd == cd %}
+{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}
 {%- comment %}Caso titular (obs 3): Repet_CCS0005_Vincd só quando há vinculado no período, e sem o próprio titular.{% endcomment %}
             <TpVincBDV>1</TpVincBDV>
             <NomPessoa>{{ c.titularNome }}</NomPessoa>
