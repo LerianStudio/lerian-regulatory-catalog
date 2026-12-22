@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Usuário declarado de office banking como PF: recusa. Office banking é de pessoa jurídica (M p.8; M p.9, nota 6).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'pessoa' of set 'usuariosDeclarados'",
+      "usuarios-declarados-office-so-pj"
+    ]
+  }
+}

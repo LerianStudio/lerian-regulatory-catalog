@@ -1,0 +1,16 @@
+[
+  {
+    "canalRemoto": "internet",
+    "pessoa": "PF",
+    "quantidade": 0,
+    "cotitulares": 1,
+    "origem": "cotitular que usou o internet banking, sistema de canal"
+  },
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PF",
+    "quantidade": 0,
+    "cotitulares": 1,
+    "origem": "cotitular que usou o aplicativo, sistema de canal"
+  }
+]

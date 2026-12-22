@@ -1,0 +1,17 @@
+[
+  {
+    "name": "soma usuarios.cotitulares ao campo",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{% with s=q+d+dc %}",
+    "new": "{% with s=q+d+dc+teto %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "USUREMOT.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 14
+    }
+  }
+]

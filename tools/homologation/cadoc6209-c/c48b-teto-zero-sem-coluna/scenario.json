@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. A linha lida não traz a coluna cotitulares: o teto da chave é 0, e um cotitular declarado recusa. O cotitular de conta que a base não contou vai em quantidade.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Em usuariosDeclarados, a chave mobile PF declara mais cotitulares (usuariosDeclarados.cotitulares) do que o CRM conta na mesma chave (usuarios.cotitulares, o teto"
+    ]
+  }
+}

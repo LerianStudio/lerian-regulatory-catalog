@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Variante de tabela, retificação do 2T2026: os conjuntos lidos ficam vazios e todo número vem das linhas declaradas da tabela do cliente. A quantidade de usuários já traz titulares, cotitulares e tomadores; a coluna cotitulares fica vazia, e o teto é 0 porque usuarios está vazio. Mobile PF 35 e internet PF 4.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2026-06",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}
