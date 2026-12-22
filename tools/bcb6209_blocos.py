@@ -62,6 +62,7 @@ conjunto da referência (uma segunda cópia soma um item à lista); qualquer out
 import json
 import re
 import sys
+import textwrap
 from collections import OrderedDict
 from pathlib import Path
 
@@ -1049,10 +1050,99 @@ _POR_SENTIDO = r"""  # Por sentido: toda pessoa da conta pagadora está entre as
 """
 
 
+_LARGURA = 100
+_FLUXO = re.compile(r"^(?P<recuo> *)(?P<traco>- )?(?:(?P<chave>[A-Za-z_]\w*): )?(?P<fluxo>[\[{].*[\]}])$")
+_COMENTARIO = re.compile(r"^(?P<recuo> *)# ?(?P<texto>.*)$")
+
+
+def _em_bloco(linha):
+    """Escreve em estilo de bloco (uma chave por linha) a linha de YAML em fluxo que passa da largura; a linha que
+    cabe, ou que não é um mapa ou uma lista em fluxo, volta como veio."""
+    achado = _FLUXO.match(linha)
+    if _bytes(linha) <= _LARGURA:
+        return [linha]
+    regua = re.match(r"^( *# )(-{10,})( .*)$", linha)
+    if regua:
+        return [regua.group(1) + "-" * (len(regua.group(2)) - (_bytes(linha) - _LARGURA)) + regua.group(3)]
+    descricao = re.match(r"^( *)description: (.*)$", linha)
+    if descricao and ": " not in descricao.group(2) and " #" not in descricao.group(2):
+        recuo = descricao.group(1)
+        return _quebrar(descricao.group(2), recuo + "description: ", recuo + "  ")
+    if not achado:
+        return [linha]
+    recuo, traco, chave = achado.group("recuo"), achado.group("traco"), achado.group("chave")
+    valor = yaml.safe_load(achado.group("fluxo"))
+    corpo = yaml.safe_dump(valor, default_flow_style=False, sort_keys=False, allow_unicode=True,
+                           width=10000).splitlines()
+    if chave:
+        return [recuo + (traco or "") + chave + ":"] + [recuo + "  " + (("  " if traco else "") + c) for c in corpo]
+    if traco:
+        return [recuo + traco + corpo[0]] + [recuo + "  " + c for c in corpo[1:]]
+    return [recuo + c for c in corpo]
+
+
+def _bytes(texto):
+    return len(texto.encode("utf-8"))
+
+
+def _quebrar(texto, primeiro, seguinte):
+    """Quebra o texto em linhas de até cem bytes (a conta do `awk` que confere o manual), só entre palavras."""
+    linhas, atual, vazia = [], primeiro, True
+    for palavra in texto.split():
+        candidata = atual + palavra if vazia else atual + " " + palavra
+        if _bytes(candidata) > _LARGURA and not vazia:
+            linhas.append(atual)
+            atual = seguinte + palavra
+        else:
+            atual = candidata
+        vazia = False
+    linhas.append(atual)
+    return linhas
+
+
+def _comentarios_na_largura(linhas):
+    """Refaz o parágrafo de comentário (linhas seguidas, no mesmo recuo) que tem uma linha acima da largura."""
+    saida, i = [], 0
+    while i < len(linhas):
+        achado = _COMENTARIO.match(linhas[i])
+        if not achado:
+            saida.append(linhas[i])
+            i += 1
+            continue
+        j = i
+        while j < len(linhas):
+            outro = _COMENTARIO.match(linhas[j])
+            if not outro or outro.group("recuo") != achado.group("recuo") or outro.group("texto").startswith("--"):
+                break
+            j += 1
+        if j == i:
+            saida.append(linhas[i])
+            i += 1
+            continue
+        grupo = linhas[i:j]
+        if any(_bytes(g) > _LARGURA for g in grupo):
+            prefixo = achado.group("recuo") + "# "
+            texto = " ".join(_COMENTARIO.match(g).group("texto") for g in grupo)
+            saida.extend(_quebrar(texto, prefixo, prefixo))
+        else:
+            saida.extend(grupo)
+        i = j
+    return saida
+
+
+def _na_largura(texto):
+    """O texto do bloco com cada linha dentro de cem caracteres: o comentário refeito e o fluxo em bloco."""
+    linhas = _comentarios_na_largura(texto.splitlines())
+    saida = []
+    for linha in linhas:
+        saida.extend(_em_bloco(linha))
+    return "\n".join(saida) + "\n"
+
+
 def _corpo_da_mesma(criterio, especifico):
     cabecalho = _CABECALHO_DA_MESMA % (criterio, ", ".join(_RETIRADAS_DA_MESMA))
     pessoas = _PESSOAS % {"primeira": "titulares_com_varias_contas", "criterio": criterio}
-    return cabecalho + "queries:\n" + pessoas + _CREDITOS + especifico
+    return _na_largura(cabecalho + "queries:\n" + pessoas + _CREDITOS + especifico)
 
 
 def _corpo_titular_comum(pares):

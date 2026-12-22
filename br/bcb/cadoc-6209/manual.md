@@ -163,6 +163,535 @@ primeira versão segue a FAQ 6.5.13. Os
 `intrabancariasDeclaradas` só quando o ledger não os registra. É um ou outro, nunca os dois:
 o template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
 
+### Mesma titularidade
+
+**Regra do Banco Central.** O manual manda informar as transferências entre contas de mesma
+titularidade: "devem ser informadas as operações interbancárias e intrabancárias, incluindo as
+transferências de fundos entre contas de mesma titularidade e de diferentes titularidades"
+(M p.14). Na OPEINTRA 03 o manual manda deixá-las de fora: "Não considerar nesse item ... as
+movimentações entre contas de mesma titularidade" (M p.21). A TRANSOPA 03 continua com toda
+transferência.
+
+O manual não diz o que é "mesma titularidade" para uma conta conjunta. Os três valores abaixo
+são leitura nossa. O Reporter conta a OPEINTRA 03 com um deles. Quem dá a ordem não conta: só
+contam os titulares das duas contas.
+
+- **Mesmo conjunto de titulares** (padrão). Duas contas são de mesma titularidade quando têm o
+  mesmo titular (`holder_id`) ou, nas contas conjuntas, o mesmo conjunto de titulares do CRM. A
+  conta individual de A e a conta conjunta de A e B não têm o mesmo conjunto.
+- **Titular comum** (bloco `mesma-titular-comum`). As duas contas são de mesma titularidade quando
+  as pessoas das duas contas têm ao menos uma em comum. A pessoa é o documento do CRM.
+- **Por sentido** (bloco `mesma-por-sentido`). A transferência é de mesma titularidade quando toda
+  pessoa da conta pagadora é pessoa da conta que recebe. Da conta individual de A para a conta
+  conjunta de A e B, sim. Da conta conjunta de A e B para a conta individual de A, não. Uma conta
+  pagadora sem titular nenhum nunca é de mesma titularidade.
+
+Com o valor padrão, menos transferências contam como mesma titularidade. Por isso a OPEINTRA 03
+pode sair maior do que com os outros dois valores. Exemplo: a transferência da conta individual de
+A para a conta conjunta de A e B sai da OPEINTRA 03 com "titular comum" e com "por sentido", e fica
+nela com o padrão. Para aplicar um bloco, veja a seção "Canal".
+
+Os dois blocos abaixo trocam a cadeia do padrão. Cada um traz, no comentário, a lista das
+consultas que o mapeamento apaga.
+
+```yaml
+# bloco mesma-titular-comum
+# Critério desta cadeia: o titular comum: as duas contas têm ao menos uma pessoa em comum. Quem é
+# titular de uma conta, de um jeito ou de outro, é uma PESSOA, e a pessoa é o documento do CRM: o
+# titular do `holder_id` da conta (o cadastro `holders`, lido pela conta) e os cotitulares das
+# contas conjuntas (`aliases.related_parties` com `PRIMARY_HOLDER` e vínculo vigente no fim do
+# trimestre). Uma conta pagadora sem titular nenhum (sem `holder_id` e sem cotitular no CRM) nunca
+# é de mesma titularidade. Entre ledgers, a pagadora vem da transação irmã do grupo, como na
+# cadeia do padrão. A conta de cada pessoa se conta numa composição (`contas_por_pessoa`) e o
+# filtro está na coluna que ela calculou, porque `having` só roda numa leitura de tabela e a
+# pessoa (o documento) não é coluna de tabela do razão. Esta é a nossa leitura: as fontes não
+# definem o termo para conta conjunta. Para usar este bloco, apague do mapeamento as consultas que
+# ele dispensa: conjuntas, titular_do_destino, conjunta_da_origem, conjunta_do_destino,
+# pares_conjuntos, principais_procurados, principais_de_fora, membros_dos_pares, membros_procurados,
+# membros_de_fora, pares_conferidos, pares_iguais, creditos_marcados, creditos_com_marcas,
+# creditos_pelo_destino; o resto da cadeia do padrão, a OPEINTRA e a abertura dela ficam como
+# estão. O custo é o das contas todas: a leitura de contas não tem mais o corte dos titulares com
+# mais de uma conta, que só uma leitura de tabela faz, e a pessoa não é coluna dela. Meça no
+# volume da instituição.
+queries:
+  - name: contas_do_titular
+    description: As contas com titular cadastrado, para contar as contas de cada pessoa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: notNull}
+    select: [id, holder_id]
+  - name: titulares_cadastrados
+    description: O documento de cada titular das contas lidas, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}]}
+    select: [_id, document]
+  - name: documentos_dos_titulares
+    from: titulares_cadastrados
+    compute:
+      - as: titularDoCadastro
+        case: {column: _id, when: {"-": {column: _id}}, otherwise: {column: _id}}
+      - as: pessoa
+        case: {column: document, when: {"-": {column: document}}, otherwise: {column: document}}
+    filters:
+      - {field: document, operator: notNull}
+    aggregate:
+      groupBy: [titularDoCadastro, pessoa]
+      measures:
+        - {as: cadastros, fn: count, of: pessoa}
+  # O titular sem cadastro no CRM, ou sem documento, não é pessoa nenhuma: a conta sai aqui.
+  - name: contas_com_documento
+    from: contas_do_titular
+    join:
+      - query: documentos_dos_titulares
+        match: {holder_id: titularDoCadastro}
+        type: inner
+  - name: contas_por_pessoa
+    from: contas_com_documento
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: contas, fn: count, of: id}
+  # Critério desta cadeia: o titular comum: as duas contas têm ao menos uma pessoa em comum. A
+  # pessoa é o documento do CRM (o titular do `holder_id` e os cotitulares das contas conjuntas).
+  # Esta é a nossa leitura: as fontes não definem o termo para conta conjunta, e a OPEINTRA 03
+  # pode sair maior do que a leitura estrita. A TRANSOPA 03 continua com toda transferência.
+  # -------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
+  - name: titulares_com_varias_contas
+    description: As pessoas com mais de uma conta; o filtro está na coluna `contas`, que a
+      composição calculou.
+    from: contas_por_pessoa
+    filters:
+      - {field: contas, operator: gt, values: ["1"]}
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: variasContas, fn: count, of: pessoa}
+  - name: pessoas_cotitulares
+    description: As pessoas que são cotitulares de alguma conta conjunta.
+    from: membros
+    compute:
+      - as: eCotitular
+        case: {column: membro, when: {"-": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [membro, eCotitular]
+      measures:
+        - {as: contasConjuntas, fn: count, of: contaConjunta}
+  - name: contas_com_marcas_da_pessoa
+    from: contas_com_documento
+    join:
+      - query: titulares_com_varias_contas
+        match: {pessoa: pessoa}
+      - query: pessoas_cotitulares
+        match: {pessoa: membro}
+  # Só interessa a pessoa que pode ser comum a duas contas: a que tem mais de uma conta, ou a que
+  # é cotitular.
+  - name: contas_da_pessoa
+    from: contas_com_marcas_da_pessoa
+    compute:
+      - as: relevante
+        case: {column: variasContas, when: {"1": {constant: "1"}}, otherwise: {column: eCotitular}}
+  - name: titular_da_conta
+    description: A pessoa de cada conta que pode ser comum a duas contas.
+    from: contas_da_pessoa
+    filters:
+      - {field: relevante, operator: notNull}
+    aggregate:
+      groupBy: [id, pessoa]
+      measures:
+        - {as: marcas, fn: count, of: relevante}
+  # A pessoa da conta pagadora, de toda conta com documento: a pagadora precisa ser vista inteira.
+  - name: titular_da_origem
+    from: contas_com_documento
+    compute:
+      - as: contaOrigem
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: pessoaOrigem
+        case: {column: pessoa, when: {"-": {column: pessoa}}, otherwise: {column: pessoa}}
+    aggregate:
+      groupBy: [contaOrigem, pessoaOrigem]
+      measures:
+        - {as: contasOrigem, fn: count, of: contaOrigem}
+  # A pessoa de uma conta que recebe, para saber se uma pessoa da pagadora é titular da que recebe.
+  - name: titular_origem_no_destino
+    from: titular_da_conta
+    compute:
+      - as: contaNoDestino
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: pessoaNoDestino
+        case: {column: pessoa, when: {"-": {column: pessoa}}, otherwise: {column: pessoa}}
+    aggregate:
+      groupBy: [contaNoDestino, pessoaNoDestino]
+      measures:
+        - {as: igualAoDestino, fn: count, of: contaNoDestino}
+  - name: creditos_com_titular
+    from: creditos_com_origem
+    join:
+      - query: titular_da_origem
+        match: {origem: contaOrigem}
+  # O titular da pagadora entre as pessoas da conta que recebe: é o titular dela ou um cotitular.
+  - name: titular_no_destino
+    from: creditos_com_titular
+    join:
+      - query: titular_origem_no_destino
+        match: {account_id: contaNoDestino, pessoaOrigem: pessoaNoDestino}
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, pessoaOrigem: membroDestino}
+  - name: titular_achado_no_destino
+    from: titular_no_destino
+    compute:
+      - as: achouTitular
+        case: {column: igualAoDestino, when: {"1": {constant: "1"}}, otherwise: {column: achado}}
+  # Os cotitulares da pagadora, um por linha, cada um entre as pessoas da conta que recebe.
+  - name: creditos_com_membros_da_origem
+    from: creditos_com_origem
+    join:
+      - query: membros_da_origem
+        match: {origem: contaDoMembro}
+  - name: membros_da_origem_no_destino
+    from: creditos_com_membros_da_origem
+    join:
+      - query: titular_origem_no_destino
+        match: {account_id: contaNoDestino, membroOrigem: pessoaNoDestino}
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, membroOrigem: membroDestino}
+  - name: membros_achados_no_destino
+    from: membros_da_origem_no_destino
+    compute:
+      - as: achouMembro
+        case: {column: igualAoDestino, when: {"1": {constant: "1"}}, otherwise: {column: achado}}
+  # Por crédito: quantos cotitulares a pagadora tem e quantos deles estão entre as pessoas da
+  # conta que recebe.
+  - name: membros_por_credito
+    from: membros_achados_no_destino
+    aggregate:
+      groupBy: [id, account_id]
+      measures:
+        - {as: tamanho, fn: count, of: membroOrigem}
+        - {as: achados, fn: count, of: achouMembro}
+  # Titular comum: basta uma pessoa nas duas contas. Ou o titular da pagadora está entre as pessoas
+  # da conta que recebe, ou algum cotitular da pagadora está.
+  - name: credito_com_membro_comum
+    from: membros_por_credito
+    compute:
+      - as: membroComum
+        case: {column: id, when: {"-": {constant: sim}}, otherwise: {constant: sim}}
+    filters:
+      - {field: achados, operator: gt, values: ["0"]}
+    aggregate:
+      groupBy: [id, account_id, membroComum]
+      measures:
+        - {as: membrosComuns, fn: only, of: achados}
+  - name: creditos_com_cruzamento
+    from: titular_achado_no_destino
+    join:
+      - query: credito_com_membro_comum
+        match: {id: id, account_id: account_id}
+  - name: creditos_com_veredito
+    from: creditos_com_cruzamento
+    compute:
+      - as: mesmaTitularidade
+        case: {column: achouTitular, when: {"1": {constant: sim}}, otherwise: {column: membroComum}}
+      - as: operacaoDaMesma
+        case:
+          column: type
+          when:
+            CREDIT:
+              constant: '03'
+            OVERDRAFT:
+              constant: '03'
+          otherwise: refuse
+      - as: quantidadeDaMesma
+        case:
+          column: type
+          when:
+            CREDIT:
+              constant: '-1'
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+      - as: valorDaMesma
+        case:
+          column: type
+          when:
+            CREDIT:
+              negate: valorDoCredito
+            OVERDRAFT:
+              negate: valorDoCredito
+          otherwise: refuse
+```
+
+```yaml
+# bloco mesma-por-sentido
+# Critério desta cadeia: o sentido da transferência: toda pessoa da conta pagadora é pessoa da
+# conta que recebe. Quem é titular de uma conta, de um jeito ou de outro, é uma PESSOA, e a pessoa
+# é o documento do CRM: o titular do `holder_id` da conta (o cadastro `holders`, lido pela conta) e
+# os cotitulares das contas conjuntas (`aliases.related_parties` com `PRIMARY_HOLDER` e vínculo
+# vigente no fim do trimestre). Uma conta pagadora sem titular nenhum (sem `holder_id` e sem
+# cotitular no CRM) nunca é de mesma titularidade. Entre ledgers, a pagadora vem da transação
+# irmã do grupo, como na cadeia do padrão. A conta de cada pessoa se conta numa composição
+# (`contas_por_pessoa`) e o filtro está na coluna que ela calculou, porque `having` só roda numa
+# leitura de tabela e a pessoa (o documento) não é coluna de tabela do razão. Esta é a nossa
+# leitura: as fontes não definem o termo para conta conjunta. Para usar este bloco, apague do
+# mapeamento as consultas que ele dispensa: conjuntas, titular_do_destino, conjunta_da_origem,
+# conjunta_do_destino, pares_conjuntos, principais_procurados, principais_de_fora,
+# membros_dos_pares, membros_procurados, membros_de_fora, pares_conferidos, pares_iguais,
+# creditos_marcados, creditos_com_marcas, creditos_pelo_destino; o resto da cadeia do padrão, a
+# OPEINTRA e a abertura dela ficam como estão. O custo é o das contas todas: a leitura de contas
+# não tem mais o corte dos titulares com mais de uma conta, que só uma leitura de tabela faz, e a
+# pessoa não é coluna dela. Meça no volume da instituição.
+queries:
+  - name: contas_do_titular
+    description: As contas com titular cadastrado, para contar as contas de cada pessoa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: notNull}
+    select: [id, holder_id]
+  - name: titulares_cadastrados
+    description: O documento de cada titular das contas lidas, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}]}
+    select: [_id, document]
+  - name: documentos_dos_titulares
+    from: titulares_cadastrados
+    compute:
+      - as: titularDoCadastro
+        case: {column: _id, when: {"-": {column: _id}}, otherwise: {column: _id}}
+      - as: pessoa
+        case: {column: document, when: {"-": {column: document}}, otherwise: {column: document}}
+    filters:
+      - {field: document, operator: notNull}
+    aggregate:
+      groupBy: [titularDoCadastro, pessoa]
+      measures:
+        - {as: cadastros, fn: count, of: pessoa}
+  # O titular sem cadastro no CRM, ou sem documento, não é pessoa nenhuma: a conta sai aqui.
+  - name: contas_com_documento
+    from: contas_do_titular
+    join:
+      - query: documentos_dos_titulares
+        match: {holder_id: titularDoCadastro}
+        type: inner
+  - name: contas_por_pessoa
+    from: contas_com_documento
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: contas, fn: count, of: id}
+  # Critério desta cadeia: o sentido da transferência: toda pessoa da conta pagadora é pessoa da
+  # conta que recebe. A pessoa é o documento do CRM (o titular do `holder_id` e os cotitulares das
+  # contas conjuntas). Esta é a nossa leitura: as fontes não definem o termo para conta conjunta,
+  # e a OPEINTRA 03 pode sair maior do que a leitura estrita. A TRANSOPA 03 continua com toda
+  # transferência.
+  # -------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
+  - name: titulares_com_varias_contas
+    description: As pessoas com mais de uma conta; o filtro está na coluna `contas`, que a
+      composição calculou.
+    from: contas_por_pessoa
+    filters:
+      - {field: contas, operator: gt, values: ["1"]}
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: variasContas, fn: count, of: pessoa}
+  - name: pessoas_cotitulares
+    description: As pessoas que são cotitulares de alguma conta conjunta.
+    from: membros
+    compute:
+      - as: eCotitular
+        case: {column: membro, when: {"-": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [membro, eCotitular]
+      measures:
+        - {as: contasConjuntas, fn: count, of: contaConjunta}
+  - name: contas_com_marcas_da_pessoa
+    from: contas_com_documento
+    join:
+      - query: titulares_com_varias_contas
+        match: {pessoa: pessoa}
+      - query: pessoas_cotitulares
+        match: {pessoa: membro}
+  # Só interessa a pessoa que pode ser comum a duas contas: a que tem mais de uma conta, ou a que
+  # é cotitular.
+  - name: contas_da_pessoa
+    from: contas_com_marcas_da_pessoa
+    compute:
+      - as: relevante
+        case: {column: variasContas, when: {"1": {constant: "1"}}, otherwise: {column: eCotitular}}
+  - name: titular_da_conta
+    description: A pessoa de cada conta que pode ser comum a duas contas.
+    from: contas_da_pessoa
+    filters:
+      - {field: relevante, operator: notNull}
+    aggregate:
+      groupBy: [id, pessoa]
+      measures:
+        - {as: marcas, fn: count, of: relevante}
+  # A pessoa da conta pagadora, de toda conta com documento: a pagadora precisa ser vista inteira.
+  - name: titular_da_origem
+    from: contas_com_documento
+    compute:
+      - as: contaOrigem
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: pessoaOrigem
+        case: {column: pessoa, when: {"-": {column: pessoa}}, otherwise: {column: pessoa}}
+    aggregate:
+      groupBy: [contaOrigem, pessoaOrigem]
+      measures:
+        - {as: contasOrigem, fn: count, of: contaOrigem}
+  # A pessoa de uma conta que recebe, para saber se uma pessoa da pagadora é titular da que recebe.
+  - name: titular_origem_no_destino
+    from: titular_da_conta
+    compute:
+      - as: contaNoDestino
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: pessoaNoDestino
+        case: {column: pessoa, when: {"-": {column: pessoa}}, otherwise: {column: pessoa}}
+    aggregate:
+      groupBy: [contaNoDestino, pessoaNoDestino]
+      measures:
+        - {as: igualAoDestino, fn: count, of: contaNoDestino}
+  - name: creditos_com_titular
+    from: creditos_com_origem
+    join:
+      - query: titular_da_origem
+        match: {origem: contaOrigem}
+  # O titular da pagadora entre as pessoas da conta que recebe: é o titular dela ou um cotitular.
+  - name: titular_no_destino
+    from: creditos_com_titular
+    join:
+      - query: titular_origem_no_destino
+        match: {account_id: contaNoDestino, pessoaOrigem: pessoaNoDestino}
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, pessoaOrigem: membroDestino}
+  - name: titular_achado_no_destino
+    from: titular_no_destino
+    compute:
+      - as: achouTitular
+        case: {column: igualAoDestino, when: {"1": {constant: "1"}}, otherwise: {column: achado}}
+  # Os cotitulares da pagadora, um por linha, cada um entre as pessoas da conta que recebe.
+  - name: creditos_com_membros_da_origem
+    from: creditos_com_origem
+    join:
+      - query: membros_da_origem
+        match: {origem: contaDoMembro}
+  - name: membros_da_origem_no_destino
+    from: creditos_com_membros_da_origem
+    join:
+      - query: titular_origem_no_destino
+        match: {account_id: contaNoDestino, membroOrigem: pessoaNoDestino}
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, membroOrigem: membroDestino}
+  - name: membros_achados_no_destino
+    from: membros_da_origem_no_destino
+    compute:
+      - as: achouMembro
+        case: {column: igualAoDestino, when: {"1": {constant: "1"}}, otherwise: {column: achado}}
+  # Por crédito: quantos cotitulares a pagadora tem e quantos deles estão entre as pessoas da
+  # conta que recebe.
+  - name: membros_por_credito
+    from: membros_achados_no_destino
+    aggregate:
+      groupBy: [id, account_id]
+      measures:
+        - {as: tamanho, fn: count, of: membroOrigem}
+        - {as: achados, fn: count, of: achouMembro}
+  # Por sentido: toda pessoa da conta pagadora está entre as pessoas da conta que recebe (a conta
+  # individual de A para a conjunta de A e B, sim; a conjunta de A e B para a individual de A,
+  # não). Cada cotitular da pagadora tem de ser achado (`achados` igual a `tamanho`, duas contagens
+  # da mesma composição), e o titular dela também. A pagadora sem pessoa nenhuma não passa: zero
+  # achados de zero não é subconjunto.
+  - name: credito_com_membros
+    from: membros_por_credito
+    compute:
+      - as: comMembros
+        case: {column: id, when: {"-": {constant: sim}}, otherwise: {constant: sim}}
+    filters:
+      - {field: tamanho, operator: gt, values: ["0"]}
+    aggregate:
+      groupBy: [id, account_id, comMembros]
+      measures:
+        - {as: membrosDaOrigem, fn: only, of: tamanho}
+  - name: credito_com_membros_achados
+    from: membros_por_credito
+    compute:
+      - as: todosOsMembros
+        case: {column: id, when: {"-": {constant: sim}}, otherwise: {constant: sim}}
+    filters:
+      - {field: achados, operator: eq, values: [{column: tamanho}]}
+    aggregate:
+      groupBy: [id, account_id, todosOsMembros]
+      measures:
+        - {as: membrosConferidos, fn: only, of: achados}
+  # Um parceiro por composição que devolve `id` e `account_id`: as duas marcas entram uma por vez.
+  - name: creditos_com_membros_lidos
+    from: titular_achado_no_destino
+    join:
+      - query: credito_com_membros
+        match: {id: id, account_id: account_id}
+  - name: creditos_com_cruzamento
+    from: creditos_com_membros_lidos
+    join:
+      - query: credito_com_membros_achados
+        match: {id: id, account_id: account_id}
+  - name: creditos_com_veredito
+    from: creditos_com_cruzamento
+    compute:
+      - as: seTitular
+        case:
+          column: contasOrigem
+          when:
+            '1':
+              column: achouTitular
+          otherwise:
+            constant: '1'
+      - as: sePessoa
+        case: {column: comMembros, when: {sim: {constant: "1"}}, otherwise: {column: contasOrigem}}
+      - as: operacaoDaMesma
+        case:
+          column: type
+          when:
+            CREDIT:
+              constant: '03'
+            OVERDRAFT:
+              constant: '03'
+          otherwise: refuse
+      - as: quantidadeDaMesma
+        case:
+          column: type
+          when:
+            CREDIT:
+              constant: '-1'
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+      - as: valorDaMesma
+        case:
+          column: type
+          when:
+            CREDIT:
+              negate: valorDoCredito
+            OVERDRAFT:
+              negate: valorDoCredito
+          otherwise: refuse
+  - name: mesma_titularidade_trimestre
+    from: creditos_com_veredito
+    filters:
+      - {field: seTitular, operator: eq, values: ["1"]}
+      - {field: sePessoa, operator: eq, values: ["1"]}
+      - {field: todosOsMembros, operator: eq, values: [sim]}
+    aggregate:
+      groupBy: [operacaoDaMesma]
+      measures:
+        - {as: quantidadeMesma, fn: sum, of: quantidadeDaMesma}
+        - {as: valorMesma, fn: sum, of: valorDaMesma}
+```
+
 ## Classificar as rotas
 
 O mapeamento de referência é o mesmo para todo cliente e não nomeia rotas. A instituição
