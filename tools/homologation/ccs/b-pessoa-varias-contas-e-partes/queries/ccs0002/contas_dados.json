@@ -11,8 +11,7 @@
     "document": "12345678901",
     "holder_id": "11111111-1111-4111-8111-111111111111",
     "regulatory_fields.account_type": "DEPOSIT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90",
-    "titular_nome": "Maria Silva"
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
   },
   {
     "_id": "a2",
@@ -26,8 +25,7 @@
     "document": "12345678901",
     "holder_id": "11111111-1111-4111-8111-111111111111",
     "regulatory_fields.account_type": "SAVINGS",
-    "regulatory_fields.participant_document": "12.345.678/0001-90",
-    "titular_nome": "Maria Silva"
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
   },
   {
     "_id": "a3",
@@ -41,8 +39,7 @@
     "document": "11222333000181",
     "holder_id": "99999999-9999-4999-8999-999999999999",
     "regulatory_fields.account_type": "PAYMENT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90",
-    "titular_nome": "Empresa X & Cia"
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
   },
   {
     "_id": "a5",
@@ -56,7 +53,6 @@
     "document": "33333333333",
     "holder_id": "33333333-3333-4333-8333-333333333333",
     "regulatory_fields.account_type": "DEPOSIT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90",
-    "titular_nome": "Joao Souza"
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
   }
 ]
