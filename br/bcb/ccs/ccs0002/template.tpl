@@ -85,6 +85,13 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro bdv_in_period(c, hd, cd, from, ref) -%}
 {%- if cd and hd == cd %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
 {%- endmacro -%}
+{%- comment %}Vínculo de titular ENCERRADO da pessoa consultada (`titularesEncerrados`, que só o mapeamento da base externa preenche). A leitura por CPF/CNPJ acha o titular vigente e as partes, então a pessoa que foi titular só por um vínculo encerrado não chega a `contas`, e a resposta sairia 02 (relacionamento inexistente) ainda que o vínculo caia no período pedido. O catálogo ainda não responde esse caso (falta o histórico de titulares): recusa a geração em vez de responder errado. Recusa só o vínculo que cruza [from, ref] e que `contas` não traz como o titular dele (mesma conta, mesmo documento, mesmo início). Fora do período não recusa, e a pessoa sob liminar tem a resposta 01 (obs 3), completa com ou sem a conta. Sem linha em `titularesEncerrados` (o Midaz), nada muda.{% endcomment -%}
+{%- macro former_holder_answered(v, cd) -%}
+{%- for c in contas %}{% if c.agencia == v.agencia and c.conta == v.conta and digits(c.titularDocumento) == cd and c.titularInicio == v.inicio %}s{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- for v in titularesEncerrados %}
+{%- if cd and under_injunction(cd)|length == 0 and (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) and (v.fim|length == 0 or v.fim|cut:"-"|integer >= from) and former_holder_answered(v, cd)|length == 0 %}{% fail "consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry" %}{% endif %}
+{%- endfor -%}
 {%- comment %}As recusas de dado, só para o BDV que sai (no período). Fora do período a conta é linha para o br-ccs, não BDV.{% endcomment -%}
 {%- for c in contas %}
 {%- set hd = c.titularDocumento|cut:"."|cut:"/"|cut:"-"|cut:" " %}

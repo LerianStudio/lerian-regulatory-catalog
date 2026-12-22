@@ -327,6 +327,46 @@ datasets:
         required: false
         description: Fim do vínculo, o dia UTC do instante; ausente é vínculo aberto.
 
+  - name: titularesAnteriores
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com fim) de uma conta que TEM titular vigente, isto é, os
+      titulares anteriores de uma conta que trocou de titular, que o mapeamento da base externa lê só para DETECTAR um
+      pedido que o catálogo ainda não responde. Não vão ao arquivo: o template recusa a geração quando um deles cai
+      no período pedido, numa conta da agência consultada. A observação 4 do CCS0004 pede, para período passado,
+      "todos os relacionamentos ativos ou encerrados no período pesquisado", e `contas` guarda um titular por
+      instrumento e fonte: sem isso a resposta sairia sem o titular da época. A conta sem titular vigente e com um
+      só titular encerrado não está aqui: `contas` o traz (e é respondida); com dois ou mais a chave de `contas` se
+      repete e a geração recusa. Uma linha por vínculo, ligada ao instrumento por `fonte` e `instrumentoId`. O
+      cadastro do Midaz não guarda o vínculo do titular com data de fim: o binding de referência declara o conjunto
+      vazio (`emptyReason`) e não lê nada a mais. O histórico completo de titulares, para responder em vez de
+      recusar, ainda não existe.
+    grain: [fonte, instrumentoId, vinculoId]
+    consolidation:
+      key: [fonte, instrumentoId, vinculoId]
+      whenKeyRepeats: refuse
+      columns: {inicio: first, fim: first}
+    fields:
+      - name: fonte
+        type: string
+        required: false
+        description: A base do vínculo, a mesma do instrumento em `contas`.
+      - name: instrumentoId
+        type: string
+        required: false
+        description: O instrumento (a conta) do vínculo, o mesmo de `contas`.
+      - name: vinculoId
+        type: string
+        required: false
+        description: Id do vínculo na base externa (`vinculo.id`). Não vai ao arquivo.
+      - name: inicio
+        type: date
+        required: false
+        description: Início do vínculo (`vinculo.data_inicio`). Ausente, o vínculo conta como aberto no início.
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo (`vinculo.data_fim`); o mapeamento só lê vínculos com fim.
+
 knownGaps:
   - id: uma-organizacao-por-geracao
     description: >-

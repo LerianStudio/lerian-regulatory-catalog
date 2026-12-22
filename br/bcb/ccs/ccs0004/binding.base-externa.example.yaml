@@ -38,6 +38,14 @@
 # no encerramento da conta (o DER deixa o vínculo do titular aberto ao encerrar a conta). O cadastro do Midaz
 # não tem essas datas e não as mapeia: o titular dele segue valendo pela vida da conta.
 #
+# O TITULAR ANTERIOR DE UMA CONTA QUE TROCOU DE TITULAR É DETECTADO E RECUSADO. A conta com titular vigente só tem
+# o vigente em contas (ext_titular), e o titular anterior, que o pedido de período passado também pede (observação 4
+# do CCS0004), não é lido. ext_titular_anterior lê esses vínculos (PRIMARY_HOLDER com data_fim, das contas que
+# ext_titular devolveu), só para detectar: o conjunto titularesAnteriores não vai ao arquivo. O template recusa a
+# geração quando um deles cai no período pedido, numa conta da agência consultada; fora do período a resposta sai
+# como antes. Responder com o titular da época, em vez de recusar, pede o histórico completo de titulares, que
+# ainda não existe e é pré-requisito para adotar a base externa (manual, "O que o mapeamento não faz").
+#
 # UMA conta sem titular vigente e com mais de um titular encerrado (a troca de titular e depois o encerramento
 # do vínculo) repete a chave de contas na mesma fonte e recusa a geração: a leitura não escolhe um deles por
 # data, e contas guarda um titular por conta.
@@ -182,6 +190,22 @@ queries:
         type: left
         columns: {pessoa_documento: documento, pessoa_nome: nome}
     select: [conta_id, pessoa_id, data_inicio, data_fim]
+
+  - name: ext_titular_anterior
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com `data_fim`) das contas de `ext_conta` que `ext_titular`
+      devolveu, isto é, as contas que têm titular vigente: os titulares anteriores de uma conta que trocou de titular.
+      É a leitura complementar de `ext_titular_encerrado`, que lê o das contas SEM titular vigente. Só detecta: o
+      conjunto `titularesAnteriores` não vai ao arquivo, e o template recusa a geração quando um deles cai no período
+      pedido, numa conta da agência consultada. Lido só pelas contas de `ext_conta`.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_titular, column: conta_id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: notNull}
+      - {field: excluido_em, operator: isNull}
+    select: [id, conta_id, data_inicio, data_fim]
 
   - name: ext_pessoa_titular
     description: >-
@@ -338,5 +362,35 @@ datasets:
           documento: {from: query, column: pessoa_documento}
           nome: {from: query, column: pessoa_nome}
           papel: {from: query, column: tipo_vinculo}
+          inicio: {from: query, column: data_inicio}
+          fim: {from: query, column: data_fim}
+
+  # Só a base externa lê os titulares anteriores. O conjunto não tem leitura própria (o motor lê a base externa sem o
+  # corte da instituição, e só como fonte adicional), e o mapeamento próprio dele fica sem valor: o conjunto tem as
+  # linhas da fonte adicional e nenhuma outra. Uma pendência que não bloqueia.
+  titularesAnteriores:
+    fields:
+      fonte:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      instrumentoId:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      vinculoId:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      inicio:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      fim:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+    also:
+      - from:
+          query: ext_titular_anterior
+        fields:
+          fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
+          vinculoId: {from: query, column: id}
           inicio: {from: query, column: data_inicio}
           fim: {from: query, column: data_fim}

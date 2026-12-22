@@ -150,3 +150,9 @@ datasets:
       papel: {from: query, column: related_parties.role}
       inicio: {from: query, column: related_parties.start_date}
       fim: {from: query, column: related_parties.end_date}
+
+  # O cadastro do Midaz não guarda o vínculo do titular com data de fim (o titular vale pela vida da conta): não há
+  # titular anterior a ler. O conjunto existe para a base externa (binding.base-externa.example.yaml), e aqui fica
+  # vazio: este mapeamento não lê nada a mais.
+  titularesAnteriores:
+    emptyReason: O Midaz não guarda o vínculo do titular com data de fim; só a base externa lê os titulares anteriores de uma conta.

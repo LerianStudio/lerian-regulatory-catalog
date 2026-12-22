@@ -144,6 +144,11 @@ a criação só escolhe quem o arquivo imprime.
 {%- endif %}{% endfor %}
       </Grupo_CCS0004_Conta>
 {%- endmacro -%}
+{%- comment %}Titular ANTERIOR de uma conta que trocou de titular (`titularesAnteriores`, que só o mapeamento da base externa preenche): `contas` guarda um titular por instrumento (o vigente), e a observação 4 pede, para período passado, "todos os relacionamentos ativos ou encerrados no período pesquisado". O catálogo ainda não responde esse caso (falta o histórico de titulares): recusa a geração em vez de responder sem o titular da época. Recusa o vínculo que cruza [from, ref] numa conta da agência consultada; fora do período não recusa. A conta sem titular vigente e com um só titular encerrado não está nesse conjunto: `contas` o traz. Sem linha em `titularesAnteriores` (o Midaz), nada muda.{% endcomment -%}
+{%- macro former_holder_in_period(ag, from, ref) -%}
+{%- for v in titularesAnteriores %}{% if (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) and (v.fim|length == 0 or v.fim|cut:"-"|integer >= from) %}{% for c in contas %}{% if c.fonte == v.fonte and c.instrumentoId == v.instrumentoId and in_branch(c, ag)|length %}s{% endif %}{% endfor %}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- if former_holder_in_period(ag, from, ref)|length != 0 %}{% fail "the account had a holder link that ended in the requested period, which this answer does not carry" %}{% endif -%}
 {%- if n_branch(ag)|length == 0 or (stated_open(ag)|length > 0 and late_open(ag, ref)|length == stated_open(ag)|length) %}{% set sit = 2 -%}
 {%- elif reportable(ag, from, ref)|length > 0 and blocked(ag, from, ref)|length == reportable(ag, from, ref)|length %}{% set sit = 4 -%}
 {%- elif reportable(ag, from, ref)|length == 0 and closed_by(ag, ref)|length != n_branch(ag)|length %}{% fail "by-account account with no link in the period and not closed by the reference (c4)" -%}

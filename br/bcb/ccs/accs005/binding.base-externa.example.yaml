@@ -39,8 +39,17 @@
 # sucessor), vem de ext_titular_encerrado: o vínculo de titular das contas de ext_conta que ext_titular não
 # devolveu (nin). As duas leituras nunca devolvem a mesma conta, e as duas alimentam contas pelo mesmo
 # mapeamento. Sem a segunda, a conta alcançada por ext_vinculo_parte não chegaria a contas, enquanto
-# ext_partes ainda emitiria as partes dela. A pessoa que só tem vínculo de titular encerrado continua sem ser
-# achada como titular (ext_vinculo_titular lê o vigente).
+# ext_partes ainda emitiria as partes dela.
+#
+# O VÍNCULO DE TITULAR ENCERRADO DA PESSOA CONSULTADA É DETECTADO E RECUSADO. ext_vinculo_titular lê o vigente e
+# ext_vinculo_parte exclui o titular, então a pessoa que foi titular só por um vínculo encerrado nunca é achada: a
+# resposta sairia SitInfDettPessoa 02 (relacionamento inexistente) ainda que o vínculo caia no período pedido.
+# ext_vinculo_titular_encerrado lê esses vínculos (PRIMARY_HOLDER com data_fim, com o mesmo corte pela raiz do
+# CNPJ), só para detectar: ela não alimenta ext_conta, e o conjunto titularesEncerrados não vai ao arquivo. O
+# template recusa a geração quando um vínculo assim cai no período pedido e a resposta não traz a pessoa como
+# titular daquela conta; fora do período a resposta sai como antes. Responder com o titular da época, em vez de
+# recusar, pede o histórico completo de titulares, que ainda não existe e é pré-requisito para adotar a base
+# externa (manual, "O que o mapeamento não faz").
 #
 # O PERÍODO DO TITULAR É O DO PRÓPRIO VÍNCULO. As duas leituras trazem data_inicio e data_fim do vínculo, e o
 # mapeamento as entrega em titularInicio e titularFim: a data de início e a de fim do titular, como pessoa
@@ -242,6 +251,35 @@ queries:
         columns: {pessoa_documento: documento}
     select: [conta_id]
 
+  - name: ext_vinculo_titular_encerrado
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com `data_fim`) da pessoa consultada, em contas da
+      instituição, com o mesmo corte das leituras acima (a raiz do CNPJ e o documento, na mesma leitura, pelo junte da
+      conta e da pessoa) e sem a conta lançada por engano nem a migrada para o Midaz. Só detecta: ela não alimenta
+      `ext_conta`, e a conta que a pessoa só teve por um vínculo encerrado não chega a `contas`. O template recusa a
+      geração quando um deles cai no período pedido.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_instituicao, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: pessoa_documento, operator: in, values: [{query: alvo_externa, column: consulted_document}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: notNull}
+      - {field: excluido_em, operator: isNull}
+      - {field: conta_excluida, operator: isNull}
+      - {field: conta_migrada, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_instituicao: instituicao_cnpj_base, conta_excluida: excluida_em, conta_migrada: migrada_em,
+                  conta_agencia: agencia, conta_numero: numero_conta}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: inner
+        columns: {pessoa_documento: documento}
+    select: [id, data_inicio, data_fim]
+
   - name: ext_conta
     description: >-
       As contas da base externa de que a pessoa consultada é titular ou parte E da instituição da consulta (a
@@ -436,5 +474,35 @@ datasets:
           documento: {from: query, column: pessoa_documento}
           nome: {from: query, column: pessoa_nome}
           papel: {from: query, column: tipo_vinculo}
+          inicio: {from: query, column: data_inicio}
+          fim: {from: query, column: data_fim}
+
+  # Só a base externa lê os vínculos de titular encerrados. O conjunto não tem leitura própria (o motor lê a base
+  # externa sem o corte da instituição, e só como fonte adicional), e o mapeamento próprio dele fica sem valor: o
+  # conjunto tem as linhas da fonte adicional e nenhuma outra. Uma pendência que não bloqueia.
+  titularesEncerrados:
+    fields:
+      vinculoId:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      agencia:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      conta:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      inicio:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      fim:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+    also:
+      - from:
+          query: ext_vinculo_titular_encerrado
+        fields:
+          vinculoId: {from: query, column: id}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
+          conta: {from: query, column: conta_numero}
           inicio: {from: query, column: data_inicio}
           fim: {from: query, column: data_fim}

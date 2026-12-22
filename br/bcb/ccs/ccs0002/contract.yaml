@@ -332,6 +332,49 @@ datasets:
         required: false
         description: Fim do vínculo, o dia UTC do instante; ausente = vínculo aberto.
 
+  - name: titularesEncerrados
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com fim) da pessoa consultada, em contas da instituição,
+      que o mapeamento da base externa lê só para DETECTAR um pedido que o catálogo ainda não responde. Não vão ao
+      arquivo: o template recusa a geração quando um deles cai no período pedido e a resposta não traz a pessoa como
+      titular daquela conta. Sem isso, a pessoa que foi titular só por um vínculo encerrado nunca é achada (a leitura
+      por CPF/CNPJ acha o titular vigente e as partes), e a resposta sairia `SitInfDettPessoa` 02, relacionamento
+      inexistente, ainda que o vínculo caia no período. Uma linha por vínculo. O cadastro do Midaz não guarda o
+      vínculo do titular com data de fim: o binding de referência declara o conjunto vazio (`emptyReason`) e não lê nada a mais.
+      O histórico completo de titulares, para responder em vez de recusar, ainda não existe.
+    grain: [vinculoId]
+    consolidation:
+      key: [vinculoId]
+      whenKeyRepeats: refuse
+      columns:
+        agencia: first
+        conta: first
+        inicio: first
+        fim: first
+    fields:
+      - name: vinculoId
+        type: string
+        required: false
+        description: Id do vínculo na base externa (`vinculo.id`). Chave do conjunto; não vai ao arquivo.
+      - name: agencia
+        type: string
+        required: false
+        description: >-
+          Agência da conta do vínculo, grafada como em `contas` (a conta sem agência leva o marcador `-` do binding).
+          Com a conta, liga o vínculo à linha de `contas` da mesma conta.
+      - name: conta
+        type: string
+        required: false
+        description: Número da conta do vínculo, grafado como em `contas`.
+      - name: inicio
+        type: date
+        required: false
+        description: Início do vínculo (`vinculo.data_inicio`). Ausente, o vínculo conta como aberto no início.
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo (`vinculo.data_fim`); o mapeamento só lê vínculos com fim.
+
 knownGaps:
   - id: uma-organizacao-por-geracao
     description: >-
