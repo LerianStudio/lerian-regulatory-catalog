@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Dois participantes do conglomerado sem espelho, cada um com um instrumento de Maria: o do participante 99999999 foi cadastrado primeiro (c1) e o do 12345678 depois (c9). O arquivo de hoje escreve o grupo de cada participante na ordem em que le o primeiro instrumento dele.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}
