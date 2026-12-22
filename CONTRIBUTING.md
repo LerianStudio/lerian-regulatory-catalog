@@ -477,10 +477,19 @@ filters:
 - O fim é `at: end`, sem `of`, quando o parâmetro já é o último mês do trimestre (`closed` com
   `allowedMonths` de 03, 06, 09 e 12). `of: quarter` ao lado de `at: end` também é aceito.
 - Um total acumulado (`running`) não abre num trimestre: `span.of` continua `semester` ou `year`.
-- A ponta de um período mantém o período semiaberto, e cada ponta aceita só alguns operadores. O `start`
-  aceita `gte` (dentro do período), `lt` (tudo o que vem antes dele) e `gt` (a coluna guarda o fim
-  exclusivo de um intervalo, como o limite de uma unidade de partição: o intervalo alcança o período, ou
-  passa dele, quando termina depois do `start`). O `end` aceita só `lt`. Qualquer outro par é recusado.
+- As pontas de um período têm regras próprias, em [As pontas de um período (`at`)](#as-pontas-de-um-período-at).
+
+## As pontas de um período (`at`)
+
+A ponta de um período mantém o período semiaberto, e cada ponta aceita só alguns operadores. O `start`
+aceita `gte` (dentro do período), `lt` (tudo o que vem antes dele) e `gt` (a coluna guarda o fim
+exclusivo de um intervalo, como o limite de uma unidade de partição: o intervalo alcança o período, ou
+passa dele, quando termina depois do `start`). O `end` aceita só `lt`. Qualquer outro par é recusado, em
+`filters`, em `having` e dentro de `anyOf` e `allOf`, a qualquer profundidade.
+
+Uma coluna não toma `gt` contra o `start` e uma ponta `end` do mesmo parâmetro na mesma lista de
+condições (`filters`, `having` ou um `allOf`; os membros de um `anyOf` são alternativas e ficam fora):
+uma coluna de instante toma `gte` contra o `start`, e o fim exclusivo de um intervalo não toma ponta `end`.
 
 ## Reduzir os grupos (`having`)
 

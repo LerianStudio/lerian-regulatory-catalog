@@ -1761,48 +1761,44 @@ def _check_source_version(doc_dir: Path, qname: str, query: dict) -> None:
             fail(f"{where}: sourceVersion tem {key} {value!r}; {key} é o nome de uma coluna da tabela, em texto")
 
 
-def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
-    """Um valor de filtro lido de um parâmetro: um só, e a ponta certa do período."""
-    if not isinstance(filters, list):
-        return
+def _check_parameter_values(doc_dir: Path, qname: str, query: dict) -> None:
+    """Um valor de filtro lido de um parâmetro: um só, e a ponta certa do período.
 
+    Como o motor, em todo lugar onde ele lê uma condição: filters e having, a qualquer
+    profundidade de anyOf e allOf.
+    """
     edges = {"start": "gte", "end": "lt"}
-    for condition in filters:
-        if not isinstance(condition, dict):
-            continue
+
+    def check_leaf(condition: dict) -> None:
         values = condition.get("values")
         if not isinstance(values, list):
-            continue
+            return
         references = [v for v in values if isinstance(v, dict)]
         if not references:
-            continue
+            return
         if any(is_query_value(v) for v in references):
-            continue  # _check_filter_values confere o valor de consulta, em todo caminho
+            return  # _check_filter_values confere o valor de consulta, em todo caminho
         if any("column" in v and "parameter" not in v for v in references):
-            continue  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
+            return  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
 
         where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}'"
         if len(values) != 1:
             fail(f"{where}: lê um parâmetro e outros valores; uma condição lê valores escritos ou um parâmetro")
-            continue
+            return
 
         reference = references[0]
         if set(reference) - PARAMETER_VALUE_KEYS or not isinstance(reference.get("parameter"), str):
             fail(f"{where}: um valor de parâmetro é parameter, e opcionalmente at, of e calendar")
-            continue
+            return
 
         at = reference.get("at")
         if at is None:
             if "of" in reference or "calendar" in reference:
                 fail(f"{where}: descreve um período sem dizer a ponta (`at`)")
-            continue
+            return
         if not isinstance(at, str) or at not in edges:
             fail(f"{where}: at é {at!r}; um período tem start e end")
-        # espelha refuseMisalignedEdge: o start também se compara com lt — tudo o que vem
-        # ANTES do período, o estoque de que um total corrido abre —, o complemento
-        # semiaberto de `gte start` —, e com gt: o fim de um intervalo que passa do
-        # primeiro instante (a coluna guarda o limite exclusivo de um intervalo, e ele
-        # alcança o período quando termina depois do start). O end só se compara com lt.
+        # espelha refuseMisalignedEdge: o start se compara com gte, lt (o que vem antes) ou gt (o fim exclusivo de um intervalo); o end só com lt.
         elif not (condition.get("operator") == edges[at]
                   or (at == "start" and condition.get("operator") in ("lt", "gt"))):
             fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}"
@@ -1813,6 +1809,43 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, quarter, semester ou year")
         if reference.get("calendar") not in (None, "business"):
             fail(f"{where}: calendar é {reference.get('calendar')!r}; o calendário publicado é business")
+
+    def check_one_column(conditions: list) -> None:
+        # espelha refuseStartAndEndOnOneColumn: numa lista em que todas valem, `gt start` e uma
+        # ponta end do mesmo parâmetro na mesma coluna erram nas duas leituras (uma coluna de
+        # instante toma `gte` no start; o fim exclusivo de um intervalo não toma ponta end).
+        starts: set = set()
+        ends: set = set()
+        for condition in conditions:
+            values = condition.get("values") if isinstance(condition, dict) else None
+            if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
+                continue
+            field_name, parameter = condition.get("field"), values[0].get("parameter")
+            if not isinstance(field_name, str) or not isinstance(parameter, str):
+                continue
+            key = (field_name, parameter)
+            if values[0].get("at") == "start" and condition.get("operator") == "gt":
+                starts.add(key)
+            elif values[0].get("at") == "end":
+                ends.add(key)
+        for field_name, parameter in sorted(starts & ends):
+            fail(f"{doc_dir.relative_to(ROOT)}: filtro '{field_name}' de '{qname}' lê o start e o end do "
+                 f"parâmetro '{parameter}' na mesma coluna; uma coluna de instante toma 'gte' contra o "
+                 f"start, e o fim exclusivo de um intervalo não toma ponta end")
+
+    def walk(conditions: object, conjunctive: bool) -> None:
+        if not isinstance(conditions, list):
+            return
+        conditions = [c for c in conditions if isinstance(c, dict)]
+        if conjunctive:
+            check_one_column(conditions)
+        for condition in conditions:
+            walk(condition.get("anyOf"), False)
+            walk(condition.get("allOf"), True)
+            check_leaf(condition)
+
+    walk(query.get("filters"), True)
+    walk(query.get("having"), True)
 
 
 def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:
@@ -2191,7 +2224,7 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
         _check_computes(doc_dir, qname, query)
         _check_measure_fns(doc_dir, qname, query)
         _check_derive_apply(doc_dir, qname, query)
-        _check_parameter_values(doc_dir, qname, query.get("filters"))
+        _check_parameter_values(doc_dir, qname, query)
         _check_source_version(doc_dir, qname, query)
 
         raw_join = query.get("join")

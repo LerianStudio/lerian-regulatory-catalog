@@ -202,6 +202,13 @@ class EngineParity(unittest.TestCase):
         code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
         self.assertEqual(code, 0, out[-4000:])
 
+    def test_gt_against_the_start_and_the_end_on_one_column_is_refused_by_the_engine(self) -> None:
+        """`gt` contra o start e uma ponta end do mesmo parâmetro, na mesma coluna: o motor também recusa."""
+        data = test_validate.gt_start_and_end_on_one_column(fixtures.bundle())
+        code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+        self.assertNotEqual(code, 0, out[-4000:])
+        self.assertIn("on one column", out)
+
     def test_a_having_on_a_table_read_loads_in_the_engine(self) -> None:
         """O having que o motor executa, numa leitura agregada e numa estreitada, também carrega: cada um num só documento."""
         for builder, path, doc_id in (
