@@ -85,3 +85,40 @@ func TestAPartyWithoutAnIdRefusesTheGeneration(t *testing.T) {
 		t.Errorf("a party without an id must refuse the generation naming parteId, got %v", err)
 	}
 }
+
+// The CRM of a by-person scenario gives each party the id the Midaz gives it, in the order of the list, so the same
+// person listed twice with the same role and start is two parties and not one; a by-account scenario keeps the ids it wrote.
+func TestCrmGivesEachPartyOfAPersonRequestAnIdInTheOrderOfTheList(t *testing.T) {
+	joao := party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil)
+	st := crm(personPlugin(docMaria, noBlock), table{holder(hMaria, docMaria, "Maria Silva")},
+		alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z", joao, joao))
+
+	got := partyIds(st["plugin_crm.aliases"][0])
+	if want := []string{"c1-p00", "c1-p01"}; !slices.Equal(got, want) {
+		t.Errorf("party ids = %v, want %v", got, want)
+	}
+
+	byAccount := crm(accountPlugin("0001", noBlock), table{holder(hMaria, docMaria, "Maria Silva")},
+		alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z", joao, joao))
+
+	if got, want := partyIds(byAccount["plugin_crm.aliases"][0]), []string{"p-" + docJoao + "-PRIMARY_HOLDER", "p-" + docJoao + "-PRIMARY_HOLDER"}; !slices.Equal(got, want) {
+		t.Errorf("by-account party ids = %v, want the ones the scenario wrote, %v", got, want)
+	}
+}
+
+// The name of the holder of each instrument is read beside the instrument, as the join of holders brings it.
+func TestCrmBringsTheNameOfTheHolderBesideTheInstrument(t *testing.T) {
+	st := crm(personPlugin(docMaria, noBlock), table{holder(hMaria, docMaria, "Maria Silva"), holder(hAna, docAna, "")},
+		alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"),
+		alias("c2", hAna, docAna, "0001", "20002-2", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"),
+		alias("c3", "sem-titular", docJoao, "0001", "30003-3", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"))
+
+	var got []any
+	for _, a := range st["plugin_crm.aliases"] {
+		got = append(got, a["titular_nome"])
+	}
+
+	if want := []any{"Maria Silva", "", nil}; !slices.Equal(got, want) {
+		t.Errorf("titular_nome = %v, want %v", got, want)
+	}
+}

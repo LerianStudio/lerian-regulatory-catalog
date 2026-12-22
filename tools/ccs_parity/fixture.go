@@ -132,11 +132,34 @@ func a1() row {
 		titularP(), cotitular(), procurad())
 }
 
+// crm puts the holders and the instruments of the CRM in the stores. In a by-person request each party gets the id the
+// Midaz gives it (withListedPartyIds), the one the binding of the two person documents reads; the by-account document
+// keeps the ids the scenario wrote.
 func crm(s stores, holders table, aliases ...row) stores {
+	if headers := s["plugin_ccs.detail_request_header"]; len(headers) == 1 && headers[0]["request_type"] == "by_person" {
+		aliases = withListedPartyIds(aliases)
+	}
+
 	s["plugin_crm.holders"] = holders
-	s["plugin_crm.aliases"] = table(aliases)
+	s["plugin_crm.aliases"] = table(withHolderNames(aliases, holders))
 
 	return s
+}
+
+// withHolderNames puts the name of the holder of each instrument beside it, as the join of `holders` of the binding brings
+// it (`titular_nome`); an instrument whose holder is not among the holders has none.
+func withHolderNames(aliases []row, holders table) []row {
+	for _, a := range aliases {
+		a["titular_nome"] = nil
+
+		for _, h := range holders {
+			if h["_id"] == a["holder_id"] {
+				a["titular_nome"] = h["name"]
+			}
+		}
+	}
+
+	return aliases
 }
 
 var baseHolders = table{
