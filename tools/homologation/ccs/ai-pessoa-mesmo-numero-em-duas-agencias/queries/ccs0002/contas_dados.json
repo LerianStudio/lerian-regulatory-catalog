@@ -1,5 +1,6 @@
 [
   {
+    "_id": "b1",
     "account_id": "acc-b1",
     "banking_details.account": "12345-6",
     "banking_details.branch": "0001",
@@ -10,9 +11,11 @@
     "document": "12345678901",
     "holder_id": "11111111-1111-4111-8111-111111111111",
     "regulatory_fields.account_type": "DEPOSIT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90"
+    "regulatory_fields.participant_document": "12.345.678/0001-90",
+    "titular_nome": "Maria Silva"
   },
   {
+    "_id": "b2",
     "account_id": "acc-b2",
     "banking_details.account": "12345-6",
     "banking_details.branch": "0002",
@@ -23,6 +26,7 @@
     "document": "12345678901",
     "holder_id": "11111111-1111-4111-8111-111111111111",
     "regulatory_fields.account_type": "DEPOSIT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90"
+    "regulatory_fields.participant_document": "12.345.678/0001-90",
+    "titular_nome": "Maria Silva"
   }
 ]

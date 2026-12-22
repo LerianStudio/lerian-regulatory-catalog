@@ -1,0 +1,24 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs005": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    },
+    "br/bcb/ccs/ccs0002": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A pessoa consultada (Maria) e titular de dois depositos, b1 (20002-2, aberto em 2020-01-02) e b2 (10001-1, aberto em 2021-03-04), e o CRM os entrega na ordem contraria a dos ids (b2 e depois b1): o arquivo de hoje escreve os BDVs na ordem em que o br-ccs entrega os instrumentos, e o catalogo, na ordem dos ids.",
+  "documents": [
+    "br/bcb/ccs/ccs0002",
+    "br/bcb/ccs/accs005"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

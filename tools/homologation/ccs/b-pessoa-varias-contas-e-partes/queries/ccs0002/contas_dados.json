@@ -1,5 +1,6 @@
 [
   {
+    "_id": "a1",
     "account_id": "acc-a1",
     "banking_details.account": "12345-6",
     "banking_details.branch": "0001",
@@ -10,9 +11,11 @@
     "document": "12345678901",
     "holder_id": "11111111-1111-4111-8111-111111111111",
     "regulatory_fields.account_type": "DEPOSIT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90"
+    "regulatory_fields.participant_document": "12.345.678/0001-90",
+    "titular_nome": "Maria Silva"
   },
   {
+    "_id": "a2",
     "account_id": "acc-a2",
     "banking_details.account": "99999-0",
     "banking_details.branch": "0001",
@@ -23,9 +26,11 @@
     "document": "12345678901",
     "holder_id": "11111111-1111-4111-8111-111111111111",
     "regulatory_fields.account_type": "SAVINGS",
-    "regulatory_fields.participant_document": "12.345.678/0001-90"
+    "regulatory_fields.participant_document": "12.345.678/0001-90",
+    "titular_nome": "Maria Silva"
   },
   {
+    "_id": "a3",
     "account_id": "acc-a3",
     "banking_details.account": "55555-5",
     "banking_details.branch": null,
@@ -36,9 +41,11 @@
     "document": "11222333000181",
     "holder_id": "99999999-9999-4999-8999-999999999999",
     "regulatory_fields.account_type": "PAYMENT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90"
+    "regulatory_fields.participant_document": "12.345.678/0001-90",
+    "titular_nome": "Empresa X & Cia"
   },
   {
+    "_id": "a5",
     "account_id": "acc-a5",
     "banking_details.account": "31313-1",
     "banking_details.branch": "0002",
@@ -49,6 +56,7 @@
     "document": "33333333333",
     "holder_id": "33333333-3333-4333-8333-333333333333",
     "regulatory_fields.account_type": "DEPOSIT",
-    "regulatory_fields.participant_document": "12.345.678/0001-90"
+    "regulatory_fields.participant_document": "12.345.678/0001-90",
+    "titular_nome": "Joao Souza"
   }
 ]

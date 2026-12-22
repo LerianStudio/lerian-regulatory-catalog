@@ -4,6 +4,7 @@
     "banking_details.account": "",
     "banking_details.branch": null,
     "deleted_at": null,
+    "related_parties._id": "b1-p00",
     "related_parties.document": "12345678901",
     "related_parties.end_date": null,
     "related_parties.name": "Maria Silva",

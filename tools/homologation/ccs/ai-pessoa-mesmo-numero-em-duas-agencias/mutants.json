@@ -3,7 +3,7 @@
     "name": "a parte de uma conta passa para a conta de mesmo numero da outra agencia (ccs0002)",
     "document": "br/bcb/ccs/ccs0002",
     "file": "template.tpl",
-    "old": "{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
+    "old": "{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
     "new": "{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
     "count": 1,
     "expect": {
@@ -16,7 +16,7 @@
     "name": "a parte de uma conta passa para a conta de mesmo numero da outra agencia (accs005)",
     "document": "br/bcb/ccs/accs005",
     "file": "template.tpl",
-    "old": "{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
+    "old": "{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
     "new": "{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
     "count": 1,
     "expect": {
