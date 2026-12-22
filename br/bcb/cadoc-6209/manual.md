@@ -51,8 +51,9 @@ geração, um rascunho e uma aprovação.
 Nada aqui tem valor padrão. O que falta aparece no rascunho e impede a aprovação.
 
 1. **O canal.** O Midaz não guarda por onde a operação entrou. Veja a seção "Canal".
-2. **As rotas.** A lista de exemplo se troca pelas rotas de transação da instituição. Veja
-   "Classificar as rotas".
+2. **As rotas.** A instituição classifica as rotas no Midaz: três chaves em cada rota de
+   transação e o papel em cada rota de operação. O mapeamento não muda e não nomeia rotas.
+   Veja "Classificar as rotas".
 3. **Os sete conjuntos declarados**: `operacoesDeclaradas`, `intrabancariasDeclaradas`,
    `usuariosDeclarados`, `cartoes`, `caixasEletronicos`, `participantes` e `contatos`. É o
    que a base não guarda. Escreva **uma linha por chave**, com `origem` em toda linha dos
@@ -142,7 +143,17 @@ mapeamento, do contrato e do motor.
   FAQ 6.5.13 (M p.35), que fixa "uma operação por evento de cobrança" só para os juros do
   crédito rotativo.
 
-A unidade de contagem de cada código está em "Como o Reporter conta".
+A unidade de contagem por código:
+
+- TRANSOPA 01, 02, 04, 06, 08, 09 e 10: uma transação (leitura nossa).
+- TRANSOPA 03: cada crédito. A nota (2) do Banco Central diz da transferência especial de
+  crédito (TEC) que "o crédito na conta de cada beneficiário é considerado como uma transação"
+  (M p.19). Usar essa regra para todo crédito é analogia nossa.
+- OPEINTRA 01, 02, 06, 07 e 08: uma transação (leitura nossa).
+- OPEINTRA 03, 04 e 05: cada conta creditada (leitura nossa).
+- OPEINTRA 09: cada cobrança (leitura nossa).
+- OPEINTRA 10: cada conta creditada, lida do ledger (leitura nossa), e cada acréscimo do saldo
+  usado do crédito rotativo, declarado (regra do Banco Central, FAQ 6.5.13, M p.35).
 
 Crédito rotativo e juros (OPEINTRA): **os acréscimos do saldo usado do crédito rotativo são
 declarados** (operação 10), uma operação por acréscimo (FAQ 6.5.13, M p.35: "contando-se uma
@@ -151,6 +162,167 @@ primeira versão segue a FAQ 6.5.13. Os
 **juros** (operação 09) vêm do Midaz quando ele os debita da conta do cliente, e vão em
 `intrabancariasDeclaradas` só quando o ledger não os registra. É um ou outro, nunca os dois:
 o template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
+
+## Classificar as rotas
+
+O mapeamento de referência é o mesmo para todo cliente e não nomeia rotas. A instituição
+classifica as suas rotas no Midaz, na metadata de cada rota. O mapeamento lê essa
+classificação. Este texto é a leitura nossa do que o Banco Central pede, aplicada às rotas.
+
+### As chaves
+
+| Onde | Chave | Valores |
+|---|---|---|
+| rota de transação | `cadoc6209Produto` | `01`, `02`, `03`, `04`, `06`, `09`, `10` ou `fora` |
+| rota de transação | `cadoc6209Operacao` | `01` a `08`, `10` ou `fora` |
+| rota de transação | `cadoc6209Emprestimo` | `bruto`, `liquido` ou `fora` |
+| rota de operação | `cadoc6209Papel` | `principal`, `tarifa`, `retencao` ou `fora` |
+
+1. Toda rota de transação usada no trimestre leva as três chaves. Toda rota de operação que
+   uma perna do trimestre usa leva o papel.
+2. O valor é texto, com o zero à esquerda: escreva `"03"`, nunca `3`. O valor `"9"` recusa.
+3. Uma rota usada sem a chave, ou com um valor que a referência não conhece, recusa a
+   geração (RPT-0285). A mensagem não nomeia a rota.
+4. Antes de toda geração, abra a prévia de `rotas_do_trimestre` (rotas de transação, com
+   título e quantidade) e a de `rotas_de_operacao_do_trimestre` (rotas de operação de cada
+   rota de transação). Nenhum conjunto lê essas duas consultas: elas servem para ver. Classifique
+   no Midaz toda rota que aparece sem chave. O console edita as duas metadatas.
+5. Os produtos 05 e 07 não têm rota: a instituição os declara. O produto 08 vem da chave
+   `cadoc6209Emprestimo`, e não de `cadoc6209Produto`.
+6. A rota que não conta em nenhum arquivo leva `fora` nas três chaves.
+
+### O papel de cada perna
+
+- `principal`: a perna de crédito que conta. O lado e o valor do produto e da operação vêm
+  do crédito dela. A unidade de contagem de cada código está em "Como o Reporter conta".
+- `tarifa`: a perna de crédito de uma tarifa. Ela vai só à OPEINTRA 09 e fica fora do valor
+  do produto.
+- `retencao`: o valor retido na liberação de um empréstimo. A parte do empréstimo, adiante,
+  explica o uso.
+- `fora`: a perna não conta em lugar nenhum. É o caso do débito do cliente, da conta externa,
+  do imposto e da ponte entre ledgers.
+
+A rota de operação de ponte entre ledgers (a da rota de transação que tem a entrada
+`crossLedger` em `accountingEntries`) leva sempre `fora`. Marcada `principal`, a perna de
+ponte da parte de origem contaria um crédito a mais no TRANSOPA 03 e uma conta creditada a
+mais na OPEINTRA 10, sem recusa.
+
+### A tabela de classificação
+
+Esta é uma sugestão por fluxo, escolha da Lerian para a instituição que começa. As colunas
+são o produto do TRANSOPA e a operação do OPEINTRA. Quando o fluxo tem produto, a perna de
+crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
+
+| Fluxo | `cadoc6209Produto` | `cadoc6209Operacao` |
+|---|---|---|
+| Pix enviado | `09` | `fora` |
+| Pix entre clientes da instituição | `09` | `fora` |
+| Saque via Pix | `10` | `fora` |
+| Pix recebido | `fora` | `fora` |
+| Pix de participante indireto | `fora` | `fora` |
+| Devolução de Pix recebida | `fora` | `fora` |
+| Devolução de Pix enviada | `fora` (opção em "Canal") | `fora` |
+| TED enviada | `03` | `fora` |
+| TED recebida | `fora` | `fora` |
+| TED recebida de volta (devolução) | `fora` | `fora` |
+| Transferência entre clientes | `03` | `03` |
+| Folha de pagamento | `03` | `05` |
+| `BOLETO_IN` (liquidação recebida) | `fora` | `fora` |
+| `PAYMENT_OUT` (boleto pago) | `04` | `fora` |
+| `DARF_OUT` (tributo pago) | `04` | `06` |
+| Saque em espécie | `01` | `fora` |
+| Depósito em espécie | `02` | `fora` |
+| Aplicação a pedido do cliente | `06` | `fora` |
+| Resgate a pedido do cliente | `06` | `10` |
+| Aplicação automática | `fora` | `fora` |
+| Débito automático | `fora` | `08` |
+| Tarifa (a perna de tarifa é `tarifa`) | `fora` | `fora` |
+
+Em toda linha, `cadoc6209Emprestimo` é `fora`. O empréstimo tem regra própria: a parte do
+empréstimo vem a seguir.
+
+Como ler a tabela:
+
+- **Pix.** O produto 09 é o da "instituição pagadora (debitada)", "tanto interbancárias
+  quanto intrabancárias" (M p.18). Por isso o Pix enviado conta, o Pix recebido não conta, e
+  o Pix entre dois clientes da instituição conta uma vez. O manual não conta as operações dos
+  participantes indiretos (M p.18 e p.19): dê a essas rotas `fora`. Ler "pagadora" como
+  "só o Pix enviado" é leitura nossa. O OPEINTRA 03 não recebe o Pix (M p.21).
+- **Devolução de Pix.** O Pix original continua contado. A devolução que a instituição envia
+  é uma opção do mapeamento, descrita em "Canal", e o padrão é `fora`.
+- **TED.** A TED enviada vai ao 03. A recebida não é uma ordem da instituição: `fora`. A
+  devolução que o trilho lança pela rota de envio conta como 03 se nada a separa. O número
+  sai maior, e o declarado não o subtrai. Onde o trilho permite uma rota própria para a
+  devolução, use-a com `fora`.
+- **Boleto e tributo.** O TRANSOPA 04 sai certo com uma rota para o boleto próprio, o de
+  outro banco e a concessionária. As operações 02, 06 e 07 do OPEINTRA só se separam com
+  rotas separadas. Quando o provedor é o cobrador, elas ficam vazias, e isso está certo
+  (leitura nossa). Na `BOLETO_IN`, o cliente recebe e não faz a operação: `fora` é leitura
+  nossa. Um tributo que sai pela mensageria do SPB leva `fora` nas duas chaves.
+- **Aplicação automática.** O produto 06 conta só as operações "realizadas ou solicitadas
+  pelos clientes da instituição, excluindo-se as operações automatizadas" (FAQ 6.4.19,
+  M p.33). Por isso a aplicação automática é `fora`, e a feita a pedido do cliente é `06`.
+- **Débito automático e rotinas.** O débito automático e as rotinas automáticas, como o envio
+  de extrato, não entram no TRANSOPA (FAQ 6.4.13, M p.32). O débito automático vai só à
+  OPEINTRA 08.
+- **Operação feita por empregado.** Uma operação que um empregado faz a pedido do cliente
+  conta no TRANSOPA, no canal "Outros" (99) (FAQ 6.4.14, M p.32). A rota não muda.
+- **Folha.** Cada crédito conta (por analogia com a nota (2) da M p.19, que trata da TEC).
+
+### Pix BTG: o que a rota precisa ter
+
+O Pix conta no 09 só do lado pagador, e a classificação é por rota. Esta é uma pré-condição
+desta referência (leitura nossa, do código do plugin), não uma regra do Banco Central.
+
+O plugin Pix BTG, sem as configurações `MIDAZ_CASHOUT_REFUND_*` e `MIDAZ_CASHIN_RELEASE_*`,
+lança na rota do Pix enviado a devolução que a instituição envia, o bloqueio cautelar já
+efetivado e o débito da liberação. Com a rota igual à do Pix enviado, o 09 conta essas linhas
+como Pix enviado.
+
+A pré-condição é esta: a devolução e a liberação têm rotas de transação distintas da rota
+do Pix enviado, e cada uma leva `fora`. A instituição que não tem essas rotas usa os
+blocos `devolucao-pix-btg-*` da seção "Canal".
+
+### Os caminhos da tarifa no Midaz v4.7.0
+
+A OPEINTRA 09 só vê a perna de papel `tarifa`. Por isso toda perna de tarifa precisa de uma
+rota de operação. Isto é a leitura nossa do código do Midaz v4.7.0. A tarifa chega ao
+razão por três caminhos.
+
+1. **Pacote de tarifa.** Cada tarifa do pacote tem `routeFrom` e `routeTo`. A perna de
+   crédito da tarifa usa `routeTo`. Sem `routeTo`, essa perna fica sem rota, e a geração
+   recusa. Preencha `routeTo` em todo pacote, e classifique essa rota de operação como
+   `tarifa`. A perna de débito usa `routeFrom`, ou herda a rota da perna do pagador.
+2. **Tarifa do plano de contas.** Com `validateRoutes` ligado, a tarifa leva
+   `accounting.transactionRoute` e as duas rotas de operação. Sem ele, só a tarifa com o bloco
+   `accounting` roteia as pernas. A tarifa sem o bloco deixa a perna de crédito sem rota.
+3. **Cobrança.** A cobrança de manutenção e a tarifa avulsa só levam rota com `validateRoutes`
+   ligado. Sem ele, a transação e as pernas ficam sem rota, mesmo com o bloco `accounting`.
+
+Num ledger sem `validateRoutes`, a cobrança de manutenção e a tarifa avulsa do plano de
+contas lançam sem rota, e `lancamentos_sem_rota` recusa o trimestre. A referência não abre
+exceção para elas: ela supõe o Midaz configurado para o documento, com rota em toda perna.
+O cliente nesse caso sai pela variante de tabela (veja "Retificação").
+
+Ligar `validateRoutes` serve a um trimestre seguinte, antes do primeiro lançamento dele. Com
+ele ligado, o Midaz recusa a transação sem rota. Por isso, antes de ligar:
+
+1. Toda tarifa do plano de contas leva `accounting.transactionRoute`. Sem ela, o Midaz recusa
+   a transação (`ErrFeeRouteRequired`, código 0547).
+2. Todo pacote de cobrança leva `transactionRoute`. Sem ele, o Midaz recusa a cobrança de
+   manutenção (0547).
+3. Toda conta do Lender já tem a sua rota de operação, a do código COSIF. Sem ela, o Midaz
+   recusa o lançamento do Lender.
+
+### A leitura `lancamentos_de_tarifa`
+
+A consulta `lancamentos_de_tarifa` lê as pernas de tarifa do trimestre. Ela lê também as
+pernas `FEE_SETTLEMENT` (a quitação da dívida de tarifa) e `FEE_REFUND` (a devolução). Ela não
+tem a anti-junção do estorno: uma tarifa de uma transação desfeita continua na leitura, e a
+devolução só subtrai o valor no trimestre dela.
+
+As colunas são `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. Elas não mudam.
+Quem copia a consulta para a prévia da instituição pode contar com esses nomes.
 
 _Esta seção é completada com o mapeamento de referência._
 
