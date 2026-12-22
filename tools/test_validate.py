@@ -10991,24 +10991,24 @@ class CcsFamily(unittest.TestCase):
     TWIN_DIFFS = {
         "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
         "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
-        "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio",
+        "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio", "documentos-normalizados",
     }
-    TWIN_UNAPPROVED = {"documentos-normalizados"}
     # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
-    # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa.
+    # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa, e em
+    # 2026-12-22 os documentos normalizados pelo contrato: nenhum documento da família tem diferença sem aprovação.
     TODAY_DIFF_IDS = {
         "ccs0002": (TWIN_DIFFS | {"negativa-sem-relacionamento", "negativa-sob-liminar",
                                   "quebra-de-linha-final-da-negativa"},
-                    TWIN_UNAPPROVED),
+                    set()),
         "accs005": (TWIN_DIFFS | {"numremessaarq-obrigatorio", "negativa-sem-relacionamento", "negativa-sob-liminar"},
-                    TWIN_UNAPPROVED),
+                    set()),
         "ccs0004": (
             {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
              "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo",
              "titular-encerrado-recusado-base-externa",
              "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa",
-             "parte-sem-documento-ou-inicio"},
-            {"documentos-normalizados"}),
+             "parte-sem-documento-ou-inicio", "documentos-normalizados"},
+            set()),
         "accs001": (
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
@@ -11087,6 +11087,46 @@ class CcsFamily(unittest.TestCase):
         for doc in CCS_DOCS:
             with self.subTest(doc=doc):
                 self.assertEqual([], self._today_diff_findings(doc, self._manual(doc)))
+
+    NORMALIZED_APPROVED_ON = "aprovado pelo produto em 2026-12-22"
+
+    def _normalized_documents_findings(self, doc: str, manual: str) -> list[str]:
+        """O produto aprovou em 2026-12-22 a diferença `documentos-normalizados`: o título diz que é aprovada, o bloco
+        traz a aprovação com a data, e a lacuna declarada (a pessoa consultada × o titular gravado em outra forma não
+        é exercitada pela prova) e a âncora oficial seguem no texto."""
+        mark = "(id: `documentos-normalizados`)"
+        at = manual.find(mark)
+        if at < 0:
+            return ["o manual não traz a diferença `documentos-normalizados`"]
+        found = []
+        title = manual[manual.rfind("\n", 0, at) + 1:at + len(mark)]
+        if not title.startswith("**Diferença aprovada:"):
+            found.append(f"a diferença não é titulada como aprovada: {title[:60]}")
+        rest = manual[at:]
+        end = [i for i in (rest.find("\n**Diferença", 1), rest.find("\n**Sem diferença", 1), rest.find("\n## ", 1)) if i > 0]
+        block = " ".join(rest[:min(end)].split())
+        if self.NORMALIZED_APPROVED_ON not in block:
+            found.append(f"o bloco não diz '{self.NORMALIZED_APPROVED_ON}'")
+        if "ainda não aprovada" in block:
+            found.append("o bloco ainda diz que a diferença não está aprovada")
+        if "**Âncora oficial**" not in block or "**sem fonte**" not in block:
+            found.append("o bloco perdeu a âncora oficial e o que ela não diz (sem fonte)")
+        if doc != "ccs0004" and "a prova não a exercita" not in block:
+            found.append("o bloco perdeu a lacuna: a pessoa consultada × titular gravado em outra forma não é exercitada")
+        return found
+
+    def test_the_normalized_documents_difference_is_approved_by_the_product_in_the_three_person_manuals(self) -> None:
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            with self.subTest(doc=doc):
+                manual = self._manual(doc)
+                self.assertEqual([], self._normalized_documents_findings(doc, manual))
+                self.assertNotIn(self.UNAPPROVED_HEADING, manual)
+                self.assertNotIn("as **ainda não aprovadas** ficam à parte", " ".join(manual.split()))
+                self.assertNotIn("ainda não aprovada**", manual)
+                bad = manual.replace("**Diferença aprovada: os documentos", "**Diferença ainda não aprovada: os documentos", 1)
+                self.assertNotEqual([], self._normalized_documents_findings(doc, bad))
+                bad = manual.replace(self.NORMALIZED_APPROVED_ON, "aprovado pelo produto", 1)
+                self.assertNotEqual([], self._normalized_documents_findings(doc, bad))
 
     # Cada âncora `arquivo:linha` que o manual cita no catálogo, e o que a linha (ou o trecho) tem de conter. `@campo`
     # é a âncora de um `normalize` no contrato: a linha é o `normalize: alphanumeric` do campo `campo`.
