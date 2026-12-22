@@ -1,0 +1,15 @@
+[
+  {
+    "name": "o marcador do participante vazio e uma base de participante de verdade e o instrumento entra no arquivo (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "binding-edits.json",
+    "old": "whenBlank: \"SEMPART\"",
+    "new": "whenBlank: \"12345678\"",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 21,
+      "field": 1
+    }
+  }
+]
