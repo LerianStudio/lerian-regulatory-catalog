@@ -17,7 +17,7 @@ import (
 // (tools/homologation/ccs/<name>/): the rows each query of the binding returns, the file the engine generates
 // from them (the expected file) and the scenario itself. The expected file is never written by hand: it is the
 // bytes the pipeline of the catalog renders, and the Reporter's own homologation test then confirms them. The
-// binding edits and the mutants are written by a person.
+// binding edits and the mutants are written by a person, so an export never overwrites an edits file that exists.
 func exportHomologation(c settings) error {
 	for _, sc := range selected(c) {
 		dir := filepath.Join(c.export, sc.name)
@@ -73,7 +73,13 @@ func exportHomologation(c settings) error {
 			return err
 		}
 
-		if err := writeFile(filepath.Join(dir, "binding-edits.json"), []byte("[]\n")); err != nil {
+		// The edits are written by a person: a scenario exported again keeps them.
+		editsFile := filepath.Join(dir, "binding-edits.json")
+		if _, err := os.Stat(editsFile); os.IsNotExist(err) {
+			if err := writeFile(editsFile, []byte("[]\n")); err != nil {
+				return err
+			}
+		} else if err != nil {
 			return err
 		}
 	}

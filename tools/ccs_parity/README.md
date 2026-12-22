@@ -190,7 +190,8 @@ o do br-ccs, e é ele que lê a abertura, o encerramento e as datas das partes e
 
 `-export <diretório> -only <cenário>` escreve o cenário de homologação (as linhas que cada consulta devolve, o arquivo que o
 motor gera e o `scenario.json`) de um cenário daqui, sem o br-ccs; o `expected` de `tools/homologation/ccs/` é esse arquivo, e
-o teste do Reporter confere os mesmos bytes. Os mutantes e o `binding-edits.json` ficam por conta de quem escreve o cenário.
+o teste do Reporter confere os mesmos bytes. Os mutantes e o `binding-edits.json` ficam por conta de quem escreve o cenário: uma exportação nova cria o `binding-edits.json`
+com `[]` só quando ele não existe, e nunca sobrescreve o que uma pessoa escreveu.
 
 ## A busca da conta e a agência
 
