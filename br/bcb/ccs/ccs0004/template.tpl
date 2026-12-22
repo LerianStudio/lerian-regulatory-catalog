@@ -98,10 +98,14 @@ a criação só escolhe quem o arquivo imprime.
 {%- macro tp_pessoa(d) -%}
 {%- if d|length == 11 %}F{% elif d|length == 14 %}J{% endif -%}
 {%- endmacro -%}
+{%- comment %}Uma parte entra na lista das outras pessoas se não é o titular (`pd != hd`). A parte com o documento do titular, na conta cujo titular a fonte guarda com datas próprias (`titularInicio`: a base externa), entra também quando o vínculo de titular não está no período: o ex-titular que ficou como representante, sem sucessor, é listado pelo vínculo de parte que cai no período, e o titular vigente nunca some da lista. Com o vínculo de titular no período ele sai uma vez, como titular, como no cadastro do Midaz (que não tem `titularInicio`: vale sempre `pd != hd`).{% endcomment -%}
+{%- macro other_person(a, pd, hd, from, ref) -%}
+{%- if pd != hd or (a.titularInicio and holder_link(a, from, ref)|length == 0) %}s{% endif -%}
+{%- endmacro -%}
 {%- comment %}Pessoas que a resposta lista: o titular e cada outra parte, no período e fora de liminar.{% endcomment -%}
 {%- macro visible_persons(a, hd, from, ref) -%}
 {%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}
-{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}s{% endif %}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}s{% endif %}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- comment %}O Grupo_CCS0004_Conta de SitCt 1 ou 3 do instrumento a; hd e tp chegam como parâmetros.{% endcomment -%}
 {%- macro conta(a, hd, tp, sit, from, ref) -%}
@@ -109,7 +113,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- if tp|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif -%}
 {%- if sit == 1 and visible_persons(a, hd, from, ref)|length == 0 %}{% fail "by-account response would list no person" %}{% endif -%}
 {%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and tp_pessoa(hd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif -%}{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and holder_start(a)|length == 0 %}{% fail "holder link without a start date" %}{% endif -%}{%- if a.titularInicio and holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and holder_end(a)|length != 0 and a.titularInicio|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif -%}
-{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}{% if tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% if tp_pessoa(pd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif %}{% endif %}{% endif %}{% endfor %}
+{%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}{% set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}{% if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}{% if tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% if tp_pessoa(pd)|length == 0 %}{% fail "bound person document is neither a CPF nor a CNPJ" %}{% endif %}{% endif %}{% endif %}{% endfor %}
       <CNPJBasePart>{{ a.documentoParticipante|cut:"."|cut:"/"|cut:"-"|cut:" "|slice:":8" }}</CNPJBasePart>
       <NumCtrlCCSOr>{{ cabecalho.numCtrlCCSOr }}</NumCtrlCCSOr>
       <Grupo_CCS0004_Conta>
@@ -129,7 +133,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- endif %}
 {%- for p in partes %}{% if p.fonte == a.fonte and p.instrumentoId == a.instrumentoId %}
 {%- set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
-{%- if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}
+{%- if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}
         <Grupo_CCS0004_Pessoa>
           <TpPessoa>{{ tp_pessoa(pd) }}</TpPessoa>
           <CNPJ_CPFPessoa>{{ pd }}</CNPJ_CPFPessoa>
