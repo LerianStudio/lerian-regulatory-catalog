@@ -1,5 +1,6 @@
 [
   {
+    "_id": "c1",
     "banking_details.account": "10001-1",
     "banking_details.branch": "0001",
     "banking_details.closing_date": null,
@@ -16,6 +17,7 @@
     "titular_deleted_at": null
   },
   {
+    "_id": "c1",
     "banking_details.account": "10001-1",
     "banking_details.branch": "0001",
     "banking_details.closing_date": null,
