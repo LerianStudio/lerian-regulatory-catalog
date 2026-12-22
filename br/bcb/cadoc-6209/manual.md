@@ -48,20 +48,29 @@ geração, um rascunho e uma aprovação.
 
 ## O que você preenche no mapeamento
 
-Nada aqui tem valor padrão. O que falta aparece no rascunho e impede a aprovação.
+Nada aqui tem valor padrão, fora as opções do fim da lista. O que falta aparece no rascunho e
+impede a aprovação.
 
-1. **O canal.** O Midaz não guarda por onde a operação entrou. Veja a seção "Canal".
+1. **O canal e o acesso ATM.** O Midaz não guarda por onde a operação entrou. Veja a seção
+   "Canal".
 2. **As rotas.** A instituição classifica as rotas no Midaz: três chaves em cada rota de
    transação e o papel em cada rota de operação. O mapeamento não muda e não nomeia rotas.
    Veja "Classificar as rotas".
-3. **Os sete conjuntos declarados**: `operacoesDeclaradas`, `intrabancariasDeclaradas`,
+3. **Os tipos de conta.** A instituição lista em `contas_ativas` cada tipo de conta do ledger
+   como `cliente` ou `fora`. Isto não é uma lacuna do rascunho: sem a lista, a geração recusa
+   (seção "Implantação").
+4. **Os sete conjuntos declarados**: `operacoesDeclaradas`, `intrabancariasDeclaradas`,
    `usuariosDeclarados`, `cartoes`, `caixasEletronicos`, `participantes` e `contatos`. É o
    que a base não guarda. Escreva **uma linha por chave**, com `origem` em toda linha dos
    três primeiros: a origem diz de onde veio o número e nomeia as partes quando a linha
    soma mais de uma.
-4. **`conferidoEm`**: o trimestre a que pertence tudo o que foi escrito à mão.
-5. **`ispb`** é opcional. Sem ele, o cabeçalho dos arquivos leva os 8 primeiros caracteres
+5. **`conferidoEm`**: o trimestre a que pertence tudo o que foi escrito à mão.
+6. **`ispb`** é opcional. Sem ele, o cabeçalho dos arquivos leva os 8 primeiros caracteres
    do CNPJ.
+7. **As opções**, com valor padrão: a devolução de Pix enviada (padrão `fora`), o critério da
+   mesma titularidade (padrão: o mesmo conjunto de titulares) e o canal do 03 (padrão: o
+   canal da contratação). Trocar uma opção é gravar o bloco dela (seções "Canal" e "Mesma
+   titularidade").
 
 Um conjunto que não se aplica é **declarado vazio**, com o motivo. Deixá-lo em branco não é
 declarar: `rows: []` com um motivo pendente é uma lacuna **obrigatória**, o rascunho sai,
@@ -924,7 +933,7 @@ Nos dois casos, o que a proposta não cobre se acrescenta à mão:
 5. **Geração final.** Gere o arquivo que vai ao Banco Central depois do fechamento do último
    mês do trimestre no Lender e depois das confirmações dos trilhos. Depois de cada geração,
    rode a consulta de lançamentos tardios da implantação. Uma linha nela manda gerar de novo
-   ou retificar (seção "Retificação"). As datas do cliente estão em "Implantação".
+   ou retificar (seção "Retificação"). A seção "Implantação" diz como rodar a conferência.
 
 ### Folha em lote, consulta de saldo e estorno maior que a tarifa
 
@@ -5198,7 +5207,132 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
 
 ## Implantação
 
-_Esta seção é completada com o mapeamento de referência._
+A implantação prepara a instituição antes da primeira geração, e a conferência dela se
+repete. Os fatos desta seção são a leitura nossa do Midaz v4.7.0, do Lender e do Reporter. As
+consultas da conferência só leem: nenhuma escreve no Midaz.
+
+### Os passos, na ordem
+
+1. **As fontes.** No BYOC de um tenant só, registre `midaz_transaction_mongodb` (o MongoDB do
+   Midaz) **antes de assinar**: a referência lê dela a classificação das rotas. Na Lerian Cloud
+   ela é uma fonte de módulo, e o CRM (`plugin_crm`) também. Escreva o escopo da instituição
+   à mão, com as marcas compartilhadas: a lista, tabela por tabela, está em "O escopo da
+   instituição, tabela por tabela" (seção "Classificar as rotas").
+2. **A versão do Midaz que gravou o trimestre.** A tabela de lançamentos que este manual
+   descreve é a do Midaz v4.7.0, e ela vale para a versão que **gravou** o trimestre, não para a
+   que gera. Subir o Midaz em março não regrava janeiro. A instituição que rodou uma versão
+   anterior em algum dia do trimestre passa antes pela conferência abaixo. A rota da perna, a
+   rota da transação, o `routeTo` do pacote de tarifa e o `sub_type` se gravam na escrita e não
+   se corrigem depois. A metadata das rotas e a da transação se corrigem. Uma lacuna gravada em
+   qualquer dia do trimestre recusa o trimestre inteiro, e o trimestre sai pela variante de
+   tabela (seção "Retificação").
+3. **As rotas e as pré-condições de escrita.** Classifique as rotas como diz "Classificar as
+   rotas". Antes de ligar `validateRoutes`, confira as três condições de "Os caminhos da
+   tarifa no Midaz v4.7.0". Com o Lender, confira as seis pré-condições e as quatro
+   designações de "O Lender: papel, eventos e pré-condições". Este passo aponta para elas e
+   não as repete.
+4. **Os tipos de conta.** Liste em `contas_ativas` os tipos de conta do ledger, `cliente` ou
+   `fora`. Com o Lender, leia antes "As contas `deposit` do Lender" (seção "Classificar as
+   rotas"): o valor é por tipo, nunca por conta. Rode as prévias de `tipos_de_conta` e de
+   `contas_sem_titular` **antes da primeira geração**. Sem esses tipos, a geração recusa.
+5. **O canal.** Escolha uma forma e grave o bloco pela rota do dono do mapeamento: seção
+   "Canal", subseção "Aplicar um bloco". Um bloco grande se grava pela API, e não pelo editor
+   do console.
+6. **A conferência da implantação**, abaixo. Rode-a até ela vir limpa.
+7. **A prévia e a geração.** Gere só com a conferência limpa e com as prévias lidas.
+
+### As entradas da conferência
+
+A conferência lê entradas que ninguém copia à mão. Cada uma tem dono e primeira entrega antes
+da primeira conferência, e uma mudança em qualquer uma manda rodar as consultas de novo.
+
+- **O arquivo de entradas.** O cliente assina uma lista de pares, na gramática de `case` do
+  mapeamento: o canal (valor cru para `01` a `08` e `99`), os tipos de conta (`cliente` ou
+  `fora`) e, com o Lender, as contas que cada papel de designação já usou. Quando o cliente
+  já salvou um mapeamento de referência que traz o canal e os tipos, um script os lê do
+  mapeamento salvo e guarda a última cópia lida. Depois de uma troca para a variante, o mapeamento
+  salvo é a variante, sem canal e sem tipos de conta: o script lê a última cópia guardada, e
+  nunca a variante.
+- **A leitura do Lender.** Quem opera a plataforma (a Lerian Cloud) ou o DBA do Lender (BYOC) a
+  faz, com a autorização do cliente, no dia útil antes de cada conferência e depois do
+  fechamento do último mês do trimestre. Ela lê, pela API, o plano de cada versão de produto e
+  a conta da perna `principal`, a débito, da regra `disbursement`. Pela API interna, lê os
+  quatro papéis de designação e a lista dos lançamentos estacionados. Essas rotas internas
+  pedem o login de uma pessoa do tenant com a permissão de leitura contábil, e recusam
+  credencial de serviço. Um lançamento que o Midaz recusou fica estacionado no Lender, e
+  nenhuma leitura do Midaz o vê. Um estacionado do trimestre, de contrato que lança nas
+  organizações que o mapeamento lê, bloqueia como um registro relevante da quarentena. Com
+  `validateRoutes`, o estacionado por falta de rota é o sinal da lacuna: corrija a rota e
+  libere o lançamento, que entra com a data do fato.
+- **As listas do cliente.** As contas de empréstimo fora do Lender, conta a conta ou por
+  exportação, e as tarifas de empréstimo cobradas à parte (linha (d) da folha de correções).
+
+### A conferência
+
+Rode a conferência depois de cada geração e de novo antes do prazo de envio. Rode-a também a
+cada rotina mensal, para achar cedo uma lacuna que só se corrige antes da geração final. Ela
+roda para cada organização que o mapeamento lê, e cada linha leva a organização
+(seção "Conglomerado", "As rotinas da implantação, por empresa"). As consultas são estas:
+
+1. **As rotas.** Toda rota de transação do trimestre leva as três chaves, e toda rota de
+   operação que uma perna usa leva o papel. As prévias de `rotas_do_trimestre` e de
+   `rotas_de_operacao_do_trimestre` mostram o que falta. A geração recusa sem elas (RPT-0285).
+2. **As pernas sem rota.** A guarda `lancamentos_sem_rota` acha as pernas sem rota de operação,
+   fora a conta externa. A guarda `pernas_externas_sem_rota` acha as da conta externa fora de
+   um grupo entre ledgers. A conferência as lista com a origem de cada uma: a cobrança de
+   manutenção ou a tarifa avulsa (`billingChargeId` ou `feeChargeId` na metadata da transação)
+   ou o Lender. Ela lista também as pernas de tarifa (`metadata.feeLeg` igual a `"true"`, em
+   texto, nunca o booleano) sem rota, e todas as pernas de tarifa por título da rota de
+   transação, com a cobrança que as gerou. Com `TRANSACTION_FEE_ITEMS_ENABLED` desligado no
+   ledger, o Midaz não guarda a lista de tarifas da transação (`recorded: false`), e a origem
+   da tarifa do plano de contas fica só na perna e no título da rota. Pergunte ao cliente o
+   valor dessa variável. A lista por título também mostra a liberação dentro de um pacote de
+   tarifa.
+3. **As tarifas em empréstimo.** A guarda `tarifas_em_emprestimo` acha uma perna de tarifa
+   numa transação de empréstimo.
+4. **Os grupos entre ledgers.** A guarda `liberacoes_entre_ledgers` acha uma liberação de
+   empréstimo dentro de um grupo (`group_id`), e a conferência lista os grupos por título da
+   rota de transação. A rota de ponte de cada grupo leva sempre o papel `fora`.
+5. **O arquivo das partições.** Uma guarda lê `partition_archive_unit`, as unidades que o
+   Midaz apagou (estado `dropped` ou `done`) e que passam do início do trimestre. Ela é a
+   `trimestre_arquivado`. A geração recusa, em vez de ler um trimestre vazio.
+6. **As contas.** As prévias de `tipos_de_conta` e de `contas_sem_titular`, e a cobertura do
+   canal na forma que o cliente escolheu.
+7. **O Lender.** As rotas de `disbursement` de cada produto contra o modo do IOF que o cliente
+   declarou: uma rota com os dois modos manda o trimestre à variante. Os quatro papéis de
+   designação têm de ter, em cada organização e ledger em que um plano lança, a conta
+   designada com rota de operação. A conferência é um indício, porque o Lender usa o
+   próprio livro de rotas e uma rota criada à mão no Midaz a engana: a prova é a consulta das
+   pernas sem rota. Um 404 ou uma rota que falta antes de qualquer lançamento se corrige para a
+   frente. O trimestre só vai à variante quando a consulta acha perna gravada sem rota.
+8. **Os tomadores.** A lista dos tomadores sem uso do canal remoto, por canal remoto e pessoa,
+   e a saída dos titulares que ela excluiu (seção "Canal", "Tomadores sem uso do canal remoto
+   (USUREMOT)").
+9. **A folha de correções do 08.** Seção "Liberações fora da regra do 08", "A folha de
+   correções do 08". A consulta falha, em vez de tirar o principal inteiro, quando uma
+   liberação não tem débito numa conta do principal ou de empréstimo conhecida.
+10. **Os lançamentos tardios.** As linhas com `operation.created_at` no trimestre e
+    `recorded_at` depois do instante da geração, e as reversões gravadas depois dele cujo
+    `parent_transaction_id` aponta para transação com perna no trimestre. A reversão tem a data
+    dela, fora do trimestre, e mesmo assim tira a transação desfeita do trimestre. O Midaz
+    aplica a linha no motor antes de projetá-la no PostgreSQL, e a projeção é eventual. Por isso
+    fixe o instante antes de cada geração: leia a projeção numa hora C, logo antes de pedir a
+    geração, e use C menos 10 minutos. A mesma hora vale para a consulta dos tardios dessa
+    geração. Leia também a quarentena do Midaz e os dois hashes de recuperação do tenant: uma
+    transação de duas fases cuja efetivação ficou presa tira a liberação do 08, e a consulta
+    dos tardios não a vê. Essa leitura pede um operador da plataforma com acesso ao Redis e à
+    quarentena do Midaz. Uma linha achada depois da geração manda gerar de novo ou retificar
+    (seção "Retificação"). Gerar de novo sem refazer a linha esconde o sinal.
+
+Quem lê um resultado limpo sabe só isto: o que o Midaz tinha aplicado até a hora C já estava no
+PostgreSQL quando o Reporter leu. A consulta dos tardios cobre o que veio depois.
+
+### A prévia
+
+A prévia de uma consulta devolve no máximo 100 linhas (20, quando o pedido não diz) e dá 10
+segundos a cada leitura. Ela nunca grava o mapeamento. Uma consulta que passa disso, num
+ledger grande, abre-se mês a mês ou rota a rota: copie a consulta para a prévia com o filtro do
+mês ou da rota. As linhas cortadas pelo limite não recusam: a resposta diz que há mais.
 
 ## Volume
 
@@ -5219,11 +5353,63 @@ Com uma pasta montada (`REGULATORY_CATALOG_DIR`), o manager carrega todos os con
 subir e **não sobe** se um deles falha. Por isso o Reporter se atualiza **antes** de montar
 uma versão do catálogo com o 6209.
 
-Adotar uma versão nova do documento mantém o mapeamento em vigor. Recomeçar pela referência
-mantém contatos, linhas escritas à mão, ISPB e `conferidoEm`, e **apaga a ligação do canal, a
-lista de rotas e os conjuntos declarados vazios**: eles voltam como pendência.
+Adotar uma versão nova do documento mantém o mapeamento em vigor.
 
-_Esta seção é completada com o mapeamento de referência._
+Recomeçar pela referência troca o mapeamento pelo da referência e leva junto o que o cliente
+escreveu. A classificação das rotas mora no Midaz, na metadata das rotas, e por isso o recomeço
+a **mantém**. Isto vale para o que o Reporter guarda:
+
+- **Fica:** os contatos, o `ispb`, o `conferidoEm` e os outros campos preenchidos à mão. Ficam
+  também as linhas escritas à mão num conjunto que a referência ainda deixa para escrever,
+  quando o contrato da versão aceita toda linha (campos, obrigatórios, valores e grão). Ficam
+  as fontes adicionais do conglomerado e as consultas que só elas leem (as cópias da seção
+  "Conglomerado"), quando a referência tem o conjunto para recebê-las. Se a referência nova
+  traz uma consulta com o nome de uma cópia, o recomeço recusa e diz o nome: renomeie a cópia.
+- **Volta como pendência:** a ligação do canal, porque o recomeço traz a consulta de canal da
+  referência. Voltam os blocos de opção (devolução de Pix, mesma titularidade, canal do 03 e
+  os outros), que trocam consultas da referência: escreva-os de novo pelos blocos deste manual.
+  Voltam os conjuntos declarados vazios e o conjunto cujas linhas o contrato não aceita mais:
+  cada um mostra de novo o motivo que falta. Volta a lista padrão de tipos de conta em
+  `contas_ativas`, e a geração recusa até a instituição listar os tipos de novo.
+
+Depois de gravar o canal de novo, confira que a cópia de cada empresa segue a forma de canal
+que a líder escolheu. Se a forma mudou, escreva a cópia de novo pelo bloco.
+
+## Para o Banco Central
+
+Esta seção diz a forma do arquivo que o Reporter entrega e o que se confere no primeiro envio.
+O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
+
+- **Fim de linha.** O arquivo leva CR LF entre os registros e nada depois do último. O manual
+  do Banco Central não nomeia o byte do fim de linha. Ele pede TXT posicional em ISO 8859-1
+  (M p.5 e p.25), conta como linha a linha em branco e manda remover a que sobra
+  depois da última linha com conteúdo (M p.28). CR LF sem nada depois do último registro é a
+  forma de menor risco, e é uma escolha da Lerian. O primeiro envio a confirma.
+- **Compactação.** Toda entrada do zip leva Deflate convencional. O FAQ do STA, item 2.4, pede
+  Deflate convencional, e não Deflate64.
+- **Data das entradas.** Toda entrada do zip leva a data DOS 1980-01-01 00:00. É uma escolha da
+  Lerian: os mesmos dados dão os mesmos bytes, e o arquivo guardado tem sempre o mesmo
+  checksum.
+
+### O que se confere antes e no primeiro envio
+
+- **O conferidor da Lerian.** Rode-o sobre o `RASCUNHO_BACEN.ZIP` antes de aprovar e sobre o
+  `BACEN.ZIP` antes de enviar (seção "A rotina de cada trimestre").
+- **O ambiente de homologação do STA.** Ele existe (`https://sta-h.bcb.gov.br/sta`). Não se
+  sabe se ele trata o código ASPB009. Confira na consulta de tipo de arquivo desse ambiente se
+  o código aparece na lista. Um código listado mostra só que o tipo está cadastrado. Ele não
+  prova que o validador do 6209 o aceite.
+- **O primeiro envio.** O status do envio no STA vem como "arquivo rejeitado" quando o problema
+  é do arquivo, e não do conteúdo. A razão está no CRD, no menu Documentos > Processamento,
+  com o protocolo de recebimento do envio (M p.25). As validações de conteúdo só aparecem no
+  arquivo de resposta do STA (seção "Quando o Banco Central recusa").
+- **Os erros do zip (M p.28).** "ECAR001 – Erro: lista de arquivos dentro do zip incorreta"
+  diz que faltam arquivos, que um nome está errado (um espaço antes ou depois do ponto, ou
+  `DATABASE.TXT.TXT`) ou que os arquivos estão numa pasta. As mensagens sobre linhas
+  inexistentes ou sobre a quantidade de caracteres diferente da informada vêm de um número de
+  linhas diferente do cabeçalho ou de uma codificação que não é ISO 8859-1. Se elas aparecerem
+  no primeiro envio, o fim de linha é a primeira suspeita, e a codificação, a segunda: é uma
+  leitura nossa, e não uma regra do manual.
 
 ## Fonte primária
 
