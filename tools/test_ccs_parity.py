@@ -147,7 +147,7 @@ class CcsParityTool(unittest.TestCase):
             text = manual.read_text(encoding="utf-8")
             changed = change_manual(text)
             self.assertNotEqual(text, changed, "a troca do manual não aconteceu")
-            manual.write_text(changed, encoding="utf-8", newline="")
+            manual.write_bytes(changed.encode("utf-8"))
         return catalog
 
     @unittest.skipUnless(BRCCS, "BRCCS_CHECKOUT não aponta um checkout do br-ccs")
