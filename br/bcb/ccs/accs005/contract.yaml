@@ -49,9 +49,9 @@ metadata:
   # fonte. O resto do fluxo de envio (grade de submissão, data de movimento, numeração de remessa) usa o dia
   # de Brasília (America/Sao_Paulo), e este documento fica com dois fusos. Efeito: o evento entre 21h e 24h de
   # Brasília (00:00 a 03:00 UTC) sai com o dia seguinte. Trocar para America/Sao_Paulo muda o arquivo desses
-  # eventos (major) e reprova os testes de dia de tools/test_validate.py. Só `criacao` é instante sem
-  # `civilDate`; as datas do br-ccs (SQL DATE) chegam como dia, abertura e encerramento são texto ou
-  # `civilDate`, e nenhum campo usa `instantSequence`.
+  # eventos (major) e reprova os testes de dia de tools/test_validate.py. Os instantes do CRM (`criacao`, `encerramento` e as datas das partes) são lidos sem
+  # `civilDate`, que recusaria o que não cai na meia-noite UTC: o dia é o UTC, o mesmo que o `|date` de hoje
+  # escreve. As datas do br-ccs (SQL DATE) chegam como dia, a abertura é texto, e nenhum campo usa `instantSequence`.
   timezone: UTC
   appliesTo:
     institutionTypes: [IP, SCD, SCFI]
@@ -277,7 +277,7 @@ datasets:
       - name: encerramento
         type: date
         required: false
-        description: Dia de encerramento (meia-noite UTC no Midaz, civilDate). Ausente = conta aberta.
+        description: Dia UTC do encerramento (`closing_date` do Midaz, instante RFC 3339, lido no fuso UTC do documento). Ausente = conta aberta.
 
   - name: partes
     description: >-
@@ -320,11 +320,11 @@ datasets:
       - name: inicio
         type: date
         required: true
-        description: Início do vínculo (meia-noite UTC no Midaz, civilDate).
+        description: Início do vínculo, o dia UTC do instante (RFC 3339 no Midaz).
       - name: fim
         type: date
         required: false
-        description: Fim do vínculo; ausente = vínculo aberto.
+        description: Fim do vínculo, o dia UTC do instante; ausente = vínculo aberto.
 
 knownGaps:
   - id: uma-organizacao-por-geracao

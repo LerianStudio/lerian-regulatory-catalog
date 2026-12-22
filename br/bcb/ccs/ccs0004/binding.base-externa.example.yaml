@@ -261,7 +261,7 @@ datasets:
         pendingReason: O Midaz não guarda o fim do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
       agencia: {from: query, column: banking_details.branch}
       abertura: {from: query, column: banking_details.opening_date}
-      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      encerramento: {from: query, column: banking_details.closing_date}
       criadoEm: {from: query, column: created_at}
       tipoConta: {from: query, column: regulatory_fields.account_type}
       documentoParticipante: {from: query, column: regulatory_fields.participant_document}
@@ -326,8 +326,8 @@ datasets:
       documento: {from: query, column: related_parties.document}
       nome: {from: query, column: related_parties.name}
       papel: {from: query, column: related_parties.role}
-      inicio: {from: query, column: related_parties.start_date, civilDate: true}
-      fim: {from: query, column: related_parties.end_date, civilDate: true}
+      inicio: {from: query, column: related_parties.start_date}
+      fim: {from: query, column: related_parties.end_date}
     also:
       - from:
           query: ext_partes

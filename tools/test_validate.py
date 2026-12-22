@@ -8289,9 +8289,12 @@ class CcsFamily(unittest.TestCase):
             ("contas", "encerramento"): "encerramento", ("vinculos", "inicio"): "início da parte",
             ("vinculos", "fim"): "fim da parte", ("vinculos", "contaEncerramento"): "encerramento",
         },
-        "accs005": {("contas", "criacao"): "criação"},
-        "ccs0002": {("contas", "criacao"): "criação"},
-        "ccs0004": {("contas", "criadoEm"): "criação"},
+        "accs005": {("contas", "criacao"): "criação", ("contas", "encerramento"): "encerramento",
+                    ("partes", "inicio"): "início da parte", ("partes", "fim"): "fim da parte"},
+        "ccs0002": {("contas", "criacao"): "criação", ("contas", "encerramento"): "encerramento",
+                    ("partes", "inicio"): "início da parte", ("partes", "fim"): "fim da parte"},
+        "ccs0004": {("contas", "criadoEm"): "criação", ("contas", "encerramento"): "encerramento",
+                    ("partes", "inicio"): "início da parte", ("partes", "fim"): "fim da parte"},
     }
 
     # (instante, dia que o `|date` do template de hoje escreve, dia em America/Sao_Paulo). Os três primeiros
@@ -8582,6 +8585,15 @@ class CcsFamily(unittest.TestCase):
         raw = re.findall(r'(?<!if )\b(?:c\.abertura|v\.contaAbertura)\b(?!\|date:"2006-01-02")', template)
         self.assertEqual([], raw, "o template lê a abertura sem o `|date` que o arquivo de hoje aplica")
         self.assertEqual(3, len(re.findall(r'\b(?:c\.abertura|v\.contaAbertura)\|date:"2006-01-02"', template)))
+
+    def test_no_ccs_binding_reads_a_crm_instant_as_a_civil_day(self) -> None:
+        """O arquivo de hoje escreve o dia UTC do encerramento e das partes, qualquer que seja a hora: `civilDate`
+        recusaria o instante fora da meia-noite UTC (RPT-0143), então nenhum mapeamento da família o usa."""
+        for doc in ("ccs0002", "ccs0004", "accs005", "accs001"):
+            for name in self.CCS_BINDINGS[doc]:
+                with self.subTest(doc=doc, binding=name):
+                    text = (self.REPO / self.FAMILY / doc / name).read_text(encoding="utf-8")
+                    self.assertNotIn("civilDate: true", text)
 
     def test_the_ccs0004_template_reads_the_created_at_as_the_day(self) -> None:
         """O `criadoEm` já chega como dia: o template não o reformata com `|date`."""
@@ -9950,7 +9962,7 @@ class CcsFamily(unittest.TestCase):
                     TWIN_UNAPPROVED),
         "ccs0004": (
             {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
-             "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo", "datas-dia-civil",
+             "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo",
              "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa"},
             {"parte-sem-documento-ou-inicio"}),
         "accs001": (

@@ -165,9 +165,10 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 
 **Diferença de mecânica, sem mudança no arquivo: o dia dos instantes é o UTC de hoje.** (id: `dia-utc-dos-instantes`)
 
-- **Hoje**: o `|date` escreve o dia do `created_at` no fuso do processo do worker do Reporter, UTC quando o pod não
-  define TZ (`accs005.tpl:88`).
-- **Neste documento**: `metadata.timezone: UTC` corta o instante no mesmo dia (`template.tpl:54`). É exceção
+- **Hoje**: o `|date` escreve o dia do `created_at`, do `closing_date` e do `start_date` e `end_date` das partes no
+  fuso do processo do worker do Reporter, UTC quando o pod não define TZ (`accs005.tpl:88`).
+- **Neste documento**: `metadata.timezone: UTC` corta o instante no mesmo dia, o do encerramento e o das datas das
+  partes também, lidos sem `civilDate`, que recusaria o instante fora da meia-noite UTC (`template.tpl:54`). É exceção
   temporária, e o fuso é **sem fonte**: ver a seção "Dia UTC dos instantes (exceção temporária)".
 
 **Diferença de mecânica, sem mudança no arquivo: os dados vêm dos conjuntos do contrato.** (id: `dados-dos-conjuntos-do-contrato`)
@@ -296,8 +297,9 @@ o `|date` do Reporter lê, e o cliente do CRM recusa: o contrato recusa o que n�
 ## Dia UTC dos instantes (exceção temporária)
 
 - **O que sai.** A criação do cadastro da conta (`created_at` do Midaz, `contas.criacao`) chega do Mongo
-  como instante RFC 3339 e é o `DtIni` da conta quando não há abertura. Este documento não lê instante
-  de exclusão. O contrato declara `metadata.timezone: UTC`, e o motor corta o instante nesse fuso: sai o
+  como instante RFC 3339 e é o `DtIni` da conta quando não há abertura. O encerramento (`closing_date`) e o início
+  e o fim das partes (`start_date`, `end_date`) também são instantes, e valem o dia UTC, sem exigir a meia-noite
+  UTC. Este documento não lê instante de exclusão. O contrato declara `metadata.timezone: UTC`, e o motor corta o instante nesse fuso: sai o
   **dia UTC**, o mesmo que o `|date` do template de hoje do br-ccs escreve (`accs005.tpl:88`). O
   arquivo sai igual, byte a byte, ao de hoje. O dia do arquivo de hoje é o do fuso do processo do worker
   do Reporter, UTC quando o pod não define TZ, que é o padrão: a comparação byte a byte só vale depois

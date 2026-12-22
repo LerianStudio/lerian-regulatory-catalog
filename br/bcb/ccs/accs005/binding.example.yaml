@@ -186,7 +186,7 @@ datasets:
       cnpjParticipante: {from: query, column: regulatory_fields.participant_document}
       abertura: {from: query, column: banking_details.opening_date}
       criacao: {from: query, column: created_at}
-      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      encerramento: {from: query, column: banking_details.closing_date}
 
   partes:
     from:
@@ -197,5 +197,5 @@ datasets:
       documento: {from: query, column: related_parties.document}
       nome: {from: query, column: related_parties.name}
       papel: {from: query, column: related_parties.role}
-      inicio: {from: query, column: related_parties.start_date, civilDate: true}
-      fim: {from: query, column: related_parties.end_date, civilDate: true}
+      inicio: {from: query, column: related_parties.start_date}
+      fim: {from: query, column: related_parties.end_date}
