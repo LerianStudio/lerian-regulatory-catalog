@@ -7988,7 +7988,7 @@ class CcsFamily(unittest.TestCase):
     @staticmethod
     def _field_sources(dataset: dict) -> list[tuple[str, dict]]:
         """Cada (campo, origem) de um conjunto do binding: a leitura principal e as de cada fonte adicional (`also`)."""
-        out = [(field, source) for field, source in dataset["fields"].items()]
+        out = [(field, source) for field, source in (dataset.get("fields") or {}).items()]
         for extra in dataset.get("also") or []:
             out += [(field, source) for field, source in extra["fields"].items()]
         return out
@@ -8317,6 +8317,8 @@ class CcsFamily(unittest.TestCase):
         found = set()
         for ds in contract["datasets"]:
             mapped = binding["datasets"][ds["name"]]
+            if "emptyReason" in mapped:
+                continue
             for f in ds["fields"]:
                 src = mapped["fields"].get(f["name"], {})
                 if (f["type"] == "date" and src.get("from") == "query" and not src.get("civilDate")
