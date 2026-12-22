@@ -5422,6 +5422,10 @@ def _check_archive(where: str, filing: dict, params: dict, output: object, split
     que não serve na raiz de um zip, o nome repetido (sem caixa) e o documento dividido.
     Na mesma ordem, e só a primeira recusa, como ele. O zip sem `archive` não é daqui:
     vale também sem o bloco `filing`, e é de `check_archive_output`.
+
+    Só uma recusa é do catálogo e não do motor, e não muda o que ele aceita: aqui cada chave
+    desconhecida é dita, uma recusa por chave, e o motor diz só a primeira. O resto é dele,
+    na mesma ordem; o documento dividido é a última, que no motor é `refuseArchiveMismatch`.
     """
     block = optional_at(where, filing, "archive")
     if block is None:
@@ -5463,7 +5467,7 @@ def _check_archive(where: str, filing: dict, params: dict, output: object, split
             fail(f"{at}.files lista {name!r}; um arquivo fica na raiz do zip, e o nome é uma letra, um algarismo ou "
                  "'_' seguido de até 99 letras, algarismos, '.', '_' ou '-'")
             return
-        if name.lower() in [other.lower() for other in files[:index] if isinstance(other, str)]:
+        if name.lower() in [other.lower() for other in files[:index]]:
             fail(f"{at}.files lista {name!r} duas vezes")
             return
 
