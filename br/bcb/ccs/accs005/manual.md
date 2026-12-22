@@ -222,7 +222,7 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   `related_parties` do cadastro (`accs005.tpl:147`, `accs005.tpl:179`).
 - **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pela agência e pelo
   número da conta (a conta sem agência vem antes das demais, porque o marcador `-` ordena antes dos dígitos) e as
-  partes por agência, conta, documento, papel e início (`template.tpl:115`, `template.tpl:146`; chaves em `contract.yaml`).
+  partes por agência, conta, documento, papel e início (e, no empate, pelo id da parte) (`template.tpl:115`, `template.tpl:146`; chaves em `contract.yaml`).
   Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
   (conferido: duas contas gravadas com o número maior primeiro, uma conta de pagamento sem agência gravada depois
   das contas com agência, e dois vinculados com o documento maior primeiro).
@@ -258,11 +258,61 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   O valor 01 é o "Liminar" do domínio `SitInfDett` (`Dom20260508.xls`, aba `Dicionário_de_Domínios`, linha 7130).
 - **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
 
+**Diferença aprovada: o titular sem nome recusa o BDV que sai.** (id: `titular-sem-nome`)
+
+- **Hoje**: o titular sem nome sai com `<NomPessoa>` vazio (`accs005.tpl:172`, `accs005.tpl:221`).
+- **Neste documento**: o template recusa (`relationship instrument without the holder's name`, `template.tpl:91`) só
+  quando o BDV sai, isto é, quando a conta aparece na resposta (no período, para a pessoa consultada). O titular sem
+  nome de uma conta que não sai (fora do período, ou de outra pessoa) não recusa nada; `contas.titularNome` é opcional
+  no contrato. A prova byte a byte confere os dois casos (cenários `bq` e `bs`).
+- **Âncora oficial**: `NomPessoa` e `NomPessoaVincd` são obrigatórios no arquivo (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:610`, `:619`). O que a instituição faz com um titular sem nome: **sem fonte**.
+- **Aprovação**: aprovado pelo produto em 2026-12-21: o dado ruim só recusa quando iria para o arquivo.
+
+**Diferença aprovada: a parte sem início recusa a geração, e a parte sem documento recusa só quando iria para o arquivo.** (id: `parte-sem-documento-ou-inicio`)
+
+- **Hoje**: o template de hoje deixa a parte sem `start_date` fora do período e a geração segue (`accs005.tpl:95`), e
+  imprime a parte sem documento com `<CNPJ_CPFPessoaVincd>` vazio quando ela está no período
+  (`accs005.tpl:189`); fora do período não a imprime e a geração segue. No fluxo inteiro, antes do template, o cliente do CRM
+  do br-ccs recusa o instrumento que tem uma parte sem documento ou sem início legível
+  (`internal/integration/adapters/http/crm/client.go:244-246` e `:248-251`, `ErrIncompleteAlias`): nesse caminho o br-ccs
+  de hoje não gera arquivo nenhum, e o catálogo gera quando a parte está fora do período.
+- **Neste documento**: `partes.documento` é opcional no contrato, e o template recusa a geração só quando a parte iria
+  para o arquivo: o titular é a pessoa consultada, ela não está sob liminar e o vínculo da parte cruza o período
+  (`linked person without a document in the requested period`, `template.tpl:94`). A parte sem documento fora do período, a
+  conta em que a pessoa consultada é uma parte e não o titular (o Grupo Vinculado leva só o titular, e a parte sem
+  documento não é impressa) e a conta da pessoa sob liminar não recusam, e o arquivo sai igual ao de hoje (cenários
+  `bf`, `bh`, `bk` e `bl`, `IGUAL`), com a ressalva da chave da parte, que ainda recusa duas partes sem documento do mesmo
+  papel e início, e toda parte sem documento com a base externa (`parte-sem-documento-na-chave`, abaixo).
+  O que continua diferente do arquivo de hoje: (1) a parte sem documento no período recusa onde o template de hoje imprime o
+  documento vazio (cenário `bi`); (2) `partes.inicio` segue obrigatório, e a parte sem início recusa a geração
+  inteira (RPT-0138), ainda que fora do período, onde o template de hoje a deixa fora do período e segue (cenário `bo`):
+  sem a data não se sabe se a parte está no período.
+- **Âncora oficial**: `CNPJ_CPFPessoaVincd` e `DtIniVinc` são obrigatórios no arquivo (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:618`, `:620`). O que fazer com a parte que não tem um deles: **sem fonte**.
+- **Aprovação**: aprovado pelo produto em 2026-12-21: recusar só quando o dado ruim iria para o arquivo. A parte sem início
+  segue recusando.
+
 ### Diferenças ainda não aprovadas
 
 As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
 declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
 poder aceitá-la.
+
+**Diferença ainda não aprovada: duas partes sem documento da mesma conta, ou qualquer parte sem documento com a base externa, recusam a geração.** (id: `parte-sem-documento-na-chave`)
+
+- **Hoje**: cada parte sai como uma linha do array `related_parties`, sem chave: duas partes sem documento, com o mesmo
+  papel e o mesmo início, saem as duas (`accs005.tpl:172-190`).
+- **Neste documento**: o documento é parte da chave de `partes` (`[agencia, conta, documento, papel, inicio]`), e a chave
+  **não tem marcador** no lugar dele: um texto fixo daria a mesma chave a toda parte sem documento do mesmo papel e início
+  na mesma conta e as juntaria numa linha só (a coluna `fim` se combina por `first`), escondendo a que está no período.
+  Sem marcador, o motor recusa em vez de juntar, ainda que as partes estejam fora do período. **Com o binding do Midaz**
+  (uma fonte), recusam duas partes sem documento da mesma conta com o mesmo papel e o mesmo início (RPT-0138, `this
+  combination arrived more than once`, cenários `bm` e `bn`); uma só parte sem documento, ou duas de papel ou início
+  diferentes, são linhas próprias e saem como acima. **Com a base externa ao lado do Midaz** (`partes` tem fonte `also`), a
+  união exige valor em toda coluna da chave e recusa **toda** parte sem documento, no período ou fora dele
+  (RPT-0143, `returned a row with no 'documento'`), ainda que o DER diga que `pessoa.documento` pode ser vazio. O que falta:
+  uma chave que não dependa do documento (o id da parte, `related_parties._id` no Midaz e `vinculo.id` na base externa),
+  que mudaria a ordem aprovada das partes (`ordem-das-contas-e-partes`) e pede nova aprovação do produto.
+- **Âncora oficial**: **sem fonte**: nenhum texto lido diz o que fazer com duas pessoas vinculadas sem documento.
 
 **Diferença ainda não aprovada: duas contas da mesma agência com o mesmo número, ou duas sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
 
@@ -285,24 +335,6 @@ poder aceitá-la.
 - **Âncora oficial**: no arquivo, `AgIF` e `CtCli` não são obrigatórios (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:607-608`),
   e as observações 5 a 7 do CCS0002, que o template toma para o mesmo Grupo BDV, tornam a conta opcional fora dos
   tipos 1, 2, 3 e 5 (`Vol_III_v513.txt:5932-5936`). O que o BCB espera de duas contas de mesmo número: **sem fonte**.
-
-**Diferença ainda não aprovada: o titular sem nome recusa o BDV.** (id: `titular-sem-nome`)
-
-- **Hoje**: o titular sem nome sai com `<NomPessoa>` vazio (`accs005.tpl:172`, `accs005.tpl:221`).
-- **Neste documento**: o template recusa (`relationship instrument without the holder's name`,
-  `template.tpl:84`) quando o BDV sai; `contas.titularNome` é opcional no contrato.
-- **Âncora oficial**: `NomPessoa` e `NomPessoaVincd` são obrigatórios no arquivo
-  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:610`, `:619`). O que a instituição faz com um titular sem nome:
-  **sem fonte**.
-
-**Diferença ainda não aprovada: a parte sem documento ou sem início recusa a geração.** (id: `parte-sem-documento-ou-inicio`)
-
-- **Hoje**: a parte sem `start_date` não entra no período e a geração segue (`accs005.tpl:95`); a parte sem
-  documento sai com o documento vazio.
-- **Neste documento**: `partes.documento` e `partes.inicio` são obrigatórios no contrato, e a linha que não os traz
-  recusa a geração inteira (RPT-0138), ainda que a parte esteja fora do período.
-- **Âncora oficial**: `CNPJ_CPFPessoaVincd` e `DtIniVinc` são obrigatórios no arquivo
-  (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:618`, `:620`). O que fazer com a parte que não tem um deles: **sem fonte**.
 
 **Sem diferença: a abertura que não é data recusa a geração, nos dois.** A abertura é texto livre no Midaz e o
 template a escreve com `|date:"2006-01-02"` (`template.tpl:54`), o filtro que o template de hoje usa: um

@@ -516,20 +516,36 @@ Outras diferenças, aprovadas ou de mecânica:
 - **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
 - **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
 
-### Diferenças ainda não aprovadas
+**Diferença aprovada: a parte sem início recusa a geração, mesmo fora do período.** (id: `parte-sem-documento-ou-inicio`)
 
-A diferença abaixo existe nos dois templates e não consta da lista aprovada pelo produto. Este manual não a
-declara aprovada: ela pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
-
-**Diferença ainda não aprovada: a parte sem documento ou sem início recusa a geração.** (id: `parte-sem-documento-ou-inicio`)
-
-- **Hoje**: a parte sem `start_date` fica fora do período e a geração segue (`ccs0004.tpl:85`); a parte sem
-  documento só recusa quando cai no período (`ccs0004.tpl:104`, "bound person document is neither a CPF nor a CNPJ").
-- **Neste documento**: `partes.documento` e `partes.inicio` são obrigatórios no contrato, e a linha que não os traz
-  recusa a geração inteira (RPT-0138), ainda que a parte esteja fora do período.
+- **Hoje**: o template de hoje deixa a parte sem `start_date` fora do período e a geração segue (`ccs0004.tpl:85`); a
+  parte sem documento só recusa quando cai no período (`ccs0004.tpl:104`, "bound person document is neither a CPF nor a
+  CNPJ"). No fluxo inteiro, antes do template, o cliente do CRM do br-ccs recusa o instrumento que tem uma parte sem
+  documento ou sem início legível (`internal/integration/adapters/http/crm/client.go:244-246` e `:248-251`,
+  `ErrIncompleteAlias`): nesse caminho o br-ccs de hoje não gera arquivo nenhum, e o catálogo gera quando a parte sem
+  documento está fora do período.
+- **Neste documento**: `partes.documento` é opcional no contrato (a chave da parte é o id dela, `parteId`), e o template
+  recusa a geração só quando a parte iria para o arquivo, a mesma recusa do arquivo de hoje (`bound person document is
+  neither a CPF nor a CNPJ`, `template.tpl:112`): **sem diferença** para a parte sem documento, que fora do período não
+  trava (cenários `bg` e `bu`) e no período recusa nos dois lados (cenário `bj`). O que continua diferente do arquivo de
+  hoje: `partes.inicio` segue obrigatório, e a parte sem início recusa a geração inteira (RPT-0138), ainda que fora do
+  período, onde o template de hoje a deixa fora do período e segue (cenário `bp`): sem a data não se sabe se a parte
+  está no período.
 - **Âncora oficial**: `CNPJ_CPFPessoa` e `DtIniVinc` são `[1..1]` (`Vol_III_v513.txt:6062`, `:6065`). O que fazer com a
   parte que não tem um deles: **sem fonte**.
+- **Aprovação**: aprovado pelo produto em 2026-12-21: recusar só quando o dado ruim iria para o arquivo. A parte sem início
+  segue recusando.
+
+**Sem diferença: o titular sem nome sai como hoje.** O template do catálogo imprime `<NomPessoa>` do titular como ele
+vem, vazio quando o cadastro não tem o nome, o mesmo que o de hoje (`ccs0004.tpl:131`, `template.tpl:122`; cenário `br`,
+`IGUAL`). A recusa do titular sem nome é dos documentos por pessoa (CCS0002 e ACCS005). Nos dois lados, o `<NomPessoa>`
+vazio não passa no `CCS0004.xsd` (`minLength` 1 do tipo `Nome`, `CCS0004.xsd:506`): o arquivo sai como hoje e o BCB o recusaria. Recusar a
+geração aqui, como os documentos por pessoa fazem, é uma regra que este documento ainda não tem: **sem fonte** para o
+que o regulador espera de um titular sem nome (`NomPessoa` é `[1..1]`, `Vol_III_v513.txt:6063`).
+
+### Diferenças ainda não aprovadas
+
+Nenhuma. Toda diferença deste documento para o arquivo de hoje está na lista acima, aprovada pelo produto ou de mecânica.
 
 ## Dia UTC dos instantes (exceção temporária)
 
