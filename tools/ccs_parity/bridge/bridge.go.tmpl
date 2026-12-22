@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -64,11 +65,7 @@ type request struct {
 		Account        string  `json:"account"`
 		Opening        *string `json:"opening"`
 		Closing        *string `json:"closing"`
-		Parties        []struct {
-			Document string  `json:"document"`
-			Start    string  `json:"start"`
-			End      *string `json:"end"`
-		} `json:"parties"`
+		Parties        []partyReq `json:"parties"`
 	} `json:"aliases"`
 	Blocked []string `json:"blocked"`
 	Mirror  []struct {
@@ -84,6 +81,13 @@ type request struct {
 		Movement     string `json:"movement"`
 	} `json:"header"`
 	Part string `json:"part"`
+}
+
+// partyReq is a related party as the request carries it: the dates stay text, as the CRM sends them.
+type partyReq struct {
+	Document string  `json:"document"`
+	Start    string  `json:"start"`
+	End      *string `json:"end"`
 }
 
 type response struct {
@@ -114,113 +118,26 @@ func parsePtr(s *string) *time.Time {
 	return &t
 }
 
-type crm struct{ req *request }
-
-// civilOpening reads the opening as the br-ccs CRM client does (client.go civilDate and optionalCivilDate): the
-// day the text writes, at midnight UTC, whatever the time of day or the offset; blank is absent; anything that is
-// not a day or an RFC 3339 instant makes the client refuse the whole alias, with its own error.
-func civilOpening(raw *string) (*time.Time, error) {
-	if raw == nil || strings.TrimSpace(*raw) == "" {
-		return nil, nil
-	}
-
-	parsed, err := time.Parse(time.DateOnly, *raw)
-	if err != nil {
-		parsed, err = time.Parse(time.RFC3339, *raw)
-		if err != nil {
-			return nil, crmclient.ErrIncompleteAlias
-		}
-	}
-
-	day := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
-
-	return &day, nil
+// crm is the CRM of the br-ccs, as the br-ccs sees it: the br-ccs's own CRM client, pointed at a test server that
+// answers as the real CRM does. Every lookup (by holder, by related party, by branch and account, and the holder
+// by document) goes through the client, so the dates it reads (a day or an RFC 3339 instant, taken as the day
+// written, at midnight UTC), the aliases it refuses (ErrIncompleteAlias) and the way it matches the account and the
+// branch are the client's, not a copy of them here.
+type crm struct {
+	*crmclient.Client
 }
 
-func (c crm) alias(i int) (ports.CRMAlias, error) {
-	a := c.req.Aliases[i]
-
-	opening, err := civilOpening(a.Opening)
-	if err != nil {
-		return ports.CRMAlias{}, err
-	}
-
-	out := ports.CRMAlias{ID: a.ID, HolderID: a.HolderID, AccountID: a.AccountID, HolderDocument: a.HolderDocument,
-		Opening: opening, Closing: parsePtr(a.Closing)}
-
-	for _, p := range a.Parties {
-		out.RelatedParties = append(out.RelatedParties, ports.CRMRelatedParty{Document: p.Document, Start: parse(p.Start), End: parsePtr(p.End)})
-	}
-
-	return out, nil
-}
-
-func (c crm) HoldersByDocument(_ context.Context, _, document string) ([]ports.CRMHolder, error) {
-	var out []ports.CRMHolder
-
-	for _, h := range c.req.Holders {
-		if pkgdocument.Normalize(h.Document) == pkgdocument.Normalize(document) {
-			out = append(out, ports.CRMHolder{ID: h.ID})
-		}
-	}
-
-	return out, nil
-}
-
-func (c crm) AliasesByHolder(_ context.Context, _, holderID string) ([]ports.CRMAlias, error) {
-	var out []ports.CRMAlias
-
-	for i, a := range c.req.Aliases {
-		if a.HolderID == holderID {
-			alias, err := c.alias(i)
-			if err != nil {
-				return nil, err
-			}
-
-			out = append(out, alias)
-		}
-	}
-
-	return out, nil
-}
-
-func (c crm) AliasesByRelatedPartyDocument(_ context.Context, _, document string) ([]ports.CRMAlias, error) {
-	var out []ports.CRMAlias
-
-	for i, a := range c.req.Aliases {
-		for _, p := range a.Parties {
-			if pkgdocument.Normalize(p.Document) == pkgdocument.Normalize(document) {
-				alias, err := c.alias(i)
-				if err != nil {
-					return nil, err
-				}
-
-				out = append(out, alias)
-
-				break
-			}
-		}
-	}
-
-	return out, nil
-}
-
-// AliasesByBranchAccount is the lookup of the br-ccs by branch and account, run by the br-ccs's own CRM client
-// (AliasesByBranchAccount in the adapter) against a CRM that answers as the real one does: it lists the instruments
-// whose stored account is exactly the search key the client sends (banking_details_account). The keys of the account
-// (glued and with the check digit set apart, banking.AccountLookupKeys of the lib-br-validators) and the comparison
-// of the branch (the canonical form, so "1" is "0001"; an instrument without a branch never matches) are the
-// client's, not a copy of them here.
-func (c crm) AliasesByBranchAccount(ctx context.Context, orgID, branch, account string) ([]ports.CRMAlias, error) {
-	server := httptest.NewServer(http.HandlerFunc(c.instruments))
-	defer server.Close()
+func newCRM(req *request) (crm, func(), error) {
+	server := httptest.NewServer(http.HandlerFunc(crmServer{req}.serve))
 
 	client, err := crmclient.New(server.URL, server.Client(), noToken{}, nil)
 	if err != nil {
-		return nil, err
+		server.Close()
+
+		return crm{}, nil, err
 	}
 
-	return client.AliasesByBranchAccount(ctx, orgID, branch, account)
+	return crm{client}, server.Close, nil
 }
 
 // noToken is the CRM's token manager of a CRM that asks for none.
@@ -228,6 +145,10 @@ type noToken struct{}
 
 func (noToken) GetToken(context.Context) (string, error) { return "", nil }
 func (noToken) InvalidateToken(context.Context) error    { return nil }
+
+type holderWire struct {
+	ID string `json:"id"`
+}
 
 type instrumentWire struct {
 	ID             string `json:"id"`
@@ -248,13 +169,51 @@ type partyWire struct {
 	EndDate   *string `json:"endDate"`
 }
 
-// instruments is the list route of the CRM filtered by the exact stored account.
-func (c crm) instruments(w http.ResponseWriter, r *http.Request) {
-	key := r.URL.Query().Get("banking_details_account")
-	items := []instrumentWire{}
+// crmServer is the CRM's list routes over the request's aliases and holders: the instruments filtered by the exact
+// stored account (banking_details_account), by holder (holder_id) or by related party (related_party_document), and
+// the holders by document. A document matches however it is punctuated, as in the CRM's search.
+type crmServer struct{ req *request }
+
+func (c crmServer) serve(w http.ResponseWriter, r *http.Request) {
+	var items any
+
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/instruments"):
+		items = c.instruments(r.URL.Query())
+	case strings.HasSuffix(r.URL.Path, "/holders"):
+		items = c.holders(r.URL.Query().Get("document"))
+	default:
+		http.NotFound(w, r)
+
+		return
+	}
+
+	// One page: the walk of the client ends on a page shorter than the limit, and a later page is empty.
+	if r.URL.Query().Get("page") != "1" {
+		items = []any{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "limit": 100})
+}
+
+func (c crmServer) holders(document string) []holderWire {
+	out := []holderWire{}
+
+	for _, h := range c.req.Holders {
+		if pkgdocument.Normalize(h.Document) == pkgdocument.Normalize(document) {
+			out = append(out, holderWire{ID: h.ID})
+		}
+	}
+
+	return out
+}
+
+func (c crmServer) instruments(q url.Values) []instrumentWire {
+	out := []instrumentWire{}
 
 	for _, a := range c.req.Aliases {
-		if a.Account != key {
+		if !c.matches(a.HolderID, a.Account, a.Parties, q) {
 			continue
 		}
 
@@ -270,11 +229,28 @@ func (c crm) instruments(w http.ResponseWriter, r *http.Request) {
 			it.RelatedParties = append(it.RelatedParties, partyWire{Document: p.Document, StartDate: p.Start, EndDate: p.End})
 		}
 
-		items = append(items, it)
+		out = append(out, it)
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "limit": 100})
+	return out
+}
+
+// matches applies the one filter the query carries.
+func (c crmServer) matches(holderID, account string, parties []partyReq, q url.Values) bool {
+	switch {
+	case q.Has("banking_details_account"):
+		return account == q.Get("banking_details_account")
+	case q.Has("holder_id"):
+		return holderID == q.Get("holder_id")
+	case q.Has("related_party_document"):
+		for _, p := range parties {
+			if pkgdocument.Normalize(p.Document) == pkgdocument.Normalize(q.Get("related_party_document")) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 type members struct{ req *request }
@@ -331,7 +307,15 @@ func run(req *request) response {
 	}
 
 	now := parse(req.Now)
-	res, err := crmscope.Resolver{Targets: targets{t}, CRM: crm{req}, Members: members{req}, Blocks: blocks{set},
+
+	cr, closeCRM, err := newCRM(req)
+	if err != nil {
+		return response{Error: "crm client: " + err.Error()}
+	}
+
+	defer closeCRM()
+
+	res, err := crmscope.Resolver{Targets: targets{t}, CRM: cr, Members: members{req}, Blocks: blocks{set},
 		Mirror: mirror{rels}, Writer: writer{}, Now: func() time.Time { return now }}.Resolve(context.Background(), "request", req.Attempt)
 	if err != nil {
 		return response{Error: "resolve: " + err.Error()}

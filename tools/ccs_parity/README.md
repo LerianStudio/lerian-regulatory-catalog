@@ -42,9 +42,10 @@ passar.
   processo (`bson.DateTime.Time()`), a abertura da conta como texto, e as visões do br-ccs com o dia como
   `AAAA-MM-DD`. A decisão do que o br-ccs responde (template ou resposta negativa) e as respostas negativas e
   `SitCt` 2 e 4 vêm do próprio código do br-ccs: a ponte (`bridge/bridge.go.tmpl`) roda `crmscope.Resolver` e
-  `negative.EmitByPerson` e `EmitByAccount` sobre um CRM em memória. A busca por agência e conta é o próprio cliente
-  do CRM do br-ccs (`AliasesByBranchAccount`), apontado para um servidor de teste que responde como o CRM: ver
-  "A busca da conta e a agência" abaixo. O ACCS005 não tem emissor de negativa: o template é rodado sobre as contas da
+  `negative.EmitByPerson` e `EmitByAccount` sobre um CRM em memória. O CRM que a ponte lê é o próprio cliente
+  do CRM do br-ccs, nas quatro buscas (`HoldersByDocument`, `AliasesByHolder`, `AliasesByRelatedPartyDocument` e
+  `AliasesByBranchAccount`), apontado para um servidor de teste que responde como o CRM: ver "A busca da conta e a
+  agência" abaixo. O ACCS005 não tem emissor de negativa: o template é rodado sobre as contas da
   pessoa e recusa.
 - **Catálogo.** O mesmo caminho do teste de homologação do Reporter: contrato, binding, leituras derivadas, estágio
   de consulta, materialização, renderização e `EncodeOutput`, lendo da fixture.
@@ -174,7 +175,8 @@ catálogo>` roda o mesmo teste sobre uma cópia, para ver um mutante reprovar.
 A abertura da conta é texto livre no Midaz. O arquivo de hoje a escreve com `|date`, e o catálogo passou a escrever com o
 mesmo filtro (`template.tpl`, macro `start_day`): um texto que não é data recusa a geração nos dois, e a abertura vazia vale
 a criação da conta, nos dois. O br-ccs de hoje recusa antes do template, ao ler o cadastro: o cliente do CRM só aceita um dia ou
-um instante RFC 3339 e recusa o cadastro inteiro (`ErrIncompleteAlias`, `client.go:172-182`); a ponte reproduz essa leitura.
+um instante RFC 3339 e recusa o cadastro inteiro (`ErrIncompleteAlias`, `client.go:172-182`): a ponte não reproduz essa leitura, o cliente é
+o do br-ccs, e é ele que lê a abertura, o encerramento e as datas das partes em todas as buscas.
 
 | Cenário | Dado | Estado |
 |---|---|---|
@@ -195,7 +197,7 @@ as chaves são `banking.AccountLookupKeys` do lib-br-validators (a conta colada 
 devolve os instrumentos cuja conta gravada é **exatamente** uma das chaves, e a agência é comparada aqui, na forma
 canônica (sem espaços e, se numérica, sem zeros à esquerda: `1` é `0001`); instrumento sem agência nunca casa. A ponte
 não copia isso: ela chama o cliente do br-ccs contra um servidor de teste que lista os instrumentos pela conta gravada
-exata, então o lado de hoje responde como a produção, inclusive a versão do lib que o `go.mod` do br-ccs fixa (v1.8.0 na
+exata (e, nos caminhos por pessoa, pelo titular, pela parte e pelo documento), então o lado de hoje responde como a produção, inclusive a versão do lib que o `go.mod` do br-ccs fixa (v1.8.0 na
 cópia usada na prova). A ferramenta usa o mesmo lib: o `go.work` do `run.sh` o traz pelo `go.mod` do Reporter, sem
 `require` nem `go mod tidy` no módulo da ferramenta. O lib não tem comparação de agência, e o módulo da ferramenta não
 importa o pacote interno do br-ccs; por isso `newside.go` (`sameBranch`) escolhe o instrumento que nomeia o participante
