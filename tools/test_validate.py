@@ -191,6 +191,12 @@ def quarter_at_the_end(bundle: dict) -> dict:
     return bundle
 
 
+def gt_against_the_start(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: o fim exclusivo de um intervalo comparado com `gt` contra o start do período."""
+    query(bundle[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"})
+    return bundle
+
+
 def count_distinct_on_its_narrowed_column(bundle: dict) -> dict:
     """SPLIT `movimentos`: um `countDistinct` numa leitura estreitada por `documento`, que está no `groupBy`."""
     query(bundle[SPLIT]["binding"], "movimentos")["aggregate"]["measures"].append(
@@ -7070,8 +7076,7 @@ class ValidatorSuite(unittest.TestCase):
 
         É a coluna que guarda o fim exclusivo de um intervalo (o limite de uma unidade de partição).
         """
-        data = fixtures.bundle()
-        query(data[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"})
+        data = gt_against_the_start(fixtures.bundle())
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"gt contra o start deveria validar:\n{out}")
 
