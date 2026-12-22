@@ -316,7 +316,10 @@ datasets:
         normalize: alphanumeric
         description: >-
           Documento do participante dono da conta (o template usa os 8 primeiros caracteres, o CNPJ base). A
-          chave compara o valor COMO A FONTE O ESCREVE: as duas bases têm de grafá-lo igual.
+          chave compara o valor COMO A FONTE O ESCREVE: as duas bases têm de grafá-lo igual. O instrumento
+          cujo participante o cadastro grava vazio (o Midaz o aceita) chega com o marcador `SEMPART` do binding,
+          que tem sete caracteres e nunca casa com uma base de oito: o instrumento fica fora do arquivo, como no
+          de hoje, e não recusa o dia.
       - name: agencia
         type: string
         required: true
@@ -505,7 +508,8 @@ knownGaps:
       união dos períodos por pessoa e participante, mas a precedência da primeira fonte (first) não vale para ele.
   - id: motor-sem-marcador-de-vazio
     description: >-
-      O binding de referência escreve o marcador `-` na agência e no número da conta com `whenBlank`, e a agência, o
+      O binding de referência escreve o marcador `-` na agência e no número da conta com `whenBlank` (e o marcador
+      `SEMPART` no participante vazio, que deixa o instrumento fora do arquivo), e a agência, o
       número e o id do instrumento são obrigatórios e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do
       contrato). O marcador não junta instrumentos (o id os distingue) e não chega ao arquivo. O `whenBlank` existe
       no Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao

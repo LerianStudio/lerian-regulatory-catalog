@@ -17,7 +17,9 @@
 #   - o CRM é lido COM os apagados (sem deleted_at isNull): o apagamento é o fim do
 #     relacionamento (regras 1 e 2), não um filtro;
 #   - instrumento sem participante não entra (hoje ele nunca casa com o espelho nem
-#     com o conglomerado, então não muda o arquivo);
+#     com o conglomerado, então não muda o arquivo). O filtro `notNull` das consultas `contas` e `vinculos`
+#     deixa passar o texto vazio, que o Midaz aceita e grava, e o campo é cifrado no cadastro: nenhum filtro
+#     compara o texto dele. O participante vazio é tratado no mapeamento, pelo marcador `SEMPART` (ver abaixo);
 #   - o escopo de cada visão do br-ccs é o config_id do lote, e o dos dois retratos
 #     datados também a data de movimento, como em buildBatchRenderFilters.
 #
@@ -26,6 +28,13 @@
 # instrumento por vez. O arquivo é por pessoa e participante, e o número da conta não é impresso. Por isso o instrumento
 # sem número, os dois vivos de mesmo número e o apagado ao lado do que o substituiu são linhas diferentes, e nada se
 # junta nem se recusa.
+#
+# O participante é obrigatório e é parte da chave, e o Midaz aceita o documento do participante vazio (ou só com
+# espaços ou pontuação). O `whenBlank: "SEMPART"` escreve o marcador no lugar do vazio, e o motor não recusa o dia
+# inteiro por causa de um instrumento. O marcador tem sete caracteres, e a base de um participante tem oito: ele nunca
+# casa com o espelho nem com o conglomerado, e o instrumento fica de fora do arquivo, com as partes que ele traz, como
+# fica no arquivo de hoje, que tira pontos, barras, hifens e espaços e nunca casa o texto vazio. O marcador é
+# alfanumérico porque o campo se normaliza antes da chave, e o motor recusa o marcador que fica em branco depois disso.
 #
 # A chave também leva a agência e o número, e uma chave precisa de um valor em toda linha: a conta de pagamento não
 # tem agência e o instrumento pode não ter número. O `whenBlank: "-"` escreve o marcador `-` no lugar do vazio, na
@@ -186,7 +195,7 @@ datasets:
     from:
       query: contas
     fields:
-      participante: {from: query, column: regulatory_fields.participant_document}
+      participante: {from: query, column: regulatory_fields.participant_document, whenBlank: "SEMPART"}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account, whenBlank: "-"}
       titularDocumento: {from: query, column: document}
@@ -206,7 +215,7 @@ datasets:
     from:
       query: vinculos
     fields:
-      participante: {from: query, column: regulatory_fields.participant_document}
+      participante: {from: query, column: regulatory_fields.participant_document, whenBlank: "SEMPART"}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account, whenBlank: "-"}
       instrumentoId: {from: query, column: _id}

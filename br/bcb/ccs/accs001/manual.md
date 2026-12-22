@@ -88,7 +88,11 @@ O binding de referência (`binding.example.yaml`) lê duas fontes:
 | `plugin_crm` | MongoDB do CRM do Midaz (uma organização por geração) | Os titulares (`holders`) e os instrumentos (`aliases`), com as partes relacionadas de cada um |
 
 O CRM é lido **com os apagados**: o apagamento lógico do titular ou do instrumento é o fim do
-relacionamento. Instrumento sem participante não entra.
+relacionamento. Instrumento sem participante não entra: nem o que não tem o campo, nem o que o tem vazio, só com
+espaços ou só com pontuação (o Midaz grava o texto como veio). O campo é cifrado no cadastro e nenhum filtro compara o
+texto dele, então o binding de referência escreve o marcador `SEMPART` (`whenBlank`) no participante em branco: o
+marcador tem sete caracteres, a base de um participante tem oito, e ele nunca casa com o espelho nem com o
+conglomerado. O instrumento, com as partes que traz, fica fora do arquivo, e o dia não é recusado por causa dele.
 
 **Versão mínima do Reporter: 4.16.0-beta.5.** O binding de referência escreve o marcador `-` na agência e no número da
 conta com `whenBlank`, e o contrato 0.2.0 faz da agência, do número e do id do instrumento campos obrigatórios e parte da
@@ -125,7 +129,7 @@ erDiagram
 |---|---|---|
 | `holders` | `_id`, `document`, `type`, `created_at`, `deleted_at` | `titulares.titularId`, `documento`, `tipo`, `criadoEm`, `removidoEm` |
 | `aliases` | `_id` | `contas.instrumentoId` e `vinculos.instrumentoId` (a identidade da conta: a primeira parte da chave) |
-| `aliases` | `regulatory_fields.participant_document` | `contas.participante` (só os 8 primeiros caracteres vão ao arquivo) |
+| `aliases` | `regulatory_fields.participant_document` | `contas.participante` e `vinculos.participante` (só os 8 primeiros caracteres vão ao arquivo; vazio, o marcador `SEMPART`, que deixa o instrumento fora do arquivo) |
 | `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, depois do id; sem número, o marcador `-`; não vai ao arquivo) |
 | `aliases` | `banking_details.branch` | `contas.agencia` e `vinculos.agencia` (chave, depois do id; sem agência, o marcador `-`; não vai ao arquivo) |
 | `aliases` | `document` | `contas.titularDocumento` |
