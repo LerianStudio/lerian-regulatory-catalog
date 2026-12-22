@@ -8379,12 +8379,12 @@ class CcsFamily(unittest.TestCase):
             self.assertIn("aprovado pelo produto em 2026-12-22", " ".join(block.split()), f"`{gap_id}` consta como aprovada")
             self.assertNotIn("Aprovação**: nenhuma", block)
 
-    # --- CCS0002 e ACCS005: a agência na chave da conta e da parte, o marcador só na agência, e a abertura ---
+    # --- CCS0002 e ACCS005: o id do instrumento e o id da parte na chave, o marcador só na agência, e a abertura ---
 
     PERSON_DOCS = ("ccs0002", "accs005")
     PERSON_BINDINGS = ("binding.example.yaml", "binding.base-externa.example.yaml")
-    PERSON_ACCOUNT_KEY = ["agencia", "conta"]
-    PERSON_PARTY_KEY = ["agencia", "conta", "documento", "papel", "inicio"]
+    PERSON_ACCOUNT_KEY = ["instrumentoId"]
+    PERSON_PARTY_KEY = ["instrumentoId", "parteId"]
 
     def _person_files(self, doc: str) -> tuple[dict, dict[str, dict], str]:
         base = self.REPO / self.FAMILY / doc
@@ -8393,8 +8393,8 @@ class CcsFamily(unittest.TestCase):
                 (base / "template.tpl").read_text(encoding="utf-8"))
 
     def _person_key_findings(self, contract: dict, bindings: dict[str, dict], template: str) -> list[str]:
-        """O que falta para a agência entrar na chave da conta e da parte sem travar a geração nem vazar para o arquivo,
-        e o que sobra no número da conta, que não pode ter marcador."""
+        """O que falta para o id do instrumento e o id da parte serem a identidade da conta e da parte, sem travar a
+        geração nem vazar para o arquivo, e o que sobra na agência e no número da conta, que não identificam ninguém."""
         found = []
         sets = {d["name"]: d for d in contract["datasets"]}
         for name, key in (("contas", self.PERSON_ACCOUNT_KEY), ("partes", self.PERSON_PARTY_KEY)):
@@ -8403,22 +8403,55 @@ class CcsFamily(unittest.TestCase):
                 found.append(f"a chave de {name} é {dataset['consolidation']['key']}, e devia ser {key}")
             if dataset["grain"] != dataset["consolidation"]["key"]:
                 found.append(f"o grain de {name} não é a chave da consolidação")
-            if "agencia" in dataset["consolidation"].get("columns", {}):
-                found.append(f"{name}.agencia é chave e não pode ser coluna dobrada")
+            if "withinSource" in dataset["consolidation"]:
+                found.append(f"{name} declara withinSource: com o id na chave nenhuma fonte repete a chave de propósito")
+            columns = dataset["consolidation"].get("columns", {})
             declared = {f["name"]: f for f in dataset["fields"]}
+            for field in key:
+                if field in columns:
+                    found.append(f"{name}.{field} é chave e não pode ser coluna dobrada")
+                if declared.get(field, {}).get("required") is not True:
+                    found.append(f"{name}.{field} é chave e é obrigatório")
+            for field in ("agencia", "conta"):
+                if field not in columns:
+                    found.append(f"{name}.{field} não é chave e precisa de regra de coluna na consolidação")
             if declared["agencia"].get("required") is not True:
-                found.append(f"{name}.agencia é chave e é obrigatória: o marcador garante o valor")
+                found.append(f"{name}.agencia é obrigatória: o marcador garante o valor")
         if sets["contas"]["fields"][[f["name"] for f in sets["contas"]["fields"]].index("conta")].get("required") is True:
             found.append("contas.conta é obrigatória: a conta sem número deixaria de sair como hoje")
         for file, binding in bindings.items():
-            for name in ("contas", "partes"):
+            for name, id_fields in (("contas", ("instrumentoId",)), ("partes", ("instrumentoId", "parteId"))):
                 for field, source in self._field_sources(binding["datasets"][name]):
                     if field == "agencia" and source.get("whenBlank") != self.ACCS001_MARKER:
                         found.append(f"{file}: {name}.agencia de uma leitura não escreve o marcador "
                                      f"'{self.ACCS001_MARKER}' no vazio")
                     if field == "conta" and "whenBlank" in source:
-                        found.append(f"{file}: {name}.conta tem marcador do vazio: duas contas sem número da mesma "
-                                     "agência se juntariam numa só, e as partes de uma iriam para a outra")
+                        found.append(f"{file}: {name}.conta tem marcador do vazio: não é o número que identifica a conta")
+                    if field in id_fields and "whenBlank" in source:
+                        found.append(f"{file}: {name}.{field} tem marcador do vazio: o id não pode faltar")
+                mapped = dict(self._field_sources(binding["datasets"][name]))
+                for field in id_fields:
+                    if field not in mapped:
+                        found.append(f"{file}: {name} não mapeia {field}")
+                    for extra in binding["datasets"][name].get("also") or []:
+                        if field not in extra["fields"]:
+                            found.append(f"{file}: uma fonte adicional de {name} não mapeia {field}: sem id estável ela não entra")
+            main = binding["datasets"]["contas"]["fields"]
+            if main.get("instrumentoId") != {"from": "query", "column": "_id"}:
+                found.append(f"{file}: contas.instrumentoId não lê o `_id` do instrumento: {main.get('instrumentoId')}")
+            main_parts = binding["datasets"]["partes"]["fields"]
+            if main_parts.get("instrumentoId") != {"from": "query", "column": "_id"}:
+                found.append(f"{file}: partes.instrumentoId não lê o `_id` do instrumento")
+            if main_parts.get("parteId") != {"from": "query", "column": "related_parties._id"}:
+                found.append(f"{file}: partes.parteId não lê o `_id` da parte relacionada: {main_parts.get('parteId')}")
+            for query, column in (("contas_dados", "_id"), ("partes_dados", "_id"), ("partes_dados", "related_parties._id")):
+                if column not in next(q for q in binding["queries"] if q["name"] == query)["select"]:
+                    found.append(f"{file}: a consulta {query} não lê {column}")
+            if any(q["name"] == "titulares_das_contas" for q in binding["queries"]):
+                found.append(f"{file}: o nome do titular vem de um junte de consulta, que traria o `_id` do titular no lugar do instrumento")
+            joins = next(q for q in binding["queries"] if q["name"] == "contas_dados").get("join", [])
+            if [j.get("table") for j in joins] != ["holders"] or joins[0].get("columns") != {"titular_nome": "name"}:
+                found.append(f"{file}: contas_dados não traz o nome do titular por um junte da tabela holders que renomeia a coluna")
         flat = " ".join(template.split())
         if "{% macro branch(c) %}" not in flat.replace("{%- macro branch(c) -%}", "{% macro branch(c) %}"):
             found.append("o template não tem a macro branch(c), que tira o marcador da agência")
@@ -8426,24 +8459,32 @@ class CcsFamily(unittest.TestCase):
             found.append("o template imprime a agência sem tirar o marcador: `<AgIF>-</AgIF>` iria ao arquivo")
         if "not c.agencia" in template or "{%- if c.agencia %}" in template:
             found.append("o template confere a agência sem tirar o marcador: a conta sem agência passaria como se tivesse")
-        links = template.count("p.conta == c.conta")
-        if links == 0 or links != template.count("p.agencia == c.agencia and p.conta == c.conta"):
-            found.append("uma parte se liga à conta só pelo número: duas contas de mesmo número trocariam as partes")
+        if re.search(r"\b[pcv]\.(agencia|conta) == [pcv]\.(agencia|conta)\b", template):
+            found.append("uma parte se liga à conta pela agência ou pelo número: duas contas de mesmo número trocariam as partes")
+        if template.count("p.instrumentoId == c.instrumentoId") == 0:
+            found.append("o template não liga a parte à conta pelo id do instrumento")
         return found
 
-    def test_person_documents_key_account_and_party_by_branch_with_a_marker_that_never_reaches_the_file(self) -> None:
+    def test_person_documents_key_account_and_party_by_id_with_a_marker_that_never_reaches_the_file(self) -> None:
         for doc in self.PERSON_DOCS:
             with self.subTest(doc=doc):
                 self.assertEqual([], self._person_key_findings(*self._person_files(doc)))
 
     def test_person_key_and_marker_are_caught_when_one_of_them_is_dropped(self) -> None:
-        def drop_key(name: str):
+        def drop_key(name: str, field: str):
             def apply(c: dict, b: dict, t: str) -> str:
                 dataset = next(d for d in c["datasets"] if d["name"] == name)
-                dataset["consolidation"]["key"].remove("agencia")
-                dataset["grain"].remove("agencia")
+                dataset["consolidation"]["key"].remove(field)
+                dataset["grain"].remove(field)
                 return t
             return apply
+
+        def key_by_number(c: dict, b: dict, t: str) -> str:
+            for name, key in (("contas", ["agencia", "conta"]), ("partes", ["agencia", "conta", "documento", "papel", "inicio"])):
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"] = list(key)
+                dataset["grain"] = list(key)
+            return t
 
         def drop_marker(file: str, name: str, field: str, also: bool):
             def apply(c: dict, b: dict, t: str) -> str:
@@ -8457,40 +8498,96 @@ class CcsFamily(unittest.TestCase):
             b["binding.example.yaml"]["datasets"]["contas"]["fields"]["conta"]["whenBlank"] = self.ACCS001_MARKER
             return t
 
-        def fold_agency(c: dict, b: dict, t: str) -> str:
-            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"] = "equal"
+        def fold_id(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["instrumentoId"] = "first"
+            return t
+
+        def unfold_agency(c: dict, b: dict, t: str) -> str:
+            del next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"]
             return t
 
         def optional_agency(c: dict, b: dict, t: str) -> str:
             next(f for d in c["datasets"] if d["name"] == "contas" for f in d["fields"] if f["name"] == "agencia")["required"] = False
             return t
 
+        def optional_id(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                next(f for d in c["datasets"] if d["name"] == name for f in d["fields"] if f["name"] == field)["required"] = False
+                return t
+            return apply
+
         def require_number(c: dict, b: dict, t: str) -> str:
             next(f for d in c["datasets"] if d["name"] == "contas" for f in d["fields"] if f["name"] == "conta")["required"] = True
+            return t
+
+        def unmap(file: str, name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b[file]["datasets"][name]["fields"][field]
+                return t
+            return apply
+
+        def unmap_also(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b["binding.base-externa.example.yaml"]["datasets"][name]["also"][0]["fields"][field]
+                return t
+            return apply
+
+        def id_from_another_column(c: dict, b: dict, t: str) -> str:
+            b["binding.example.yaml"]["datasets"]["contas"]["fields"]["instrumentoId"]["column"] = "account_id"
+            return t
+
+        def drop_select(query: str, column: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == query)["select"].remove(column)
+                return t
+            return apply
+
+        def holder_by_query_join(c: dict, b: dict, t: str) -> str:
+            query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "contas_dados")
+            query["join"] = [{"table": "holders", "match": {"holder_id": "_id"}}]
             return t
 
         def leak(c: dict, b: dict, t: str) -> str:
             return t.replace("<AgIF>{{ branch(c) }}</AgIF>", "<AgIF>{{ c.agencia }}</AgIF>")
 
         def link_by_number(c: dict, b: dict, t: str) -> str:
-            return t.replace("p.agencia == c.agencia and p.conta == c.conta and pd != hd", "p.conta == c.conta and pd != hd")
+            return t.replace("p.instrumentoId == c.instrumentoId and pd != hd", "p.conta == c.conta and pd != hd")
+
+        def link_by_branch_and_number(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.instrumentoId == c.instrumentoId and pd != hd",
+                             "p.agencia == c.agencia and p.conta == c.conta and pd != hd")
 
         def trust_agency(c: dict, b: dict, t: str) -> str:
             return t.replace("branch(c)|length == 0 or not c.conta", "not c.agencia or not c.conta")
 
         mutants = {
-            "chave de contas sem a agência": drop_key("contas"),
-            "chave de partes sem a agência": drop_key("partes"),
+            "chave de contas sem o id do instrumento": drop_key("contas", "instrumentoId"),
+            "chave de partes sem o id do instrumento": drop_key("partes", "instrumentoId"),
+            "chave de partes sem o id da parte": drop_key("partes", "parteId"),
+            "chave de contas e de partes pela agência e pelo número": key_by_number,
             "agência de contas sem marcador": drop_marker("binding.example.yaml", "contas", "agencia", False),
             "agência de partes sem marcador": drop_marker("binding.example.yaml", "partes", "agencia", False),
             "agência do titular da base externa sem marcador": drop_marker("binding.base-externa.example.yaml", "contas", "agencia", True),
             "agência das partes da base externa sem marcador": drop_marker("binding.base-externa.example.yaml", "partes", "agencia", True),
             "número da conta com marcador": put_marker_on_number,
-            "agência chave e coluna dobrada": fold_agency,
+            "id do instrumento chave e coluna dobrada": fold_id,
+            "agência sem regra de coluna": unfold_agency,
             "agência de contas opcional": optional_agency,
+            "id do instrumento de contas opcional": optional_id("contas", "instrumentoId"),
+            "id da parte opcional": optional_id("partes", "parteId"),
             "número da conta obrigatório": require_number,
+            "id do instrumento de contas sem mapeamento": unmap("binding.example.yaml", "contas", "instrumentoId"),
+            "id do instrumento de partes sem mapeamento": unmap("binding.example.yaml", "partes", "instrumentoId"),
+            "id da parte sem mapeamento": unmap("binding.example.yaml", "partes", "parteId"),
+            "id do instrumento do titular da base externa sem mapeamento": unmap_also("contas", "instrumentoId"),
+            "id da parte da base externa sem mapeamento": unmap_also("partes", "parteId"),
+            "id do instrumento lido de outra coluna": id_from_another_column,
+            "`_id` fora do select de contas": drop_select("contas_dados", "_id"),
+            "`_id` da parte fora do select de partes": drop_select("partes_dados", "related_parties._id"),
+            "nome do titular por junte de consulta": holder_by_query_join,
             "template que imprime o marcador da agência": leak,
             "parte ligada à conta só pelo número": link_by_number,
+            "parte ligada à conta pela agência e pelo número": link_by_branch_and_number,
             "obs 5 que aceita o marcador como agência": trust_agency,
         }
         for doc in self.PERSON_DOCS:
@@ -8503,28 +8600,33 @@ class CcsFamily(unittest.TestCase):
                         self.assertNotEqual(original, mutated, f"{label}: a troca no template não aconteceu")
                     self.assertNotEqual([], self._person_key_findings(contract, bindings, mutated), f"{label} deveria reprovar")
 
-    def test_person_documents_file_the_same_number_of_two_branches_apart_and_mark_the_blank_branch(self) -> None:
-        """O mesmo número em duas agências são duas linhas; a conta sem agência leva o marcador e tem a sua chave.
+    def test_person_documents_file_two_accounts_of_the_same_number_apart_and_mark_the_blank_branch(self) -> None:
+        """O mesmo número em duas agências, na mesma agência ou sem número são instrumentos, e cada um tem a sua linha.
 
-        O marcador entra ANTES da união pela chave (como `materialize` o escreve). A recusa de duas contas da mesma
-        chave é do motor, e quem a prova são os cenários `ai` a `an` da prova byte a byte (`tools/ccs_parity`).
+        O marcador da agência entra ANTES da união pela chave (como `materialize` o escreve) e não entra na chave. A
+        recusa de uma mesma linha chegada duas vezes é do motor, e quem prova o resto é a prova byte a byte
+        (`tools/ccs_parity`, cenários `ai` a `an` e `ga` a `gh`).
         """
         for doc in self.PERSON_DOCS:
             contract, _, _ = self._person_files(doc)
             contas = next(d for d in contract["datasets"] if d["name"] == "contas")
             key = contas["consolidation"]["key"]
 
-            def keys(*pairs: tuple) -> list[tuple]:
-                return [tuple((agencia or self.ACCS001_MARKER) if k == "agencia" else conta for k in key)
-                        for agencia, conta in pairs]
+            def keys(*rows: tuple) -> list[tuple]:
+                return [tuple(row[k] for k in key) for row in ({"instrumentoId": i, "agencia": a or self.ACCS001_MARKER,
+                                                                 "conta": n} for i, a, n in rows)]
 
             with self.subTest(doc=doc):
-                self.assertEqual(2, len(set(keys(("0001", "123"), ("0002", "123")))),
+                self.assertEqual(2, len(set(keys(("i1", "0001", "123"), ("i2", "0002", "123")))),
                                  "o mesmo número em duas agências deveria ter duas chaves")
-                self.assertEqual(2, len(set(keys((None, "123"), ("0001", "123")))),
-                                 "a conta sem agência deveria ter a sua chave, com o marcador")
-                self.assertEqual(1, len(set(keys(("0001", "123"), ("0001", "123")))),
-                                 "a mesma agência e o mesmo número repetem a chave, e o motor recusa")
+                self.assertEqual(2, len(set(keys(("i1", "0001", "123"), ("i2", "0001", "123")))),
+                                 "o mesmo número na mesma agência são dois instrumentos, e têm duas chaves")
+                self.assertEqual(2, len(set(keys(("i1", None, "123"), ("i2", None, "123")))),
+                                 "o mesmo número, sem agência, são dois instrumentos")
+                self.assertEqual(2, len(set(keys(("i1", "0001", None), ("i2", "0001", None)))),
+                                 "duas contas sem número na mesma agência são dois instrumentos")
+                self.assertEqual(1, len(set(keys(("i1", "0001", "123"), ("i1", "0001", "123")))),
+                                 "o mesmo instrumento lido duas vezes repete a chave, e o motor recusa")
 
     def test_person_templates_write_the_opening_with_the_date_filter_that_refuses_what_is_not_a_date(self) -> None:
         for doc in self.PERSON_DOCS:
@@ -8618,35 +8720,34 @@ class CcsFamily(unittest.TestCase):
                 self.assertNotEqual([], self._blank_marker_floor_findings(
                     contract, list(bindings.values()), manual.replace("Versão mínima do Reporter", "Reporter")))
 
-    def test_person_contracts_say_what_the_key_does_with_two_sources_and_what_still_refuses(self) -> None:
+    def test_person_contracts_say_what_the_id_key_means_for_two_sources_and_the_precondition_of_an_extra_source(self) -> None:
         for doc in self.PERSON_DOCS:
             contract, _, _ = self._person_files(doc)
             gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
             with self.subTest(doc=doc):
                 key = gaps["chave-de-conta-entre-fontes"]
-                for needle in ("agência e pelo número", "marcador `-`", "duas contas da mesma fonte", "mesma agência"):
+                for needle in ("id do instrumento", "id dela", "RPT-0138", "id estável por instrumento e por parte",
+                               "`conta.id` e `vinculo.id`", "uma conta vive numa base só", "duas linhas", "o mesmo id"):
                     self.assertIn(needle, key)
-                self.assertNotIn("nada disso se aplica", key, "uma fonte só também recusa a chave repetida")
-                number = gaps["conta-sem-numero"]
-                for needle in ("sai sem o número", "não tem marcador de vazio", "recusam a geração",
-                               "usar outra coluna quando vazia", "combinar com alerta"):
-                    self.assertIn(needle, number)
-                self.assertNotIn("as partes de uma aparecem na outra", number,
-                                 "o grain recusa antes de as partes se misturarem")
+                for retired in ("conta-sem-numero", "parte-sem-documento-na-chave"):
+                    self.assertNotIn(retired, gaps, "o número da conta e o documento da parte não são chave: a lacuna saiu")
+                    self.assertNotIn(retired, " ".join(gaps.values()))
 
-    def test_person_manuals_say_the_key_the_marker_and_the_refusals_left_and_drop_the_opening_difference(self) -> None:
+    def test_person_manuals_say_the_id_key_and_its_precondition_and_hold_no_unapproved_key_difference(self) -> None:
         for doc in self.PERSON_DOCS:
             manual = self._manual(doc)
             unapproved = self._section(manual, self.UNAPPROVED_HEADING)
             flat = " ".join(manual.split())
             with self.subTest(doc=doc):
-                self.assertIn("(id: `conta-repetida-ou-sem-numero`)", unapproved)
+                for retired in ("conta-repetida-ou-sem-numero", "parte-sem-documento-na-chave", "conta-sem-numero"):
+                    self.assertNotIn(retired, flat, f"a diferença `{retired}` saiu: a prova a dá como igual ao arquivo de hoje")
                 self.assertNotIn("abertura-que-nao-e-data", unapproved,
                                  "a abertura que não é data recusa como hoje: a diferença saiu da lista")
-                for needle in ("`[agencia, conta]`", "marcador `-`", "`whenBlank`", "O número da conta não tem marcador",
-                               "Ainda recusam", "usar outra coluna quando vazia", "a abertura que não é data recusa a geração, nos dois"):
+                for needle in ("`[instrumentoId]`", "`[instrumentoId, parteId]`", "marcador `-`", "`whenBlank`",
+                               "Pré-requisito de uma fonte adicional", "um id estável por conta e por vínculo",
+                               "uma conta vive numa base só", "a abertura que não é data recusa a geração, nos dois"):
                     self.assertIn(needle, flat, f"o manual não diz {needle}")
-                self.assertNotIn("com a agência igual", flat)
+                self.assertNotIn("**como gravados**", flat)
 
     # --- o dia dos instantes: UTC por paridade com o arquivo de hoje, exceção temporária ---
 
@@ -10613,8 +10714,8 @@ class CcsFamily(unittest.TestCase):
     # A condição que tira o titular da lista de partes impressas: sem ela o titular sairia também como cotitular.
     PARTY_PRINT_GUARD = {
         "ccs0004": '{%- if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
-        "ccs0002": '{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
-        "accs005": '{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "ccs0002": '{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "accs005": '{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
     }
 
     def _tp_vinc_findings(self, doc: str, template: str) -> list[str]:
@@ -10892,7 +10993,7 @@ class CcsFamily(unittest.TestCase):
         "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
         "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio",
     }
-    TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "parte-sem-documento-na-chave", "documentos-normalizados"}
+    TWIN_UNAPPROVED = {"documentos-normalizados"}
     # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
     # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa.
     TODAY_DIFF_IDS = {
@@ -11001,9 +11102,9 @@ class CcsFamily(unittest.TestCase):
     # é a âncora de um `normalize` no contrato: a linha é o `normalize: alphanumeric` do campo `campo`.
     CITED_LINES = {
         "ccs0002": {
-            "binding.example.yaml:78": "consulted_document",
-            "contract.yaml:100": "@documentoConsultado", "contract.yaml:176": "@documento",
-            "contract.yaml:250": "@titularDocumento", "contract.yaml:343": "@documento",
+            "binding.example.yaml:81": "consulted_document",
+            "contract.yaml:110": "@documentoConsultado", "contract.yaml:186": "@documento",
+            "contract.yaml:270": "@titularDocumento", "contract.yaml:387": "@documento",
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
@@ -11018,9 +11119,9 @@ class CcsFamily(unittest.TestCase):
             "template.tpl:214": "under_injunction(hd)", "template.tpl:218": "<TpVinc>1<", "template.tpl:238": "</DOC>",
         },
         "accs005": {
-            "binding.example.yaml:78": "consulted_document",
-            "contract.yaml:95": "@documentoConsultado", "contract.yaml:170": "@documento",
-            "contract.yaml:244": "@titularDocumento", "contract.yaml:337": "@documento",
+            "binding.example.yaml:81": "consulted_document",
+            "contract.yaml:105": "@documentoConsultado", "contract.yaml:180": "@documento",
+            "contract.yaml:264": "@titularDocumento", "contract.yaml:381": "@documento",
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
@@ -11151,11 +11252,10 @@ class CcsFamily(unittest.TestCase):
                 if any("whenBlank" in source for field, source in self._field_sources(binding["datasets"]["partes"])
                        if field == "documento"):
                     found.append(f"{file}: um marcador fixo no documento juntaria duas partes sem documento numa só")
-            gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
-            for needle in ("RPT-0138", "RPT-0143", "this combination arrived more than once",
-                           "returned a row with no 'documento'", "ordem aprovada"):
-                if needle not in gaps.get("parte-sem-documento-na-chave", ""):
-                    found.append(f"o contrato não diz em `parte-sem-documento-na-chave`: {needle}")
+            if "documento" in parts["consolidation"]["key"] or "documento" in parts["grain"]:
+                found.append("o documento da parte é chave de `partes`: duas partes sem documento se juntariam ou travariam a geração")
+            if parts["consolidation"]["key"] != ["instrumentoId", "parteId"]:
+                found.append("a parte se identifica pelo id do instrumento e pelo id dela")
             refusal = [line for line in template.splitlines() if self.UNDOCUMENTED_REFUSAL in line]
             if len(refusal) != 1:
                 found.append("o template não recusa a parte sem documento que ele imprime")
@@ -11202,8 +11302,10 @@ class CcsFamily(unittest.TestCase):
                  if f["name"] == "inicio")["required"] = False
             return t, m
 
-        def gap_dropped(c, b, t, m):
-            c["knownGaps"] = [g for g in c["knownGaps"] if g["id"] != "parte-sem-documento-na-chave"]
+        def document_in_the_key(c, b, t, m):
+            parts = next(d for d in c["datasets"] if d["name"] == "partes")
+            for part in (parts["grain"], parts["consolidation"]["key"]):
+                part.append("documento")
             return t, m
 
         def marker_on_document(c, b, t, m):
@@ -11223,7 +11325,7 @@ class CcsFamily(unittest.TestCase):
 
         common = {"documento obrigatório de volta": document_required, "início opcional": start_optional,
                   "manual sem a aprovação": unapproved}
-        twins = {"ressalva da chave sem registro no contrato": gap_dropped, "marcador fixo no documento": marker_on_document,
+        twins = {"documento da parte de volta na chave": document_in_the_key, "marcador fixo no documento": marker_on_document,
                  "recusa da parte sem documento removida": no_refusal,
                  "recusa da parte sem documento fora do período": refuse_whatever_the_period}
         for doc in ("ccs0002", "accs005", "ccs0004"):
