@@ -702,7 +702,11 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
 
     check_binding_queries(doc_dir, binding)
     _check_query_joins(doc_dir, binding)
-    written = _having_as_written(example)
+    # Só compõe o YAML de novo quando alguma consulta declara having (nenhum documento real declara).
+    queries_written = binding.get("queries")
+    declares_having = isinstance(queries_written, list) and any(
+        isinstance(q, dict) and "having" in q for q in queries_written)
+    written = _having_as_written(example) if declares_having else {}
     _check_unexecuted_constructs(doc_dir, contract, binding, written)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
