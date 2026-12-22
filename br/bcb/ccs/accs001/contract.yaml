@@ -48,8 +48,10 @@ metadata:
   # numeração de remessa) usa o dia de Brasília (America/Sao_Paulo), e este documento fica com dois fusos.
   # Efeito: o evento entre 21h e 24h de Brasília (00:00 a 03:00 UTC) sai com o dia seguinte. Trocar para
   # America/Sao_Paulo muda o arquivo desses eventos (major) e reprova os testes de dia de
-  # tools/test_validate.py. As datas de abertura, encerramento e das partes são `civilDate` e não dependem
-  # dele; as do br-ccs (SQL DATE) chegam como dia. Nenhum outro campo lê o fuso (sem instantSequence).
+  # tools/test_validate.py. O encerramento e as datas das partes são instantes do CRM, lidos sem `civilDate`,
+  # e este fuso também os corta no dia UTC, como o `|date` de hoje; a abertura é texto e não depende dele (o
+  # template a escreve como foi escrita); as do br-ccs (SQL DATE) chegam como dia. Nenhum outro campo lê o fuso
+  # (sem instantSequence).
   timezone: UTC
   appliesTo:
     institutionTypes: [IP, SCD, SCFI]
@@ -322,9 +324,12 @@ datasets:
         required: false
         description: Dia do apagamento do cadastro do titular desta conta; encerra o relacionamento (regra 1 (a)).
       - name: abertura
-        type: date
+        type: string
         required: false
-        description: Dia da abertura; ausente, vale criadaEm.
+        description: >-
+          Abertura como gravada: texto livre no Midaz (AAAA-MM-DD ou RFC 3339, com ou sem deslocamento). O template
+          a escreve com `|date:"2006-01-02"`, como o de hoje, e sai o dia escrito (`2026-12-08T22:00:00-03:00` é
+          2026-12-08); ausente, vale criadaEm.
       - name: criadaEm
         type: date
         required: false
@@ -408,9 +413,9 @@ datasets:
         required: false
         description: Apagamento do titular da conta; o vínculo morre com ele.
       - name: contaAbertura
-        type: date
+        type: string
         required: false
-        description: Abertura da conta.
+        description: Abertura da conta, como gravada (texto livre no Midaz); o template a escreve com `|date`, o dia escrito.
       - name: contaCriadaEm
         type: date
         required: false

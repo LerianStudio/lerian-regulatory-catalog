@@ -50,9 +50,9 @@ earlier, with the account's holder (folded into deleted, so holder-deleted is em
 {% endcomment -%}
 {%- macro alias_rows() -%}
 {{ sentinels() }}
-{%- for c in contas %}{% if c.abertura %}{% set st = c.abertura %}{% else %}{% set st = c.criadaEm %}{% endif %}{{ tag_of(c.titularDocumento) }}0{{ lit(forloop.Counter0|stringformat:"%011d") }}~{{ c.participante|slice:":8" }}~{{ st }}~{{ c.encerramento }}~{{ c.removidoEm }}~{{ c.titularRemovidoEm }};{% endfor -%}
+{%- for c in contas %}{% if c.abertura %}{% set st = c.abertura|date:"2006-01-02" %}{% else %}{% set st = c.criadaEm %}{% endif %}{{ tag_of(c.titularDocumento) }}0{{ lit(forloop.Counter0|stringformat:"%011d") }}~{{ c.participante|slice:":8" }}~{{ st }}~{{ c.encerramento }}~{{ c.removidoEm }}~{{ c.titularRemovidoEm }};{% endfor -%}
 {%- for v in vinculos %}{% if v.documento and v.documento != v.titularDocumento %}
-{%- if v.contaAbertura %}{% set ast = v.contaAbertura %}{% else %}{% set ast = v.contaCriadaEm %}{% endif %}
+{%- if v.contaAbertura %}{% set ast = v.contaAbertura|date:"2006-01-02" %}{% else %}{% set ast = v.contaCriadaEm %}{% endif %}
 {%- set pst = v.inicio %}{% if ast and (not pst or ast|cut:"-"|integer > pst|cut:"-"|integer) %}{% set pst = ast %}{% endif %}
 {%- set pcl = v.fim %}{% set acl = v.contaEncerramento %}{% if acl and (not pcl or acl|cut:"-"|integer < pcl|cut:"-"|integer) %}{% set pcl = acl %}{% endif %}
 {%- set dl = v.contaRemovidoEm %}{% set cdl = v.titularRemovidoEm %}{% if cdl and (not dl or cdl|cut:"-"|integer < dl|cut:"-"|integer) %}{% set dl = cdl %}{% endif %}
@@ -183,7 +183,7 @@ crossed on the readable document, never on document_hash. An empty document neve
 {%- set pk = c.participante|slice:":8" %}
 {%- if in_mirror(pk)|length != 0 or in_conglomerate(pk)|length != 0 %}
 {%- if c.encerramento %}{% set raw_end = c.encerramento %}{% elif c.removidoEm %}{% set raw_end = c.removidoEm %}{% else %}{% set raw_end = lit ("") %}{% endif %}
-{%- if c.abertura %}{% set sd = c.abertura %}{% else %}{% set sd = c.criadaEm %}{% endif %}
+{%- if c.abertura %}{% set sd = c.abertura|date:"2006-01-02" %}{% else %}{% set sd = c.criadaEm %}{% endif %}
 {%- if raw_end and sd and raw_end|cut:"-"|integer < sd|cut:"-"|integer %}{% fail "ACCS001: instrument end date precedes effective start date" %}{% endif %}
 {%- endif %}
 {%- endfor -%}

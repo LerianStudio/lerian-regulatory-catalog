@@ -190,11 +190,14 @@ datasets:
       conta: {from: query, column: banking_details.account}
       titularDocumento: {from: query, column: document}
       titularRemovidoEm: {from: query, column: titular_deleted_at}
-      # opening_date é texto no Midaz (AAAA-MM-DD ou RFC 3339): lido como o dia escrito; um instante fora da
-      # meia-noite UTC recusa a geração em vez de mudar de dia pelo fuso.
-      abertura: {from: query, column: banking_details.opening_date, civilDate: true}
+      # opening_date é texto no Midaz (AAAA-MM-DD ou RFC 3339, com ou sem deslocamento): chega como veio, e o
+      # template o passa por `|date`, como o de hoje, que escreve o dia escrito. Sem `civilDate`, que recusaria
+      # o instante fora da meia-noite UTC.
+      abertura: {from: query, column: banking_details.opening_date}
       criadaEm: {from: query, column: created_at}
-      encerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      # closing_date é instante no Midaz: sem `civilDate`, o motor o corta no fuso do contrato (UTC), o dia que
+      # o `|date` de hoje escreve, e nenhum instante recusa a geração.
+      encerramento: {from: query, column: banking_details.closing_date}
       removidoEm: {from: query, column: deleted_at}
 
   vinculos:
@@ -205,12 +208,12 @@ datasets:
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       documento: {from: query, column: related_parties.document}
-      inicio: {from: query, column: related_parties.start_date, civilDate: true}
-      fim: {from: query, column: related_parties.end_date, civilDate: true}
+      inicio: {from: query, column: related_parties.start_date}
+      fim: {from: query, column: related_parties.end_date}
       papel: {from: query, column: related_parties.role}
       titularDocumento: {from: query, column: document}
       titularRemovidoEm: {from: query, column: titular_deleted_at}
-      contaAbertura: {from: query, column: banking_details.opening_date, civilDate: true}
+      contaAbertura: {from: query, column: banking_details.opening_date}
       contaCriadaEm: {from: query, column: created_at}
-      contaEncerramento: {from: query, column: banking_details.closing_date, civilDate: true}
+      contaEncerramento: {from: query, column: banking_details.closing_date}
       contaRemovidoEm: {from: query, column: deleted_at}
