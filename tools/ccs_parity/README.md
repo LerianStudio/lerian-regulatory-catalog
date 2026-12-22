@@ -22,8 +22,9 @@ pulado.
 - O módulo só compila pelo `run.sh` (que monta o `go.work`): o `go.mod` não tem `require` nem `replace`, e um
   `go mod tidy` nele o quebraria.
 - `-only <cenário>` roda um cenário. A ferramenta sai com 0 só quando todo cenário é igual ou só tem diferença
-  aprovada, o lado do catálogo reproduz o `expected` de cada cenário que o repositório entrega, e todo controle falha
-  como deve; com diferença não aprovada sai com 1, porque a prova ainda não fechou.
+  aprovada (a aprovada como temporária está aprovada), o lado do catálogo reproduz o `expected` de cada cenário que o
+  repositório entrega, e todo controle falha como deve; com diferença não aprovada sai com 1, porque a prova ainda não
+  fechou. O resumo conta à parte os cenários que só têm diferença aprovada como temporária.
 
 ## O que cada lado é
 
@@ -61,13 +62,15 @@ passar.
 Cada cenário declara as diferenças em `declarations.go`, cada uma com o id que ela tem no manual do documento. Três
 formas: uma substituição (`De` no arquivo de hoje vira `Para`, `N` vezes), uma reordenação de blocos (`Tag`,
 `Order`) e uma recusa (`Side`: o lado que recusa a geração, `Message`: o que ele diz). A ferramenta lê do manual se
-o id está entre as aprovadas (ou de mecânica) ou na subseção "Diferenças ainda não aprovadas", aplica as
+o id está entre as aprovadas (ou de mecânica), na subseção "Diferenças aprovadas como temporárias" ou na subseção
+"Diferenças ainda não aprovadas", aplica as
 declarações ao arquivo de hoje e exige igualdade exata. Estados por cenário e documento:
 
 | Estado | Quando |
 |---|---|
 | `IGUAL` | nada declarado e os bytes são os mesmos |
 | `IGUAL SÓ COM DIFERENÇAS APROVADAS` | igual depois das declarações, e todas aprovadas |
+| `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` | igual depois das declarações, todas aprovadas, e ao menos uma só como temporária (o id vai na tabela, entre parênteses; o manual diz a condição de uso do documento). Não é pendência: não faz a ferramenta sair com 1 |
 | `DEPENDE DE DIFERENÇA NÃO APROVADA` | igual depois das declarações, e alguma ainda não aprovada (os ids vão na tabela) |
 | `IGUAL (OS DOIS RECUSAM)` | os dois lados recusam a geração, cada um com a mensagem que o cenário declara (`Side: "ambos"`, sem id): não há arquivo a comparar nem diferença a listar |
 | `FALHA` | diferença não declarada, declarada que não ocorre como declarada, ou id que o manual não lista |
@@ -126,15 +129,19 @@ vivo deixaria o fim do apagado de fora do arquivo, sem recusar nada.
 |---|---|---|
 | `n-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` (antes: recusa, `repeats a key`) |
 | `o-arquivo-conta-de-pagamento-sem-agencia` | uma conta sem agência ao lado do mesmo número em outra agência | `IGUAL` |
-| `u-arquivo-numero-repetido` | duas contas vivas com a mesma chave | recusa; `DEPENDE DE DIFERENÇA NÃO APROVADA` |
-| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | recusa (`no 'conta'`); `DEPENDE DE DIFERENÇA NÃO APROVADA` |
-| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa (`no 'conta'`); `DEPENDE DE DIFERENÇA NÃO APROVADA` |
-| `x-arquivo-sem-numero-apagada-e-viva` | dois instrumentos sem número diferentes, do mesmo titular, participante e agência, um apagado e um vivo | recusa (`no 'conta'`); `DEPENDE DE DIFERENÇA NÃO APROVADA` |
+| `u-arquivo-numero-repetido` | duas contas vivas com a mesma chave | recusa; `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
+| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | recusa (`no 'conta'`); `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
+| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa (`no 'conta'`); `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
+| `x-arquivo-sem-numero-apagada-e-viva` | dois instrumentos sem número diferentes, do mesmo titular, participante e agência, um apagado e um vivo | recusa (`no 'conta'`); `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
 
-Os quatro que recusam (`conta-exigida-e-unica`, ainda não aprovada) o fazem porque o motor não tem "usar outra coluna
-quando vazia" nem "combinar com alerta" duas linhas vivas de mesma chave, e o marcador fixo no número esconderia a perda
-em vez de recusar. A ferramenta registra o que o lado de hoje imprime nesses casos e que o catálogo recusa; por isso a
-execução sai com 1 enquanto eles dependerem da diferença não aprovada.
+Os quatro que recusam (`conta-exigida-e-unica`, aprovada pelo produto em 2026-12-21 como temporária) o fazem porque o
+motor não tem "usar outra coluna quando vazia" nem "combinar com alerta" duas linhas vivas de mesma chave, e o marcador
+fixo no número esconderia a perda em vez de recusar. A ferramenta registra o que o lado de hoje imprime nesses casos e que
+o catálogo recusa. Como a diferença está aprovada, ainda que só como temporária, eles não fazem a execução sair com 1; o
+manual do ACCS001 diz a condição de uso ("Antes de habilitar este documento para um cliente"): o documento não é habilitado
+para um cliente antes de o motor ter os recursos que faltam. A outra diferença temporária,
+`instrumento-recriado-sem-arquivo-no-meio` (o apagado e o recriado viram uma linha só), não tem cenário aqui: está no manual
+e nos testes dos ids, e nenhuma declaração a cita.
 
 O `x-` é o caso que decide: com o espelho do BCB trazendo o relacionamento aceito desde 2020-05-01 de um instrumento
 sem número apagado em 2026-12-05, e outro instrumento sem número aberto em 2026-12-08 na mesma agência, o arquivo de
