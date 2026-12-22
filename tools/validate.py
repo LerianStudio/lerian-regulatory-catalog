@@ -3424,8 +3424,11 @@ def _check_narrow_by(doc_dir: Path, contract: dict, binding: dict, partitioned: 
         # espelha refusesRefoldedCountDistinct: a leitura estreitada por uma coluna que os grupos dela
         # não trazem é dobrada de novo, e uma contagem distinta não se refaz das partes
         aggregate = query.get("aggregate")
-        if isinstance(aggregate, dict) and isinstance(aggregate.get("groupBy"), list) \
-                and narrow["column"] not in aggregate["groupBy"] and isinstance(aggregate.get("measures"), list) \
+        # um total sem groupBy não tem grupo algum: a ausência vale lista vazia, como no motor
+        grouped = aggregate.get("groupBy") if isinstance(aggregate, dict) else None
+        grouped = grouped if isinstance(grouped, list) else []
+        if isinstance(aggregate, dict) \
+                and narrow["column"] not in grouped and isinstance(aggregate.get("measures"), list) \
                 and any(isinstance(m, dict) and m.get("fn") == "countDistinct" for m in aggregate["measures"]):
             fail(f"{at}.column: a consulta '{qname}' se divide por '{narrow['column']}', que os grupos dela não "
                  "trazem, então as partes são dobradas de novo; um countDistinct não se refaz das partes (um valor "

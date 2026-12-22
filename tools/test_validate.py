@@ -3595,6 +3595,16 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "contagem-distinta-dobrada-sem-groupby",
+        "um total sem grupos também dobra de novo a leitura estreitada, e o motor a recusa do mesmo jeito",
+        lambda b: b[SPLIT]["binding"]["queries"].append(
+            {"name": "contas_no_total", "dataSource": "fonte_x", "table": "movimento",
+             "narrowBy": {"column": "documento", "query": "contas", "as": "documento"},
+             "aggregate": {"measures": [{"as": "contas_distintas", "fn": "countDistinct", "of": "conta"}]}}),
+        "se divide por 'documento', que os grupos dela não trazem, então as partes são dobradas de novo",
+        engine=True,
+    ),
+    Mutation(
         "contagem-sem-coluna",
         "uma contagem sem of não diz sobre que coluna contar",
         lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["aggregate"]["measures"].append(

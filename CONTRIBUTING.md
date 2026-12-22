@@ -448,7 +448,7 @@ aggregate:
 - `of` é obrigatório nas duas. `count` conta as linhas em que `of` não é nulo; `countDistinct`, os
   valores não nulos diferentes, comparados como o PostgreSQL os compara (um UUID na forma canônica
   minúscula, um texto como está, com a caixa, um número normalizado). Sobre nenhuma linha, as duas dão zero.
-- Numa leitura estreitada (`narrowBy`), o `countDistinct` pede a coluna estreitada no `groupBy`. Sem ela
+- Numa leitura estreitada (`narrowBy`), o `countDistinct` pede a coluna estreitada no `groupBy` (um total sem `groupBy` não a tem). Sem ela
   as partes são dobradas de novo, e um valor visto em duas partes contaria duas vezes: agrupe a consulta
   pela coluna, ou conte os valores diferentes numa composição sobre a leitura. O `count` dobra como soma
   das partes e não pede nada.
