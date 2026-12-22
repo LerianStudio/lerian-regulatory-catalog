@@ -8304,9 +8304,9 @@ class CcsFamily(unittest.TestCase):
         for doc in self.PERSON_DOCS:
             with self.subTest(doc=doc):
                 template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
-                self.assertIn('{{ c.abertura|date:"2006-01-02" }}', template)
+                self.assertIn('{{ c.aberturaDia|date:"2006-01-02" }}', template)
                 self.assertNotIn('c.abertura|slice', template,
-                                 "os 10 primeiros caracteres deixam uma abertura que não é data ir ao arquivo")
+                                 "os 10 primeiros caracteres sem o `|date` deixam uma abertura que não é data ir ao arquivo")
 
     def test_the_opening_pattern_refuses_an_instant_without_a_zone_like_the_br_ccs_client(self) -> None:
         """O `|date` do Reporter lê o instante sem fuso, e o cliente do CRM do br-ccs de hoje recusa: o contrato recusa."""
@@ -8325,6 +8325,59 @@ class CcsFamily(unittest.TestCase):
                     self.assertTrue(pattern.fullmatch(ok), ok)
                 for refused in ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "hoje", "2026-12-08 10:00:00"):
                     self.assertIsNone(pattern.fullmatch(refused), refused)
+
+    # Cada abertura e o campo que o motor corta dela: o `|date` lê só o corte.
+    OPENING_DAYS = {
+        "accs001": (("contas", "abertura", "aberturaDia"), ("vinculos", "contaAbertura", "contaAberturaDia")),
+        "ccs0002": (("contas", "abertura", "aberturaDia"),),
+        "accs005": (("contas", "abertura", "aberturaDia"),),
+        "ccs0004": (("contas", "abertura", "aberturaDia"),),
+    }
+
+    def test_each_opening_is_cut_to_its_day_by_the_engine_and_the_date_filter_reads_only_the_cut(self) -> None:
+        """O motor cerca (fence) todo texto que a limpeza de zeros reescreveria, e uma abertura escrita com fração
+        que termina em zero (`2026-12-08T00:00:00.000Z`, o `toISOString` do JavaScript) é um deles: o `|date` não lê
+        o texto cercado e recusa o dia que o arquivo de hoje escreve. O campo derivado (`prefixOf`) é cortado do
+        texto sem a cerca, e o dia de 10 posições não tem ponto algum para limpar.
+        """
+        for doc, days in self.OPENING_DAYS.items():
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for dataset, source, day in days:
+                with self.subTest(doc=doc, field=f"{dataset}.{day}"):
+                    field = self._contract_field(contract, dataset, day)
+                    self.assertEqual(
+                        {"type": "string", "length": 10, "prefixOf": source, "required": False},
+                        {k: field.get(k) for k in ("type", "length", "prefixOf", "required")})
+                    ds = next(d for d in contract["datasets"] if d["name"] == dataset)
+                    self.assertNotIn(day, ds["consolidation"]["columns"], "o motor recorta o derivado depois de unir as linhas")
+                    for name in self.CCS_BINDINGS[doc]:
+                        binding = (self.REPO / self.FAMILY / doc / name).read_text(encoding="utf-8")
+                        self.assertNotRegex(binding, rf"(?m)^\s*{day}:", "nenhum mapeamento preenche um campo derivado")
+                    self.assertEqual([], re.findall(rf"\b\w+\.{source}\|", template),
+                                     "o `|date` lê o texto cercado da abertura e recusa o que o arquivo de hoje escreve")
+                    self.assertTrue(re.search(rf'\b\w+\.{day}\|date:"', template), "o `|date` lê o dia cortado")
+
+    def test_the_opening_pattern_mirrors_what_the_date_filter_reads_since_the_template_reads_only_the_day(self) -> None:
+        """Com o corte, o `|date` só confere o dia: a hora e o fuso quem confere é o padrão, e ele aceita o que o
+        `|date` de hoje lê e recusa o que ele recusa (confrontado com o `time.Parse` do Go em 4 milhões de textos)."""
+        accepted = ("2026-12-08", "2026-12-08T10:00:00Z", "2026-12-08T00:00:00.000Z", "2026-12-08T00:00:00.000-03:00",
+                    "2026-12-08T00:00:00.123Z", "2026-12-08T1:02:03Z", "2026-12-08T10:00:00+24:00", "2026-12-08T10:00:59-03:00")
+        refused = ("2026-12-08T25:00:00Z", "2026-12-08T10:00:60Z", "2026-12-08T10:00Z", "2026-12-08t10:00:00z",
+                   "2026-12-08T10:00:00+25:00", "2026-12-08 10:00:00", "hoje", "2026-12-08T10:00:00.Z", "2026-12-08T10:60:00Z")
+        zoneless = ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "2026-12-08T10:00:00,5Z")
+        for doc, days in self.OPENING_DAYS.items():
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            for dataset, source, _ in days:
+                with self.subTest(doc=doc, field=f"{dataset}.{source}"):
+                    pattern = re.compile(self._contract_field(contract, dataset, source)["pattern"])
+                    for ok in accepted:
+                        self.assertTrue(pattern.fullmatch(ok), ok)
+                    for bad in refused:
+                        self.assertIsNone(pattern.fullmatch(bad), bad)
+                    for text in zoneless:
+                        # só o ACCS001 lê o instante sem fuso: o cliente do CRM do br-ccs recusa o cadastro dos outros
+                        self.assertEqual(doc == "accs001", bool(pattern.fullmatch(text)), text)
 
     def test_person_documents_state_the_reporter_version_that_has_the_blank_marker(self) -> None:
         for doc in self.PERSON_DOCS:
@@ -8658,7 +8711,7 @@ class CcsFamily(unittest.TestCase):
         A abertura é texto livre no Midaz (AAAA-MM-DD ou RFC 3339, com ou sem deslocamento): o template de hoje a
         passa por `|date:"2006-01-02"`, que lê o texto no deslocamento que ele traz e escreve o dia escrito
         (`2026-12-08T22:00:00-03:00` é 2026-12-08, não o dia UTC). O catálogo lê o texto como veio (campo
-        `string`, sem `civilDate`) e o template aplica o mesmo `|date`; um `civilDate` recusaria o instante fora
+        `string`, sem `civilDate`) e o template aplica o mesmo `|date` ao dia cortado dela (`aberturaDia`); um `civilDate` recusaria o instante fora
         da meia-noite UTC e um campo `date` o cortaria no dia UTC. Encerramento e datas das partes são instantes
         do CRM: sem `civilDate`, o motor os corta no fuso UTC do contrato, o dia que o `|date` de hoje escreve.
         """
@@ -8677,7 +8730,7 @@ class CcsFamily(unittest.TestCase):
         template = (base / "template.tpl").read_text(encoding="utf-8")
         raw = re.findall(r'(?<!if )\b(?:c\.abertura|v\.contaAbertura)\b(?!\|date:"2006-01-02")', template)
         self.assertEqual([], raw, "o template lê a abertura sem o `|date` que o arquivo de hoje aplica")
-        self.assertEqual(3, len(re.findall(r'\b(?:c\.abertura|v\.contaAbertura)\|date:"2006-01-02"', template)))
+        self.assertEqual(3, len(re.findall(r'\b(?:c\.aberturaDia|v\.contaAberturaDia)\|date:"2006-01-02"', template)))
 
     def test_no_ccs_binding_reads_a_crm_instant_as_a_civil_day(self) -> None:
         """O arquivo de hoje escreve o dia UTC do encerramento e das partes, qualquer que seja a hora: `civilDate`
@@ -8704,7 +8757,7 @@ class CcsFamily(unittest.TestCase):
             return match.group(1) if match else ""
 
         counted = body("holder_counted")
-        if "not c.abertura or c.abertura|date:\"20060102\"|integer <= ref" not in counted or "start_day" in counted or "criadoEm" in counted:
+        if "not c.abertura or c.aberturaDia|date:\"20060102\"|integer <= ref" not in counted or "start_day" in counted or "criadoEm" in counted:
             found.append("holder_counted não conta o titular sem abertura desde sempre")
         for name in ("reportable", "blocked"):
             if "holder_counted(c, from, ref)" not in body(name) or "holder_link" in body(name):
@@ -8722,7 +8775,7 @@ class CcsFamily(unittest.TestCase):
             "blocked volta ao corte da criação": template.replace(
                 "holder_counted(c, from, ref)|length and under_injunction", "holder_link(c, from, ref)|length and under_injunction"),
             "o vínculo que decide lê a criação": template.replace(
-                "(not c.abertura or c.abertura|date:\"20060102\"|integer <= ref) and", "(start_day(c)|length == 0 or start_day(c)|cut:\"-\"|integer <= ref) and"),
+                "(not c.abertura or c.aberturaDia|date:\"20060102\"|integer <= ref) and", "(start_day(c)|length == 0 or start_day(c)|cut:\"-\"|integer <= ref) and"),
             "a impressão usa o vínculo que decide": template.replace(
                 "{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}",
                 "{%- if holder_counted(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}"),
@@ -9734,7 +9787,7 @@ class CcsFamily(unittest.TestCase):
                 mutants["corte sem titularInicio"] = template.replace("{%- if c.titularInicio %}\n", "{%- if false %}\n")
                 mutants["corte do titular sem abertura de volta a só a abertura"] = template.replace(
                     'start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref',
-                    'not c.abertura or c.abertura|date:"20060102"|integer <= ref')
+                    'not c.abertura or c.aberturaDia|date:"20060102"|integer <= ref')
                 mutants["corte sem titularInicio pelo encerramento da conta"] = template.replace(
                     '(holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
                     '{%- comment %}Vínculo do titular que o br-ccs conta',
