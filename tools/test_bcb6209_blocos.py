@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Teste local do gerador de blocos do Cadoc 6209 (`tools/bcb6209_blocos.py`).
+
+Prova, sem o motor: as doze lacunas da referência e os textos delas, as respostas que deixam só as duas
+lacunas do canal, a montagem por emenda de texto (o que não muda fica byte a byte), a regra de sobreposição,
+a conferência dos blocos do `manual.md` contra o gerador, o auxiliar de rótulos do plano e a linha de comando.
+
+Roda com `python3 tools/test_bcb6209_blocos.py -v`. Não escreve nada no repositório.
+"""
+import os
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+import yaml
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+sys.path.insert(0, str(TOOLS))
+
+import bcb6209_blocos as gerador  # noqa: E402
+
+DOC = ROOT / "br" / "bcb" / "cadoc-6209"
+REFERENCIA = DOC / "binding.example.yaml"
+MANUAL = DOC / "manual.md"
+
+# As respostas do cliente que não são do canal: o que a implantação escreve de uma vez (síntese, sem pessoa real).
+RESPOSTAS = {
+    "conferidoEm": "2027-03",
+    "ispb": None,
+    "acessoAtm": "04",
+    "operacoesDeclaradas": "a instituição não tem outras operações não financeiras",
+    "intrabancariasDeclaradas": "a instituição não tem crédito rotativo",
+    "usuariosDeclarados": "a instituição não tem usuário que a base não mostre",
+    "cartoes": "a instituição não emite cartão",
+    "caixasEletronicos": "a instituição não tem caixa eletrônico",
+    "participantes": "a instituição não é de conglomerado",
+    "contatos": [
+        {"linha": "D", "nome": "Diretor Exemplo", "telefone": "1100000001", "email": "diretor@exemplo.test"},
+        {"linha": "T1", "nome": "Tecnico Um", "cargo": "Analista", "telefone": "1100000002", "email": "t1@exemplo.test"},
+        {"linha": "T2", "nome": "Tecnico Dois", "cargo": "Analista", "telefone": "1100000003", "email": "t2@exemplo.test"},
+        {"linha": "I", "email": "institucional@exemplo.test"},
+    ],
+}
+
+# As doze lacunas da referência e o texto de cada uma (a referência é o árbitro dos textos).
+LACUNAS_DA_REFERENCIA = {
+    "caixasEletronicos": "Escreva os caixas eletrônicos no último dia do trimestre; ou declare que não há",
+    "cartoes": "Escreva os cartões por função e bandeira no último dia do trimestre; ou declare que não há",
+    "contatos": "Escreva os quatro contatos: D (diretor), T1 e T2 (técnicos) e I (e-mail institucional)",
+    "institution.conferidoEm": "Escreva o trimestre (AAAA-MM) dos dados preenchidos à mão, depois de conferir todos eles",
+    "institution.ispb": "Escreva o ISPB da instituição. Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ",
+    "intrabancariasDeclaradas": (
+        "Escreva o crédito rotativo (10, cada acréscimo do saldo usado) e o que a base não guarda; os juros (09) só "
+        "quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
+    ),
+    "operacoes.acessoAtm": (
+        "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Se o canal 06 tem mais de um tipo "
+        "de acesso, declare essas operações em `operacoesDeclaradas`"
+    ),
+    "operacoes.canal": (
+        "O Midaz não guarda o canal. Diga de onde ele sai: a coluna `sub_type` ou `scheme` da transação, a metadata "
+        "que a instituição preenche, ou a rota (só se as rotas forem por canal). Valor fixo só para instituição com "
+        "um canal só"
+    ),
+    "operacoesDeclaradas": (
+        "Escreva as consultas de saldo e extrato (05), as outras operações não financeiras (07) e o que a base não "
+        "guarda; declare o TRANSOPA de outra empresa do conglomerado só se nenhuma fonte adicional o lê; ou declare "
+        "que não há"
+    ),
+    "participantes": "Escreva as instituições do conglomerado, a líder inclusive; ou declare que não há",
+    "usuarios.canalRemoto": "O Midaz não guarda o canal. Diga de onde ele sai: internet, home, office ou mobile",
+    "usuariosDeclarados": (
+        "Escreva os usuários que a base não mostra: quem só consulta ou só recebe alerta por SMS, e todo usuário de "
+        "home e office banking; declare outra empresa do conglomerado só no que nenhuma fonte adicional lê; os "
+        "tomadores sem uso no canal de toda empresa, da lista dos tomadores sem uso que a implantação entrega, "
+        "entram aqui, salvo se quem aprova adotar a leitura literal (`manual.md`); em `cotitulares`, escreva os "
+        "cotitulares que usaram o canal (por conta usada no canal, os titulares que movimentaram essa conta no "
+        "canal, menos um, que o padrão já contou), só de contas que `usuarios` contou na mesma chave; o cotitular "
+        "de conta que só existe aqui (só consulta, SMS, home, office, outra empresa) vai em `quantidade`, com "
+        "`origem`; ou declare que não há"
+    ),
+}
+
+
+def ler_referencia() -> str:
+    return REFERENCIA.read_text(encoding="utf-8")
+
+
+def textos_das_lacunas(texto: str) -> dict:
+    """Caminho da lacuna -> pendingReason, lido do YAML (independente de `lacunas`)."""
+    dados = yaml.safe_load(texto)
+    achados = {}
+    for nome, conjunto in dados["datasets"].items():
+        if "pendingReason" in conjunto:
+            achados[nome] = conjunto["pendingReason"]
+        for campo, definicao in (conjunto.get("fields") or {}).items():
+            if definicao.get("from") == "manual" and "pendingReason" in definicao:
+                achados[nome + "." + campo] = definicao["pendingReason"]
+    return achados
+
+
+class BlocoDeTeste:
+    """Registra blocos só do teste e os tira no fim."""
+
+    def __init__(self, caso: unittest.TestCase):
+        self.nomes = []
+        caso.addCleanup(self.limpar)
+
+    def registrar(self, nome, texto, base=None):
+        gerador.registrar(nome, lambda pares=None, _t=texto: _t, base=base)
+        self.nomes.append(nome)
+
+    def limpar(self):
+        for nome in self.nomes:
+            gerador.BLOCOS.pop(nome, None)
+
+
+def bloco_de_consulta(ref: str, nome: str, novo_nome: str = None, marca: str = None) -> str:
+    """Texto de um bloco de teste: a consulta `nome` da referência, com outro nome e/ou uma marca na descrição."""
+    consultas = gerador.consultas_do_texto(ref)
+    linhas = consultas[nome].split("\n")
+    for i, linha in enumerate(linhas):
+        if linha.startswith("  - name: "):
+            if novo_nome:
+                linhas[i] = "  - name: " + novo_nome
+        if marca and linha.startswith("    description: "):
+            linhas[i] = linha + " " + marca
+            break
+    return "queries:\n" + "\n".join(linhas) + "\n"
+
+
+class Lacunas(unittest.TestCase):
+    def test_referencia_tem_as_doze_lacunas(self):
+        ref = ler_referencia()
+        self.assertEqual(sorted(LACUNAS_DA_REFERENCIA), gerador.lacunas(ref))
+        self.assertEqual(12, len(gerador.lacunas(ref)))
+        self.assertEqual(LACUNAS_DA_REFERENCIA, textos_das_lacunas(ref))
+
+    def test_respostas_deixam_so_o_canal(self):
+        ref = ler_referencia()
+        saida = gerador.montar(ref, [], RESPOSTAS)
+        self.assertEqual(["operacoes.canal", "usuarios.canalRemoto"], gerador.lacunas(saida))
+        dados = yaml.safe_load(saida)
+        self.assertEqual("04", dados["datasets"]["operacoes"]["fields"]["acessoAtm"]["value"])
+        self.assertEqual("2027-03", dados["datasets"]["institution"]["fields"]["conferidoEm"]["value"])
+        self.assertNotIn("ispb", dados["datasets"]["institution"]["fields"])
+        self.assertEqual(["D", "T1", "T2", "I"], [l["linha"] for l in dados["datasets"]["contatos"]["rows"]])
+        self.assertIn("emptyReason", dados["datasets"]["cartoes"])
+        self.assertNotIn("pendingReason", dados["datasets"]["cartoes"])
+
+    def test_respostas_nao_preenchem_o_canal(self):
+        ref = ler_referencia()
+        for chave in ("canal", "canalRemoto", "inventada"):
+            with self.assertRaises(ValueError):
+                gerador.montar(ref, [], {chave: "01"})
+
+
+class Montar(unittest.TestCase):
+    def test_montar_preserva_o_texto(self):
+        ref = ler_referencia()
+        self.assertEqual(ref, gerador.montar(ref, [], None))
+
+        bloco = BlocoDeTeste(self)
+        texto = bloco_de_consulta(ref, "tipos_de_conta", marca="(bloco de teste)")
+        texto += bloco_de_consulta(ref, "tipos_de_conta", novo_nome="consulta_nova_de_teste")[len("queries:\n"):]
+        bloco.registrar("so-de-teste", texto)
+
+        saida = gerador.montar(ref, ["so-de-teste"], None)
+        dados = yaml.safe_load(saida)
+        original = gerador.consultas_do_texto(ref)
+        nova = gerador.consultas_do_texto(saida)
+
+        nomes_ref = list(original)
+        self.assertEqual(nomes_ref + ["consulta_nova_de_teste"], list(nova))
+        self.assertEqual(nomes_ref + ["consulta_nova_de_teste"], [q["name"] for q in dados["queries"]])
+        for nome in nomes_ref:
+            if nome == "tipos_de_conta":
+                self.assertIn("(bloco de teste)", nova[nome])
+                self.assertNotEqual(original[nome], nova[nome])
+            else:
+                self.assertEqual(original[nome], nova[nome], nome)
+        self.assertIn("contas_ativas", nomes_ref)
+        # tudo fora dos blocos trocados fica igual: tirando as duas consultas, os textos coincidem
+        sem = lambda t, nomes: gerador.consultas_do_texto(t) and [
+            l for n, b in gerador.consultas_do_texto(t).items() if n not in nomes for l in b.split("\n")]
+        self.assertEqual(sem(ref, ["tipos_de_conta"]),
+                         sem(saida, ["tipos_de_conta", "consulta_nova_de_teste"]))
+        self.assertEqual(ref.split("\ndatasets:\n")[1], saida.split("\ndatasets:\n")[1])
+
+    def test_montar_recusa_sobreposicao(self):
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("teste-a", bloco_de_consulta(ref, "tipos_de_conta", marca="a"))
+        bloco.registrar("teste-b", bloco_de_consulta(ref, "tipos_de_conta", marca="b"))
+        with self.assertRaises(ValueError) as erro:
+            gerador.montar(ref, ["teste-a", "teste-b"], None)
+        mensagem = str(erro.exception)
+        for parte in ("tipos_de_conta", "teste-a", "teste-b"):
+            self.assertIn(parte, mensagem)
+
+        bloco.registrar("teste-c", bloco_de_consulta(ref, "tipos_de_conta", marca="c"), base="teste-a")
+        saida = gerador.montar(ref, ["teste-a", "teste-c"], None)
+        self.assertTrue(gerador.consultas_do_texto(saida)["tipos_de_conta"].count(" c") >= 1)
+        with self.assertRaises(ValueError):
+            gerador.montar(ref, ["teste-c", "teste-a"], None)
+        with self.assertRaises(ValueError):
+            gerador.montar(ref, ["teste-b", "teste-c"], None)
+
+    def test_bloco_desconhecido(self):
+        with self.assertRaises(KeyError) as erro:
+            gerador.bloco("nao-existe")
+        self.assertIn("nao-existe", str(erro.exception))
+        with self.assertRaises(KeyError):
+            gerador.montar(ler_referencia(), ["nao-existe"], None)
+
+    def test_bloco_tem_o_cabecalho(self):
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("com-cabecalho", "queries:\n")
+        self.assertEqual("# bloco com-cabecalho\nqueries:\n", gerador.bloco("com-cabecalho"))
+        self.assertIn("com-cabecalho", gerador.BLOCOS)
+
+    def test_bloco_de_dataset_troca_so_o_campo(self):
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        bloco.registrar(
+            "campo-de-teste",
+            "datasets:\n  operacoes:\n    fields:\n      canal:\n        from: constant\n        value: \"01\"\n")
+        saida = gerador.montar(ref, ["campo-de-teste"], None)
+        self.assertEqual(sorted(set(LACUNAS_DA_REFERENCIA) - {"operacoes.canal"}), gerador.lacunas(saida))
+        dados = yaml.safe_load(saida)
+        self.assertEqual("01", dados["datasets"]["operacoes"]["fields"]["canal"]["value"])
+        antes = ref.split("\n  operacoes:\n")[0]
+        self.assertEqual(antes, saida.split("\n  operacoes:\n")[0])
+
+
+class Manual(unittest.TestCase):
+    PADRAO = re.compile(r"^```yaml\n(# bloco (\S+)\n.*?)^```$", re.DOTALL | re.MULTILINE)
+
+    def blocos_do_manual(self, texto):
+        return [(m.group(2), m.group(1)) for m in self.PADRAO.finditer(texto)]
+
+    def test_blocos_do_manual_iguais_ao_gerador(self):
+        texto = MANUAL.read_text(encoding="utf-8")
+        achados = self.blocos_do_manual(texto)
+        for nome, corpo in achados:
+            self.assertEqual(gerador.bloco(nome), corpo, nome)
+        # nenhuma linha `# bloco` fora de um bloco bem formado
+        marcas = [l for l in texto.split("\n") if l.startswith("# bloco")]
+        self.assertEqual(len(achados), len(marcas), "linha `# bloco` mal formada no manual")
+
+    def test_conferencia_acusa_bloco_desconhecido_ou_torto(self):
+        amostra = "texto\n\n```yaml\n# bloco nao-existe\nqueries:\n```\n"
+        achados = self.blocos_do_manual(amostra)
+        self.assertEqual(["nao-existe"], [n for n, _ in achados])
+        with self.assertRaises(KeyError):
+            gerador.bloco(achados[0][0])
+        torta = "```yaml\n# bloco\nqueries:\n```\n"
+        self.assertEqual([], self.blocos_do_manual(torta))
+        self.assertEqual(1, len([l for l in torta.split("\n") if l.startswith("# bloco")]))
+
+    def test_conferencia_acusa_deriva(self):
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("deriva", "queries:\n")
+        amostra = "```yaml\n# bloco deriva\nqueries:\n  - name: a\n```\n"
+        (nome, corpo), = self.blocos_do_manual(amostra)
+        self.assertNotEqual(gerador.bloco(nome), corpo)
+
+
+class Rotulos(unittest.TestCase):
+    def test_blocos_sem_rotulo_do_plano(self):
+        for nome in gerador.BLOCOS:
+            self.assertEqual([], gerador.rotulos_do_plano(gerador.bloco(nome)), nome)
+
+    def test_auxiliar_acha_o_rotulo(self):
+        self.assertEqual(["FC8"], gerador.rotulos_do_plano("# ver FC8\n"))
+        self.assertEqual(["risco 9"], gerador.rotulos_do_plano("texto com risco 9 no meio"))
+        self.assertEqual([], gerador.rotulos_do_plano("# o canal sai da coluna sub_type; use 01 ou 02\n"))
+
+
+class LinhaDeComando(unittest.TestCase):
+    def executar(self, *args):
+        ambiente = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        return subprocess.run([sys.executable, str(TOOLS / "bcb6209_blocos.py"), *args], cwd=str(ROOT), env=ambiente,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+
+    def test_linha_de_comando(self):
+        lista = self.executar("lista")
+        self.assertEqual(0, lista.returncode, lista.stderr)
+        self.assertEqual(sorted(gerador.BLOCOS), lista.stdout.split())
+        erro = self.executar("bloco", "nao-existe")
+        self.assertEqual(2, erro.returncode)
+        self.assertIn("nao-existe", erro.stderr)
+        self.assertEqual("", erro.stdout)
+        self.assertEqual(2, self.executar().returncode)
+
+
+if __name__ == "__main__":
+    unittest.main()
