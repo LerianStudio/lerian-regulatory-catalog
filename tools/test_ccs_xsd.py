@@ -63,6 +63,12 @@ CASES = {
     ("i-conta-encerrada", "ccs0004"): ["<SitCt>3</SitCt>", "<DtFimVinc>2026-06-30</DtFimVinc>"],
     ("j-conta-sob-liminar", "ccs0004"): ["<SitCt>4</SitCt>"],
     ("k-conta-com-um-vinculado-sob-liminar", "ccs0004"): ["<SitCt>1</SitCt>", "<TpVincBDV>2</TpVincBDV>"],
+    # Conta sem abertura criada depois do período (2024): o titular não entra, e só o procurador do período sai.
+    ("y-conta-sem-abertura-criada-depois-da-referencia", "ccs0004"): [
+        "<SitCt>1</SitCt>",
+        "<TpVincBDV>3</TpVincBDV>",
+        "<DtIniVinc>2024-03-01</DtIniVinc>",
+    ],
     ("l-arquivo-inclusao-encerramento-e-exclusao", "accs001"): [
         "<TpOpCCS>I</TpOpCCS>",
         "<TpOpCCS>A</TpOpCCS>",

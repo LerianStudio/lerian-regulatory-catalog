@@ -1,0 +1,14 @@
+[
+  {
+    "account_glued": "123456",
+    "account_hyphen": "12345-6",
+    "attempt_id": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e",
+    "cnpj_base_part": "12345678",
+    "detail_request_id": "7d1c2b3a-0000-4000-8000-00000000d001",
+    "kind": "by_account",
+    "movement_date": "2026-12-10",
+    "period_end": "2024-12-31",
+    "period_start": "2024-01-01",
+    "queried_branch": "0001"
+  }
+]

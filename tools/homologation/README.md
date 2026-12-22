@@ -811,6 +811,7 @@ Mesma forma do `scr/` (cenário com binding: `queries/<documento>/<consulta>.jso
 | `m-arquivo-evento-entre-meia-noite-e-3h-utc` | accs001 | evento entre 00:00 e 03:00 UTC de 2026-12-09 (21h a 24h de 2026-12-08 em Brasília): conta sem abertura criada às 01:30 UTC sai com `DtIni` 2026-12-09, e conta apagada às 02:15 UTC com `DtFim` 2026-12-09. O mutante troca o fuso do contrato para `America/Sao_Paulo` |
 | `n-arquivo-mesmo-numero-em-duas-agencias` | accs001 | a agência na chave da conta: o mesmo número em duas agências do mesmo titular são duas contas (uma com cotitular, a outra com procurador), e as três pessoas entram com `I`. Um mutante: a pessoa da conta da agência 0002 some do arquivo |
 | `o-arquivo-conta-de-pagamento-sem-agencia` | accs001 | a conta de pagamento sem agência, com o mesmo número de uma conta de outra titular numa agência: o marcador fixo (`whenBlank`) dá a chave à agência vazia, o marcador não aparece no arquivo, e as três pessoas entram com `I`. Um mutante: a pessoa da conta sem agência some do arquivo |
+| `y-conta-sem-abertura-criada-depois-da-referencia` | ccs0004 | conta sem abertura criada em 2025-06-01 e pedido de 2024: o titular não entra no período (o corte usa a criação, a mesma data que o `DtIniVinc` imprime) e a resposta sai com `SitCt` 1 só com o procurador, cujo vínculo o cadastro data em 2024-03-01. Um mutante: o corte volta a olhar só a abertura, e o titular sai com `DtIniVinc` 2025-06-01 |
 
 Os casos em que o template sempre gera (negativa, `SitCt` 2 e 4, liminar total) são os de `c`, `d`, `e`, `h` e `j`.
 

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "o titular de conta sem abertura corta o periodo so pela abertura (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "template.tpl",
+    "old": "{%- elif (start_day(c)|length == 0 or start_day(c)|cut:\"-\"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:\"-\"|integer >= from) %}s{% endif -%}",
+    "new": "{%- elif (not c.abertura or c.abertura|date:\"20060102\"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:\"-\"|integer >= from) %}s{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 20,
+      "field": 1
+    }
+  }
+]
