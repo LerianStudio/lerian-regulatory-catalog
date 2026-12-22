@@ -195,7 +195,7 @@ type result struct {
 }
 
 func runAll(c settings, b *bridge, toolDir string) int {
-	manuals := map[string]map[string]bool{}
+	manuals := map[string]map[string]approval{}
 
 	for _, doc := range documents {
 		raw, err := os.ReadFile(filepath.Join(c.catalog, "br", "bcb", "ccs", doc, "manual.md"))
@@ -221,17 +221,26 @@ func runAll(c settings, b *bridge, toolDir string) int {
 	failed := writeEvidence(c, results)
 	controlsFailed := runControls(c, b, results, manuals)
 
-	pending := 0
+	pending, temporary := 0, 0
 
 	for _, r := range results {
-		if r.verdict.State == statePending {
+		switch r.verdict.State {
+		case statePending:
 			pending++
+		case stateTemporary:
+			temporary++
 		}
 	}
 
-	fmt.Printf("\n%d cenário(s) × documento(s); %d dependem de diferença não aprovada; %d falhas; %d controles falharam\nevidência: %s\n",
-		len(results), pending, failed, controlsFailed, c.out)
+	fmt.Printf("\n%d cenário(s) × documento(s); %d dependem de diferença não aprovada; %d só com diferença aprovada como temporária; %d falhas; %d controles falharam\nevidência: %s\n",
+		len(results), pending, temporary, failed, controlsFailed, c.out)
 
+	return exitCode(failed, pending, controlsFailed)
+}
+
+// exitCode is 1 when a scenario fails, one depends on a difference not approved yet, or a control did not fail as it
+// should. A difference approved as temporary is approved: it never makes the run exit with an error by itself.
+func exitCode(failed, pending, controlsFailed int) int {
 	if failed > 0 || pending > 0 || controlsFailed > 0 {
 		return 1
 	}
@@ -239,7 +248,7 @@ func runAll(c settings, b *bridge, toolDir string) int {
 	return 0
 }
 
-func one(c settings, b *bridge, sc scenario, doc string, manual map[string]bool, sao string) result {
+func one(c settings, b *bridge, sc scenario, doc string, manual map[string]approval, sao string) result {
 	r := result{sc: sc, doc: doc, expectedMatch: "—"}
 
 	o, err := renderOld(context.Background(), b, c.brccs, sc, doc)
@@ -319,6 +328,10 @@ func ids(v verdict) string {
 	out := append([]string{}, v.IDs...)
 	if v.State == statePending && len(v.Approved) > 0 {
 		out = append(out, "(aprovadas: "+strings.Join(v.Approved, ", ")+")")
+	}
+
+	if len(v.Temporary) > 0 && !(v.State == stateTemporary && len(v.Temporary) == len(v.IDs)) {
+		out = append(out, "(temporárias: "+strings.Join(v.Temporary, ", ")+")")
 	}
 
 	return strings.Join(out, ", ")

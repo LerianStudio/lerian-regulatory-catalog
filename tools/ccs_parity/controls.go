@@ -67,7 +67,7 @@ const (
 	reasonNotOccurs  = "não ocorre como declarada"
 )
 
-func runControls(c settings, b *bridge, results []result, manuals map[string]map[string]bool) int {
+func runControls(c settings, b *bridge, results []result, manuals map[string]map[string]approval) int {
 	var controls []control
 
 	scs := allScenarios()
@@ -157,7 +157,7 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, raw, 0o644)
 }
 
-func mutantControls(c settings, b *bridge, scs []scenario, manuals map[string]map[string]bool) []control {
+func mutantControls(c settings, b *bridge, scs []scenario, manuals map[string]map[string]approval) []control {
 	var out []control
 
 	sc, ok := find(scs, "d-pessoa-liminar-com-conta")

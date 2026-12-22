@@ -14,25 +14,32 @@ const manualFixture = "# Doc\n\n## Antes\n\n**Diferenca aprovada** (id: `fora-da
 	"**Diferença aprovada: a.** (id: `uma-aprovada`)\n\n- corpo\n\n" +
 	"**Diferença de mecânica, sem mudança no arquivo: b.** (id: `uma-de-mecanica`)\n\n" +
 	"- (id: `item-aprovado`) Diferença aprovada: c.\n\n" +
+	"### Diferenças aprovadas como temporárias\n\n" +
+	"**Diferença aprovada como temporária: t.** (id: `uma-temporaria`)\n\n" +
+	"- (id: `item-temporario`) Diferença aprovada como temporária: u.\n\n" +
 	"### Diferenças ainda não aprovadas\n\n" +
 	"**Diferença ainda não aprovada: d.** (id: `uma-pendente`)\n\n" +
 	"- (id: `item-pendente`) Diferença ainda não aprovada: e.\n\n" +
 	"## Outra seção\n\n**Diferença aprovada: z.** (id: `depois-da-secao`)\n"
 
-func TestManualDiffsReadsApprovedAndPendingByHeading(t *testing.T) {
+func TestManualDiffsReadsApprovedTemporaryAndPendingByHeading(t *testing.T) {
 	got, err := parseManualDiffs(manualFixture, "ccs0002")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := map[string]bool{"uma-aprovada": true, "uma-de-mecanica": true, "item-aprovado": true, "uma-pendente": false, "item-pendente": false}
+	want := map[string]approval{
+		"uma-aprovada": approvedFinal, "uma-de-mecanica": approvedFinal, "item-aprovado": approvedFinal,
+		"uma-temporaria": approvedTemporary, "item-temporario": approvedTemporary,
+		"uma-pendente": notApproved, "item-pendente": notApproved,
+	}
 	if len(got) != len(want) {
 		t.Fatalf("ids = %v, want %v", got, want)
 	}
 
-	for id, approved := range want {
-		if v, ok := got[id]; !ok || v != approved {
-			t.Errorf("id %s: approved=%v present=%v, want approved=%v", id, v, ok, approved)
+	for id, state := range want {
+		if v, ok := got[id]; !ok || v != state {
+			t.Errorf("id %s: state=%v present=%v, want state=%v", id, v, ok, state)
 		}
 	}
 }
@@ -66,7 +73,7 @@ func TestDecodeRefusesWhatIsNotUTF16BigEndianWithBOM(t *testing.T) {
 	}
 }
 
-var manualIDs = map[string]bool{"aprovada": true, "pendente": false}
+var manualIDs = map[string]approval{"aprovada": approvedFinal, "temporaria": approvedTemporary, "pendente": notApproved}
 
 func judgeText(old, novo string, d []declared) verdict {
 	return judge(side{Bytes: utf16be(old)}, side{Bytes: utf16be(novo)}, d, manualIDs)
@@ -90,6 +97,49 @@ func TestJudgeADeclaredApprovedDifferenceIsApproved(t *testing.T) {
 	v := judgeText("<a>1</a>\n<b>1</b>\n", "<a>1</a>\n<b>2</b>\n", []declared{{ID: "aprovada", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
 	if v.State != stateApproved || len(v.IDs) != 1 || v.IDs[0] != "aprovada" {
 		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeADeclaredTemporaryDifferenceIsApprovedAsTemporary(t *testing.T) {
+	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "temporaria", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
+	if v.State != stateTemporary || len(v.IDs) != 1 || v.IDs[0] != "temporaria" || len(v.Temporary) != 1 || v.Temporary[0] != "temporaria" {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeATemporaryRefusalOfTheNewSideIsApprovedAsTemporary(t *testing.T) {
+	v := judge(side{Bytes: utf16be("<a/>\n")}, side{Refusal: "Field 'conta' is required, no 'conta'"},
+		[]declared{{ID: "temporaria", Side: "novo", Message: "no 'conta'"}}, manualIDs)
+	if v.State != stateTemporary || len(v.Temporary) != 1 {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeATemporaryNextToAPendingOneStaysPending(t *testing.T) {
+	v := judgeText("<b>1</b>\n<c>1</c>\n", "<b>2</b>\n<c>2</c>\n", []declared{
+		{ID: "temporaria", De: "<b>1</b>", Para: "<b>2</b>", N: 1}, {ID: "pendente", De: "<c>1</c>", Para: "<c>2</c>", N: 1}})
+	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" || len(v.Approved) != 1 || v.Approved[0] != "temporaria" {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeATemporaryNextToAnApprovedOneIsTemporary(t *testing.T) {
+	v := judgeText("<b>1</b>\n<c>1</c>\n", "<b>2</b>\n<c>2</c>\n", []declared{
+		{ID: "temporaria", De: "<b>1</b>", Para: "<b>2</b>", N: 1}, {ID: "aprovada", De: "<c>1</c>", Para: "<c>2</c>", N: 1}})
+	if v.State != stateTemporary || len(v.IDs) != 2 || len(v.Temporary) != 1 {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+// The run exits 0 only when nothing fails, no scenario depends on a difference not approved and every control fails as
+// it should. A difference approved as temporary is approved: it never makes the run exit with an error by itself.
+func TestTheRunExitsWithErrorOnlyForFailuresPendingOrControls(t *testing.T) {
+	for _, c := range []struct {
+		failed, pending, controls, want int
+	}{{0, 0, 0, 0}, {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}} {
+		if got := exitCode(c.failed, c.pending, c.controls); got != c.want {
+			t.Errorf("exitCode(%d, %d, %d) = %d, want %d", c.failed, c.pending, c.controls, got, c.want)
+		}
 	}
 }
 

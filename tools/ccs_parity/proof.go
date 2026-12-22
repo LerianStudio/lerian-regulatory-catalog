@@ -17,17 +17,31 @@ import (
 
 var (
 	diffID            = regexp.MustCompile("\\(id: `([a-z0-9]+(?:-[a-z0-9]+)*)`\\)")
+	temporaryHeading  = "### Diferenças aprovadas como temporárias"
 	unapprovedHeading = "### Diferenças ainda não aprovadas"
 )
 
+// approval is where a manual puts a difference: approved for good (or "de mecânica"), approved as temporary (the
+// product accepted it for now, on a condition the manual states) or not approved yet.
+type approval int
+
+const (
+	notApproved approval = iota
+	approvedFinal
+	approvedTemporary
+)
+
+func (a approval) approved() bool { return a != notApproved }
+
 // parseManualDiffs reads the section "Diferenças para o `<doc>.tpl` do br-ccs de hoje"
 // of a manual and answers every difference it lists, by id: true when the product
-// approved it (the section before the heading of the ones not approved, a
-// difference "de mecânica" included, which changes no valid file), false when it
+// approved it (the section before the headings of the subsections, a difference
+// "de mecânica" included, which changes no valid file), approvedTemporary when it
+// sits in the subsection of the ones approved as temporary, notApproved when it
 // sits in the subsection of the ones not approved yet. Only a line that titles a
 // difference counts ("**Diferença ..." or "- (id: ..."), as the repository's own
 // test of the manuals reads them: an id cited in running text is not a listing.
-func parseManualDiffs(manual, doc string) (map[string]bool, error) {
+func parseManualDiffs(manual, doc string) (map[string]approval, error) {
 	heading := "## Diferenças para o `" + doc + ".tpl` do br-ccs de hoje"
 	lines := strings.Split(manual, "\n")
 	start := -1
@@ -44,16 +58,21 @@ func parseManualDiffs(manual, doc string) (map[string]bool, error) {
 		return nil, fmt.Errorf("o manual não tem a seção %q", heading)
 	}
 
-	out := map[string]bool{}
-	approved := true
+	out := map[string]approval{}
+	state := approvedFinal
 
 	for _, l := range lines[start:] {
 		if strings.HasPrefix(l, "## ") {
 			break
 		}
 
-		if strings.TrimRight(l, " ") == unapprovedHeading {
-			approved = false
+		switch strings.TrimRight(l, " ") {
+		case temporaryHeading:
+			state = approvedTemporary
+
+			continue
+		case unapprovedHeading:
+			state = notApproved
 
 			continue
 		}
@@ -67,7 +86,7 @@ func parseManualDiffs(manual, doc string) (map[string]bool, error) {
 				return nil, fmt.Errorf("o id %q aparece duas vezes na seção de %s", m[1], doc)
 			}
 
-			out[m[1]] = approved
+			out[m[1]] = state
 		}
 	}
 
@@ -122,8 +141,11 @@ const (
 	// either side, and the catalog does what the file of today does.
 	stateEqualRefusal = "IGUAL (OS DOIS RECUSAM)"
 	stateApproved     = "IGUAL SÓ COM DIFERENÇAS APROVADAS"
-	statePending      = "DEPENDE DE DIFERENÇA NÃO APROVADA"
-	stateFail         = "FALHA"
+	// stateTemporary is equal after the declarations, all approved, and at least one approved only as temporary: the
+	// product accepted it for now and the manual states the condition for using the document.
+	stateTemporary = "IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA"
+	statePending   = "DEPENDE DE DIFERENÇA NÃO APROVADA"
+	stateFail      = "FALHA"
 )
 
 // side is what one side delivers: the bytes of a file or the refusal of the generation.
@@ -139,8 +161,10 @@ type verdict struct {
 	IDs []string
 	// Approved lists, on a pending verdict, the approved ids that came with them.
 	Approved []string
-	Why      string
-	Diff     string
+	// Temporary lists the ids approved only as temporary among the declared ones.
+	Temporary []string
+	Why       string
+	Diff      string
 }
 
 func fail(why, diff string) verdict { return verdict{State: stateFail, Why: why, Diff: diff} }
@@ -149,7 +173,7 @@ func fail(why, diff string) verdict { return verdict{State: stateFail, Why: why,
 // differences declared. The manual's ids say whether each declared difference is
 // approved. A difference not declared, one declared that does not happen the
 // declared number of times, and an id the manual does not list all fail.
-func judge(old, novo side, declares []declared, manual map[string]bool) verdict {
+func judge(old, novo side, declares []declared, manual map[string]approval) verdict {
 	for _, d := range declares {
 		if d.Side == "ambos" {
 			continue
@@ -220,14 +244,14 @@ func judge(old, novo side, declares []declared, manual map[string]bool) verdict 
 	return classify(subs, manual)
 }
 
-func classify(declares []declared, manual map[string]bool) verdict {
+func classify(declares []declared, manual map[string]approval) verdict {
 	if len(declares) == 0 {
 		return verdict{State: stateEqual}
 	}
 
 	seen := map[string]bool{}
 
-	var approved, pending []string
+	var approved, pending, temporary []string
 
 	for _, d := range declares {
 		if seen[d.ID] {
@@ -236,18 +260,26 @@ func classify(declares []declared, manual map[string]bool) verdict {
 
 		seen[d.ID] = true
 
-		if manual[d.ID] {
+		switch manual[d.ID] {
+		case approvedFinal:
 			approved = append(approved, d.ID)
-		} else {
+		case approvedTemporary:
+			approved = append(approved, d.ID)
+			temporary = append(temporary, d.ID)
+		default:
 			pending = append(pending, d.ID)
 		}
 	}
 
 	sort.Strings(approved)
 	sort.Strings(pending)
+	sort.Strings(temporary)
 
-	if len(pending) > 0 {
-		return verdict{State: statePending, IDs: pending, Approved: approved}
+	switch {
+	case len(pending) > 0:
+		return verdict{State: statePending, IDs: pending, Approved: approved, Temporary: temporary}
+	case len(temporary) > 0:
+		return verdict{State: stateTemporary, IDs: approved, Temporary: temporary}
 	}
 
 	return verdict{State: stateApproved, IDs: approved}
@@ -277,7 +309,7 @@ func judgeBothRefuse(old, novo side, refusals, subs []declared) verdict {
 	return verdict{State: stateEqualRefusal}
 }
 
-func judgeRefusal(old, novo side, refusals, subs []declared, manual map[string]bool) verdict {
+func judgeRefusal(old, novo side, refusals, subs []declared, manual map[string]approval) verdict {
 	if len(subs) > 0 {
 		return fail("um lado recusa a geração e o cenário declara substituições de texto", "")
 	}
