@@ -72,6 +72,13 @@ CASES = {
     # A mesma conta, sem parte alguma e com o titular sob liminar: o vínculo do titular conta desde sempre para decidir a
     # resposta, e ela é SitCt 4, sem pessoa.
     ("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar", "ccs0004"): ["<SitCt>4</SitCt>"],
+    # O encerramento às 03:00 UTC e as datas da parte (03:00 e 01:00 UTC) saem no dia UTC, e nada recusa a geração.
+    ("bd-pessoa-datas-em-instante-fora-da-meia-noite-utc", "ccs0002"): [
+        "<DtFim>2026-03-05</DtFim>", "<DtIniVinc>2026-03-02</DtIniVinc>", "<DtFimVinc>2026-03-09</DtFimVinc>"],
+    ("bd-pessoa-datas-em-instante-fora-da-meia-noite-utc", "accs005"): [
+        "<DtFim>2026-03-05</DtFim>", "<DtIniVinc>2026-03-02</DtIniVinc>", "<DtFimVinc>2026-03-09</DtFimVinc>"],
+    ("be-conta-datas-em-instante-fora-da-meia-noite-utc", "ccs0004"): [
+        "<SitCt>3</SitCt>", "<DtFimVinc>2026-03-05</DtFimVinc>", "<DtIniVinc>2026-03-02</DtIniVinc>", "<DtFimVinc>2026-03-09</DtFimVinc>"],
     ("l-arquivo-inclusao-encerramento-e-exclusao", "accs001"): [
         "<TpOpCCS>I</TpOpCCS>",
         "<TpOpCCS>A</TpOpCCS>",

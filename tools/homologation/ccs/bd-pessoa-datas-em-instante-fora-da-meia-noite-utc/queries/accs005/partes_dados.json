@@ -1,0 +1,24 @@
+[
+  {
+    "_id": "a1",
+    "banking_details.account": "12345-6",
+    "banking_details.branch": "0001",
+    "deleted_at": null,
+    "related_parties.document": "12345678901",
+    "related_parties.end_date": null,
+    "related_parties.name": "Maria Silva",
+    "related_parties.role": "PRIMARY_HOLDER",
+    "related_parties.start_date": "2020-01-02T00:00:00Z"
+  },
+  {
+    "_id": "a1",
+    "banking_details.account": "12345-6",
+    "banking_details.branch": "0001",
+    "deleted_at": null,
+    "related_parties.document": "33333333333",
+    "related_parties.end_date": "2026-03-09T01:00:00Z",
+    "related_parties.name": "Joao Souza",
+    "related_parties.role": "PRIMARY_HOLDER",
+    "related_parties.start_date": "2026-03-02T03:00:00Z"
+  }
+]
