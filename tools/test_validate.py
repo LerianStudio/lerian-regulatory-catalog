@@ -7985,13 +7985,22 @@ class CcsFamily(unittest.TestCase):
         same = self.fold_contas(consolidation, [row("0001", "123", "2026-03-01"), row("0001", "123")])
         self.assertEqual([None], [r["removidoEm"] for r in same])
 
+    @staticmethod
+    def _field_sources(dataset: dict) -> list[tuple[str, dict]]:
+        """Cada (campo, origem) de um conjunto do binding: a leitura principal e as de cada fonte adicional (`also`)."""
+        out = [(field, source) for field, source in dataset["fields"].items()]
+        for extra in dataset.get("also") or []:
+            out += [(field, source) for field, source in extra["fields"].items()]
+        return out
+
     ACCS001_REPORTER_FLOOR = "4.16.0-beta.5"
     ACCS001_FLOOR_GAP = "motor-sem-marcador-de-vazio"
 
-    def _accs001_floor_findings(self, contract: dict, binding: dict, manual: str) -> list[str]:
-        """Quem escreve o marcador com `whenBlank` diz, no contrato e no manual, o Reporter mínimo que o traz."""
-        uses = [f"{name}.{field}" for name, dataset in binding["datasets"].items()
-                for field, source in dataset["fields"].items() if "whenBlank" in source]
+    def _blank_marker_floor_findings(self, contract: dict, bindings: list[dict], manual: str) -> list[str]:
+        """Quem escreve o marcador com `whenBlank`, em qualquer mapeamento de exemplo, diz, no contrato e no
+        manual, o Reporter mínimo que o traz."""
+        uses = [f"{name}.{field}" for binding in bindings for name, dataset in binding["datasets"].items()
+                for field, source in self._field_sources(dataset) if "whenBlank" in source]
         if not uses:
             return []
         found = []
@@ -8008,17 +8017,17 @@ class CcsFamily(unittest.TestCase):
     def test_accs001_states_the_reporter_version_that_has_the_blank_marker(self) -> None:
         contract, binding, _ = self._accs001_files()
         manual = self._manual("accs001")
-        self.assertEqual([], self._accs001_floor_findings(contract, binding, manual))
+        self.assertEqual([], self._blank_marker_floor_findings(contract, [binding], manual))
         # o que ele escreve é o marcador do `whenBlank`: sem ele a regra não vale, e com ele sem a lacuna reprova
         self.assertTrue(any("whenBlank" in s for d in binding["datasets"].values() for s in d["fields"].values()))
         without_gap = {**contract, "knownGaps": [g for g in contract["knownGaps"] if g["id"] != self.ACCS001_FLOOR_GAP]}
-        self.assertNotEqual([], self._accs001_floor_findings(without_gap, binding, manual))
+        self.assertNotEqual([], self._blank_marker_floor_findings(without_gap, [binding], manual))
         older = {**contract, "knownGaps": [
             {**g, "description": g["description"].replace(self.ACCS001_REPORTER_FLOOR, "4.15.0")}
             if g["id"] == self.ACCS001_FLOOR_GAP else g for g in contract["knownGaps"]]}
-        self.assertNotEqual([], self._accs001_floor_findings(older, binding, manual))
-        self.assertNotEqual([], self._accs001_floor_findings(
-            contract, binding, manual.replace("Versão mínima do Reporter", "Reporter")))
+        self.assertNotEqual([], self._blank_marker_floor_findings(older, [binding], manual))
+        self.assertNotEqual([], self._blank_marker_floor_findings(
+            contract, [binding], manual.replace("Versão mínima do Reporter", "Reporter")))
 
     def test_accs001_contract_says_an_unnumbered_instrument_refuses_and_why_it_has_no_marker(self) -> None:
         contract, _, _ = self._accs001_files()
@@ -8052,6 +8061,202 @@ class CcsFamily(unittest.TestCase):
         unapproved = self._section(manual, self.UNAPPROVED_HEADING)
         self.assertIn("(id: `conta-exigida-e-unica`)", unapproved)
         self.assertIn("usar outra coluna quando vazia", " ".join(unapproved.split()))
+
+    # --- CCS0002 e ACCS005: a agência na chave da conta e da parte, o marcador só na agência, e a abertura ---
+
+    PERSON_DOCS = ("ccs0002", "accs005")
+    PERSON_BINDINGS = ("binding.example.yaml", "binding.base-externa.example.yaml")
+    PERSON_ACCOUNT_KEY = ["agencia", "conta"]
+    PERSON_PARTY_KEY = ["agencia", "conta", "documento", "papel", "inicio"]
+
+    def _person_files(self, doc: str) -> tuple[dict, dict[str, dict], str]:
+        base = self.REPO / self.FAMILY / doc
+        return (yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8")),
+                {name: yaml.safe_load((base / name).read_text(encoding="utf-8")) for name in self.PERSON_BINDINGS},
+                (base / "template.tpl").read_text(encoding="utf-8"))
+
+    def _person_key_findings(self, contract: dict, bindings: dict[str, dict], template: str) -> list[str]:
+        """O que falta para a agência entrar na chave da conta e da parte sem travar a geração nem vazar para o arquivo,
+        e o que sobra no número da conta, que não pode ter marcador."""
+        found = []
+        sets = {d["name"]: d for d in contract["datasets"]}
+        for name, key in (("contas", self.PERSON_ACCOUNT_KEY), ("partes", self.PERSON_PARTY_KEY)):
+            dataset = sets[name]
+            if dataset["consolidation"]["key"] != key:
+                found.append(f"a chave de {name} é {dataset['consolidation']['key']}, e devia ser {key}")
+            if dataset["grain"] != dataset["consolidation"]["key"]:
+                found.append(f"o grain de {name} não é a chave da consolidação")
+            if "agencia" in dataset["consolidation"].get("columns", {}):
+                found.append(f"{name}.agencia é chave e não pode ser coluna dobrada")
+            declared = {f["name"]: f for f in dataset["fields"]}
+            if declared["agencia"].get("required") is not True:
+                found.append(f"{name}.agencia é chave e é obrigatória: o marcador garante o valor")
+        if sets["contas"]["fields"][[f["name"] for f in sets["contas"]["fields"]].index("conta")].get("required") is True:
+            found.append("contas.conta é obrigatória: a conta sem número deixaria de sair como hoje")
+        for file, binding in bindings.items():
+            for name in ("contas", "partes"):
+                for field, source in self._field_sources(binding["datasets"][name]):
+                    if field == "agencia" and source.get("whenBlank") != self.ACCS001_MARKER:
+                        found.append(f"{file}: {name}.agencia de uma leitura não escreve o marcador "
+                                     f"'{self.ACCS001_MARKER}' no vazio")
+                    if field == "conta" and "whenBlank" in source:
+                        found.append(f"{file}: {name}.conta tem marcador do vazio: duas contas sem número da mesma "
+                                     "agência se juntariam numa só, e as partes de uma iriam para a outra")
+        flat = " ".join(template.split())
+        if "{% macro branch(c) %}" not in flat.replace("{%- macro branch(c) -%}", "{% macro branch(c) %}"):
+            found.append("o template não tem a macro branch(c), que tira o marcador da agência")
+        if re.search(r"<AgIF>\{\{ c\.agencia", template):
+            found.append("o template imprime a agência sem tirar o marcador: `<AgIF>-</AgIF>` iria ao arquivo")
+        if "not c.agencia" in template or "{%- if c.agencia %}" in template:
+            found.append("o template confere a agência sem tirar o marcador: a conta sem agência passaria como se tivesse")
+        links = template.count("p.conta == c.conta")
+        if links == 0 or links != template.count("p.agencia == c.agencia and p.conta == c.conta"):
+            found.append("uma parte se liga à conta só pelo número: duas contas de mesmo número trocariam as partes")
+        return found
+
+    def test_person_documents_key_account_and_party_by_branch_with_a_marker_that_never_reaches_the_file(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._person_key_findings(*self._person_files(doc)))
+
+    def test_person_key_and_marker_are_caught_when_one_of_them_is_dropped(self) -> None:
+        def drop_key(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"].remove("agencia")
+                dataset["grain"].remove("agencia")
+                return t
+            return apply
+
+        def drop_marker(file: str, name: str, field: str, also: bool):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = b[file]["datasets"][name]
+                target = dataset["also"][0]["fields"] if also else dataset["fields"]
+                del target[field]["whenBlank"]
+                return t
+            return apply
+
+        def put_marker_on_number(c: dict, b: dict, t: str) -> str:
+            b["binding.example.yaml"]["datasets"]["contas"]["fields"]["conta"]["whenBlank"] = self.ACCS001_MARKER
+            return t
+
+        def fold_agency(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"] = "equal"
+            return t
+
+        def optional_agency(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "contas" for f in d["fields"] if f["name"] == "agencia")["required"] = False
+            return t
+
+        def require_number(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "contas" for f in d["fields"] if f["name"] == "conta")["required"] = True
+            return t
+
+        def leak(c: dict, b: dict, t: str) -> str:
+            return t.replace("<AgIF>{{ branch(c) }}</AgIF>", "<AgIF>{{ c.agencia }}</AgIF>")
+
+        def link_by_number(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.agencia == c.agencia and p.conta == c.conta and pd != hd", "p.conta == c.conta and pd != hd")
+
+        def trust_agency(c: dict, b: dict, t: str) -> str:
+            return t.replace("branch(c)|length == 0 or not c.conta", "not c.agencia or not c.conta")
+
+        mutants = {
+            "chave de contas sem a agência": drop_key("contas"),
+            "chave de partes sem a agência": drop_key("partes"),
+            "agência de contas sem marcador": drop_marker("binding.example.yaml", "contas", "agencia", False),
+            "agência de partes sem marcador": drop_marker("binding.example.yaml", "partes", "agencia", False),
+            "agência do titular da base externa sem marcador": drop_marker("binding.base-externa.example.yaml", "contas", "agencia", True),
+            "agência das partes da base externa sem marcador": drop_marker("binding.base-externa.example.yaml", "partes", "agencia", True),
+            "número da conta com marcador": put_marker_on_number,
+            "agência chave e coluna dobrada": fold_agency,
+            "agência de contas opcional": optional_agency,
+            "número da conta obrigatório": require_number,
+            "template que imprime o marcador da agência": leak,
+            "parte ligada à conta só pelo número": link_by_number,
+            "obs 5 que aceita o marcador como agência": trust_agency,
+        }
+        for doc in self.PERSON_DOCS:
+            for label, mutate in mutants.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, bindings, template = self._person_files(doc)
+                    original = template
+                    mutated = mutate(contract, bindings, template)
+                    if label.startswith(("template", "parte ligada", "obs 5")):
+                        self.assertNotEqual(original, mutated, f"{label}: a troca no template não aconteceu")
+                    self.assertNotEqual([], self._person_key_findings(contract, bindings, mutated), f"{label} deveria reprovar")
+
+    def test_person_documents_file_the_same_number_of_two_branches_apart_and_mark_the_blank_branch(self) -> None:
+        """O mesmo número em duas agências são duas linhas; a conta sem agência leva o marcador e tem a sua chave.
+
+        O marcador entra ANTES da união pela chave (como `materialize` o escreve). A recusa de duas contas da mesma
+        chave é do motor, e quem a prova são os cenários `ai` a `an` da prova byte a byte (`tools/ccs_parity`).
+        """
+        for doc in self.PERSON_DOCS:
+            contract, _, _ = self._person_files(doc)
+            contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+            key = contas["consolidation"]["key"]
+
+            def keys(*pairs: tuple) -> list[tuple]:
+                return [tuple((agencia or self.ACCS001_MARKER) if k == "agencia" else conta for k in key)
+                        for agencia, conta in pairs]
+
+            with self.subTest(doc=doc):
+                self.assertEqual(2, len(set(keys(("0001", "123"), ("0002", "123")))),
+                                 "o mesmo número em duas agências deveria ter duas chaves")
+                self.assertEqual(2, len(set(keys((None, "123"), ("0001", "123")))),
+                                 "a conta sem agência deveria ter a sua chave, com o marcador")
+                self.assertEqual(1, len(set(keys(("0001", "123"), ("0001", "123")))),
+                                 "a mesma agência e o mesmo número repetem a chave, e o motor recusa")
+
+    def test_person_templates_write_the_opening_with_the_date_filter_that_refuses_what_is_not_a_date(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+                self.assertIn('{{ c.abertura|date:"2006-01-02" }}', template)
+                self.assertNotIn('c.abertura|slice', template,
+                                 "os 10 primeiros caracteres deixam uma abertura que não é data ir ao arquivo")
+
+    def test_person_documents_state_the_reporter_version_that_has_the_blank_marker(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                contract, bindings, _ = self._person_files(doc)
+                manual = self._manual(doc)
+                self.assertEqual([], self._blank_marker_floor_findings(contract, list(bindings.values()), manual))
+                without_gap = {**contract, "knownGaps": [g for g in contract["knownGaps"] if g["id"] != self.ACCS001_FLOOR_GAP]}
+                self.assertNotEqual([], self._blank_marker_floor_findings(without_gap, list(bindings.values()), manual))
+                self.assertNotEqual([], self._blank_marker_floor_findings(
+                    contract, list(bindings.values()), manual.replace("Versão mínima do Reporter", "Reporter")))
+
+    def test_person_contracts_say_what_the_key_does_with_two_sources_and_what_still_refuses(self) -> None:
+        for doc in self.PERSON_DOCS:
+            contract, _, _ = self._person_files(doc)
+            gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
+            with self.subTest(doc=doc):
+                key = gaps["chave-de-conta-entre-fontes"]
+                for needle in ("agência e pelo número", "marcador `-`", "duas contas da mesma fonte", "mesma agência"):
+                    self.assertIn(needle, key)
+                self.assertNotIn("nada disso se aplica", key, "uma fonte só também recusa a chave repetida")
+                number = gaps["conta-sem-numero"]
+                for needle in ("sai sem o número", "não tem marcador de vazio", "recusam a geração",
+                               "usar outra coluna quando vazia", "combinar com alerta"):
+                    self.assertIn(needle, number)
+                self.assertNotIn("as partes de uma aparecem na outra", number,
+                                 "o grain recusa antes de as partes se misturarem")
+
+    def test_person_manuals_say_the_key_the_marker_and_the_refusals_left_and_drop_the_opening_difference(self) -> None:
+        for doc in self.PERSON_DOCS:
+            manual = self._manual(doc)
+            unapproved = self._section(manual, self.UNAPPROVED_HEADING)
+            flat = " ".join(manual.split())
+            with self.subTest(doc=doc):
+                self.assertIn("(id: `conta-repetida-ou-sem-numero`)", unapproved)
+                self.assertNotIn("abertura-que-nao-e-data", unapproved,
+                                 "a abertura que não é data recusa como hoje: a diferença saiu da lista")
+                for needle in ("`[agencia, conta]`", "marcador `-`", "`whenBlank`", "O número da conta não tem marcador",
+                               "Ainda recusam", "usar outra coluna quando vazia", "a abertura que não é data recusa a geração, nos dois"):
+                    self.assertIn(needle, flat, f"o manual não diz {needle}")
+                self.assertNotIn("com a agência igual", flat)
 
     # --- o dia dos instantes: UTC por paridade com o arquivo de hoje, exceção temporária ---
 
@@ -9407,8 +9612,8 @@ class CcsFamily(unittest.TestCase):
     # A condição que tira o titular da lista de partes impressas: sem ela o titular sairia também como cotitular.
     PARTY_PRINT_GUARD = {
         "ccs0004": '{%- if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
-        "ccs0002": '{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
-        "accs005": '{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "ccs0002": '{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "accs005": '{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
     }
 
     def _tp_vinc_findings(self, doc: str, template: str) -> list[str]:
@@ -9677,9 +9882,7 @@ class CcsFamily(unittest.TestCase):
         "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
         "vinculo-do-titular-base-externa", "dia-utc-dos-instantes", "ordem-das-contas-e-partes",
     }
-    TWIN_UNAPPROVED = {
-        "conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio", "abertura-que-nao-e-data",
-    }
+    TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "titular-sem-nome", "parte-sem-documento-ou-inicio"}
     # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
     # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa.
     TODAY_DIFF_IDS = {
