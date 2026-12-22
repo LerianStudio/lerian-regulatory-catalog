@@ -494,16 +494,400 @@ queries:
       running:
         - {as: quantidade, of: quantidadeDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: tarifas_trimestre, match: {operacao: cobranca}, column: quantidadeTarifas}}
         - {as: valor, of: valorDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: tarifas_trimestre, match: {operacao: cobranca}, column: valorTarifas}}
-  - name: intrabancarias_trimestre
-    description: As operações intrabancárias do trimestre, com as tarifas.
+
+  # Critério desta cadeia: "o mesmo conjunto de titulares". Na conta individual, o mesmo
+  # `holder_id`; em duas contas conjuntas, o mesmo conjunto de PRIMARY_HOLDER, com o vínculo
+  # vigente no fim do trimestre. Entre ledgers, o pagador vem da transação irmã do grupo.
+  # Esta é a nossa leitura: as fontes não definem o termo para conta conjunta, e a OPEINTRA 03
+  # pode sair maior do que a leitura estrita. Os outros dois valores da opção são cadeias
+  # alternativas, escritas no manual. A TRANSOPA 03 continua com toda transferência.
+  # ---------------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
+  # Duas contas são de mesma titularidade quando o conjunto de titulares é o mesmo. Só interessam
+  # as contas cujo titular tem mais de uma conta, e as contas conjuntas.
+  - name: titulares_com_varias_contas
+    description: Os titulares com mais de uma conta.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: notNull}
+    aggregate:
+      groupBy: [holder_id]
+      measures:
+        - {as: contas, fn: count, of: id}
+    having:
+      - {field: contas, operator: gt, values: ["1"]}
+  - name: contas_do_titular
+    description: As contas desses titulares.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: in, values: [{query: titulares_com_varias_contas, column: holder_id}]}
+    select: [id, holder_id]
+  - name: cotitulares
+    description: Os cotitulares das contas conjuntas que começaram até o fim do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: related_parties.start_date, operator: lt, civilDate: true, values: [{parameter: dataBase, at: end}]}
+    select: [account_id, document, related_parties._id, related_parties.document, related_parties.role]
+  - name: cotitulares_encerrados
+    description: Os vínculos de cotitular encerrados até o fim do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: related_parties.end_date, operator: lt, civilDate: true, values: [{parameter: dataBase, at: end}]}
+    select: [related_parties._id, related_parties.role]
+  - name: vinculo_encerrado
+    from: cotitulares_encerrados
+    compute:
+      - as: vinculo
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties._id}}, otherwise: refuse}
+    aggregate:
+      groupBy: [vinculo]
+      measures:
+        - {as: encerrado, fn: count, of: vinculo}
+  - name: cotitulares_lidos
+    from: cotitulares
+    join:
+      - query: vinculo_encerrado
+        match: {related_parties._id: vinculo}
+  # Um cotitular vigente por linha, com o documento do titular principal da conta.
+  - name: membros
+    from: cotitulares_lidos
+    compute:
+      - as: contaConjunta
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: refuse}
+      - as: principal
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: document}}, otherwise: refuse}
+      - as: membro
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties.document}}, otherwise: refuse}
+    filters:
+      - {field: encerrado, operator: isNull}
+    aggregate:
+      groupBy: [contaConjunta, principal, membro]
+      measures:
+        - {as: vezes, fn: count, of: membro}
+  - name: conjuntas
+    from: membros
+    compute:
+      - as: ehConjunta
+        case: {column: contaConjunta, when: {"-": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [contaConjunta, principal, ehConjunta]
+      measures:
+        - {as: cotitularesDaConta, fn: count, of: membro}
+
+  - name: rotas_de_transferencia
+    description: As rotas de transação classificadas na operação 03.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    filters:
+      - {field: metadata.cadoc6209Operacao, operator: eq, values: ["03"]}
+    select: [entity_id, metadata.cadoc6209Operacao]
+  # Os créditos das transferências a essas contas, com a conta pagadora da mesma transação.
+  - name: transferencias
+    description: Os créditos do trimestre, nas rotas da operação 03, a contas que podem ser de mesma titularidade.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id, grupo: group_id}
+        type: inner
+      - table: transaction
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaPagadora: account_id, tipoDoPagador: type}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: in, values: [CREDIT, OVERDRAFT]}
+      - {field: direction, operator: eq, values: [credit]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: tipoDoPagador, operator: eq, values: [DEBIT]}
+      - {field: rotaTransacao, operator: in, values: [{query: rotas_de_transferencia, column: entity_id}]}
+      - {field: account_id, operator: in, values: [{query: contas_do_titular, column: id}, {query: cotitulares, column: account_id}]}
+    select: [id, account_id, type, amount, grupo, contaPagadora]
+  # Uma linha por crédito: a perna de tarifa repete a conta pagadora. Com dois pagadores
+  # diferentes o pagador fica vazio, e a transferência conta como de titulares diferentes.
+  - name: creditos
+    from: transferencias
+    aggregate:
+      groupBy: [id, account_id, type]
+      measures:
+        - {as: pagador, fn: only, of: contaPagadora}
+        - {as: valorDoCredito, fn: only, of: amount}
+        - {as: grupoDoCredito, fn: only, of: grupo}
+  # Entre ledgers, o pagador está na transação irmã do grupo.
+  - name: pagadores_do_grupo
+    description: A conta pagadora das transferências entre ledgers.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupoPagador: group_id}
+        type: inner
+    filters:
+      - {field: grupoPagador, operator: in, values: [{query: transferencias, column: grupo}]}
+      - {field: type, operator: eq, values: [DEBIT]}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+    select: [id, grupoPagador, account_id, type]
+  - name: pagador_do_grupo
+    from: pagadores_do_grupo
+    compute:
+      - as: temGrupo
+        case: {column: type, when: {DEBIT: {constant: "1"}}, otherwise: refuse}
+    aggregate:
+      groupBy: [grupoPagador, temGrupo]
+      measures:
+        - {as: contaDoGrupo, fn: only, of: account_id}
+  - name: creditos_com_grupo
+    from: creditos
+    join:
+      - query: pagador_do_grupo
+        match: {grupoDoCredito: grupoPagador}
+  - name: creditos_com_origem
+    from: creditos_com_grupo
+    compute:
+      - as: origem
+        case: {column: temGrupo, when: {"1": {column: contaDoGrupo}}, otherwise: {column: pagador}}
+
+  # O titular e as marcas de conta conjunta dos dois lados, cada cópia com os nomes dela.
+  - name: titular_da_origem
+    from: contas_do_titular
+    compute:
+      - as: contaOrigem
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: titularOrigem
+        case: {column: id, when: {"-": {column: holder_id}}, otherwise: {column: holder_id}}
+    aggregate:
+      groupBy: [contaOrigem, titularOrigem]
+      measures:
+        - {as: contasOrigem, fn: count, of: contaOrigem}
+  - name: titular_do_destino
+    from: contas_do_titular
+    compute:
+      - as: contaDestino
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: titularDestino
+        case: {column: id, when: {"-": {column: holder_id}}, otherwise: {column: holder_id}}
+    aggregate:
+      groupBy: [contaDestino, titularDestino]
+      measures:
+        - {as: mesmoTitular, fn: count, of: contaDestino}
+  - name: conjunta_da_origem
+    from: conjuntas
+    compute:
+      - as: conjuntaOrigem
+        case: {column: contaConjunta, when: {"-": {column: contaConjunta}}, otherwise: {column: contaConjunta}}
+      - as: principalOrigem
+        case: {column: contaConjunta, when: {"-": {column: principal}}, otherwise: {column: principal}}
+      - as: origemConjunta
+        case: {column: contaConjunta, when: {"-": {column: ehConjunta}}, otherwise: {column: ehConjunta}}
+    aggregate:
+      groupBy: [conjuntaOrigem, principalOrigem, origemConjunta]
+      measures:
+        - {as: cotitularesOrigem, fn: only, of: cotitularesDaConta}
+  - name: conjunta_do_destino
+    from: conjuntas
+    compute:
+      - as: conjuntaDestino
+        case: {column: contaConjunta, when: {"-": {column: contaConjunta}}, otherwise: {column: contaConjunta}}
+      - as: principalDestino
+        case: {column: contaConjunta, when: {"-": {column: principal}}, otherwise: {column: principal}}
+      - as: destinoConjunta
+        case: {column: contaConjunta, when: {"-": {column: ehConjunta}}, otherwise: {column: ehConjunta}}
+    aggregate:
+      groupBy: [conjuntaDestino, principalDestino, destinoConjunta]
+      measures:
+        - {as: cotitularesDestino, fn: only, of: cotitularesDaConta}
+  - name: creditos_com_titular
+    from: creditos_com_origem
+    join:
+      - query: titular_da_origem
+        match: {origem: contaOrigem}
+      - query: conjunta_da_origem
+        match: {origem: conjuntaOrigem}
+      - query: conjunta_do_destino
+        match: {account_id: conjuntaDestino}
+
+  # Duas contas conjuntas: o mesmo número de cotitulares, e todo titular da origem é do destino.
+  - name: pares_conjuntos
+    from: creditos_com_titular
+    filters:
+      - {field: cotitularesOrigem, operator: eq, values: [{column: cotitularesDestino}]}
+    aggregate:
+      groupBy: [origem, account_id, principalOrigem, principalDestino]
+      measures:
+        - {as: creditosDoPar, fn: count, of: id}
+  - name: membros_da_origem
+    from: membros
+    compute:
+      - as: contaDoMembro
+        case: {column: contaConjunta, when: {"-": {column: contaConjunta}}, otherwise: {column: contaConjunta}}
+      - as: membroOrigem
+        case: {column: contaConjunta, when: {"-": {column: membro}}, otherwise: {column: membro}}
+    aggregate:
+      groupBy: [contaDoMembro, membroOrigem]
+      measures:
+        - {as: vezesOrigem, fn: count, of: membroOrigem}
+  - name: membros_do_destino
+    from: membros
+    compute:
+      - as: contaComMembro
+        case: {column: contaConjunta, when: {"-": {column: contaConjunta}}, otherwise: {column: contaConjunta}}
+      - as: membroDestino
+        case: {column: contaConjunta, when: {"-": {column: membro}}, otherwise: {column: membro}}
+    aggregate:
+      groupBy: [contaComMembro, membroDestino]
+      measures:
+        - {as: achado, fn: count, of: membroDestino}
+  - name: principais_procurados
+    from: pares_conjuntos
+    join:
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, principalOrigem: membroDestino}
+  - name: principais_de_fora
+    from: principais_procurados
+    compute:
+      - as: origemSemPrincipal
+        case: {column: origem, when: {"-": {column: origem}}, otherwise: {column: origem}}
+      - as: destinoSemPrincipal
+        case: {column: origem, when: {"-": {column: account_id}}, otherwise: {column: account_id}}
+    filters:
+      - {field: achado, operator: isNull}
+      - {field: principalOrigem, operator: nin, values: [{column: principalDestino}]}
+    aggregate:
+      groupBy: [origemSemPrincipal, destinoSemPrincipal]
+      measures:
+        - {as: faltaPrincipal, fn: count, of: origemSemPrincipal}
+  - name: membros_dos_pares
+    from: pares_conjuntos
+    join:
+      - query: membros_da_origem
+        match: {origem: contaDoMembro}
+        type: inner
+  - name: membros_procurados
+    from: membros_dos_pares
+    join:
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, membroOrigem: membroDestino}
+  - name: membros_de_fora
+    from: membros_procurados
+    compute:
+      - as: origemSemMembro
+        case: {column: origem, when: {"-": {column: origem}}, otherwise: {column: origem}}
+      - as: destinoSemMembro
+        case: {column: origem, when: {"-": {column: account_id}}, otherwise: {column: account_id}}
+    filters:
+      - {field: achado, operator: isNull}
+      - {field: membroOrigem, operator: nin, values: [{column: principalDestino}]}
+    aggregate:
+      groupBy: [origemSemMembro, destinoSemMembro]
+      measures:
+        - {as: faltaMembro, fn: count, of: origemSemMembro}
+  - name: pares_conferidos
+    from: pares_conjuntos
+    join:
+      - query: principais_de_fora
+        match: {origem: origemSemPrincipal, account_id: destinoSemPrincipal}
+      - query: membros_de_fora
+        match: {origem: origemSemMembro, account_id: destinoSemMembro}
+  - name: pares_iguais
+    from: pares_conferidos
+    compute:
+      - as: origemIgual
+        case: {column: origem, when: {"-": {column: origem}}, otherwise: {column: origem}}
+      - as: destinoIgual
+        case: {column: origem, when: {"-": {column: account_id}}, otherwise: {column: account_id}}
+    filters:
+      - {field: faltaPrincipal, operator: isNull}
+      - {field: faltaMembro, operator: isNull}
+    aggregate:
+      groupBy: [origemIgual, destinoIgual]
+      measures:
+        - {as: conjuntoIgual, fn: count, of: origemIgual}
+
+  # O veredito de cada crédito: duas contas individuais pelo titular, duas conjuntas pelo conjunto,
+  # e uma individual com uma conjunta nunca.
+  - name: creditos_marcados
+    from: creditos_com_titular
+    join:
+      - query: titular_do_destino
+        match: {account_id: contaDestino, titularOrigem: titularDestino}
+      - query: pares_iguais
+        match: {origem: origemIgual, account_id: destinoIgual}
+  - name: creditos_com_marcas
+    from: creditos_marcados
+    compute:
+      - as: seIndividuais
+        case: {column: mesmoTitular, when: {"1": {constant: "sim"}}, otherwise: {constant: "nao"}}
+      - as: seConjuntas
+        case: {column: conjuntoIgual, when: {"1": {constant: "sim"}}, otherwise: {constant: "nao"}}
+  - name: creditos_pelo_destino
+    from: creditos_com_marcas
+    compute:
+      - as: seOrigemIndividual
+        case: {column: destinoConjunta, when: {"1": {constant: "nao"}}, otherwise: {column: seIndividuais}}
+  - name: creditos_com_veredito
+    from: creditos_pelo_destino
+    compute:
+      - as: mesmaTitularidade
+        case: {column: origemConjunta, when: {"1": {column: seConjuntas}}, otherwise: {column: seOrigemIndividual}}
+      - as: operacaoDaMesma
+        case: {column: type, when: {CREDIT: {constant: "03"}, OVERDRAFT: {constant: "03"}}, otherwise: refuse}
+      - as: quantidadeDaMesma
+        case: {column: type, when: {CREDIT: {constant: "-1"}, OVERDRAFT: {constant: "0"}}, otherwise: refuse}
+      - as: valorDaMesma
+        case: {column: type, when: {CREDIT: {negate: valorDoCredito}, OVERDRAFT: {negate: valorDoCredito}}, otherwise: refuse}
+  - name: mesma_titularidade_trimestre
+    from: creditos_com_veredito
+    filters:
+      - {field: mesmaTitularidade, operator: eq, values: [sim]}
+    aggregate:
+      groupBy: [operacaoDaMesma]
+      measures:
+        - {as: quantidadeMesma, fn: sum, of: quantidadeDaMesma}
+        - {as: valorMesma, fn: sum, of: valorDaMesma}
+
+  # O total das rotas, menos as transferências de mesma titularidade.
+  - name: intrabancarias_com_mesma
     from: intrabancarias_com_tarifas
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [operacao, mes]
+      measures:
+        - {as: quantidadeBruta, fn: sum, of: quantidade}
+        - {as: valorBruto, fn: sum, of: valor}
+      running:
+        - {as: quantidadeLiquida, of: quantidadeBruta, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: mesma_titularidade_trimestre, match: {operacao: operacaoDaMesma}, column: quantidadeMesma}}
+        - {as: valorLiquido, of: valorBruto, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: mesma_titularidade_trimestre, match: {operacao: operacaoDaMesma}, column: valorMesma}}
+  - name: intrabancarias_trimestre
+    description: As operações intrabancárias do trimestre, com as tarifas e sem as transferências de mesma titularidade.
+    from: intrabancarias_com_mesma
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
       groupBy: [operacao]
       measures:
-        - {as: quantidade, fn: sum, of: quantidade}
-        - {as: valor, fn: sum, of: valor}
+        - {as: quantidade, fn: sum, of: quantidadeLiquida}
+        - {as: valor, fn: sum, of: valorLiquido}
 
   # ---------------------------------------------------------------- diagnóstico
   # Nenhum conjunto lê estas duas consultas. Na prévia, a pessoa vê cada rota do trimestre, com o
