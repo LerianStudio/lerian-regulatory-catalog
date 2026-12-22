@@ -8063,6 +8063,8 @@ class CcsFamily(unittest.TestCase):
             ("contas", "removidoEm"): "exclusão", ("contas", "titularRemovidoEm"): "exclusão",
             ("vinculos", "titularRemovidoEm"): "exclusão", ("vinculos", "contaCriadaEm"): "criação",
             ("vinculos", "contaRemovidoEm"): "exclusão",
+            ("contas", "encerramento"): "encerramento", ("vinculos", "inicio"): "início da parte",
+            ("vinculos", "fim"): "fim da parte", ("vinculos", "contaEncerramento"): "encerramento",
         },
         "accs005": {("contas", "criacao"): "criação"},
         "ccs0002": {("contas", "criacao"): "criação"},
@@ -8330,6 +8332,33 @@ class CcsFamily(unittest.TestCase):
                 self.assertEqual("UTC", contract["metadata"]["timezone"])
                 mapped = binding["datasets"]["contas"]["fields"][field]
                 self.assertEqual({"from": "query", "column": "created_at"}, mapped)
+
+    def test_the_accs001_reads_the_opening_as_written_and_the_other_dates_as_instants(self) -> None:
+        """O ACCS001 imprime a abertura como o dia escrito e os outros instantes no dia UTC, como o arquivo de hoje.
+
+        A abertura é texto livre no Midaz (AAAA-MM-DD ou RFC 3339, com ou sem deslocamento): o template de hoje a
+        passa por `|date:"2006-01-02"`, que lê o texto no deslocamento que ele traz e escreve o dia escrito
+        (`2026-12-08T22:00:00-03:00` é 2026-12-08, não o dia UTC). O catálogo lê o texto como veio (campo
+        `string`, sem `civilDate`) e o template aplica o mesmo `|date`; um `civilDate` recusaria o instante fora
+        da meia-noite UTC e um campo `date` o cortaria no dia UTC. Encerramento e datas das partes são instantes
+        do CRM: sem `civilDate`, o motor os corta no fuso UTC do contrato, o dia que o `|date` de hoje escreve.
+        """
+        base = self.REPO / self.FAMILY / "accs001"
+        contract = yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8"))
+        binding = yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8"))
+        for dataset, field in (("contas", "abertura"), ("vinculos", "contaAbertura")):
+            with self.subTest(field=f"{dataset}.{field}"):
+                self.assertEqual("string", self._contract_field(contract, dataset, field)["type"])
+                self.assertEqual({"from": "query", "column": "banking_details.opening_date"},
+                                 binding["datasets"][dataset]["fields"][field])
+        for dataset, mapped in binding["datasets"].items():
+            for field, source in mapped["fields"].items():
+                with self.subTest(field=f"{dataset}.{field}"):
+                    self.assertNotIn("civilDate", source, "nenhum campo do ACCS001 lê dia civil: o arquivo de hoje não recusa")
+        template = (base / "template.tpl").read_text(encoding="utf-8")
+        raw = re.findall(r'(?<!if )\b(?:c\.abertura|v\.contaAbertura)\b(?!\|date:"2006-01-02")', template)
+        self.assertEqual([], raw, "o template lê a abertura sem o `|date` que o arquivo de hoje aplica")
+        self.assertEqual(3, len(re.findall(r'\b(?:c\.abertura|v\.contaAbertura)\|date:"2006-01-02"', template)))
 
     def test_the_ccs0004_template_reads_the_created_at_as_the_day(self) -> None:
         """O `criadoEm` já chega como dia: o template não o reformata com `|date`."""
@@ -9665,7 +9694,7 @@ class CcsFamily(unittest.TestCase):
              "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa"},
             {"parte-sem-documento-ou-inicio"}),
         "accs001": (
-            {"conta-sem-registro-de-titular", "documentos-normalizados", "datas-dia-civil", "chave-da-conta",
+            {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
              "mecanica-sem-efeito-na-saida"},
             {"conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio"}),
