@@ -175,10 +175,7 @@ func declare(scs []scenario) []scenario {
 		set("av-pessoa-abertura-com-texto-qualquer-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: refusedByTheOpeningPattern})
 	}
 
-	set("t-arquivo-conta-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
-	set("z-arquivo-duas-contas-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
-	set("x-arquivo-sem-numero-apagada-e-viva", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
-	set("u-arquivo-numero-repetido", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "repeats a key"})
+	set("fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura", "accs001", twoPeriodsSwapped())
 
 	// The person linked to an account without a document, without the start of the bond, and the holder without a
 	// name. The catalog refuses what would reach the file with a clear message, and refuses a party with no start
@@ -213,4 +210,18 @@ func declare(scs []scenario) []scenario {
 	set("bx-conta-parte-sem-inicio-no-fluxo-do-br-ccs", "ccs0004", declared{Side: "ambos", Message: clientRefusal, MessageNovo: noStart})
 
 	return scs
+}
+
+// twoPeriodsSwapped is the order of the two operations of Maria that today's file writes as it reads the instruments
+// (the later period first) and the catalog's file writes by the id of the instrument (the earlier period first): the
+// text from the first DtIni to the second, in both orders.
+func twoPeriodsSwapped() declared {
+	person := joinLines(10, "<TpOpCCS>I</TpOpCCS>", "<QualifdrOpCCS>N</QualifdrOpCCS>", "<TpPessoa>F</TpPessoa>",
+		"<CNPJ_CPFPessoa>"+docMaria+"</CNPJ_CPFPessoa>")
+	between := "\n" + sp(8) + "</Grupo_ACCS001_Pessoa><Grupo_ACCS001_Pessoa>\n" + sp(10) + person + "\n" + sp(10)
+	later := "<DtIni>2026-12-08</DtIni>"
+	earlier := "<DtIni>2026-12-04</DtIni>\n" + sp(10) + "<DtFim>2026-12-06</DtFim>"
+
+	return declared{ID: "ordem-dos-periodos-por-id-do-instrumento", N: 1,
+		De: later + between + earlier, Para: earlier + between + later}
 }
