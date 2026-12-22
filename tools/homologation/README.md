@@ -810,11 +810,13 @@ cadoc6209-c/<cenario>/
   vem depois do último registro. Um arquivo de dados sem registro é só o cabeçalho, com a
   quantidade `00000000`. O `DATABASE.TXT` é sempre só o cabeçalho, sem quantidade: a
   data-base `AAAAMM` ocupa as posições 25 a 30 (M p.24).
-- **Valor decimal vai como texto JSON** (`"1.005"`) nesta família. O motor também lê um
-  número JSON como decimal, sem passar por float64: uma sonda com `1.005` como número
-  deu o mesmo `1,01` do texto. O texto fica porque diz, sem dúvida, os dígitos que a
-  extração entrega (com os zeros à direita), seja qual for o leitor de JSON. Quantidade
-  vai como número.
+- **Valor decimal vai como texto JSON** (`"1.005"`) nesta família. Um número JSON
+  passa por float64 (as linhas são lidas como o worker as lê) e o motor o escreve de
+  volta na forma mais curta que volta ao mesmo float: `1.005` como número dá o mesmo
+  `1,01` do texto. Mas um valor com mais dígitos do que o float64 guarda muda sem aviso
+  (`1.0049999999999999` como número dá `1,01`; como texto dá `1,00`). Por isso o decimal
+  vai como texto: ele diz, sem dúvida, os dígitos que a extração entrega (com os zeros à
+  direita). Quantidade vai como número.
 - **`refused`** (`{"br/bcb/cadoc-6209": ["texto", ...]}`): a geração tem de recusar, e a
   recusa tem de trazer cada texto (o código, o campo, o conjunto, a regra ou a frase do
   template). Documento recusado não tem `expected/`.
