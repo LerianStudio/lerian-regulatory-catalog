@@ -6900,6 +6900,25 @@ class ValidatorSuite(unittest.TestCase):
         with self.subTest(char="'\\xa0'"):
             self.assertEqual(validate.archive_blocks("{% comment\xa0%}" + block + "{% endcomment %}"), [])
 
+    def test_a_template_of_unclosed_comment_openers_scans_in_linear_time(self) -> None:
+        """1 MiB de `{#` sem fecho lê em menos de 2 s, como o `noCloser` e os cursores do motor.
+
+        A busca do `#}` e da quebra de linha, refeita a cada `{#`, era quadrática: 32 KiB levavam
+        0,59 s, e 64 KiB não terminavam em 600 s. Roda num processo à parte, com limite, para que
+        uma regressão reprove em vez de prender a suíte.
+        """
+        code = ("import sys, time\nsys.path.insert(0, sys.argv[1])\nimport validate\n"
+                "text = '{#' * (1 << 19)\nstart = time.monotonic()\n"
+                "validate._scan_tags(text); validate.archive_blocks(text)\n"
+                "print(time.monotonic() - start)\n")
+        try:
+            proc = subprocess.run([sys.executable, "-c", code, str(TOOLS)], capture_output=True, text=True,
+                                  check=False, timeout=30)
+        except subprocess.TimeoutExpired:
+            self.fail("1 MiB de `{#` sem fecho não terminou em 30 s")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertLess(float(proc.stdout), 2.0)
+
     def test_a_field_read_through_plain_is_the_field(self) -> None:
         """`c._plain.valor` é o campo `valor`: passa, e nenhuma recusa nomeia o template."""
         for label, data in (

@@ -5536,13 +5536,31 @@ def _scan_tags(template: str) -> list[tuple[int, str]]:
     tags: list[tuple[int, str]] = []
     size = len(template)
     expression_open = False
+    # Como o motor, a passada é LINEAR: `no_closer` marca até onde uma busca de `#}` que falhou já
+    # chegou (um `{#` antes dele está numa linha sem fecho), e `next_line` e `next_closer` são
+    # cursores que só andam para a direita (templateutils/template.go, noCloser e commentEnd).
+    no_closer = 0
+    next_line = next_closer = -1
     i = 0
     while i < size:
         if template.startswith("{#", i):
-            newline = template.find("\n", i + 2)
-            newline = size if newline < 0 else newline
-            closer = template.find("#}", i + 2)
-            i = closer + 2 if 0 <= closer <= newline else i + 2
+            if i < no_closer:
+                i += 2
+                continue
+            if next_line < i + 2:
+                found = template.find("\n", i + 2)
+                next_line = size if found < 0 else found
+            if next_closer < i + 2:
+                found = template.find("#}", i + 2)
+                next_closer = size if found < 0 else found
+            if next_closer >= size:
+                no_closer = size
+                i += 2
+            elif next_closer > next_line:
+                no_closer = next_line
+                i += 2
+            else:
+                i = next_closer + 2
         elif template.startswith("{% verbatim %}", i):
             end = template.find("{% endverbatim %}", i + len("{% verbatim %}"))
             i = size if end < 0 else end + len("{% endverbatim %}")
