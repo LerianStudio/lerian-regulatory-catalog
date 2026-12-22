@@ -191,7 +191,7 @@ FECHADO_CONTRACT = {
     # Duas substituições e a referência do que a substituição substitui; o nome com que o
     # arquivo é entregue (fileName), o campo gerado que a resposta do regulador nomeia (eventId)
     # e os documentos cujas entregas esta pode excluir, pelo recibo de cada uma (excludes).
-    "filing": {"period": ["dataBase", "reciboExcluido"],
+    "filing": {"period": ["reciboExcluido"],
                "remittance": {"parameter": "tipoRemessa", "original": "I", "replacement": ["S", "R"],
                               "reference": "recibo"},
                "fileName": "{dataBase}_FECHADO.xml",
