@@ -106,7 +106,7 @@ func declare(scs []scenario) []scenario {
 
 	for _, doc := range []string{"ccs0002", "accs005"} {
 		set("a-pessoa-resposta-normal", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
-		set("b-pessoa-varias-contas-e-partes", doc, bdvOrder(doc, 0, 3, 2, 1),
+		set("b-pessoa-varias-contas-e-partes", doc, bdvOrder(doc, 2, 0, 1, 3),
 			coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao), coHolderConsulted(doc, "313131"))
 		set("f-pessoa-liminar-de-vinculado", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
 		set("n-pessoa-partes-dentro-e-fora-do-periodo", doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
@@ -134,6 +134,24 @@ func declare(scs []scenario) []scenario {
 		Para: "      <Repet_ACCS001_Pessoa>\n        <CNPJBasePart>12345678</CNPJBasePart><Grupo_ACCS001_Pessoa>\n          <TpOpCCS>I</TpOpCCS>\n" +
 			"          <QualifdrOpCCS>N</QualifdrOpCCS>\n          <TpPessoa>F</TpPessoa>\n          <CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>\n" +
 			"          <DtIni>2026-12-08</DtIni>\n        </Grupo_ACCS001_Pessoa>\n      </Repet_ACCS001_Pessoa>\n      <QtdOpCCS>1</QtdOpCCS>"})
+	for _, doc := range []string{"ccs0002", "accs005"} {
+		for _, name := range []string{"ai-pessoa-mesmo-numero-em-duas-agencias", "ar-pessoa-abertura-vazia", "as-pessoa-abertura-que-nao-e-data-em-conta-de-outro-titular"} {
+			set(name, doc, coHolderListed(doc, "123456", "Maria Silva", "2020-01-02", docJoao))
+		}
+
+		set("aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia", doc, coHolderListed(doc, "123456", "Maria Silva", "2021-03-04", docJoao))
+		set("ak-pessoa-parte-em-duas-contas-de-mesmo-numero", doc, coHolderConsulted(doc, "123456"))
+		set("am-pessoa-duas-contas-sem-numero-na-mesma-agencia", doc, declared{ID: "conta-repetida-ou-sem-numero", Side: "novo", Message: "arrived more than once"})
+
+		for _, name := range []string{"ap-pessoa-abertura-que-nao-e-data", "aq-pessoa-abertura-com-texto-qualquer", "at-pessoa-parte-em-conta-de-abertura-que-nao-e-data"} {
+			set(name, doc, declared{Side: "ambos", Message: "alias without id", MessageNovo: "not a date"})
+		}
+
+		for _, name := range []string{"au-pessoa-abertura-que-nao-e-data-so-no-template", "av-pessoa-abertura-com-texto-qualquer-so-no-template"} {
+			set(name, doc, declared{Side: "ambos", Message: "not a date", MessageNovo: "not a date"})
+		}
+	}
+
 	set("t-arquivo-conta-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
 	set("z-arquivo-duas-contas-sem-numero", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})
 	set("x-arquivo-sem-numero-apagada-e-viva", "accs001", declared{ID: "conta-exigida-e-unica", Side: "novo", Message: "no 'conta'"})

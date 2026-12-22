@@ -1,0 +1,109 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+package main
+
+// accountKeys are the by-person scenarios whose accounts share a number, lack a branch or a number, or carry
+// an opening that is not a date. The file of today prints one BDV per instrument and reads each instrument on
+// its own, so none of these accounts needs a key; the catalog keys `contas` by branch and number, and writes
+// the opening with the same `|date` filter.
+func accountKeys() []scenario {
+	both := []string{"ccs0002", "accs005"}
+
+	// Maria holds the same number in two branches. The first account has a co-holder (Joao), the second a
+	// representative (Pedro): the parties of one account must not appear in the other.
+	twoBranches := func() []row {
+		return []row{
+			alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z",
+				titularP(), cotitular()),
+			alias("b2", hMaria, docMaria, "0002", "12345-6", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z",
+				titularP(), procurad()),
+		}
+	}
+
+	numberless := func(id string, branch any, opening string) row {
+		return alias(id, hMaria, docMaria, branch, "", "OTHER_FINANCIAL_INVESTMENTS", opening, nil, opening+"T12:00:00Z",
+			titularP())
+	}
+
+	opened := func(name, desc, opening string) scenario {
+		return person(name, desc, both, crm(personPlugin(docMaria, noBlock), baseHolders,
+			alias("c1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", opening, nil, "2020-01-02T12:00:00Z", titularP(), cotitular())))
+	}
+
+	// The same openings, with the file of today run without the decision of the br-ccs that precedes it: the
+	// template meets the instrument itself, and its `|date` is what refuses.
+	onlyTemplate := func(name, desc, opening string) scenario {
+		s := opened(name, desc, opening)
+		s.templateOnly = true
+
+		return s
+	}
+
+	return []scenario{
+		person("ai-pessoa-mesmo-numero-em-duas-agencias",
+			"Sintetico. A pessoa consultada (Maria) e titular do mesmo numero de conta (12345-6) em duas agencias, 0001 e 0002, a primeira com um cotitular (Joao) e a segunda com um procurador (Pedro): saem dois BDVs, cada um com as pessoas da sua conta.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders, twoBranches()...)),
+
+		person("aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia",
+			"Sintetico. A pessoa consultada (Maria) e titular de uma conta de pagamento sem agencia (12345-6, com o procurador Pedro) e de um deposito a vista com o mesmo numero na agencia 0001 (com o cotitular Joao): saem dois BDVs, o primeiro sem AgIF e sem as pessoas do segundo.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, nil, "12345-6", "PAYMENT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), procurad()),
+				alias("b2", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z", titularP(), cotitular()))),
+
+		person("ak-pessoa-parte-em-duas-contas-de-mesmo-numero",
+			"Sintetico. A pessoa consultada (Pedro) e procurador da conta 12345-6 da agencia 0001 (titular Maria) e cotitular da conta 12345-6 da agencia 0002 (titular Ana): saem dois BDVs, e cada um liga a pessoa a sua conta e traz so o titular dela.",
+			both, crm(personPlugin(docPedro, noBlock), baseHolders,
+				alias("b1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z",
+					titularP(), party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2022-01-01T00:00:00Z", nil)),
+				alias("b2", hAna, docAna, "0002", "12345-6", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z",
+					party(docAna, "Ana Costa", "PRIMARY_HOLDER", "2021-03-04T00:00:00Z", nil),
+					party(docPedro, "Pedro Lima", "PRIMARY_HOLDER", "2023-05-06T00:00:00Z", nil)))),
+
+		person("al-pessoa-uma-conta-sem-numero",
+			"Sintetico. A pessoa consultada (Maria) e titular de uma conta de outros investimentos sem numero, a unica dela, na agencia 0001: o BDV sai sem CtCli.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders, numberless("b1", "0001", "2020-01-02"))),
+
+		person("am-pessoa-duas-contas-sem-numero-na-mesma-agencia",
+			"Sintetico. A pessoa consultada (Maria) e titular de duas contas de outros investimentos sem numero na mesma agencia 0001: saem dois BDVs sem CtCli.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders, numberless("b1", "0001", "2020-01-02"), numberless("b2", "0001", "2021-03-04"))),
+
+		person("an-pessoa-duas-contas-sem-numero-em-agencias-diferentes",
+			"Sintetico. A pessoa consultada (Maria) e titular de duas contas de outros investimentos sem numero, uma na agencia 0001 e outra na 0002: saem dois BDVs sem CtCli.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders, numberless("b1", "0001", "2020-01-02"), numberless("b2", "0002", "2021-03-04"))),
+
+		person("ao-pessoa-conta-sem-numero-e-sem-agencia",
+			"Sintetico. A pessoa consultada (Maria) e titular de uma conta de outros investimentos sem agencia e sem numero: o BDV sai sem AgIF e sem CtCli.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders, numberless("b1", nil, "2020-01-02"))),
+
+		opened("ap-pessoa-abertura-que-nao-e-data",
+			"Sintetico. A abertura da conta de Maria esta escrita como 2026-02-30, que nao e uma data: os dois lados recusam a geracao.", "2026-02-30"),
+
+		opened("aq-pessoa-abertura-com-texto-qualquer",
+			"Sintetico. A abertura da conta de Maria esta escrita como um texto que nao e data (hoje): os dois lados recusam a geracao.", "hoje"),
+
+		onlyTemplate("au-pessoa-abertura-que-nao-e-data-so-no-template",
+			"Sintetico. A abertura da conta de Maria esta escrita como 2026-02-30, e o arquivo de hoje roda sem a decisao do br-ccs que vem antes dele: o `|date` do template e que recusa, e o catalogo recusa do mesmo jeito.", "2026-02-30"),
+
+		onlyTemplate("av-pessoa-abertura-com-texto-qualquer-so-no-template",
+			"Sintetico. A abertura da conta de Maria esta escrita como um texto que nao e data (hoje), e o arquivo de hoje roda sem a decisao do br-ccs: o `|date` do template e que recusa, e o catalogo recusa do mesmo jeito.", "hoje"),
+
+		person("ar-pessoa-abertura-vazia",
+			"Sintetico. A conta de Maria tem a abertura vazia e foi criada em 2020-01-02: vale a criacao, como antes, e o arquivo sai igual.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders,
+				alias("c1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "", nil, "2020-01-02T12:00:00Z", titularP(), cotitular()))),
+
+		person("as-pessoa-abertura-que-nao-e-data-em-conta-de-outro-titular",
+			"Sintetico. A pessoa consultada (Maria) tem um deposito a vista normal, e uma conta de Ana, de que ela nao faz parte, tem a abertura escrita como 2026-02-30: a conta de Ana nao entra na resposta e nenhum lado a le.",
+			both, crm(personPlugin(docMaria, noBlock), baseHolders, a1(),
+				alias("c9", hAna, docAna, "0001", "77777-7", "DEPOSIT", "2026-02-30", nil, "2018-01-01T12:00:00Z",
+					party(docAna, "Ana Costa", "PRIMARY_HOLDER", "2018-01-01T00:00:00Z", nil)))),
+
+		person("at-pessoa-parte-em-conta-de-abertura-que-nao-e-data",
+			"Sintetico. A pessoa consultada (Pedro) e procurador de uma conta de Maria cuja abertura esta escrita como 2026-02-30: o BDV dele leva o titular, que precisa da data de inicio da conta, e os dois lados recusam a geracao.",
+			both, crm(personPlugin(docPedro, noBlock), baseHolders,
+				alias("c1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2026-02-30", nil, "2020-01-02T12:00:00Z",
+					titularP(), party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2022-01-01T00:00:00Z", nil)))),
+	}
+}
