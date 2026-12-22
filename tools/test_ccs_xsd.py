@@ -135,6 +135,19 @@ for _doc in ("ccs0002", "accs005"):
     ABSENT[("an-pessoa-duas-contas-sem-numero-em-agencias-diferentes", _doc)] = ["<CtCli>", "<CtPgto>"]
     ABSENT[("ao-pessoa-conta-sem-numero-e-sem-agencia", _doc)] = ["<CtCli>", "<CtPgto>", "<AgIF>"]
 
+# A parte sem documento fora do período não trava a geração nem vai ao arquivo: sai a parte com documento (Pedro, o
+# procurador), e nem o nome da parte sem documento nem um documento vazio aparecem. Na pessoa consultada que é parte
+# (Pedro), a parte sem documento da mesma conta também não é impressa.
+for _doc in ("ccs0002", "accs005"):
+    for _name in ("bf-pessoa-parte-sem-documento-fora-do-periodo", "bh-pessoa-parte-sem-documento-fora-do-periodo-com-documento-nulo"):
+        CASES[(_name, _doc)] = ["<TpVinc>3</TpVinc>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
+        ABSENT[(_name, _doc)] = ["Sem Documento", "<CNPJ_CPFPessoaVincd></CNPJ_CPFPessoaVincd>"]
+    CASES[("bl-pessoa-consultada-e-parte-e-outra-parte-sem-documento-no-periodo", _doc)] = ["<TpVincBDV>3</TpVincBDV>", "<TpVinc>1</TpVinc>"]
+    ABSENT[("bl-pessoa-consultada-e-parte-e-outra-parte-sem-documento-no-periodo", _doc)] = [
+        "Sem Documento", "<CNPJ_CPFPessoaVincd></CNPJ_CPFPessoaVincd>"]
+CASES[("bg-conta-parte-sem-documento-fora-do-periodo", "ccs0004")] = ["<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>"]
+ABSENT[("bg-conta-parte-sem-documento-fora-do-periodo", "ccs0004")] = ["Sem Documento", "<CNPJ_CPFPessoa></CNPJ_CPFPessoa>"]
+
 # O marcador do vazio na agência da conta (`whenBlank` do binding: ACCS001, CCS0002 e ACCS005) é só da chave: nenhum
 # elemento de arquivo algum leva só ele. O ACCS001 não lê a agência, e os outros dois a imprimem só depois de tirar o
 # marcador (`branch(c)`); este teste pega o dia em que um deles o deixar passar.
