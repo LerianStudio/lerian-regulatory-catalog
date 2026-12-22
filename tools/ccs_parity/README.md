@@ -173,7 +173,7 @@ contas da mesma agência com o mesmo número, duas sem número e duas partes sem
 arquivo de hoje, que lê um instrumento por vez. O binding escreve o marcador fixo `-` (`whenBlank`) na agência vazia, em
 `contas` e em `partes`; o template trata o marcador como vazio (`branch(c)`) e não o imprime. A fixture dá a cada parte
 de um pedido **por pessoa** um id próprio, na ordem da lista (`withListedPartyIds`; o pedido por conta, do CCS0004,
-mantém os ids que tinha) e o nome do titular vem de `holders` (`withHolderNames`), como o junte da tabela do binding.
+mantém os ids que tinha) e o nome do titular vem de `holders`, pelo junte de consulta do binding, que o estágio de consultas faz (a fixture não põe o nome ao lado do instrumento).
 
 | Cenário | O que é | Estado |
 |---|---|---|

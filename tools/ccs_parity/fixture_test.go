@@ -105,20 +105,3 @@ func TestCrmGivesEachPartyOfAPersonRequestAnIdInTheOrderOfTheList(t *testing.T) 
 		t.Errorf("by-account party ids = %v, want the ones the scenario wrote, %v", got, want)
 	}
 }
-
-// The name of the holder of each instrument is read beside the instrument, as the join of holders brings it.
-func TestCrmBringsTheNameOfTheHolderBesideTheInstrument(t *testing.T) {
-	st := crm(personPlugin(docMaria, noBlock), table{holder(hMaria, docMaria, "Maria Silva"), holder(hAna, docAna, "")},
-		alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"),
-		alias("c2", hAna, docAna, "0001", "20002-2", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"),
-		alias("c3", "sem-titular", docJoao, "0001", "30003-3", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z"))
-
-	var got []any
-	for _, a := range st["plugin_crm.aliases"] {
-		got = append(got, a["titular_nome"])
-	}
-
-	if want := []any{"Maria Silva", "", nil}; !slices.Equal(got, want) {
-		t.Errorf("titular_nome = %v, want %v", got, want)
-	}
-}
