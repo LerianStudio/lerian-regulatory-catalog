@@ -4713,15 +4713,6 @@ MUTATIONS: list[Mutation] = [
         "titulares.tipo resolve por parameter com parameter ''",
     ),
     Mutation(
-        "valor-de-consulta-derivada-da-propria-origem-que-seleciona",
-        "o select fecha o que a origem entrega antes das derivadas dela, como no motor",
-        lambda b: (b[HIER]["binding"]["queries"].append(
-                       {"name": "selecionada", "dataSource": "crm", "table": "holders", "select": ["_id"],
-                        "derive": [{"as": "dia_sel", "from": "criado_em", "apply": "month"}]}),
-                   chained_filter(b, query="selecionada", column="dia_sel")),
-        "lê a coluna 'dia_sel' de 'selecionada', que ela não entrega antes do junte",
-    ),
-    Mutation(
         "parametro-de-caso-de-classe-que-nao-e-nome",
         "o caso de classe é o outro caminho do mesmo campo e tem a mesma conferência de forma",
         lambda b: b[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][1].update(
@@ -9631,6 +9622,30 @@ class CcsFamily(unittest.TestCase):
 
         code, out = self._validate_accs005_external_with(own_outputs)
         self.assertNotIn("não entrega", out)
+
+    def test_a_filter_reads_the_computed_column_of_a_query_that_selects_without_listing_it(self) -> None:
+        """O motor entrega o `select` e, ao lado dele, o que a consulta calcula e deriva (ownOutputsOf: o ramo do
+        select soma addComputedAndDerived), e é isso que um filtro `{query, column}` lê antes do junte. A mutação
+        que dizia o contrário para a derivada da própria origem que seleciona saiu: o motor a aceita."""
+        def computed(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "cabecalho_externa")
+            query["compute"] = [{"as": "raiz", "case": {"column": "issuer_cnpj_base",
+                                                       "when": {"x": {"column": "issuer_cnpj_base"}},
+                                                       "otherwise": "refuse"}}]
+            reader = next(q for q in binding["queries"] if q["name"] == "ext_vinculo_titular")
+            reader["filters"][0]["values"] = [{"query": "cabecalho_externa", "column": "raiz"}]
+
+        code, out = self._validate_accs005_external_with(computed)
+        self.assertNotIn("não entrega antes do junte", out)
+
+        def derived(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "cabecalho_externa")
+            query["derive"] = [{"as": "mes_cnpj", "from": "issuer_cnpj_base", "apply": "month"}]
+            reader = next(q for q in binding["queries"] if q["name"] == "ext_vinculo_titular")
+            reader["filters"][0]["values"] = [{"query": "cabecalho_externa", "column": "mes_cnpj"}]
+
+        code, out = self._validate_accs005_external_with(derived)
+        self.assertNotIn("não entrega antes do junte", out)
 
     def test_an_additional_source_still_refuses_a_column_its_query_does_not_deliver_beside_the_computed_ones(self) -> None:
         def with_own_and_a_typo(binding: dict) -> None:

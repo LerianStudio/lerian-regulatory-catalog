@@ -3664,12 +3664,13 @@ def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
     ainda não existe ali, e o `in` sairia vazio. Por isso não é produced_columns,
     que soma as parceiras.
 
-    Como o motor (ownOutputs): segue a cadeia de `from` até a consulta que seleciona
-    (`select`) ou agrega, somando as derivadas do caminho. Agregada: groupBy e medidas;
-    com `select`: as colunas selecionadas. Colunas de `compute` não entram por conta
-    própria: o motor só as entrega se o `select` as nomeia. Sem `select` nem agregação
-    na cadeia o esquema é o da tabela, que este repositório não conhece; forma
-    malformada também: None, "não confira" (a forma é recusada onde é conferida).
+    Como o motor (ownOutputsOf): segue a cadeia de `from` até a consulta que seleciona
+    (`select`) ou agrega, somando o que cada consulta do caminho calcula (`compute`) e
+    deriva (`derive`). Agregada: groupBy e medidas; com `select`: as colunas selecionadas
+    e, ao lado delas, as calculadas e derivadas da própria consulta que seleciona, listadas
+    ou não. Sem `select` nem agregação na cadeia o esquema é o da tabela, que este
+    repositório não conhece; forma malformada também: None, "não confira" (a forma é
+    recusada onde é conferida).
     """
     derived: set[str] = set()
     seen: set[str] = set()
@@ -3697,13 +3698,18 @@ def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
                 return None
             return {g for g in group if isinstance(g, str)} | measures | running | names | derived
 
-        # O `select` fecha o que a consulta entrega antes das derivadas dela: as que
-        # contam são as das consultas de cima, que compõem sobre esta (resolveSelected).
+        # O `select` fecha o que a consulta lista, e o motor entrega ao lado dele o que ela calcula e
+        # deriva (o ramo do select soma addComputedAndDerived); as consultas de cima, que compõem sobre
+        # esta, somam as delas (resolveSelected).
+        computed = _as_names(cursor.get("compute"))
+        if computed is None:
+            return None
+
         select = cursor.get("select")
         if isinstance(select, list) and select:
-            return {c for c in select if isinstance(c, str)} | derived
+            return {c for c in select if isinstance(c, str)} | derived | names | computed
 
-        derived |= names
+        derived |= names | computed
 
         base = cursor.get("from")
         if not isinstance(base, str) or base not in queries:
