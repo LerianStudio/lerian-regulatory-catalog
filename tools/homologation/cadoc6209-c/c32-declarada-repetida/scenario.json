@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Duas linhas declaradas na mesma chave (canal, produto, acesso ATM): recusa. O arquivo tem uma linha por chave (M p.26, item 7).",
+  "description": "Sintético. Duas linhas declaradas na mesma chave (canal, produto, acesso ATM): recusa. A regra de unicidade do contrato recusa a segunda linha e nomeia os três campos da chave. O arquivo tem uma linha por chave (M p.26, item 7).",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
@@ -14,7 +14,7 @@
   "refused": {
     "br/bcb/cadoc-6209": [
       "RPT-0138",
-      "declarada-uma-linha-por-chave"
+      "Field 'canal, produto, acessoAtm' of set 'operacoesDeclaradas' (row 2) carries the combination row 1 carries"
     ]
   }
 }

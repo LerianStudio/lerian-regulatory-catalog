@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Valor de 16 dígitos (14 inteiros e 2 decimais) numa linha lida: recusa. O campo tem 15 posições, com duas casas decimais (M p.15).",
+  "description": "Sintético. Valor de 16 dígitos (14 inteiros e 2 decimais, 17 caracteres com o ponto) numa linha lida: recusa, com o campo, o conjunto, a linha e o tamanho do valor. O campo tem 15 posições, com duas casas decimais (M p.15).",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
@@ -14,8 +14,7 @@
   "refused": {
     "br/bcb/cadoc-6209": [
       "RPT-0138",
-      "Field 'valor' of set 'operacoes'",
-      "17 characters"
+      "Field 'valor' of set 'operacoes' (row 1) carries a value of 17 characters"
     ]
   }
 }
