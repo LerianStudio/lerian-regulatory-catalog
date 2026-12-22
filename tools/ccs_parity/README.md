@@ -22,7 +22,7 @@ pulado.
 - O módulo só compila pelo `run.sh` (que monta o `go.work`): o `go.mod` não tem `require` nem `replace`, e um
   `go mod tidy` nele o quebraria.
 - `-only <cenário>` roda um cenário. A ferramenta sai com 0 só quando todo cenário é igual ou só tem diferença
-  aprovada (a aprovada como temporária está aprovada), o lado do catálogo reproduz o `expected` de cada cenário que o
+  aprovada (a aprovada como temporária, se um manual a listar, está aprovada), o lado do catálogo reproduz o `expected` de cada cenário que o
   repositório entrega, e todo controle falha como deve; com diferença não aprovada sai com 1, porque a prova ainda não
   fechou. O resumo conta à parte os cenários que só têm diferença aprovada como temporária.
 
@@ -117,36 +117,36 @@ Um texto que não é data (`2026-02-30`, `2026-12-08 10:00:00`) recusa nos dois 
 dois lados recusam, e não há arquivo a comparar: a ferramenta só o aceita quando o cenário declara as duas recusas (ver
 "A abertura que não é data" abaixo), e não há cenário disso para o ACCS001.
 
-## A agência na chave da conta, a conta sem número e o número repetido
+## A identidade da conta no ACCS001: o id do instrumento
 
-O ACCS001 une as contas pela chave `[participante, agência, conta, titular]`. O binding escreve o marcador fixo `-`
-(`whenBlank`) só na agência que a fonte deixa vazia, antes de unir as linhas; a agência não vai ao arquivo, e a prova
-mostra o arquivo igual ao de hoje nos dois casos que geram. O número da conta **não** tem marcador: um texto fixo daria
-a mesma chave a todo instrumento sem número do mesmo titular, participante e agência, e a união de um apagado com um
-vivo deixaria o fim do apagado de fora do arquivo, sem recusar nada.
+O ACCS001 une as contas pela chave `[participante, agência, conta, titular, instrumentoId]`, e o `instrumentoId` (o `_id` do
+cadastro no CRM) é o que identifica a conta: cada instrumento é uma linha, como o arquivo de hoje, que lê um instrumento por
+vez. O binding escreve o marcador fixo `-` (`whenBlank`) na agência e no número que a fonte deixa vazios, antes de unir as
+linhas; nenhum dos dois vai ao arquivo, e o marcador não junta nada, porque o id distingue os instrumentos.
 
 | Cenário | O que é | Estado |
 |---|---|---|
-| `n-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` (antes: recusa, `repeats a key`) |
+| `n-arquivo-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências do mesmo titular | `IGUAL` |
 | `o-arquivo-conta-de-pagamento-sem-agencia` | uma conta sem agência ao lado do mesmo número em outra agência | `IGUAL` |
-| `u-arquivo-numero-repetido` | duas contas vivas com a mesma chave | recusa; `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
-| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | recusa (`no 'conta'`); `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
-| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | recusa (`no 'conta'`); `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
-| `x-arquivo-sem-numero-apagada-e-viva` | dois instrumentos sem número diferentes, do mesmo titular, participante e agência, um apagado e um vivo | recusa (`no 'conta'`); `IGUAL SÓ COM DIFERENÇAS APROVADAS, ALGUMA SÓ COMO TEMPORÁRIA` |
+| `t-arquivo-conta-sem-numero` | uma conta sem número, a única da agência | `IGUAL` (antes: recusa, `no 'conta'`) |
+| `z-arquivo-duas-contas-sem-numero` | duas contas sem número na mesma agência e titular | `IGUAL` (antes: recusa) |
+| `u-arquivo-numero-repetido` | duas contas vivas com a mesma agência, número e titular | `IGUAL` (antes: recusa, `repeats a key`) |
+| `x-arquivo-sem-numero-apagada-e-viva` | dois instrumentos sem número diferentes, do mesmo titular, participante e agência, um apagado e um vivo | `IGUAL` (antes: recusa) |
+| `fa-arquivo-numero-apagado-e-recriado-com-dias-de-intervalo` | o instrumento apagado em 12-05 e cadastrado de novo em 12-08, com o mesmo número: o fim do antigo e o início do novo | `IGUAL` (antes: o catálogo juntava os dois, `QtdOpCCS` 0) |
+| `fb-arquivo-numero-apagado-e-recriado-no-mesmo-dia` | o mesmo, no mesmo dia: o período segue contínuo | `IGUAL` |
+| `fc-arquivo-vinculo-de-conta-recriada` | o titular e o cotitular nas duas contas, a apagada e a recriada | `IGUAL` (antes: o catálogo não trazia o fim nem o início) |
+| `fd-arquivo-mesmo-numero-com-ids-na-ordem-de-leitura` | dois instrumentos de mesmo número na mesma fase do arquivo, lidos na ordem dos ids | `IGUAL` |
+| `fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura` | os mesmos, lidos na ordem contrária à dos ids | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`ordem-dos-periodos-por-id-do-instrumento`) |
 
-Os quatro que recusam (`conta-exigida-e-unica`, aprovada pelo produto em 2026-12-21 como temporária) o fazem porque o
-motor não tem "usar outra coluna quando vazia" nem "combinar com alerta" duas linhas vivas de mesma chave, e o marcador
-fixo no número esconderia a perda em vez de recusar. A ferramenta registra o que o lado de hoje imprime nesses casos e que
-o catálogo recusa. Como a diferença está aprovada, ainda que só como temporária, eles não fazem a execução sair com 1; o
-manual do ACCS001 diz a condição de uso ("Antes de habilitar este documento para um cliente"): o documento não é habilitado
-para um cliente antes de o motor ter os recursos que faltam. A outra diferença temporária,
-`instrumento-recriado-sem-arquivo-no-meio` (o apagado e o recriado viram uma linha só), não tem cenário aqui: está no manual
-e nos testes dos ids, e nenhuma declaração a cita.
+O motor ordena as linhas pela chave, como texto, e o id é a última parte dela: dois instrumentos que empatam nos quatro
+primeiros campos saem na ordem do id, e o arquivo de hoje escreve na ordem em que o cliente do CRM os entrega. O `fd-` e o
+`fe-` medem isso: com os ids na ordem de leitura os bytes são os de hoje; no `fe-` os dois períodos de Maria trocam de
+lugar. Nenhum texto oficial lido diz a ordem das operações de uma pessoa, e o produto não aprovou: a diferença está entre as
+ainda não aprovadas do manual.
 
-O `x-` é o caso que decide: com o espelho do BCB trazendo o relacionamento aceito desde 2020-05-01 de um instrumento
-sem número apagado em 2026-12-05, e outro instrumento sem número aberto em 2026-12-08 na mesma agência, o arquivo de
-hoje traz o fim do apagado (`A` com `DtFim`) e o início do novo (`I`). Num binding com o marcador no número, o catálogo
-dobrava os dois instrumentos e gerava o arquivo com `QtdOpCCS` 0, sem recusa e sem o fim do apagado.
+O estado "aprovada como temporária" da ferramenta (`stateTemporary`, a subseção "Diferenças aprovadas como temporárias" do
+manual) continua nela, coberto pelos testes dela (`proof_test.go`) e por `tools/test_ccs_parity.py`, e **nenhum manual o usa
+mais**: o resumo traz sempre `0 só com diferença aprovada como temporária`.
 
 ## A agência na chave da conta do CCS0002 e do ACCS005, a conta sem número e o número repetido
 
