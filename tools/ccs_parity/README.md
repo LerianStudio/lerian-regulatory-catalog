@@ -117,7 +117,7 @@ Um texto que não é data (`2026-02-30`, `2026-12-08 10:00:00`) recusa nos dois 
 dois lados recusam, e não há arquivo a comparar: a ferramenta só o aceita quando o cenário declara as duas recusas (ver
 "A abertura que não é data" abaixo), e não há cenário disso para o ACCS001.
 
-## A identidade da conta no ACCS001: o id do instrumento
+## A identidade da conta e da parte no ACCS001: o id do instrumento e o id da parte
 
 O ACCS001 une as contas pela chave `[instrumentoId, participante, agência, conta, titular]`, e o `instrumentoId` (o `_id` do
 cadastro no CRM, a primeira parte da chave) é o que identifica a conta: cada instrumento é uma linha, como o arquivo de hoje, que lê um instrumento por
@@ -136,21 +136,34 @@ linhas; nenhum dos dois vai ao arquivo, e o marcador não junta nada, porque o i
 | `fb-arquivo-numero-apagado-e-recriado-no-mesmo-dia` | o mesmo, no mesmo dia: o período segue contínuo | `IGUAL` |
 | `fc-arquivo-vinculo-de-conta-recriada` | o titular e o cotitular nas duas contas, a apagada e a recriada | `IGUAL` (antes: o catálogo não trazia o fim nem o início) |
 | `fd-arquivo-mesmo-numero-com-ids-na-ordem-de-leitura` | dois instrumentos de mesmo número na mesma fase do arquivo, lidos na ordem dos ids | `IGUAL` |
-| `fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura` | os mesmos, lidos na ordem contrária à dos ids | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`ordem-dos-periodos-por-id-do-instrumento`) |
+| `fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura` | os mesmos, lidos na ordem contrária à dos ids | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`ordem-dos-periodos-por-id-do-instrumento`) |
 | `ff-arquivo-numeros-diferentes-com-ids-na-ordem-de-leitura` | dois instrumentos de Maria de números diferentes, com a ordem de texto dos números inversa à dos ids, lidos na ordem dos ids | `IGUAL` (antes: os dois períodos trocados) |
 | `fg-arquivo-parte-em-dois-instrumentos-de-numeros-diferentes` | o cotitular nos dois instrumentos do `ff-` | `IGUAL` (antes: os dois períodos dele trocados) |
 | `fh-arquivo-participantes-em-ordem-de-texto-inversa-a-dos-ids` | dois participantes do conglomerado sem espelho, cada um com um instrumento, a ordem de texto inversa à dos ids | `IGUAL` (antes: os dois grupos trocados) |
-| `fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro` | Joao, parte do instrumento mais antigo e titular do mais novo, períodos que não se tocam | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`contas-antes-das-partes-na-ordem-da-pessoa`) |
-| `fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento` | Joao em dois papéis e períodos que não se tocam no mesmo instrumento, o tardio listado antes | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`ordem-das-partes-no-instrumento`) |
-| `fk-arquivo-parte-repetida-no-mesmo-instrumento` | a mesma parte, com o mesmo papel e início, duas vezes no mesmo instrumento | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`parte-repetida-no-instrumento`): hoje sai com a pessoa uma vez, o catálogo recusa (RPT-0138) |
+| `fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro` | Joao, parte do instrumento mais antigo e titular do mais novo, períodos que não se tocam | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`contas-antes-das-partes-na-ordem-da-pessoa`) |
+| `fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento` | Joao em dois papéis e períodos que não se tocam no mesmo instrumento, o tardio listado antes | `IGUAL` (antes: os dois períodos trocados): o id da parte põe as partes na ordem do cadastro |
+| `fk-arquivo-parte-repetida-no-mesmo-instrumento` | a mesma parte, com o mesmo papel e início, duas vezes no mesmo instrumento | `IGUAL` (antes: o catálogo recusava, RPT-0138): a pessoa sai uma vez, como hoje |
+| `fw-arquivo-parte-repetida-tres-vezes-no-mesmo-instrumento` | a mesma parte três vezes | `IGUAL` |
+| `fx-arquivo-parte-repetida-com-papeis-diferentes` | Joao duas vezes como cotitular e duas como representante, com o mesmo início | `IGUAL` |
+| `fy-arquivo-parte-repetida-com-inicios-diferentes` | Joao duas vezes com o início de 12-04 e uma com o de 12-06, entre elas | `IGUAL` |
+| `fz-arquivo-partes-com-ids-fora-da-ordem-da-lista` | os dois papéis do `fj-`, com os ids das partes na ordem contrária à da lista do cadastro | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`ordem-das-partes-no-instrumento`) |
 
 O motor ordena as linhas pela chave, como texto, e o id é a primeira parte dela: os instrumentos saem na ordem dos ids,
 qualquer que seja o número da conta, e o arquivo de hoje escreve na ordem em que o Reporter lê o CRM, sem pedir ordem ao
 Mongo. Com o CRM entregando os instrumentos na ordem dos ids (o `_id` é um UUID v7, gerado na criação), os bytes são os de
-hoje (`fd-`, `ff-`, `fg-`, `fh-`); no `fe-`, lidos fora da ordem dos ids, os dois períodos de Maria trocam de lugar. O `fi-` e
-o `fj-` medem o que a posição do id não alcança: a conta antes das partes na ordem de uma pessoa e as partes de um
-instrumento ordenadas pelo documento, pelo início e pelo papel. Nenhum texto oficial lido diz a ordem das operações de uma
-pessoa, e o produto não aprovou: as diferenças estão entre as ainda não aprovadas do manual.
+hoje (`fd-`, `ff-`, `fg-`, `fh-`); no `fe-`, lidos fora da ordem dos ids, os dois períodos de Maria trocam de lugar. O `fi-`
+mede o que a posição do id do instrumento não alcança: a conta antes das partes na ordem de uma pessoa. Nenhum texto oficial
+lido diz a ordem das operações de uma pessoa, e o produto aprovou em 2026-12-22 as três diferenças de ordem (`fe-`, `fi-` e
+`fz-`): estão entre as aprovadas do manual, e nenhuma diferença do ACCS001 está entre as ainda não aprovadas.
+
+O `vinculos` do ACCS001 tem o id da parte (`parteId`, o `_id` da parte relacionada) na chave, logo depois do titular: a mesma
+pessoa, com o mesmo papel e início, ligada duas vezes ao mesmo instrumento são duas partes com dois ids, e o arquivo sai
+com a pessoa uma vez, como o de hoje (`fk-`, `fw-`, `fx-`, `fy-`), sem mudar o template. A fixture dá a cada parte dos
+cenários do arquivo diário um id próprio, na ordem da lista (`withListedPartyIds`), como o Midaz (um UUID v7 por parte,
+gerado quando ela é acrescentada ao instrumento, no fim da lista): sem isso a mesma pessoa e papel teriam o mesmo id e as
+duas linhas colidiriam na própria fixture. Como o id vem antes do documento, do início e do papel, as partes de um
+instrumento saem na ordem da lista, e o `fj-` sai `IGUAL`; só o `fz-`, com os ids fora da ordem da lista
+(`withPartyIds`), troca os dois períodos.
 
 O estado "aprovada como temporária" da ferramenta (`stateTemporary`, a subseção "Diferenças aprovadas como temporárias" do
 manual) continua nela, coberto pelos testes dela (`proof_test.go`) e por `tools/test_ccs_parity.py`, e **nenhum manual o usa

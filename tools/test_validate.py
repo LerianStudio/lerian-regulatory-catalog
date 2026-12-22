@@ -8318,13 +8318,18 @@ class CcsFamily(unittest.TestCase):
         for needle in ("aprovado pelo produto em 2026-12-21 como temporário", "não habilitar este documento para um cliente",
                        "usar outra coluna quando vazia", "combinar com alerta"):
             self.assertNotIn(needle, flat, f"o contrato não fala mais de '{needle}'")
-        # O que ainda vale: o piso do motor (whenBlank) e a ordem por id. A parte repetida no mesmo instrumento deixou de
-        # ser diferença: o id da parte, na chave, a distingue, e o arquivo sai com a pessoa uma vez, como o de hoje.
+        # O que ainda vale: o piso do motor (whenBlank) e as três diferenças de ordem, aprovadas pelo produto em
+        # 2026-12-22. A parte repetida no mesmo instrumento deixou de ser diferença: o id da parte, na chave, a
+        # distingue, e o arquivo sai com a pessoa uma vez, como o de hoje.
         for gap in ("motor-sem-marcador-de-vazio", "ordem-dos-periodos-por-id-do-instrumento",
                     "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento",
                     "chave-da-conta-como-escrita"):
             self.assertIn(gap, gaps)
         self.assertNotIn("parte-repetida-no-instrumento", gaps, "a parte repetida sai como hoje: a lacuna não vale mais")
+        for gap in ("ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
+                    "ordem-das-partes-no-instrumento"):
+            self.assertIn("aprovada pelo produto em 2026-12-22", gaps[gap], f"`{gap}` consta como aprovada")
+            self.assertNotIn("Ainda não aprovada", gaps[gap])
         self.assertIn("na agência e no número da conta", gaps["motor-sem-marcador-de-vazio"])
         # a fonte adicional: id estável por instrumento e uma conta numa base só
         self.assertIn("id estável por instrumento", gaps["chave-da-conta-como-escrita"])
@@ -8346,7 +8351,9 @@ class CcsFamily(unittest.TestCase):
             "o motor ordena pela chave": "ordena as linhas de `contas` e de `vinculos` pela chave, como texto",
             "a fonte adicional: id estável": "id estável por instrumento",
             "a fonte adicional: uma conta numa base só": "uma conta vive numa base só",
-            "a parte repetida": "`parte-repetida-no-instrumento`",
+            "o id da parte na chave": "`[instrumentoId, participante, agencia, conta, titularDocumento, parteId, documento, inicio, papel]`",
+            "a identidade da parte é o id dela": "A identidade da parte é o id dela",
+            "a parte repetida sai uma vez": "ligada duas vezes ao mesmo instrumento, com o mesmo papel e início, que sai uma vez",
             "o piso do Reporter": "Versão mínima do Reporter: 4.16.0-beta.5",
         }
         for label, text in needed.items():
@@ -8358,14 +8365,19 @@ class CcsFamily(unittest.TestCase):
                      "combinar com alerta", self.TEMPORARY_HEADING):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, manual)
-        # As diferenças que sobram da chave nova estão entre as ainda não aprovadas: a ordem das operações de uma
-        # pessoa (os instrumentos fora da ordem dos ids, a conta antes das partes, as partes do instrumento) e a
-        # parte repetida no mesmo instrumento.
-        unapproved = self._section(manual, self.UNAPPROVED_HEADING)
+        # As diferenças que sobram da chave nova são só de ordem das operações de uma pessoa (os instrumentos fora da
+        # ordem dos ids, a conta antes das partes, as partes do instrumento), e o produto as aprovou em 2026-12-22:
+        # nenhuma diferença do ACCS001 está entre as ainda não aprovadas, e a parte repetida no mesmo instrumento
+        # não é diferença, o arquivo sai como o de hoje.
+        self.assertNotIn(self.UNAPPROVED_HEADING, manual)
+        self.assertNotIn("(id: `parte-repetida-no-instrumento`)", manual)
         for gap_id in ("ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
-                       "ordem-das-partes-no-instrumento", "parte-repetida-no-instrumento"):
-            self.assertIn(f"(id: `{gap_id}`)", unapproved)
-        self.assertIn("Aprovação**: nenhuma", " ".join(unapproved.split()))
+                       "ordem-das-partes-no-instrumento"):
+            at = manual.index(f"(id: `{gap_id}`)")
+            ends = [i for i in (manual.find("**Diferença", at + 1), manual.find("Outras diferenças", at + 1)) if i > 0]
+            block = manual[at:min(ends)]
+            self.assertIn("aprovado pelo produto em 2026-12-22", " ".join(block.split()), f"`{gap_id}` consta como aprovada")
+            self.assertNotIn("Aprovação**: nenhuma", block)
 
     # --- CCS0002 e ACCS005: a agência na chave da conta e da parte, o marcador só na agência, e a abertura ---
 
@@ -10899,9 +10911,9 @@ class CcsFamily(unittest.TestCase):
         "accs001": (
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
-             "mecanica-sem-efeito-na-saida"},
-            {"ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
-             "ordem-das-partes-no-instrumento", "parte-repetida-no-instrumento"}),
+             "mecanica-sem-efeito-na-saida", "ordem-dos-periodos-por-id-do-instrumento",
+             "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento"},
+            set()),
     }
     # As diferenças que o produto aprovou como TEMPORÁRIAS (2026-12-21) ficam na subseção própria, entre as aprovadas
     # e as ainda não aprovadas; a ferramenta da prova byte a byte as lê como aprovadas, com o estado próprio.
@@ -10937,8 +10949,10 @@ class CcsFamily(unittest.TestCase):
         for dup in sorted({i for i in ids if ids.count(i) > 1}):
             found.append(f"o identificador `{dup}` se repete")
         held = set(self.DIFF_ID.findall(self._section(manual, self.UNAPPROVED_HEADING)))
-        if not self._section(manual, self.UNAPPROVED_HEADING):
+        if unapproved and not self._section(manual, self.UNAPPROVED_HEADING):
             found.append(f"o manual não tem a subseção '{self.UNAPPROVED_HEADING}'")
+        if not unapproved and self.UNAPPROVED_HEADING in manual:
+            found.append(f"o manual tem a subseção '{self.UNAPPROVED_HEADING}' e nenhuma diferença está sem aprovação")
         if held != unapproved:
             found.append(f"as diferenças ainda não aprovadas são {sorted(held)}, e deviam ser {sorted(unapproved)}")
         temporary = self.TODAY_TEMPORARY_IDS.get(doc, set())
@@ -11037,6 +11051,7 @@ class CcsFamily(unittest.TestCase):
             "template.tpl:1": "output-encoding=utf-16be", "template.tpl:38-40": "newer-key",
             "template.tpl:51-53": "alias_rows", "template.tpl:53": 'aberturaDia|date:"2006-01-02"',
             "template.tpl:54-60": "for v in vinculos", "template.tpl:59": "tag_of(v.documento)",
+            "template.tpl:107": "macro seen_start", "template.tpl:210": "seen_start(",
             "template.tpl:180-181": "ultimaRemessaAceita", "template.tpl:193": "cabecalho.destinatario",
             "template.tpl:194": "ACCS001", "template.tpl:195": "NumRemessaArq", "template.tpl:202": "macro emit_person",
             "template.tpl:208": "for ph in phases", "template.tpl:216": 'op("E"', "template.tpl:221": 'op("I", "N"',
@@ -11103,7 +11118,10 @@ class CcsFamily(unittest.TestCase):
                 "um identificador some": manual.replace(first_id.group(0), "", 1),
                 "um identificador se repete": manual.replace(
                     first_id.group(0), first_id.group(0) + " " + first_id.group(0), 1),
-                "a subseção das não aprovadas some": manual.replace(self.UNAPPROVED_HEADING, "### Outras"),
+                **({"a subseção das não aprovadas some": manual.replace(self.UNAPPROVED_HEADING, "### Outras")}
+                   if self.TODAY_DIFF_IDS[doc][1] else
+                   {"uma subseção de não aprovadas aparece sem diferença não aprovada": manual.replace(
+                       "## Dia UTC dos instantes", self.UNAPPROVED_HEADING + "\n\n## Dia UTC dos instantes", 1)}),
                 "uma linha citada não existe": self._in_section(manual, doc, lambda t: t.replace("`template.tpl:", "`template.tpl:9", 1)),
             }
             for label, mutated in mutants.items():
