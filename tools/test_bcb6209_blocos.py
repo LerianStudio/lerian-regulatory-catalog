@@ -1613,6 +1613,21 @@ class Gabaritos(unittest.TestCase):
                         self.assertEqual(como_decimal(numeros[entrada]), lido[entrada], "%s/%s %s"
                                          % (cenario, rodada, entrada))
 
+    def test_cenarios_t_completos(self):
+        # As pastas de caso da família: as que não são nem a referência, nem a mesma titularidade comum, nem as
+        # guardas. A mesma titularidade (adiada) só entra quando a pasta existe.
+        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo"}
+        esperadas = {"t-pix-ted", "t-contas", "t-tarifas-emprestimos", "t25b-bruto"}
+        if (LEDGER / "t-mesma-titularidade").is_dir():
+            esperadas.add("t-mesma-titularidade")
+        achadas = {p.name for p in LEDGER.iterdir() if p.is_dir() and p.name not in fora_dos_casos}
+        self.assertEqual(esperadas, achadas)
+        for nome in sorted(esperadas):
+            with self.subTest(cenario=nome):
+                self.assertTrue((LEDGER / nome / "ledger.yaml").is_file())
+                self.assertTrue((LEDGER / nome / "expected").is_dir(), "falta a pasta de gabaritos de %s" % nome)
+                self.assertIn(nome, NUMEROS)
+
     def test_tabela_soma_o_esperado(self):
         soma = {}
         for cenario, rodadas in NUMEROS.items():

@@ -1,0 +1,98 @@
+# Empréstimos, tarifas avulsas e dívida de tarifa: o 08 pelas pernas de crédito da transação, a OPEINTRA 09 com sinal e a OPEINTRA 10.
+description: Contas do ledger no 1T2027 e no 4T2026. Conta o empréstimo com o IOF financiado (bruto), o liberado em outro banco, o com o IOF retido (líquido), a tarifa avulsa, a devolução por rota, a tarifa do 4T2026 desfeita no 1T2027, os juros do limite e a dívida de tarifa (Pix sem saldo, depósito que a quita, Pix desfeito, Pix recebido que a quita).
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+edits:
+  # Os tipos de conta do ledger: deposit é conta de cliente; internal (caixa, empréstimos, IOF, tarifas, juros) fica fora, como external.
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            internal: {constant: fora}\n            external: {constant: fora}\n"
+    count: 1
+runs:
+  - name: 2027-03
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+  - name: 2026-12
+    parameters: {dataBase: "2026-12", dataGeracao: "2027-01-15"}
+mutants:
+  # Contando as pernas de crédito em vez das transações, a T24 (duas pernas de crédito) passa a valer duas: a TRANSOPA de 2027-03 passa de 3 para 4 no produto 08.
+  - name: conta a liberacao por perna
+    edits:
+      - old: "        - {as: quantidade, fn: countDistinct, of: transaction_id}\n        - {as: valor, fn: sum, of: valorDaLiberacao}\n"
+        new: "        - {as: quantidade, fn: count, of: id}\n        - {as: valor, fn: sum, of: valorDaLiberacao}\n"
+        count: 1
+    dies: {run: "2027-03", entry: TRANSOPA.TXT}
+  # Sem tirar a retenção, a T25b (líquido) passa de 4.900,00 a 5.000,00: o valor do 08 em 2027-03 passa de 20.200,00 a 20.300,00.
+  - name: nao desconta a retencao
+    edits:
+      - old: "        case: {column: papel, when: {retencao: {constant: \"0\"}}, otherwise: {column: amount}}\n"
+        new: "        case: {column: papel, when: {retencao: {column: amount}}, otherwise: {column: amount}}\n"
+        count: 1
+    dies: {run: "2027-03", entry: TRANSOPA.TXT}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  routes:
+    emprestimo: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "10", cadoc6209Emprestimo: bruto}}
+    emprestimo-liquido: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "10", cadoc6209Emprestimo: liquido}}
+    emprestimo-externo: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: fora, cadoc6209Emprestimo: bruto}}
+    tarifa: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    tarifa-estorno: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    juros-limite: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-out: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-in: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    deposito: {metadata: {cadoc6209Produto: "02", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    receita: {metadata: {cadoc6209Papel: tarifa}}
+    propria: {metadata: {cadoc6209Papel: fora}}
+    # O IOF não tem rota de conta: o papel dele vem por transação (T24: fora; T25b: retenção).
+    iof-fora: {metadata: {cadoc6209Papel: fora}}
+    iof-retido: {metadata: {cadoc6209Papel: retencao}}
+  accounts:
+    a1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    b1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    externa: {type: external, route: contraparte}
+    caixa: {type: internal, route: contraparte}
+    emprestimos: {type: internal, route: propria}
+    tarifas: {type: internal, route: receita}
+    juros: {type: internal, route: receita}
+    iof: {type: internal}
+  transactions:
+    # 24: IOF financiado (o IOF entra no valor liberado); 25: liberado em outro banco; 25b: IOF retido (o líquido não conta a retenção).
+    - {name: T24, route: emprestimo, from: {emprestimos: "10300.00"}, to: {a1: "10000.00", iof: "300.00"}, legRoutes: {iof: iof-fora}, direct: "2027-02-12T10:00:00-03:00"}
+    - {name: T25, route: emprestimo-externo, from: {emprestimos: "5000.00"}, to: {externa: "5000.00"}, direct: "2027-02-12T11:00:00-03:00"}
+    - {name: T25b, route: emprestimo-liquido, from: {emprestimos: "5000.00"}, to: {a1: "4900.00", iof: "100.00"}, legRoutes: {iof: iof-retido}, direct: "2027-02-12T12:00:00-03:00"}
+    # 32 a 35: tarifa avulsa; devolução por rota; tarifa do 4T2026 desfeita no 1T2027; juros do limite.
+    - {name: T32, route: tarifa, from: {a1: "20.00"}, to: {tarifas: "20.00"}, direct: "2027-02-15T10:00:00-03:00"}
+    - {name: T33, route: tarifa-estorno, from: {tarifas: "5.00"}, to: {a1: "5.00"}, direct: "2027-02-15T11:00:00-03:00"}
+    - {name: T34, route: tarifa, from: {a1: "15.00"}, to: {tarifas: "15.00"}, direct: "2026-12-20T10:00:00-03:00", revert: "2027-01-05T10:00:00-03:00"}
+    - {name: T35, route: juros-limite, from: {b1: "12.34"}, to: {juros: "12.34"}, direct: "2027-02-28T10:00:00-03:00"}
+    # 38: dívida de tarifa. Pix sem saldo para a tarifa; depósito que a quita; Pix desfeito depois de a tarifa ser quitada; Pix recebido que quita a tarifa.
+    - {name: T38o, route: pix-out, from: {b1: "10.00"}, to: {externa: "10.00"}, direct: "2027-02-17T10:00:00-03:00"}
+    - name: T38d
+      route: deposito
+      status: APPROVED
+      direct: "2027-02-17T11:00:00-03:00"
+      operations:
+        - {account: caixa, type: DEBIT, direction: debit, amount: "500.00"}
+        - {account: b1, type: CREDIT, direction: credit, amount: "500.00"}
+        - {account: b1, type: FEE_SETTLEMENT, direction: debit, amount: "3.00"}
+        - {account: tarifas, type: FEE_SETTLEMENT, direction: credit, amount: "3.00"}
+    - {name: T38p, route: pix-out, from: {b1: "15.00"}, to: {externa: "15.00"}, direct: "2027-02-17T12:00:00-03:00", revert: "2027-02-17T14:00:00-03:00"}
+    - name: T38q
+      route: pix-in
+      status: APPROVED
+      direct: "2027-02-17T13:00:00-03:00"
+      operations:
+        - {account: externa, type: DEBIT, direction: debit, amount: "40.00"}
+        - {account: b1, type: CREDIT, direction: credit, amount: "40.00"}
+        - {account: b1, type: FEE_SETTLEMENT, direction: debit, amount: "3.00"}
+        - {account: tarifas, type: FEE_SETTLEMENT, direction: credit, amount: "3.00"}
+    # A devolução da tarifa do Pix desfeito (T38p): transação própria na rota pix-out, às 14:00 (o desfazer da T38p é do harness e não aceita pernas a mais).
+    - name: T38p-devolucao
+      route: pix-out
+      status: APPROVED
+      direct: "2027-02-17T14:00:00-03:00"
+      operations:
+        - {account: b1, type: FEE_REFUND, direction: credit, amount: "3.00"}
+        - {account: tarifas, type: FEE_REFUND, direction: debit, amount: "3.00"}
