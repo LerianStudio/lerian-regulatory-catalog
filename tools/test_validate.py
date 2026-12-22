@@ -7990,6 +7990,56 @@ class CcsFamily(unittest.TestCase):
         _, _, template = self._accs001_files()
         self.assertIn("{{ c.titularRemovidoEm }};", template)
 
+    # O participante vazio. O Midaz aceita o documento do participante do instrumento vazio, e o campo é obrigatório e
+    # parte da chave: sem um marcador, uma linha só recusa o arquivo do dia inteiro. O marcador (`whenBlank`) é
+    # alfanumérico, porque o campo se normaliza antes da chave, e tem menos de oito caracteres, porque a base de um
+    # participante tem oito e o marcador não pode casar com o espelho nem com o conglomerado: o instrumento fica fora
+    # do arquivo, como no de hoje. A prova byte a byte é a dos cenários `cg-`, `ch-`, `ci-` e `cj-`.
+    ACCS001_PARTICIPANT_MARKER = "SEMPART"
+
+    def _accs001_participant_findings(self, binding: dict) -> list[str]:
+        found = []
+        for name in ("contas", "vinculos"):
+            marker = binding["datasets"][name]["fields"]["participante"].get("whenBlank")
+            if marker != self.ACCS001_PARTICIPANT_MARKER:
+                found.append(f"{name}.participante do binding não escreve o marcador '{self.ACCS001_PARTICIPANT_MARKER}' no vazio: "
+                             f"{marker!r}")
+                continue
+            if not re.fullmatch(r"[0-9A-Za-z]{1,7}", marker):
+                found.append(f"o marcador do participante de {name} não é alfanumérico de até 7 caracteres: {marker!r}")
+        return found
+
+    def test_accs001_blank_participant_gets_a_marker_that_matches_no_participant_base(self) -> None:
+        _, binding, template = self._accs001_files()
+        self.assertEqual([], self._accs001_participant_findings(binding))
+        # o marcador não pode ser uma base de participante (8 caracteres), nem chegar ao arquivo pelo template
+        self.assertLess(len(self.ACCS001_PARTICIPANT_MARKER), 8)
+        self.assertNotIn(self.ACCS001_PARTICIPANT_MARKER, template)
+
+    def test_accs001_blank_participant_marker_is_caught_when_dropped_or_changed(self) -> None:
+        def drop(name: str):
+            def apply(b: dict) -> None:
+                del b["datasets"][name]["fields"]["participante"]["whenBlank"]
+            return apply
+
+        def change(name: str, marker: str):
+            def apply(b: dict) -> None:
+                b["datasets"][name]["fields"]["participante"]["whenBlank"] = marker
+            return apply
+
+        mutants = {
+            "contas sem marcador": drop("contas"),
+            "vínculos sem marcador": drop("vinculos"),
+            "marcador de contas com a pontuação do campo": change("contas", "-"),
+            "marcador de vínculos de oito caracteres": change("vinculos", "SEMPARTI"),
+            "marcador de vínculos diferente do de contas": change("vinculos", "SEMBASE"),
+        }
+        for label, mutate in mutants.items():
+            with self.subTest(label=label):
+                _, binding, _ = self._accs001_files()
+                mutate(binding)
+                self.assertNotEqual([], self._accs001_participant_findings(binding), f"{label} deveria reprovar")
+
     def test_accs001_contas_files_every_instrument_apart_whatever_its_number_and_agency(self) -> None:
         """Cada instrumento é uma linha: o mesmo número em duas agências, a conta sem agência, a conta sem número,
         duas vivas de mesmo número e a apagada ao lado da que a substituiu.
