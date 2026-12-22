@@ -259,8 +259,11 @@ poder aceitá-la.
   `chave-de-conta-entre-fontes` e `conta-sem-numero` do contrato). **Saem como hoje**: o mesmo número em agências
   diferentes (dois BDVs), a conta de pagamento sem agência (o binding escreve o marcador `-` no lugar da agência
   vazia, com `whenBlank`, antes de unir as linhas, e o marcador não chega ao arquivo) e uma conta sem número,
-  sozinha na agência. **Ainda recusam**: duas contas com a mesma agência e o mesmo número, duas contas sem agência
-  com o mesmo número e duas contas sem número na mesma agência (ou ambas sem agência). O número da conta não tem
+  sozinha na agência (com o binding do Midaz). **Ainda recusam**: duas contas com a mesma agência e o mesmo número,
+  duas contas sem agência com o mesmo número e duas contas sem número na mesma agência (ou ambas sem agência) e,
+  com o binding da base externa ao lado do Midaz (`contas` e `partes` têm fontes `also`, e a união exige o número na
+  chave), **toda** conta sem número, mesmo sozinha na agência, em qualquer das fontes, e as partes dela
+  (`returned a row with no 'conta'`). O número da conta não tem
   marcador, de propósito: um texto fixo no lugar dele daria a mesma chave a toda conta sem número da mesma agência,
   juntaria contas diferentes numa linha só e ligaria as partes de uma à outra. O motor ainda não tem "usar outra
   coluna quando vazia" (o id da conta no lugar do número) nem "combinar com alerta" duas linhas de mesma chave.

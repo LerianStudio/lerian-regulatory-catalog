@@ -344,11 +344,16 @@ knownGaps:
       duas contas. Grafias diferentes da agência ou do número (com e sem hífen, zeros à esquerda) não se unem e
       saem como duas contas. Recusam a geração duas contas da mesma fonte com a mesma agência e o mesmo número, duas
       sem agência com o mesmo número e duas sem número na mesma agência (ou sem agência): ver `conta-sem-numero`.
+      Com a base externa ao lado do Midaz (`binding.base-externa.example.yaml`: `contas` e `partes` têm fontes
+      `also`) toda linha passa pela união, e a chave exige o número: ver `conta-sem-numero`.
   - id: conta-sem-numero
     description: >-
-      Uma conta sem número (TpBDV 4, outros investimentos, sem CtCli nem CtPgto) sai sem o número, como no arquivo de
-      hoje, e basta a agência para distingui-la quando é a única daquela agência: a de agência diferente tem a
-      sua chave. O número não tem marcador de vazio: um texto fixo no lugar dele daria a mesma chave a toda conta
+      Com o binding do Midaz (uma fonte só), uma conta sem número (TpBDV 4, outros investimentos, sem CtCli nem
+      CtPgto) sai sem o número, como no arquivo de hoje, e basta a agência para distingui-la quando é a única daquela
+      agência: a de agência diferente tem a sua chave. Com a base externa ao lado do Midaz (`contas` e `partes` têm
+      fontes `also`), toda linha passa pela união dos cadastros, e a união recusa a linha sem número
+      (`returned a row with no 'conta'`): a conta candidata sem número, em qualquer das fontes, e as partes dela
+      recusam a geração, ainda que o arquivo de hoje a imprima sem número, mesmo sozinha na agência. O número não tem marcador de vazio: um texto fixo no lugar dele daria a mesma chave a toda conta
       sem número da mesma agência, juntaria contas diferentes (de fontes diferentes) numa linha só e ligaria as
       partes de uma à outra. Por isso duas contas sem número na mesma agência, ou ambas sem agência, repetem a
       chave e recusam a geração, ainda que o arquivo de hoje as imprima como dois BDVs. O motor ainda não tem
