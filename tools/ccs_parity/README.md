@@ -85,6 +85,29 @@ A ferramenta prova que sabe falhar (`controles.md`):
   execução aponta o cenário × documento.
 - **a ponte é o br-ccs**: com os dados dos goldens do próprio br-ccs, a ponte emite os bytes cujo sha256 o golden fixa.
 
+## As datas do ACCS001 escritas de várias formas
+
+A abertura da conta é texto livre no Midaz (`AAAA-MM-DD` ou RFC 3339, com ou sem deslocamento); o encerramento e as
+datas das partes são instantes. O arquivo de hoje escreve a abertura com `|date`, que lê o texto no deslocamento que ele
+traz e escreve o dia escrito, e escreve o dia do fuso do processo (UTC) dos instantes. O catálogo lê a abertura como
+texto, escreve-a com o mesmo `|date`, e lê os instantes sem `civilDate` (o fuso do contrato é UTC): nenhum formato recusa o
+dia, e o arquivo sai igual nos cenários abaixo (`datas.go`).
+
+| Cenário | Dado | Estado |
+|---|---|---|
+| `ab-arquivo-abertura-escrita-como-dia` | `2026-12-08` | `IGUAL` |
+| `ac-arquivo-abertura-escrita-como-instante-utc` | `2026-12-08T00:00:00Z` | `IGUAL` |
+| `ad-arquivo-abertura-escrita-como-meia-noite-com-fuso` | `2026-12-08T00:00:00-03:00` | `IGUAL` (antes: recusa) |
+| `ae-arquivo-abertura-escrita-como-22h-com-fuso` | `2026-12-08T22:00:00-03:00`, o dia escrito é 12-08 e o dia UTC é 12-09 | `IGUAL` (antes: recusa) |
+| `af-arquivo-abertura-escrita-com-fuso-a-leste` | `2026-12-08T01:00:00+03:00`, o dia escrito é 12-08 e o dia UTC é 12-07 | `IGUAL` (antes: recusa) |
+| `ag-arquivo-encerramento-em-instante-fora-da-meia-noite-utc` | encerramento `2026-12-05T03:00:00Z` | `IGUAL` (antes: recusa) |
+| `ah-arquivo-partes-em-instante-fora-da-meia-noite-utc` | vínculos `2026-12-08T03:00:00Z` e `2026-12-02T03:00:00Z` a `2026-12-09T01:00:00Z` | `IGUAL` (antes: recusa); o controle de fuso difere, como nos outros instantes entre 00:00 e 03:00 UTC |
+| `aa-arquivo-datas-escritas-de-varias-formas` | os formatos acima num arquivo só (o do `expected`) | `IGUAL` |
+
+Um texto que não é data (`2026-02-30`, `2026-12-08 10:00:00`) recusa nos dois lados com "the input is not a date": a
+ferramenta marca esse caso como falha da execução (os dois lados recusam, não há arquivo a comparar), e não há cenário
+dele aqui.
+
 ## A agência na chave da conta, a conta sem número e o número repetido
 
 O ACCS001 une as contas pela chave `[participante, agência, conta, titular]`. O binding escreve o marcador fixo `-`
