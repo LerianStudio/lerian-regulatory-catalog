@@ -470,11 +470,7 @@ knownGaps:
       consultada que é ex-titular, por um vínculo encerrado, não é achada: a leitura por CPF/CNPJ
       (`ext_vinculo_titular`) só acha o titular vigente (vínculo sem `data_fim`), e `ext_vinculo_parte` lê os outros
       papéis. A resposta sairia `SitInfDettPessoa` 02, relacionamento inexistente, ainda que o vínculo encerrado
-      caia no período pedido. Uma leitura à parte (`ext_vinculo_titular_encerrado`, conjunto `titularesEncerrados`)
-      traz esses vínculos só para detectar, e o template recusa a geração quando um deles cai no período pedido e
-      `contas` não traz a pessoa como titular daquela conta (`consulted person was the holder through a holder link
-      that ended in the requested period, which this answer does not carry`). Um vínculo encerrado fora do período
-      não recusa. A pessoa consultada sob liminar também não recusa: o BDV dela leva só o `SitInfDettPessoa` 01
+      caia no período pedido. Uma leitura à parte (`ext_vinculo_titular_encerrado`) diz em que contas a pessoa foi titular por um vínculo encerrado, e `ext_titular_encerrado_da_conta` (conjunto `titularesEncerrados`) traz os vínculos de titular encerrados dessas contas e das contas de `ext_conta`, de qualquer titular, só para detectar. O template recusa a geração quando um deles cai no período pedido, com o fim do vínculo ou o encerramento da conta, o que vier primeiro, e `contas` não traz o titular daquela conta, em dois casos: o vínculo é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ou a conta está na resposta, isto é, o BDV dela sai e sairia sem o titular que terminou no período (`the account had a holder link that ended in the requested period, which this answer does not carry`). Um vínculo encerrado fora do período não recusa, e a conta que a resposta não imprime também não. A pessoa consultada sob liminar também não recusa: o BDV dela leva só o `SitInfDettPessoa` 01
       (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`; observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`) e nenhuma informação da pessoa sai, com ou sem a conta do vínculo encerrado. O
       que muda com a conta é a contagem de grupos: o arquivo leva um grupo 01 por BDV do período, então sem essa conta
       há um grupo 01 a menos (a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem BDV).
@@ -507,9 +503,7 @@ knownGaps:
       Sem abertura informada (e sem `titularInicio`), os três documentos cortam o período do titular pela
       criação do instrumento (do cadastro), e o CCS0004 imprime essa mesma data como `DtIniVinc`: o titular de
       uma conta sem abertura criada depois da referência não entra no período, como no arquivo de hoje do
-      br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), o CCS0002 e o ACCS005
-      deixam o titular fora do período e a resposta sai sem ele; o CCS0004 conta o vínculo como do período e
-      recusa (`holder link without a start date`). No Midaz a criação sempre vem, e o arquivo sai como sempre
+      br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), os três documentos recusam a geração (`holder link without a start date`): o CCS0004 conta o vínculo como do período, e o CCS0002 e o ACCS005 o recusam na conta que a resposta traz (a pessoa consultada é o titular, ou parte dela no período) enquanto o vínculo não terminou antes do período; sem a recusa a pessoa consultada que é o titular sairia com a situação 02, e o titular de uma parte sairia sem o Grupo Vinculado. No Midaz a criação sempre vem, e o arquivo sai como sempre
       saiu. Sem fonte oficial para o que o regulador espera sem nenhuma data de início.
   - id: parte-sem-documento-ou-inicio
     description: >-
