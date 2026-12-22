@@ -47,7 +47,7 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd and p.fim and p.fim|cut:"-"|integer <= ref %}{{ p.fim }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro start_day(c) -%}
-{%- if c.abertura %}{{ c.abertura|slice:":10" }}{% else %}{{ c.criacao }}{% endif -%}
+{%- if c.abertura %}{{ c.abertura|date:"2006-01-02" }}{% else %}{{ c.criacao }}{% endif -%}
 {%- endmacro -%}
 {%- comment %}Vínculo do titular: o início é o próprio (`titularInicio`) ou, sem ele, a abertura da conta (ou a criação); o fim é o próprio (`titularFim`) ou, sem ele, o encerramento da conta, e se a conta encerrou antes do fim do vínculo, o encerramento (o que vier primeiro); vazio é aberto. Cada data se trata por si: só uma informada vale como a da conta na outra. Com `titularInicio` depois do fim, a recusa de dado abaixo (o `titularInicio` só existe no mapeamento da base externa).{% endcomment -%}
 {%- macro holder_start(c) -%}
