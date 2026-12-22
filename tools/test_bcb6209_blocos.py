@@ -112,6 +112,12 @@ VARIANTES = {
     # declarados da tabela do cliente; os outros quatro conjuntos declarados e `institution` seguem as respostas
     # (conferido à mão contra a tabela de conjuntos do FC3: nenhum campo `from: manual` sobra).
     "variante-tabela": {"blocos": ["variante-tabela"], "respostas": RESPOSTAS_SEM_OS_TRES_DECLARADOS, "lacunas": []},
+    # as duas cadeias alternativas da mesma titularidade: com o canal e as respostas, zero lacunas; sem as respostas
+    # (a forma que a prova no razão monta), ficam as doze da referência
+    "mesma-titular-comum": {"blocos": ["canal-coluna", "mesma-titular-comum"], "respostas": RESPOSTAS, "lacunas": []},
+    "mesma-por-sentido": {"blocos": ["canal-coluna", "mesma-por-sentido"], "respostas": RESPOSTAS, "lacunas": []},
+    "mesma-titular-comum-sem-respostas": {"blocos": ["mesma-titular-comum"], "respostas": None,
+                                          "lacunas": sorted(LACUNAS_DA_REFERENCIA)},
 }
 
 
@@ -139,8 +145,8 @@ class BlocoDeTeste:
         self.nomes = []
         caso.addCleanup(self.limpar)
 
-    def registrar(self, nome, texto, base=None):
-        gerador.registrar(nome, lambda pares=None, _t=texto: _t, base=base)
+    def registrar(self, nome, texto, base=None, retira=None):
+        gerador.registrar(nome, lambda pares=None, _t=texto: _t, base=base, retira=retira)
         self.nomes.append(nome)
 
     def limpar(self):
@@ -698,6 +704,229 @@ class VarianteDeTabela(unittest.TestCase):
                          {c["table"] for c in q.values()})
         with self.assertRaises(ValueError):
             gerador.variante_tabela("queries:\n", "base_do_cliente", "cadoc6209")
+
+
+class RetiradaDeConsulta(unittest.TestCase):
+    """Um bloco pode retirar consultas da referência: a cadeia alternativa troca a do padrão, e a que ela não usa sai."""
+
+    def test_bloco_retira_a_consulta_e_o_resto_fica_byte_a_byte(self):
+        ref = ler_referencia()
+        BlocoDeTeste(self).registrar("so-retira", "queries:\n", retira=["pares_conjuntos", "pares_iguais"])
+        saida = gerador.montar(ref, ["so-retira"], None)
+        antes, depois = gerador.consultas_do_texto(ref), gerador.consultas_do_texto(saida)
+        self.assertEqual([n for n in antes if n not in ("pares_conjuntos", "pares_iguais")], list(depois))
+        for n, texto in depois.items():
+            self.assertEqual(antes[n], texto, n)
+        # o comentário que abria a consulta retirada sai com ela
+        self.assertIn("# Duas contas conjuntas: o mesmo número de cotitulares", ref)
+        self.assertNotIn("# Duas contas conjuntas: o mesmo número de cotitulares", saida)
+
+    def test_retirar_consulta_que_a_referencia_nao_tem_recusa(self):
+        BlocoDeTeste(self).registrar("retira-fantasma", "queries:\n", retira=["nao_existe"])
+        with self.assertRaisesRegex(ValueError, "nao_existe"):
+            gerador.montar(ler_referencia(), ["retira-fantasma"], None)
+
+    def test_retirar_e_escrever_a_mesma_consulta_recusa(self):
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("escreve", bloco_de_consulta(ref, "pares_iguais", marca="(trocada)"))
+        bloco.registrar("retira", "queries:\n", retira=["pares_iguais"])
+        with self.assertRaisesRegex(ValueError, "pares_iguais"):
+            gerador.montar(ref, ["escreve", "retira"], None)
+        with self.assertRaisesRegex(ValueError, "pares_iguais"):
+            gerador.montar(ref, ["retira", "escreve"], None)
+
+
+def consultas_do_texto_em_yaml(texto):
+    return OrderedDictDeTeste((q["name"], q) for q in yaml.safe_load(texto)["queries"])
+
+
+OrderedDictDeTeste = __import__("collections").OrderedDict
+
+# A cadeia do padrão, da primeira consulta à última que o `opening` da OPEINTRA lê.
+PRIMEIRA_DA_CADEIA, ULTIMA_DA_CADEIA = "titulares_com_varias_contas", "mesma_titularidade_trimestre"
+CADEIAS_ALTERNATIVAS = ("mesma-titular-comum", "mesma-por-sentido")
+
+
+def devolve(consulta):
+    """As colunas que uma consulta de composição fechada devolve a quem a junta (o que o planejador reivindica)."""
+    agregado = consulta.get("aggregate") or {}
+    return set(agregado.get("groupBy") or []) | set(m["as"] for m in agregado.get("measures") or [])
+
+
+class MesmaTitularidade(unittest.TestCase):
+    """As duas cadeias alternativas do critério da mesma titularidade (OPEINTRA 03)."""
+
+    def bloco(self, nome):
+        return consultas_do_texto_em_yaml(gerador.bloco(nome))
+
+    def variante(self, nome):
+        return consultas_do_texto_em_yaml(gerador.montar(ler_referencia(), [nome], None))
+
+    def test_os_blocos_existem_e_ficam_sozinhos(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            self.assertIn(nome, gerador.BLOCOS)
+            self.assertTrue(gerador.bloco(nome).startswith("# bloco %s\n" % nome), nome)
+            self.assertIsNone(gerador.BLOCOS[nome]["base"], nome)
+            self.assertFalse(gerador.BLOCOS[nome]["canal"], nome)
+            self.assertFalse(gerador.BLOCOS[nome]["derivado"], nome)
+
+    def test_troca_so_a_cadeia_e_o_que_ela_alimenta_fica(self):
+        ref = ler_referencia()
+        antes = gerador.consultas_do_texto(ref)
+        nomes = list(antes)
+        cadeia = nomes[nomes.index(PRIMEIRA_DA_CADEIA):nomes.index(ULTIMA_DA_CADEIA) + 1]
+        for nome in CADEIAS_ALTERNATIVAS:
+            depois = gerador.consultas_do_texto(gerador.montar(ref, [nome], None))
+            mudadas = set(n for n in antes if n not in depois or antes[n] != depois[n])
+            self.assertTrue(mudadas <= set(cadeia), "%s muda fora da cadeia: %s" % (nome, sorted(mudadas - set(cadeia))))
+            # a OPEINTRA que lê o resultado e a abertura dela ficam como a referência as tem
+            self.assertEqual(antes["intrabancarias_com_mesma"], depois["intrabancarias_com_mesma"], nome)
+            for n in nomes[nomes.index(ULTIMA_DA_CADEIA) + 1:]:
+                self.assertEqual(antes[n], depois[n], "%s: %s" % (nome, n))
+            self.assertIn(ULTIMA_DA_CADEIA, depois, nome)
+            for n in gerador.BLOCOS[nome]["retira"]:
+                self.assertIn(n, cadeia, nome)
+                self.assertNotIn(n, depois, nome)
+
+    def test_nenhuma_consulta_fica_sem_leitor_por_causa_da_troca(self):
+        ref = ler_referencia()
+
+        def sem_leitor(texto):
+            dados = yaml.safe_load(texto)
+            q = {x["name"]: x for x in dados["queries"]}
+            lidas = set()
+            for conjunto in dados["datasets"].values():
+                for fonte in [conjunto] + list(conjunto.get("also") or []):
+                    if "from" in fonte:
+                        lidas.add(fonte["from"]["query"])
+            for x in q.values():
+                lidas |= set(referencias_de_consulta(x))
+            return set(q) - lidas
+
+        for nome in CADEIAS_ALTERNATIVAS:
+            self.assertLessEqual(sem_leitor(gerador.montar(ref, [nome], None)), sem_leitor(ref), nome)
+            # e toda consulta que uma consulta cita existe
+            q = self.variante(nome)
+            for n, x in q.items():
+                for citada in referencias_de_consulta(x):
+                    self.assertIn(citada, q, "%s: %s cita %s" % (nome, n, citada))
+
+    def test_cruzam_o_holder_id_com_o_documento_do_crm(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            q = self.variante(nome)
+            contas = q["contas_do_titular"]
+            self.assertEqual(("midaz_onboarding", "account"), (contas["dataSource"], contas["table"]), nome)
+            self.assertIn("holder_id", contas["select"], nome)
+            titulares = q["titulares_cadastrados"]
+            self.assertEqual(("plugin_crm", "holders"), (titulares["dataSource"], titulares["table"]), nome)
+            self.assertIn({"field": "_id", "operator": "in",
+                           "values": [{"query": "contas_do_titular", "column": "holder_id"}]}, titulares["filters"], nome)
+            self.assertIn("document", titulares["select"], nome)
+            junta = q["contas_com_documento"]["join"]
+            self.assertEqual([("documentos_dos_titulares", {"holder_id": "titularDoCadastro"}, "inner")],
+                             [(j["query"], j["match"], j.get("type")) for j in junta], nome)
+
+    def test_cobrem_o_cotitular_pela_leitura_do_crm_que_filtra_a_leitura_do_razao(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            q = self.variante(nome)
+            # a leitura dos créditos é filtrada pela leitura do CRM dos cotitulares (a leitura de tabela só se
+            # filtra por outra leitura de tabela) e pelas contas lidas; os cotitulares viram membros da pessoa
+            filtro = [f for f in q["transferencias"]["filters"] if f["field"] == "account_id"][0]
+            self.assertEqual([("contas_do_titular", "id"), ("cotitulares", "account_id")],
+                             [(v["query"], v["column"]) for v in filtro["values"]], nome)
+            self.assertEqual("plugin_crm", q["cotitulares"]["dataSource"], nome)
+            self.assertEqual("membros", q["pessoas_cotitulares"]["from"], nome)
+            self.assertEqual("membros", q["membros_do_destino"]["from"], nome)
+            self.assertEqual("membros", q["membros_da_origem"]["from"], nome)
+
+    def test_conta_na_composicao_filtra_a_coluna_composta_e_nao_usa_having(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            q = self.bloco(nome)
+            for n, x in q.items():
+                if "table" not in x:
+                    self.assertNotIn("having", x, "%s: %s usa having numa composição" % (nome, n))
+            self.assertNotIn("having", yaml.safe_dump(list(q.values())), nome)
+            # a contagem de contas por pessoa é de uma composição, e o filtro está na coluna que ela calculou
+            contagem = q["contas_por_pessoa"]
+            self.assertNotIn("table", contagem)
+            self.assertEqual("contas_com_documento", contagem["from"])
+            self.assertEqual([{"as": "contas", "fn": "count", "of": "id"}], contagem["aggregate"]["measures"])
+            self.assertEqual(["pessoa"], contagem["aggregate"]["groupBy"])
+            varias = q[PRIMEIRA_DA_CADEIA]
+            self.assertEqual("contas_por_pessoa", varias["from"])
+            self.assertEqual([{"field": "contas", "operator": "gt", "values": ["1"]}], varias["filters"])
+            # todo filtro sobre uma contagem feita numa composição está numa composição
+            contados = set()
+            for x in q.values():
+                for m in (x.get("aggregate") or {}).get("measures") or []:
+                    if m["fn"] in ("count", "countDistinct") and "table" not in x:
+                        contados.add(m["as"])
+            filtrados = [f["field"] for x in q.values() if "table" not in x for f in x.get("filters") or []]
+            self.assertGreaterEqual(len(set(filtrados) & contados), 2, nome)
+
+    def test_por_sentido_compara_duas_contagens_da_mesma_composicao(self):
+        q = self.bloco("mesma-por-sentido")
+        achados = q["credito_com_membros_achados"]
+        self.assertEqual("membros_por_credito", achados["from"])
+        self.assertEqual([{"field": "achados", "operator": "eq", "values": [{"column": "tamanho"}]}], achados["filters"])
+        base = q["membros_por_credito"]
+        self.assertEqual({"tamanho", "achados"}, set(m["as"] for m in base["aggregate"]["measures"]))
+        self.assertTrue(all(m["fn"] == "count" for m in base["aggregate"]["measures"]))
+        # a titular comum não compara contagens: basta um achado
+        comum = self.bloco("mesma-titular-comum")["credito_com_membro_comum"]
+        self.assertEqual([{"field": "achados", "operator": "gt", "values": ["0"]}], comum["filters"])
+
+    def test_por_sentido_exige_ao_menos_um_titular_do_pagador(self):
+        q = self.bloco("mesma-por-sentido")
+        veredito = {c["as"]: c["case"] for c in q["creditos_com_veredito"]["compute"]}
+        # sem titular (nem `holder_id`, nem cotitular do CRM) a conta pagadora nunca é de mesma titularidade
+        pessoa = veredito["sePessoa"]
+        self.assertEqual("comMembros", pessoa["column"])
+        self.assertEqual({"column": "contasOrigem"}, pessoa["otherwise"])
+        filtros = q["mesma_titularidade_trimestre"]["filters"]
+        for campo in ("sePessoa", "seTitular", "todosOsMembros"):
+            self.assertIn(campo, [f["field"] for f in filtros], campo)
+        self.assertIn("pagadora", gerador.bloco("mesma-por-sentido"))
+        self.assertIn("pagadora", gerador.bloco("mesma-titular-comum"))
+
+    def test_nenhuma_composicao_do_bloco_junta_e_calcula(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            for n, x in self.bloco(nome).items():
+                self.assertFalse(x.get("join") and x.get("compute"), "%s: %s junta e calcula" % (nome, n))
+
+    def test_nenhuma_composicao_recebe_o_mesmo_nome_de_dois_parceiros(self):
+        # o planejador reivindica toda coluna que um parceiro devolve (RPT-0143: uma coluna, um valor)
+        for nome in CADEIAS_ALTERNATIVAS:
+            q = self.variante(nome)
+            for n in self.bloco(nome):
+                x = q[n]
+                if not x.get("join"):
+                    continue
+                trazidas = []
+                for j in x["join"]:
+                    parceiro = q[j["query"]]
+                    self.assertIn("aggregate", parceiro, "%s: %s junta %s, que não é fechada" % (nome, n, j["query"]))
+                    trazidas += sorted(devolve(parceiro))
+                repetidas = set(c for c in trazidas if trazidas.count(c) > 1)
+                self.assertEqual(set(), repetidas, "%s: %s recebe o mesmo nome de dois parceiros" % (nome, n))
+
+    def test_o_bloco_diz_o_que_apagar(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            texto = gerador.bloco(nome)
+            cabecalho = texto.split("queries:")[0]
+            for apagada in gerador.BLOCOS[nome]["retira"]:
+                self.assertIn(apagada, cabecalho, "%s não diz que apaga %s" % (nome, apagada))
+            self.assertEqual([], gerador.rotulos_do_plano(texto), nome)
+
+    def test_os_calculos_do_veredito_sao_os_da_referencia(self):
+        # a operação, a quantidade e o valor da mesma titularidade não mudam: a OPEINTRA 03 lê as mesmas colunas
+        ref = {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}["creditos_com_veredito"]
+        esperado = [c for c in ref["compute"] if c["as"] != "mesmaTitularidade"]
+        for nome in CADEIAS_ALTERNATIVAS:
+            veredito = self.bloco(nome)["creditos_com_veredito"]
+            self.assertEqual(esperado, [c for c in veredito["compute"] if c["as"] in
+                                        ("operacaoDaMesma", "quantidadeDaMesma", "valorDaMesma")], nome)
 
 
 class Manual(unittest.TestCase):

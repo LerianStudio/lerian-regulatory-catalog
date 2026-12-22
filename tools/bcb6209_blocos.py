@@ -32,6 +32,10 @@ os dois blocos, salvo se o segundo declara o primeiro como `base` no registro e 
 bloco com `base` é gerado A PARTIR do texto da base: o gerador dele lê a consulta do bloco da base
 (`yaml.safe_load(bloco(base))`), muda só a parte dele e emite o resultado, e a ligação do canal da base fica nele.
 
+Um bloco pode também RETIRAR consultas da referência (`retira` no registro): a cadeia alternativa que dispensa parte
+da cadeia do padrão tira essas consultas, com os comentários que as abrem, e o resto fica byte a byte. Retirar uma
+consulta que a referência não tem, ou que outro bloco da chamada escreve, levanta `ValueError`.
+
 Um conjunto de bloco que só traz `fields:` troca campo a campo; um que só traz `also:` acrescenta fontes adicionais ao
 conjunto da referência (uma segunda cópia soma um item à lista); qualquer outro troca o conjunto inteiro. Um bloco
 `derivado` (a cópia do conglomerado) se escreve sobre o mapeamento já montado, com o canal e as respostas da líder, e
@@ -54,13 +58,15 @@ BLOCOS = OrderedDict()
 PARES_DE_EXEMPLO = [("app", "01"), ("internet", "03")]
 
 
-def registrar(nome, funcao, base=None, canal=False, pares=None, derivado=False):
+def registrar(nome, funcao, base=None, canal=False, pares=None, derivado=False, retira=None):
     """Registra o bloco `nome`. `funcao(pares)` devolve o corpo (sem o cabeçalho `# bloco`). `canal=True` marca o
     bloco que liga o canal à cadeia do TRANSOPA e do USUREMOT. `pares` é o exemplo próprio do bloco (a forma por
     rota escreve ids de rota, não valores da transação). `derivado=True` marca o bloco que se escreve sobre o
     mapeamento já montado (a cópia do conglomerado leva o canal e as respostas da líder): `funcao(texto)` recebe
-    o texto montado até ali, e `montar` aplica o bloco depois dos outros, na ordem da lista."""
-    BLOCOS[nome] = {"funcao": funcao, "base": base, "canal": canal, "pares": pares, "derivado": derivado}
+    o texto montado até ali, e `montar` aplica o bloco depois dos outros, na ordem da lista. `retira` é a lista de
+    consultas da referência que o bloco tira (a cadeia alternativa que dispensa parte da cadeia do padrão)."""
+    BLOCOS[nome] = {"funcao": funcao, "base": base, "canal": canal, "pares": pares, "derivado": derivado,
+                    "retira": list(retira or [])}
 
 
 def bloco(nome, pares=None):
@@ -751,6 +757,299 @@ registrar("variante-tabela", lambda pares: variante_tabela(REFERENCIA.read_text(
                                                           "base_do_cliente", "cadoc6209"))
 
 
+# ---------------------------------------------------------------- blocos da mesma titularidade
+
+# As consultas da cadeia do padrão (`mesmoConjunto`) que as duas cadeias alternativas não usam. As duas guardam
+# `rotas_de_transferencia`, `transferencias`, o pagador do grupo, `cotitulares`, `membros`, `membros_da_origem`,
+# `membros_do_destino` e a OPEINTRA que lê o resultado (`intrabancarias_com_mesma`).
+_RETIRADAS_DA_MESMA = ["conjuntas", "titular_do_destino", "conjunta_da_origem", "conjunta_do_destino",
+                       "pares_conjuntos", "principais_procurados", "principais_de_fora", "membros_dos_pares",
+                       "membros_procurados", "membros_de_fora", "pares_conferidos", "pares_iguais",
+                       "creditos_marcados", "creditos_com_marcas", "creditos_pelo_destino"]
+
+_CABECALHO_DA_MESMA = (
+    "# Critério desta cadeia: %s\n"
+    "# Quem é titular de uma conta, de um jeito ou de outro, é uma PESSOA, e a pessoa é o documento do CRM: o titular\n"
+    "# do `holder_id` da conta (o cadastro `holders`, lido pela conta) e os cotitulares das contas conjuntas\n"
+    "# (`aliases.related_parties` com `PRIMARY_HOLDER` e vínculo vigente no fim do trimestre). Uma conta pagadora sem\n"
+    "# titular nenhum (sem `holder_id` e sem cotitular no CRM) nunca é de mesma titularidade. Entre ledgers, a\n"
+    "# pagadora vem da transação irmã do grupo, como na cadeia do padrão. A conta de cada pessoa se conta numa\n"
+    "# composição (`contas_por_pessoa`) e o filtro está na coluna que ela calculou, porque `having` só roda numa\n"
+    "# leitura de tabela e a pessoa (o documento) não é coluna de tabela do razão. Esta é a nossa leitura: as fontes\n"
+    "# não definem o termo para conta conjunta.\n"
+    "# Para usar este bloco, apague do mapeamento as consultas que ele dispensa: %s;\n"
+    "# o resto da cadeia do padrão, a OPEINTRA e a abertura dela ficam como estão.\n"
+    "# O custo é o das contas todas: a leitura de contas não tem mais o corte dos titulares com mais de uma conta,\n"
+    "# que só uma leitura de tabela faz, e a pessoa não é coluna dela. Meça no volume da instituição.\n")
+
+_PESSOAS = r"""  - name: contas_do_titular
+    description: As contas com titular cadastrado, para contar as contas de cada pessoa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: notNull}
+    select: [id, holder_id]
+  - name: titulares_cadastrados
+    description: O documento de cada titular das contas lidas, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}]}
+    select: [_id, document]
+  - name: documentos_dos_titulares
+    from: titulares_cadastrados
+    compute:
+      - as: titularDoCadastro
+        case: {column: _id, when: {"-": {column: _id}}, otherwise: {column: _id}}
+      - as: pessoa
+        case: {column: document, when: {"-": {column: document}}, otherwise: {column: document}}
+    filters:
+      - {field: document, operator: notNull}
+    aggregate:
+      groupBy: [titularDoCadastro, pessoa]
+      measures:
+        - {as: cadastros, fn: count, of: pessoa}
+  # O titular sem cadastro no CRM, ou sem documento, não é pessoa nenhuma: a conta sai aqui.
+  - name: contas_com_documento
+    from: contas_do_titular
+    join:
+      - query: documentos_dos_titulares
+        match: {holder_id: titularDoCadastro}
+        type: inner
+  - name: contas_por_pessoa
+    from: contas_com_documento
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: contas, fn: count, of: id}
+  # Critério desta cadeia: %(criterio)s
+  # A pessoa é o documento do CRM (o titular do `holder_id` e os cotitulares das contas conjuntas). Esta é a nossa
+  # leitura: as fontes não definem o termo para conta conjunta, e a OPEINTRA 03 pode sair maior do que a leitura
+  # estrita. A TRANSOPA 03 continua com toda transferência.
+  # ---------------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
+  - name: %(primeira)s
+    description: As pessoas com mais de uma conta; o filtro está na coluna `contas`, que a composição calculou.
+    from: contas_por_pessoa
+    filters:
+      - {field: contas, operator: gt, values: ["1"]}
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: variasContas, fn: count, of: pessoa}
+  - name: pessoas_cotitulares
+    description: As pessoas que são cotitulares de alguma conta conjunta.
+    from: membros
+    compute:
+      - as: eCotitular
+        case: {column: membro, when: {"-": {constant: "1"}}, otherwise: {constant: "1"}}
+    aggregate:
+      groupBy: [membro, eCotitular]
+      measures:
+        - {as: contasConjuntas, fn: count, of: contaConjunta}
+  - name: contas_com_marcas_da_pessoa
+    from: contas_com_documento
+    join:
+      - query: %(primeira)s
+        match: {pessoa: pessoa}
+      - query: pessoas_cotitulares
+        match: {pessoa: membro}
+  # Só interessa a pessoa que pode ser comum a duas contas: a que tem mais de uma conta, ou a que é cotitular.
+  - name: contas_da_pessoa
+    from: contas_com_marcas_da_pessoa
+    compute:
+      - as: relevante
+        case: {column: variasContas, when: {"1": {constant: "1"}}, otherwise: {column: eCotitular}}
+  - name: titular_da_conta
+    description: A pessoa de cada conta que pode ser comum a duas contas.
+    from: contas_da_pessoa
+    filters:
+      - {field: relevante, operator: notNull}
+    aggregate:
+      groupBy: [id, pessoa]
+      measures:
+        - {as: marcas, fn: count, of: relevante}
+"""
+
+_CREDITOS = r"""  # A pessoa da conta pagadora, de toda conta com documento: a pagadora precisa ser vista inteira.
+  - name: titular_da_origem
+    from: contas_com_documento
+    compute:
+      - as: contaOrigem
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: pessoaOrigem
+        case: {column: pessoa, when: {"-": {column: pessoa}}, otherwise: {column: pessoa}}
+    aggregate:
+      groupBy: [contaOrigem, pessoaOrigem]
+      measures:
+        - {as: contasOrigem, fn: count, of: contaOrigem}
+  # A pessoa de uma conta que recebe, para saber se uma pessoa da pagadora é titular da que recebe.
+  - name: titular_origem_no_destino
+    from: titular_da_conta
+    compute:
+      - as: contaNoDestino
+        case: {column: id, when: {"-": {column: id}}, otherwise: {column: id}}
+      - as: pessoaNoDestino
+        case: {column: pessoa, when: {"-": {column: pessoa}}, otherwise: {column: pessoa}}
+    aggregate:
+      groupBy: [contaNoDestino, pessoaNoDestino]
+      measures:
+        - {as: igualAoDestino, fn: count, of: contaNoDestino}
+  - name: creditos_com_titular
+    from: creditos_com_origem
+    join:
+      - query: titular_da_origem
+        match: {origem: contaOrigem}
+  # O titular da pagadora entre as pessoas da conta que recebe: é o titular dela ou um cotitular.
+  - name: titular_no_destino
+    from: creditos_com_titular
+    join:
+      - query: titular_origem_no_destino
+        match: {account_id: contaNoDestino, pessoaOrigem: pessoaNoDestino}
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, pessoaOrigem: membroDestino}
+  - name: titular_achado_no_destino
+    from: titular_no_destino
+    compute:
+      - as: achouTitular
+        case: {column: igualAoDestino, when: {"1": {constant: "1"}}, otherwise: {column: achado}}
+  # Os cotitulares da pagadora, um por linha, cada um entre as pessoas da conta que recebe.
+  - name: creditos_com_membros_da_origem
+    from: creditos_com_origem
+    join:
+      - query: membros_da_origem
+        match: {origem: contaDoMembro}
+  - name: membros_da_origem_no_destino
+    from: creditos_com_membros_da_origem
+    join:
+      - query: titular_origem_no_destino
+        match: {account_id: contaNoDestino, membroOrigem: pessoaNoDestino}
+      - query: membros_do_destino
+        match: {account_id: contaComMembro, membroOrigem: membroDestino}
+  - name: membros_achados_no_destino
+    from: membros_da_origem_no_destino
+    compute:
+      - as: achouMembro
+        case: {column: igualAoDestino, when: {"1": {constant: "1"}}, otherwise: {column: achado}}
+  # Por crédito: quantos cotitulares a pagadora tem e quantos deles estão entre as pessoas da conta que recebe.
+  - name: membros_por_credito
+    from: membros_achados_no_destino
+    aggregate:
+      groupBy: [id, account_id]
+      measures:
+        - {as: tamanho, fn: count, of: membroOrigem}
+        - {as: achados, fn: count, of: achouMembro}
+"""
+
+_VEREDITO_DO_PADRAO = r"""      - as: operacaoDaMesma
+        case: {column: type, when: {CREDIT: {constant: "03"}, OVERDRAFT: {constant: "03"}}, otherwise: refuse}
+      - as: quantidadeDaMesma
+        case: {column: type, when: {CREDIT: {constant: "-1"}, OVERDRAFT: {constant: "0"}}, otherwise: refuse}
+      - as: valorDaMesma
+        case: {column: type, when: {CREDIT: {negate: valorDoCredito}, OVERDRAFT: {negate: valorDoCredito}}, otherwise: refuse}
+"""
+
+_COMUM = r"""  # Titular comum: basta uma pessoa nas duas contas. Ou o titular da pagadora está entre as pessoas da conta que
+  # recebe, ou algum cotitular da pagadora está.
+  - name: credito_com_membro_comum
+    from: membros_por_credito
+    compute:
+      - as: membroComum
+        case: {column: id, when: {"-": {constant: sim}}, otherwise: {constant: sim}}
+    filters:
+      - {field: achados, operator: gt, values: ["0"]}
+    aggregate:
+      groupBy: [id, account_id, membroComum]
+      measures:
+        - {as: membrosComuns, fn: only, of: achados}
+  - name: creditos_com_cruzamento
+    from: titular_achado_no_destino
+    join:
+      - query: credito_com_membro_comum
+        match: {id: id, account_id: account_id}
+  - name: creditos_com_veredito
+    from: creditos_com_cruzamento
+    compute:
+      - as: mesmaTitularidade
+        case: {column: achouTitular, when: {"1": {constant: sim}}, otherwise: {column: membroComum}}
+""" + _VEREDITO_DO_PADRAO
+
+_POR_SENTIDO = r"""  # Por sentido: toda pessoa da conta pagadora está entre as pessoas da conta que recebe (a conta individual de A
+  # para a conjunta de A e B, sim; a conjunta de A e B para a individual de A, não). Cada cotitular da pagadora
+  # tem de ser achado (`achados` igual a `tamanho`, duas contagens da mesma composição), e o titular dela também.
+  # A pagadora sem pessoa nenhuma não passa: zero achados de zero não é subconjunto.
+  - name: credito_com_membros
+    from: membros_por_credito
+    compute:
+      - as: comMembros
+        case: {column: id, when: {"-": {constant: sim}}, otherwise: {constant: sim}}
+    filters:
+      - {field: tamanho, operator: gt, values: ["0"]}
+    aggregate:
+      groupBy: [id, account_id, comMembros]
+      measures:
+        - {as: membrosDaOrigem, fn: only, of: tamanho}
+  - name: credito_com_membros_achados
+    from: membros_por_credito
+    compute:
+      - as: todosOsMembros
+        case: {column: id, when: {"-": {constant: sim}}, otherwise: {constant: sim}}
+    filters:
+      - {field: achados, operator: eq, values: [{column: tamanho}]}
+    aggregate:
+      groupBy: [id, account_id, todosOsMembros]
+      measures:
+        - {as: membrosConferidos, fn: only, of: achados}
+  # Um parceiro por composição que devolve `id` e `account_id`: as duas marcas entram uma por vez.
+  - name: creditos_com_membros_lidos
+    from: titular_achado_no_destino
+    join:
+      - query: credito_com_membros
+        match: {id: id, account_id: account_id}
+  - name: creditos_com_cruzamento
+    from: creditos_com_membros_lidos
+    join:
+      - query: credito_com_membros_achados
+        match: {id: id, account_id: account_id}
+  - name: creditos_com_veredito
+    from: creditos_com_cruzamento
+    compute:
+      - as: seTitular
+        case: {column: contasOrigem, when: {"1": {column: achouTitular}}, otherwise: {constant: "1"}}
+      - as: sePessoa
+        case: {column: comMembros, when: {sim: {constant: "1"}}, otherwise: {column: contasOrigem}}
+""" + _VEREDITO_DO_PADRAO + r"""  - name: mesma_titularidade_trimestre
+    from: creditos_com_veredito
+    filters:
+      - {field: seTitular, operator: eq, values: ["1"]}
+      - {field: sePessoa, operator: eq, values: ["1"]}
+      - {field: todosOsMembros, operator: eq, values: [sim]}
+    aggregate:
+      groupBy: [operacaoDaMesma]
+      measures:
+        - {as: quantidadeMesma, fn: sum, of: quantidadeDaMesma}
+        - {as: valorMesma, fn: sum, of: valorDaMesma}
+"""
+
+
+def _corpo_da_mesma(criterio, especifico):
+    cabecalho = _CABECALHO_DA_MESMA % (criterio, ", ".join(_RETIRADAS_DA_MESMA))
+    pessoas = _PESSOAS % {"primeira": "titulares_com_varias_contas", "criterio": criterio}
+    return cabecalho + "queries:\n" + pessoas + _CREDITOS + especifico
+
+
+def _corpo_titular_comum(pares):
+    return _corpo_da_mesma("o titular comum: as duas contas têm ao menos uma pessoa em comum.", _COMUM)
+
+
+def _corpo_por_sentido(pares):
+    return _corpo_da_mesma("o sentido da transferência: toda pessoa da conta pagadora é pessoa da conta que recebe.",
+                           _POR_SENTIDO)
+
+
+registrar("mesma-titular-comum", _corpo_titular_comum, retira=_RETIRADAS_DA_MESMA)
+registrar("mesma-por-sentido", _corpo_por_sentido, retira=_RETIRADAS_DA_MESMA)
+
+
 # ---------------------------------------------------------------- respostas
 
 # Campos que a resposta preenche com valor fixo (`from: constant`), por chave da resposta.
@@ -875,6 +1174,16 @@ def _emendar(referencia, nomes, textos, respostas):
     # consultas
     secao, segmentos = _segmentos(linhas)
     existentes = set(s["nome"] for s in segmentos)
+    retiradas = OrderedDict()
+    for nome in nomes:
+        for retirada in BLOCOS[nome]["retira"]:
+            if retirada not in existentes:
+                raise ValueError("a referência mudou: o bloco '%s' retira a consulta '%s', que ela não tem"
+                                 % (nome, retirada))
+            if retirada in consultas:
+                raise ValueError("a consulta '%s' é retirada pelo bloco '%s' e escrita pelo bloco '%s'"
+                                 % (retirada, nome, consultas[retirada][1]))
+            retiradas[retirada] = nome
     novas = [n for n in consultas if n not in existentes]
     if consultas and secao is None:
         raise ValueError("a referência não tem `queries:`")
@@ -885,6 +1194,9 @@ def _emendar(referencia, nomes, textos, respostas):
         cursor = inicio
         for seg in segmentos:
             saida_consultas += linhas[cursor:seg["cabeca"]]
+            if seg["nome"] in retiradas:
+                cursor = seg["fim"]
+                continue
             if seg["nome"] in consultas:
                 saida_consultas += consultas[seg["nome"]][0]
             else:
