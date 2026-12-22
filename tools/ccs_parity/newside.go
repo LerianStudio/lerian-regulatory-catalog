@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
+	"github.com/LerianStudio/lib-br-validators/banking"
+	brdocuments "github.com/LerianStudio/lib-br-validators/documents"
 	"github.com/LerianStudio/lib-observability/v4/log"
 
 	"github.com/LerianStudio/reporter/v2/pkg/reporter/binding"
@@ -229,28 +232,56 @@ func catalogStores(sc scenario) stores {
 	return out
 }
 
+// deriveScopeLookup writes the lookup row as the adapter of the br-ccs reads an account: the search keys are
+// banking.AccountLookupKeys of the lib-br-validators (the account glued, and with its check digit set apart), the
+// instrument the queried account names is the one whose stored account is one of the keys, exactly, and whose
+// branch is the queried branch (sameBranch), and the participant base is the root of that instrument's CNPJ
+// (documents.CNPJ.Radical of the same lib). A participant document that is not a CNPJ has no root: the issuer's
+// base stays, as when no instrument is named.
 func deriveScopeLookup(st stores, header, queried, attempt row) row {
 	account, _ := queried["queried_account"].(string)
 	branch, _ := queried["queried_branch"].(string)
 	base, _ := header["issuer_cnpj_base"].(string)
 
+	keys := banking.AccountLookupKeys(account)
+
 	for _, a := range st["plugin_crm.aliases"] {
-		if a["banking_details.branch"] == branch && strings.ReplaceAll(fmt.Sprint(a["banking_details.account"]), "-", "") == account {
-			doc := strings.NewReplacer(".", "", "/", "", "-", "").Replace(fmt.Sprint(a["regulatory_fields.participant_document"]))
-			base = doc[:8]
+		if slices.Contains(keys, asString(a["banking_details.account"])) && sameBranch(asString(a["banking_details.branch"]), branch) {
+			if root := brdocuments.CNPJ(asString(a["regulatory_fields.participant_document"])).Radical(); root != "" {
+				base = root
+			}
 
 			break
 		}
 	}
 
-	hyphen := account
-	if len(account) > 1 {
-		hyphen = account[:len(account)-1] + "-" + account[len(account)-1:]
+	return row{"attempt_id": queried["attempt_id"], "detail_request_id": queried["detail_request_id"], "kind": header["request_type"],
+		"queried_branch": branch, "account_glued": keys[0], "account_hyphen": keys[len(keys)-1], "cnpj_base_part": base,
+		"period_start": header["period_start"], "period_end": header["period_end"], "movement_date": attempt["movement_date"]}
+}
+
+// sameBranch is the branch half of the CRM lookup of the br-ccs (internal/integration/adapters/http/crm/client.go,
+// sameBranch and canonicalBranch): the branches are compared in their canonical form, trimmed and, when numeric,
+// without the leading zeros ("0001" is "1"), and an empty branch on either side never matches. The lib-br-validators
+// has no branch comparison, and the module of this tool cannot import the internal package of the br-ccs; the
+// side of today does not copy it, it runs the client itself (bridge/bridge.go.tmpl).
+func sameBranch(stored, requested string) bool {
+	a, b := canonicalBranch(stored), canonicalBranch(requested)
+
+	return a != "" && b != "" && a == b
+}
+
+func canonicalBranch(branch string) string {
+	branch = strings.TrimSpace(branch)
+	if branch == "" || strings.Trim(branch, "0123456789") != "" {
+		return branch
 	}
 
-	return row{"attempt_id": queried["attempt_id"], "detail_request_id": queried["detail_request_id"], "kind": header["request_type"],
-		"queried_branch": branch, "account_glued": account, "account_hyphen": hyphen, "cnpj_base_part": base,
-		"period_start": header["period_start"], "period_end": header["period_end"], "movement_date": attempt["movement_date"]}
+	if trimmed := strings.TrimLeft(branch, "0"); trimmed != "" {
+		return trimmed
+	}
+
+	return "0"
 }
 
 type catalogDoc struct {

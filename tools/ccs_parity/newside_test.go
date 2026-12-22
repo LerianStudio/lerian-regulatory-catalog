@@ -118,3 +118,80 @@ func TestSetOperatorsSeesEveryWireOperator(t *testing.T) {
 		}
 	}
 }
+
+func scopeLookup(account, branch string, aliases ...row) row {
+	header := row{"request_type": "by_account", "issuer_cnpj_base": "99999999", "period_start": "2026-01-01", "period_end": "2026-12-31"}
+	queried := row{"attempt_id": "att", "detail_request_id": "req", "queried_account": account, "queried_branch": branch}
+
+	return deriveScopeLookup(stores{"plugin_crm.aliases": table(aliases)}, header, queried, row{"movement_date": "2026-12-10"})
+}
+
+func TestTheScopeLookupWritesTheAccountInTheTwoSpellingsOfTheLib(t *testing.T) {
+	for account, want := range map[string][2]string{
+		"123456": {"123456", "12345-6"},
+		"1234A":  {"1234A", "1234-A"},
+		"1":      {"1", "1"},
+		"":       {"", ""},
+		"12-45":  {"12-45", "12-45"},
+	} {
+		got := scopeLookup(account, "0001")
+		if got["account_glued"] != want[0] || got["account_hyphen"] != want[1] {
+			t.Errorf("%q: glued %q, hyphen %q; want %q, %q", account, got["account_glued"], got["account_hyphen"], want[0], want[1])
+		}
+	}
+}
+
+func TestTheScopeLookupReadsTheParticipantRootAsTheLibDoes(t *testing.T) {
+	for doc, want := range map[string]string{
+		"12.345.678/0001-90": "12345678",
+		"12345678000190":     "12345678",
+		"12.ABC.345/01DE-35": "12ABC345",
+		"123":                "99999999", // not a CNPJ: no root, the issuer's base stays (it used to panic)
+		"":                   "99999999",
+		"-.-/":               "99999999",
+	} {
+		a := with(alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z"),
+			"regulatory_fields.participant_document", doc)
+
+		if got := scopeLookup("123456", "0001", a)["cnpj_base_part"]; got != want {
+			t.Errorf("participant document %q: base %q, want %q", doc, got, want)
+		}
+	}
+}
+
+// The instrument that names the participant is the one the adapter of the br-ccs finds: the stored account is the
+// glued number or the number with its check digit set apart, exactly, and the branch is the same branch whatever
+// its leading zeros.
+func TestTheScopeLookupPicksTheInstrumentTheAdapterOfTheBrCcsFinds(t *testing.T) {
+	other := "87.654.321/0001-00"
+	of := func(branch any, account string) row {
+		return with(alias("a1", hMaria, docMaria, branch, account, "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z"),
+			"regulatory_fields.participant_document", other)
+	}
+
+	for name, c := range map[string]struct {
+		branch  string
+		stored  row
+		matches bool
+	}{
+		"the same branch":                       {"0001", of("0001", "12345-6"), true},
+		"stored without leading zeros":          {"0001", of("1", "12345-6"), true},
+		"queried without leading zeros":         {"1", of("0001", "12345-6"), true},
+		"the account glued":                     {"0001", of("0001", "123456"), true},
+		"another branch":                        {"0002", of("0001", "12345-6"), false},
+		"no branch stored":                      {"0001", of(nil, "12345-6"), false},
+		"no branch queried":                     {"", of("0001", "12345-6"), false},
+		"the hyphen out of the digit's place":   {"0001", of("0001", "1234-56"), false},
+		"another account":                       {"0001", of("0001", "99999-9"), false},
+		"a number the branch cannot make equal": {"0001", of("00A1", "12345-6"), false},
+	} {
+		want := "99999999"
+		if c.matches {
+			want = "87654321"
+		}
+
+		if got := scopeLookup("123456", c.branch, c.stored)["cnpj_base_part"]; got != want {
+			t.Errorf("%s: base %q, want %q", name, got, want)
+		}
+	}
+}
