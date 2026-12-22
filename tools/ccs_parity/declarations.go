@@ -179,9 +179,10 @@ func declare(scs []scenario) []scenario {
 
 	// The two periods of one person, each file writing a different one first: today's file writes the later first and the
 	// catalog's the earlier first for the instruments of Maria read out of the order of the ids (fe: 12-08, then 12-04 to
-	// 12-06) and for the two bonds of Joao to one instrument (fj: 12-07 to 12-08, then 12-02 to 12-03); for Joao, bond of
-	// an older instrument and holder of a newer one (fi), today's file writes the older first (12-04 to 12-06, then 12-08)
-	// and the catalog's the holder's first.
+	// 12-06) and for the two bonds of Joao to one instrument listed out of the order of their ids (fz: 12-07 to 12-08, then
+	// 12-02 to 12-03; with the ids in the order of the list, fj, the two files agree); for Joao, bond of an older instrument
+	// and holder of a newer one (fi), today's file writes the older first (12-04 to 12-06, then 12-08) and the catalog's
+	// the holder's first.
 	period := func(ini, fim string) string {
 		if fim == "" {
 			return "<DtIni>" + ini + "</DtIni>"
@@ -194,6 +195,8 @@ func declare(scs []scenario) []scenario {
 		twoPeriodsSwapped("ordem-dos-periodos-por-id-do-instrumento", docMaria, period("2026-12-08", ""), period("2026-12-04", "2026-12-06")))
 	set("fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro", "accs001",
 		twoPeriodsSwapped("contas-antes-das-partes-na-ordem-da-pessoa", docJoao, period("2026-12-04", "2026-12-06"), period("2026-12-08", "")))
+	set("fz-arquivo-partes-com-ids-fora-da-ordem-da-lista", "accs001",
+		twoPeriodsSwapped("ordem-das-partes-no-instrumento", docJoao, period("2026-12-07", "2026-12-08"), period("2026-12-02", "2026-12-03")))
 
 	// The person linked to an account without a document, without the start of the bond, and the holder without a
 	// name. The catalog refuses what would reach the file with a clear message, and refuses a party with no start
