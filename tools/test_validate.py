@@ -9458,7 +9458,8 @@ class CcsFamily(unittest.TestCase):
             return lambda b: (self._also_fields(b)["titularInicio"].update({"whenBlank": text}),
                               b["datasets"]["partes"]["fields"]["inicio"].update({"whenBlank": text}))
 
-        for text in ("2026-01-01T03:00:00Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00-03:00"):
+        for text in ("2026-01-01T03:00:00Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00-03:00",
+                     "2026-01-01T03:00:00,5Z"):
             with self.subTest(marker=text):
                 _, out = self._validate_accs005_external_with(instant(text))
                 # O gêmeo (ccs0002) não leva a mutação, e a recusa de "os dois bindings diferem" não é desta conferência.

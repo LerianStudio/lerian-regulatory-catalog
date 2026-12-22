@@ -1110,9 +1110,9 @@ def _check_constant_has_value(where: str, spec: dict) -> None:
         fail(f"{where} é uma constante sem valor, então não escreveria nada e não avisaria")
 
 
-# Um instante RFC 3339 como o time.Parse(time.RFC3339) do Go o lê: a fração de segundo é opcional, e o fuso é Z ou +hh:mm.
+# Um instante RFC 3339 como o time.Parse(time.RFC3339) do Go o lê: a fração de segundo é opcional (com ponto ou vírgula), e o fuso é Z ou +hh:mm.
 RFC3339_INSTANT = re.compile(
-    r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})")
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])([.,][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})")
 
 
 def _document_zone(contract: dict) -> str | None:
