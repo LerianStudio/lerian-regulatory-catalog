@@ -1,0 +1,154 @@
+# Transferências (entre contas, entre ledgers), folha, boletos, caixa, investimentos e as bordas das contas do trimestre 2027-03.
+description: Contas do ledger no 1T2027. Conta a transferência com tarifa por cima, entre ledgers, a folha (um registro por crédito), os boletos, o saque e o depósito, o resgate e a aplicação, os créditos que quitam o cheque especial e o pagador que usa o limite; deixa de fora o desfeito, o tributo pelo SPB, o benefício e a liquidação de cartões no produto, o bloqueio, o dólar, a anotação e a outra organização.
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+edits:
+  # Os tipos de conta do ledger: deposit é conta de cliente; internal (caixa, cdb, convênios, instituição, tarifas) fica fora, como external.
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            internal: {constant: fora}\n            external: {constant: fora}\n"
+    count: 1
+runs:
+  - name: 2027-03
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+mutants:
+  # Sem o filtro da moeda, T40 (transferência em dólar) volta à contagem do produto 03: a TRANSOPA de 2027-03 passa de 7 para 8.
+  - name: conta outra moeda
+    edits:
+      - old: "      - {field: asset_code, operator: eq, values: [BRL]}\n      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}\n      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}\n      - {field: situacao, operator: eq, values: [APPROVED]}\n      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}\n      - {field: route_id, operator: notNull}\n      - {field: estornaDe, operator: isNull}\n      - {field: estornadaPor, operator: isNull}\n    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+        new: "      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}\n      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}\n      - {field: situacao, operator: eq, values: [APPROVED]}\n      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}\n      - {field: route_id, operator: notNull}\n      - {field: estornaDe, operator: isNull}\n      - {field: estornadaPor, operator: isNull}\n    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+        count: 1
+    dies: {run: "2027-03", entry: TRANSOPA.TXT}
+  # T41 é uma anotação (pernas com balance_affected falso, situação NOTED): só tirando os dois filtros ela entra, e o produto 09 passa de 1/80,00 para 2/121,00.
+  - name: conta a anotacao
+    edits:
+      - old: "        columns: {estornadaPor: parent_transaction_id}      # nunca {estornadaPor: id}: 38 s contra 6 s\n    derive:\n      - {as: mes, from: created_at, apply: month}\n    filters:\n      - {field: deleted_at, operator: isNull}\n      - {field: balance_affected, operator: eq, values: [true]}\n"
+        new: "        columns: {estornadaPor: parent_transaction_id}      # nunca {estornadaPor: id}: 38 s contra 6 s\n    derive:\n      - {as: mes, from: created_at, apply: month}\n    filters:\n      - {field: deleted_at, operator: isNull}\n"
+        count: 1
+      - old: "      - {field: situacao, operator: eq, values: [APPROVED]}\n      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}\n      - {field: route_id, operator: notNull}\n      - {field: estornaDe, operator: isNull}\n      - {field: estornadaPor, operator: isNull}\n    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+        new: "      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}\n      - {field: route_id, operator: notNull}\n      - {field: estornaDe, operator: isNull}\n      - {field: estornadaPor, operator: isNull}\n    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+        count: 1
+    dies: {run: "2027-03", entry: TRANSOPA.TXT}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  # Outra organização do mesmo banco de dados; o ledger l9 não valida rotas (uma rota usada em ledger de outra organização que valida é recusada ao carregar).
+  organizations:
+    b: {name: Outra Instituicao S.A., cnpj: "98765432000198"}
+  ledgers:
+    l2: {mode: noRoutes}
+    l9: {organization: b, mode: noRoutes}
+  routes:
+    pix-out: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    transferencia: {crossLedger: ponte, metadata: {cadoc6209Produto: "03", cadoc6209Operacao: "03", cadoc6209Emprestimo: fora}}
+    folha: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: "05", cadoc6209Emprestimo: fora}}
+    boleto-outro-banco: {metadata: {cadoc6209Produto: "04", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    boleto-intrabancario: {metadata: {cadoc6209Produto: "04", cadoc6209Operacao: "02", cadoc6209Emprestimo: fora}}
+    convenio: {metadata: {cadoc6209Produto: "04", cadoc6209Operacao: "07", cadoc6209Emprestimo: fora}}
+    tributo: {metadata: {cadoc6209Produto: "04", cadoc6209Operacao: "06", cadoc6209Emprestimo: fora}}
+    tributo-spb: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    debito-automatico: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "08", cadoc6209Emprestimo: fora}}
+    saque: {metadata: {cadoc6209Produto: "01", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    deposito: {metadata: {cadoc6209Produto: "02", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    deposito-cheque-intrabancario: {metadata: {cadoc6209Produto: "02", cadoc6209Operacao: "01", cadoc6209Emprestimo: fora}}
+    beneficio-governo: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "04", cadoc6209Emprestimo: fora}}
+    liquidacao-cartoes: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "05", cadoc6209Emprestimo: fora}}
+    resgate-investimento: {metadata: {cadoc6209Produto: "06", cadoc6209Operacao: "10", cadoc6209Emprestimo: fora}}
+    aplicacao-investimento: {metadata: {cadoc6209Produto: "06", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    bloqueio: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    receita: {metadata: {cadoc6209Papel: tarifa}}
+    propria: {metadata: {cadoc6209Papel: fora}}
+    ponte: {metadata: {cadoc6209Papel: fora}}
+  accounts:
+    a1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    a2: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    b1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    m1: {type: deposit, person: LEGAL_PERSON, route: cliente}
+    d1: {type: deposit, person: NATURAL_PERSON, ledger: l2, route: cliente}
+    externa: {type: external, route: contraparte}
+    caixa: {type: internal, route: contraparte}
+    cdb: {type: internal, route: contraparte}
+    convenios: {type: internal, route: contraparte}
+    instituicao: {type: internal, route: propria}
+    tarifas: {type: internal, route: receita}
+    z1: {type: deposit, person: NATURAL_PERSON, ledger: l9, route: cliente}
+    externa9: {type: external, ledger: l9, route: contraparte}
+  transactions:
+    # 12 a 15: transferência a outro titular com tarifa por cima; desfeita no dia seguinte; entre ledgers (o ledger de destino não valida rotas).
+    - {name: T12, route: transferencia, from: {a1: "250.00"}, to: {b1: "250.00"}, direct: "2027-02-07T10:00:00-03:00", fee: {from: a1, to: tarifas, amount: "1.00", routeTo: receita}}
+    - {name: T14, route: transferencia, from: {a1: "60.00"}, to: {b1: "60.00"}, direct: "2027-02-07T12:00:00-03:00", revert: "2027-02-08T12:00:00-03:00"}
+    - {name: T15, route: transferencia, from: {a1: "80.00"}, to: {d1: "80.00"}, direct: "2027-02-09T10:00:00-03:00"}
+    # 17: folha, uma transação com três créditos.
+    - {name: T17, route: folha, from: {m1: "3300.00"}, to: {a1: "1000.00", b1: "1100.00", a2: "1200.00"}, direct: "2027-02-10T10:00:00-03:00"}
+    # 18 a 23: boletos, convênio, tributo, tributo pelo SPB e débito automático.
+    - {name: T18, route: boleto-outro-banco, from: {a1: "120.00"}, to: {externa: "120.00"}, direct: "2027-02-11T10:00:00-03:00"}
+    - {name: T19, route: boleto-intrabancario, from: {a1: "100.00"}, to: {m1: "90.00", b1: "10.00"}, direct: "2027-02-11T11:00:00-03:00"}
+    - {name: T20, route: convenio, from: {a1: "75.00"}, to: {convenios: "75.00"}, direct: "2027-02-11T12:00:00-03:00"}
+    - {name: T21, route: tributo, from: {a1: "45.00"}, to: {convenios: "45.00"}, direct: "2027-02-11T13:00:00-03:00"}
+    - {name: T22, route: tributo-spb, from: {a1: "33.00"}, to: {externa: "33.00"}, direct: "2027-02-11T14:00:00-03:00"}
+    - {name: T23, route: debito-automatico, from: {a1: "66.00"}, to: {convenios: "66.00"}, direct: "2027-02-11T15:00:00-03:00"}
+    # 26 a 31: saque, depósito, cheque intrabancário, benefício do governo, liquidação de cartões, resgate e aplicação.
+    - {name: T26s, route: saque, from: {a1: "300.00"}, to: {caixa: "300.00"}, direct: "2027-02-13T10:00:00-03:00"}
+    - {name: T26d, route: deposito, from: {caixa: "500.00"}, to: {a1: "500.00"}, direct: "2027-02-13T11:00:00-03:00"}
+    - {name: T27, route: deposito-cheque-intrabancario, from: {b1: "150.00"}, to: {a1: "150.00"}, direct: "2027-02-13T12:00:00-03:00"}
+    - {name: T28, route: beneficio-governo, from: {externa: "1300.00"}, to: {a1: "600.00", b1: "700.00"}, direct: "2027-02-14T10:00:00-03:00"}
+    - {name: T29, route: liquidacao-cartoes, from: {externa: "2000.00"}, to: {m1: "2000.00"}, direct: "2027-02-14T11:00:00-03:00"}
+    - {name: T30, route: resgate-investimento, from: {cdb: "3000.00"}, to: {a1: "3000.00"}, direct: "2027-02-14T12:00:00-03:00"}
+    - {name: T31, route: aplicacao-investimento, from: {a1: "2500.00"}, to: {cdb: "2500.00"}, direct: "2027-02-14T13:00:00-03:00"}
+    # 36: crédito que quita o cheque especial (a parte e o inteiro, este com a perna de crédito de 0,00); 37: pagador que usa o limite.
+    - name: T36a
+      route: transferencia
+      status: APPROVED
+      direct: "2027-02-16T10:00:00-03:00"
+      operations:
+        - {account: a1, type: DEBIT, direction: debit, amount: "100.00"}
+        - {account: b1, type: CREDIT, direction: credit, amount: "60.00"}
+        - {account: b1, type: OVERDRAFT, direction: credit, amount: "40.00"}
+    - name: T36b
+      route: transferencia
+      status: APPROVED
+      direct: "2027-02-16T11:00:00-03:00"
+      operations:
+        - {account: a1, type: DEBIT, direction: debit, amount: "25.00"}
+        - {account: b1, type: CREDIT, direction: credit, amount: "0.00"}
+        - {account: b1, type: OVERDRAFT, direction: credit, amount: "25.00"}
+    - name: T37
+      route: pix-out
+      status: APPROVED
+      direct: "2027-02-16T12:00:00-03:00"
+      operations:
+        - {account: b1, type: DEBIT, direction: debit, amount: "50.00"}
+        - {account: b1, type: OVERDRAFT, direction: debit, amount: "30.00"}
+        - {account: externa, type: CREDIT, direction: credit, amount: "80.00"}
+    # 39: bloqueio e desbloqueio na rota bloqueio; o desbloqueio quita dívida do limite.
+    - name: T39a
+      route: bloqueio
+      status: APPROVED
+      direct: "2027-02-18T10:00:00-03:00"
+      operations:
+        - {account: b1, type: BLOCK, direction: debit, amount: "40.00"}
+        - {account: b1, type: BLOCK, direction: credit, amount: "40.00"}
+    - name: T39b
+      route: bloqueio
+      status: APPROVED
+      direct: "2027-02-18T11:00:00-03:00"
+      operations:
+        - {account: b1, type: UNBLOCK, direction: debit, amount: "40.00"}
+        - {account: b1, type: UNBLOCK, direction: credit, amount: "0.00"}
+        - {account: b1, type: OVERDRAFT, direction: credit, amount: "40.00"}
+    # 40: dólar; 41: anotação (com valor, para a mutação mudar um arquivo).
+    - {name: T40, route: transferencia, asset: USD, from: {a1: "77.00"}, to: {b1: "77.00"}, direct: "2027-02-19T10:00:00-03:00"}
+    - {name: T41, route: pix-out, status: NOTED, from: {a1: "41.00"}, to: {externa: "41.00"}, direct: "2027-02-19T11:00:00-03:00"}
+    # 42: outra organização do mesmo banco de dados; o escopo da instituição a deixa de fora.
+    - {name: T42, organization: b, ledger: l9, route: pix-out, from: {z1: "999.00"}, to: {externa9: "999.00"}, direct: "2027-02-20T10:00:00-03:00"}
+    # 60: boleto do próprio banco cujo beneficiário estava no cheque especial.
+    - name: T60
+      route: boleto-intrabancario
+      status: APPROVED
+      direct: "2027-02-22T10:00:00-03:00"
+      operations:
+        - {account: a1, type: DEBIT, direction: debit, amount: "35.00"}
+        - {account: b1, type: CREDIT, direction: credit, amount: "20.00"}
+        - {account: b1, type: OVERDRAFT, direction: credit, amount: "15.00"}
