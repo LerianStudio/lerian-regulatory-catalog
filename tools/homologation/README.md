@@ -860,7 +860,7 @@ cadoc6209-c/<cenario>/
 | `c25-email-maiusculo` | recusa: `RPT-0138` em `email` | e-mail em minúsculas (M p.23) |
 | `c26-email-51` | recusa: `RPT-0138` em `email`, 51 | e-mail acima de 50 recusa, com o nome do campo |
 | `c27-telefone-51` | recusa: `RPT-0138` em `telefone`, 51 | telefone acima de 50 recusa, com o nome do campo |
-| `c28-nome-e-cargo-cortados` | gera | nome e cargo cortados em 50 (M p.23) |
+| `c28-nome-e-cargo-cortados` | gera | nome e cargo cortados em 50 caracteres, com letra acentuada antes do corte (M p.23) |
 | `c29-conglomerado-sem-lider` | recusa: líder fora de participantes | a líder vai na primeira linha (M p.6; M p.25, item 4) |
 | `c30-participante-repetido` | recusa: `participantes-ispb-unico` | cada instituição uma vez (M p.6, nota 2) |
 | `c31-nome-com-travessao` | recusa: fora do ISO-8859-1 | a recusa diz arquivo, linha e coluna (M p.25, item 2) |
@@ -889,6 +889,7 @@ cadoc6209-c/<cenario>/
 | `c48c-teto-zero-sem-linha` | recusa: teto de cotitulares, home PF | chave sem linha lida: teto 0 |
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
+| `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o cabeçalho leva o ISPB (M p.6) e a líder do CONGLOME é a de mesmo ISPB (M p.25, item 4) |
 
 Os mutantes:
 
@@ -965,6 +966,7 @@ desta família dá `0 erro(s)`. Os avisos são esperados: a data de geração do
 | `c46-banco-completo` | 2027-03 | 12345678 | NÃO | 3 |
 | `c47-cotitulares-dentro-do-teto` | 2027-03 | 12345678 | NÃO | 2 |
 | `c49-variante-de-tabela` | 2026-06 | 12345678 | NÃO | 1 |
+| `c51-ispb-diferente-da-raiz` | 2027-03 | 87654321 | SIM | 3 |
 
 ## O que esta ferramenta já encontrou
 
