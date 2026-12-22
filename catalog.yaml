@@ -344,7 +344,7 @@ documents:
     document: CCS0002
     family: ccs
     title: CCS0002 — Detalhamento de relacionamento por pessoa (mensagem)
-    version: 0.1.0
+    version: 0.2.0
     status: draft
     periodicity: eventual
     appliesTo:
@@ -378,7 +378,7 @@ documents:
     document: ACCS005
     family: ccs
     title: ACCS005 — Detalhamento de relacionamento por pessoa (arquivo)
-    version: 0.1.0
+    version: 0.2.0
     status: draft
     periodicity: eventual
     appliesTo:

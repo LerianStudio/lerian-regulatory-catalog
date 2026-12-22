@@ -19,11 +19,18 @@
 # Paridade com a API do CRM: sem include_deleted, instrumento e titular excluídos logicamente não entram
 # (deleted_at isNull).
 
+# A AGÊNCIA É CHAVE DA CONTA E DA PARTE (contrato 0.2.0). Uma chave precisa de um valor em toda linha, e a
+# conta de pagamento não tem agência: o `whenBlank: "-"` da agência, em `contas` e em `partes`, escreve o
+# marcador `-` no lugar do vazio, antes de o motor unir as linhas pela chave. O marcador só serve à chave: o
+# template o trata como vazio e nunca o imprime. O mesmo número em duas agências são duas contas, e a conta sem
+# agência tem a sua chave. O número da conta NÃO tem marcador: um texto fixo daria a mesma chave a toda conta
+# sem número da mesma agência e juntaria contas diferentes. Precisa do Reporter 4.16.0-beta.5 ou mais novo
+# (`whenBlank`): um Reporter anterior recusa este mapeamento ao carregá-lo.
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.ccs.accs005
-contractVersion: 0.1.0
+contractVersion: 0.2.0
 
 queries:
   - name: alvo
@@ -161,7 +168,7 @@ datasets:
     from:
       query: contas_dados
     fields:
-      agencia: {from: query, column: banking_details.branch}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       contaId: {from: query, column: account_id}
       titularId: {from: query, column: holder_id}
@@ -185,7 +192,7 @@ datasets:
     from:
       query: partes_dados
     fields:
-      agencia: {from: query, column: banking_details.branch}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       documento: {from: query, column: related_parties.document}
       nome: {from: query, column: related_parties.name}

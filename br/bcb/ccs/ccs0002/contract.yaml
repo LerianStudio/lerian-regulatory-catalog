@@ -42,7 +42,7 @@ metadata:
     Resposta do participante a um pedido de detalhamento por CPF/CNPJ (CCS0001): os bens, direitos e
     valores da pessoa consultada no período pedido, como titular ou como vinculada, com os vinculados
     de cada um, ou a situação 01 (liminar) ou 02 (relacionamento inexistente).
-  version: 0.1.0
+  version: 0.2.0
   status: draft
   output: xml
   # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
@@ -181,14 +181,16 @@ datasets:
     description: >-
       As contas candidatas, SEM filtro de período: as de que a pessoa consultada é titular e aquelas em que
       ela é parte relacionada. Uma linha por conta (agência e conta), com o titular e as datas da conta.
-      Várias fontes se unem pelo número da conta, e a agência tem de ser a mesma nas fontes: a chave não leva
-      a agência porque a conta de pagamento não tem (e uma chave sem valor recusa a consolidação).
-    grain: [conta]
+      Várias fontes se unem pela agência e pelo número da conta. A agência é chave porque o mesmo número de
+      conta existe em agências diferentes e cada uma é uma conta (o Midaz as aceita). Uma chave precisa de um
+      valor em toda linha, e a conta de pagamento não tem agência: o binding escreve o marcador `-` (`whenBlank`)
+      no lugar da agência vazia, antes de unir as linhas, e o template não o imprime. O número da conta não
+      tem marcador (ver `conta-sem-numero`).
+    grain: [agencia, conta]
     consolidation:
-      key: [conta]
+      key: [agencia, conta]
       whenKeyRepeats: combine
       columns:
-        agencia: equal
         contaId: first
         titularId: first
         titularDocumento: equal
@@ -203,16 +205,18 @@ datasets:
     fields:
       - name: agencia
         type: string
-        required: false
+        required: true
         description: >-
-          Agência como a fonte a grava (AgIF). Ausente numa conta de pagamento sem agência; o template exige
-          agência para TpBDV 1, 2, 3 e 5 (obs 5).
+          Agência como a fonte a grava (AgIF); chave de `contas`, junto com a conta, comparada como a fonte escreve.
+          A conta sem agência (a de pagamento) chega com o marcador `-` do binding, que o template trata como vazio
+          e não imprime; o template exige agência de verdade para TpBDV 1, 2, 3 e 5 (obs 5).
       - name: conta
         type: string
         required: false
         description: >-
-          Número da conta como a fonte o grava; o template tira o hífen (CtCli ou CtPgto, obs 6 e 7). Duas
-          fontes têm de grafar agência e conta do mesmo jeito para que a mesma conta se una.
+          Número da conta como a fonte o grava; o template tira o hífen (CtCli ou CtPgto, obs 6 e 7). Chave de
+          `contas`, junto com a agência. Duas fontes têm de grafar agência e conta do mesmo jeito para que a mesma
+          conta se una. Sem marcador para o vazio (ver `conta-sem-numero`).
       - name: contaId
         type: string
         required: false
@@ -283,19 +287,20 @@ datasets:
       As partes relacionadas de TODAS as contas candidatas, sem filtro de documento, papel ou período, num
       conjunto plano: cada linha diz a conta (agência e conta) a que pertence, e o template as liga por
       elas. Plano, e não filho de `contas`, porque um conjunto filho não se consolida entre fontes.
-    grain: [conta, documento, papel, inicio]
+    grain: [agencia, conta, documento, papel, inicio]
     consolidation:
-      key: [conta, documento, papel, inicio]
+      key: [agencia, conta, documento, papel, inicio]
       whenKeyRepeats: combine
       columns:
-        agencia: equal
         nome: first
         fim: first
     fields:
       - name: agencia
         type: string
-        required: false
-        description: Agência da conta da parte, grafada como em `contas`.
+        required: true
+        description: >-
+          Agência da conta da parte, grafada como em `contas` (a conta sem agência leva o mesmo marcador `-` do
+          binding). Chave da parte, junto com a conta: a parte se liga à conta por agência e número.
       - name: conta
         type: string
         required: false

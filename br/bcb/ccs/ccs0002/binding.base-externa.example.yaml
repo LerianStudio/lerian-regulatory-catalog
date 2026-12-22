@@ -60,11 +60,17 @@
 # UM PARCEIRO NÃO GERA POR ESTE MAPEAMENTO: a geração tem leitura sem corte, e o motor recusa a credencial
 # de parceiro (RPT-0297) quando o plano a tem. Quem gera é a credencial do próprio cliente.
 
+# A AGÊNCIA É CHAVE DA CONTA E DA PARTE (contrato 0.2.0). A agência vazia leva o marcador `-` (`whenBlank: "-"`)
+# em TODA leitura que alimenta `contas` e `partes`: o Midaz e as três da base externa (`ext_titular`,
+# `ext_titular_encerrado` e `ext_partes`). O marcador igual nas duas fontes é o que une a mesma conta sem agência
+# (a de pagamento) nas duas; uma fonte sem o marcador daria à conta uma chave que a outra não tem. O template
+# o trata como vazio e nunca o imprime. O número da conta NÃO tem marcador (ver `conta-sem-numero` no contrato).
+# Precisa do Reporter 4.16.0-beta.5 ou mais novo (`whenBlank`).
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.ccs.ccs0002
-contractVersion: 0.1.0
+contractVersion: 0.2.0
 
 queries:
   - name: alvo
@@ -357,7 +363,7 @@ datasets:
     from:
       query: contas_dados
     fields:
-      agencia: {from: query, column: banking_details.branch}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       contaId: {from: query, column: account_id}
       titularId: {from: query, column: holder_id}
@@ -380,7 +386,7 @@ datasets:
       - from:
           query: ext_titular
         fields:
-          agencia: {from: query, column: conta_agencia}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           contaId: {from: query, column: conta_id}
           titularId: {from: query, column: pessoa_id}
@@ -396,7 +402,7 @@ datasets:
       - from:
           query: ext_titular_encerrado
         fields:
-          agencia: {from: query, column: conta_agencia}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           contaId: {from: query, column: conta_id}
           titularId: {from: query, column: pessoa_id}
@@ -414,7 +420,7 @@ datasets:
     from:
       query: partes_dados
     fields:
-      agencia: {from: query, column: banking_details.branch}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       documento: {from: query, column: related_parties.document}
       nome: {from: query, column: related_parties.name}
@@ -425,7 +431,7 @@ datasets:
       - from:
           query: ext_partes
         fields:
-          agencia: {from: query, column: conta_agencia}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           documento: {from: query, column: pessoa_documento}
           nome: {from: query, column: pessoa_nome}

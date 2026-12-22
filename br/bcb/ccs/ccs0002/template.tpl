@@ -35,6 +35,10 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro under_injunction(doc) -%}
 {%- for i in liminares %}{% if doc and i.documento == doc %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
+{%- comment %}A agência de `contas` e de `partes` é parte da chave: uma chave precisa de valor em toda linha, e a conta de pagamento não tem agência, então o binding escreve o marcador `-` (`whenBlank`) no lugar do vazio, antes de unir as linhas. O marcador só serve à chave e nunca vai ao arquivo: `branch(c)` devolve a agência de verdade ou nada.{% endcomment -%}
+{%- macro branch(c) -%}
+{%- if c.agencia != "-" %}{{ c.agencia }}{% endif -%}
+{%- endmacro -%}
 {%- macro tp_bdv(c) -%}
 {%- set t = c.tipoConta|upper -%}
 {%- if t == "DEPOSIT" %}1{% elif t == "SAVINGS" %}2{% elif t == "INVESTMENT" %}3{% elif t == "OTHER_FINANCIAL_INVESTMENTS" %}4{% elif t == "NON_RESIDENT" %}5{% elif t == "PAYMENT" %}6{% endif -%}
@@ -44,19 +48,19 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- endmacro -%}
 {%- comment %}As partes de uma conta: as linhas de `partes` com o mesmo número de conta (a chave de `contas`; a agência pode vir grafada diferente entre fontes). Não `where`: uma conta sem número não casaria.{% endcomment -%}
 {%- macro party_hits(c, cd) -%}
-{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}s{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro party_name(c, cd) -%}
-{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.nome }}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.nome }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro party_tp(c, cd) -%}
-{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro party_start(c, cd) -%}
-{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.inicio }}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ p.inicio }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro party_end(c, cd, ref) -%}
-{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd and p.fim and p.fim|cut:"-"|integer <= ref %}{{ p.fim }}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd and p.fim and p.fim|cut:"-"|integer <= ref %}{{ p.fim }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro start_day(c) -%}
 {%- if c.abertura %}{{ c.abertura|date:"2006-01-02" }}{% else %}{{ c.criacao }}{% endif -%}
@@ -76,7 +80,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_cd_in_period(c, cd, from, ref) -%}
-{%- for p in partes %}{% if p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro bdv_in_period(c, hd, cd, from, ref) -%}
 {%- if cd and hd == cd %}{{ holder_in_period(c, from, ref) }}{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}
@@ -87,9 +91,9 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if bdv_in_period(c, hd, cd, from, ref)|length != 0 %}
 {%- if tp_bdv(c)|length == 0 %}{% fail "relationship instrument with an unmapped account type" %}{% endif %}
 {%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif %}
-{%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if not c.agencia or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
+{%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if branch(c)|length == 0 or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
 {%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
-{%- for p in partes %}{% if p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}
+{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}
 {%- if not (cd and hd == cd) %}
 {%- if party_hits(c, cd)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
 {%- if party_tp(c, cd)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
@@ -129,8 +133,8 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
         <Grupo_CCS0002_Part>
           <CNPJBasePart>{{ digits(c.cnpjParticipante)|slice:":8" }}</CNPJBasePart>
           <TpBDV>{{ tp_bdv(c) }}</TpBDV>
-{%- if c.agencia %}
-          <AgIF>{{ c.agencia }}</AgIF>
+{%- if branch(c)|length != 0 %}
+          <AgIF>{{ branch(c) }}</AgIF>
 {%- endif %}
 {%- if c.conta %}
 {%- if tp_bdv(c) == "6" %}
@@ -149,7 +153,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- endif %}
 {%- for p in partes %}
 {%- set pd = p.documento|cut:"."|cut:"/"|cut:"-"|cut:" " %}
-{%- if p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}
+{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}
           <Grupo_CCS0002_Vincd>
 {%- if under_injunction(pd)|length != 0 %}
 {%- comment %}Obs 4: vinculado sob liminar => SitInfDettVincd 01 e o Grupo Pessoa Vinculada omitido.{% endcomment %}
