@@ -216,12 +216,15 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
 
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
   `related_parties` do cadastro (`accs005.tpl:147`, `accs005.tpl:179`).
-- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave: as contas pela agência e pelo
-  número da conta (a conta sem agência vem antes das demais, porque o marcador `-` ordena antes dos dígitos) e as
-  partes por agência, conta, documento, papel e início (`template.tpl:144`, `template.tpl:175`; chaves em `contract.yaml`).
-  Com os mesmos dados, o XML tem os mesmos grupos em outra ordem sempre que o cadastro não está nessa ordem
-  (conferido: duas contas gravadas com o número maior primeiro, uma conta de pagamento sem agência gravada depois
-  das contas com agência, e dois vinculados com o documento maior primeiro).
+- **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave, como texto: as contas pelo id do
+  instrumento (`instrumentoId`) e as partes pelo id do instrumento e pelo id da parte (`parteId`) (`template.tpl:144`,
+  `template.tpl:175`; chaves em `contract.yaml`). O `_id` do instrumento e o da parte são UUID v7, gerados quando o
+  instrumento é criado e quando a parte é cadastrada ou acrescentada ao fim da lista (`create-instrument.go:54`,
+  `create-instrument.go:100-108` e `update-instrument.go:75-106`, `midaz origin/develop@f57fb2d1b`), então a ordem dos ids é
+  a da criação e a da lista do cadastro: com o cadastro entregue nessa ordem, o XML tem os grupos na ordem de hoje
+  (cenário `b`, que só difere pelo código do cotitular). A ordem só difere quando a fonte entrega os instrumentos, ou as partes de um
+  instrumento, fora da ordem dos ids (cenários `gf` e `gh`): os mesmos grupos saem em outra ordem. As linhas da base externa
+  também saem na ordem dos ids dela (`conta.id` e `vinculo.id`), e o que ela entrega fora dessa ordem é da mesma natureza.
   O `ACCS005.xsd` não fixa a ordem entre repetições do mesmo grupo.
 - **Âncora oficial**: **sem fonte**: nenhum texto lido fixa a ordem das repetições.
 - **Aprovação**: o produto aprovou esta diferença em 2026-12-21.
@@ -277,8 +280,9 @@ arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim d
   (`linked person without a document in the requested period`, `template.tpl:116`). A parte sem documento fora do período, a
   conta em que a pessoa consultada é uma parte e não o titular (o Grupo Vinculado leva só o titular, e a parte sem
   documento não é impressa) e a conta da pessoa sob liminar não recusam, e o arquivo sai igual ao de hoje (cenários
-  `bf`, `bh`, `bk` e `bl`, `IGUAL`), com a ressalva da chave da parte, que ainda recusa duas partes sem documento do mesmo
-  papel e início, e toda parte sem documento com a base externa (`parte-sem-documento-na-chave`, abaixo).
+  `bf`, `bh`, `bk` e `bl`, `IGUAL`), e duas partes sem documento do mesmo papel e início, fora do período, saem as duas, como hoje (cenário
+  `bm`, `IGUAL`), porque a parte é uma linha pelo id dela e o documento não é chave, com o binding do Midaz e com a base
+  externa.
   O que continua diferente do arquivo de hoje: (1) a parte sem documento no período recusa onde o template de hoje imprime o
   documento vazio (cenário `bi`); (2) `partes.inicio` segue obrigatório, e a parte sem início recusa a geração
   inteira (RPT-0138), ainda que fora do período, onde o template de hoje a deixa fora do período e segue (cenário `bo`):
@@ -293,54 +297,32 @@ As diferenças abaixo existem nos dois templates e não constam da lista aprovad
 declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
 poder aceitá-la.
 
-**Diferença ainda não aprovada: duas partes sem documento da mesma conta, ou qualquer parte sem documento com a base externa, recusam a geração.** (id: `parte-sem-documento-na-chave`)
-
-- **Hoje**: cada parte sai como uma linha do array `related_parties`, sem chave: duas partes sem documento, com o mesmo
-  papel e o mesmo início, saem as duas (`accs005.tpl:172-190`).
-- **Neste documento**: o documento é parte da chave de `partes` (`[agencia, conta, documento, papel, inicio]`), e a chave
-  **não tem marcador** no lugar dele: um texto fixo daria a mesma chave a toda parte sem documento do mesmo papel e início
-  na mesma conta e as juntaria numa linha só (a coluna `fim` se combina por `first`), escondendo a que está no período.
-  Sem marcador, o motor recusa em vez de juntar, ainda que as partes estejam fora do período. **Com o binding do Midaz**
-  (uma fonte), recusam duas partes sem documento da mesma conta com o mesmo papel e o mesmo início (RPT-0138, `this
-  combination arrived more than once`, cenários `bm` e `bn`); uma só parte sem documento, ou duas de papel ou início
-  diferentes, são linhas próprias e saem como acima. **Com a base externa ao lado do Midaz** (`partes` tem fonte `also`), a
-  união exige valor em toda coluna da chave e recusa **toda** parte sem documento, no período ou fora dele
-  (RPT-0143, `returned a row with no 'documento'`), ainda que o DER diga que `pessoa.documento` pode ser vazio. O que falta:
-  uma chave que não dependa do documento (o id da parte, `related_parties._id` no Midaz e `vinculo.id` na base externa),
-  que mudaria a ordem aprovada das partes (`ordem-das-contas-e-partes`) e pede nova aprovação do produto.
-- **Âncora oficial**: **sem fonte**: nenhum texto lido diz o que fazer com duas pessoas vinculadas sem documento.
-
-**Diferença ainda não aprovada: duas contas da mesma agência com o mesmo número, ou duas sem número, recusam a geração.** (id: `conta-repetida-ou-sem-numero`)
-
-- **Hoje**: cada instrumento sai como um BDV, sem chave: duas contas com a mesma agência e o mesmo número saem as
-  duas, e a conta de outros investimentos (`TpBDV` 4) sem número sai sem `CtCli`, quantas houver
-  (`accs005.tpl:106-120`).
-- **Neste documento**: `contas` tem uma linha por agência e número de conta (chave `[agencia, conta]`; as partes se
-  ligam à conta pelos dois), e o motor recusa a geração quando a chave se repete na mesma fonte (RPT-0138; lacunas
-  `chave-de-conta-entre-fontes` e `conta-sem-numero` do contrato). **Saem como hoje**: o mesmo número em agências
-  diferentes (dois BDVs), a conta de pagamento sem agência (o binding escreve o marcador `-` no lugar da agência
-  vazia, com `whenBlank`, antes de unir as linhas, e o marcador não chega ao arquivo) e uma conta sem número,
-  sozinha na agência (com o binding do Midaz). **Ainda recusam**: duas contas com a mesma agência e o mesmo número,
-  duas contas sem agência com o mesmo número e duas contas sem número na mesma agência (ou ambas sem agência) e,
-  com o binding da base externa ao lado do Midaz (`contas` e `partes` têm fontes `also`, e a união exige o número na
-  chave), **toda** conta sem número, mesmo sozinha na agência, em qualquer das fontes, e as partes dela
-  (`returned a row with no 'conta'`). O número da conta não tem
-  marcador, de propósito: um texto fixo no lugar dele daria a mesma chave a toda conta sem número da mesma agência,
-  juntaria contas diferentes numa linha só e ligaria as partes de uma à outra. O motor ainda não tem "usar outra
-  coluna quando vazia" (o id da conta no lugar do número) nem "combinar com alerta" duas linhas de mesma chave.
-- **Âncora oficial**: no arquivo, `AgIF` e `CtCli` não são obrigatórios (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:607-608`),
-  e as observações 5 a 7 do CCS0002, que o template toma para o mesmo Grupo BDV, tornam a conta opcional fora dos
-  tipos 1, 2, 3 e 5 (`Vol_III_v513.txt:5932-5936`). O que o BCB espera de duas contas de mesmo número: **sem fonte**.
-
 **Diferença ainda não aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`accs005.tpl:180`) e do titular (`:47`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:43-45`, `:183`, `:214`); a pessoa consultada é comparada como o br-ccs a grava (`:36`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:95`, `:170`, `:244`, `:337`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:176`, `template.tpl:179`), titular × liminar (`template.tpl:210`), pessoa consultada × titular (`template.tpl:79`) e parte × titular (`pd != hd`, `template.tpl:177`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:78`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:105`, `:180`, `:264`, `:381`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:176`, `template.tpl:179`), titular × liminar (`template.tpl:210`), pessoa consultada × titular (`template.tpl:79`) e parte × titular (`pd != hd`, `template.tpl:177`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. A cadeia `cut` do template não muda e passa a não fazer nada. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado** (CPF ou CNPJ só com algarismos, com `.`, `/`, `-` e espaço, ou CNPJ alfanumérico em maiúsculas): nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
-  - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico, e não como gravado: só os algarismos, no caso do sublinhado (`cx`). O CNPJ alfanumérico em minúsculas (`cw`) só roda no CCS0002, porque o XSD do ACCS005 só aceita 11 ou 14 algarismos nesse elemento (`schema/ACCS005.xsd:108-113`), e o arquivo com um CNPJ alfanumérico não passa nele, hoje nem aqui. Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: hoje saem as duas, e agora a geração recusa (RPT-0138, `this combination arrived more than once`), porque o documento é parte da chave de `partes` e as duas formas são a mesma chave depois do `normalize` (`cu`); a chave não mudou, é o mesmo efeito de `parte-sem-documento-na-chave`.
+  - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico, e não como gravado: só os algarismos, no caso do sublinhado (`cx`). O CNPJ alfanumérico em minúsculas (`cw`) só roda no CCS0002, porque o XSD do ACCS005 só aceita 11 ou 14 algarismos nesse elemento (`schema/ACCS005.xsd:108-113`), e o arquivo com um CNPJ alfanumérico não passa nele, hoje nem aqui. Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: saem as duas, como hoje, porque cada parte é uma linha pelo id dela e o documento não é chave (`cu`, `IGUAL`).
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
 - **Âncora oficial**: as observações 4 e 5 do ACCS005 (`leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-593`): na 5, "caso a IF esteja impedida de enviar informações sobre a pessoa vinculada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Vinculado deve ser preenchido e o Grupo Pessoa Vinculada não deve ser informado". A forma em que o documento de uma pessoa se compara com o do retrato de liminares, e o que o arquivo traz para um documento que não é CPF nem CNPJ: **sem fonte**.
 - **Aprovação**: ainda não aprovada; a aprovação é do produto. O arquivo de hoje, nesses casos, informa o Grupo Pessoa Vinculada de quem está sob liminar.
+
+**Sem diferença: a conta é o id do instrumento, e a parte é o id dela.** O template de hoje lê um instrumento por vez
+(`accs005.tpl:106-120`) e escreve cada parte da lista, sem chave (`accs005.tpl:179`): duas contas da mesma agência com o mesmo
+número, duas sem número, duas sem agência com o mesmo número, a conta apagada e cadastrada de novo com o mesmo número, a
+mesma pessoa listada duas vezes no mesmo instrumento e duas partes sem documento, de mesmo papel e início, saem como
+hoje, com o binding do Midaz e com a base externa ao lado dele (cenários `am`, `ga`, `gb`, `gc`, `gd`, `bm` e `bn`,
+`IGUAL`; o `bn` recusa pela diferença `parte-sem-documento-ou-inicio`, e o `ge`, a pessoa consultada listada duas vezes,
+recusa nos dois). `contas` tem uma linha por instrumento (chave `[instrumentoId]`: o `_id` do alias no CRM do Midaz e
+`conta.id` na base externa) e `partes`, uma por parte (chave `[instrumentoId, parteId]`: o `_id` da parte relacionada e
+`vinculo.id`), e o template liga a parte à conta pelo id do instrumento, e não pela agência e pelo número. A agência é
+obrigatória e leva o marcador `-` (`whenBlank`) quando vazia, que o template trata como vazio e nunca imprime; o número da
+conta não tem marcador. O nome do titular chega por um junte da tabela `holders` que renomeia a coluna (`titular_nome`), porque
+um junte de consulta traria o `_id` do titular no lugar do id do instrumento. **Pré-requisito de uma fonte adicional
+(`also`)**: expor um id estável por conta e por vínculo. A base externa padrão tem (`conta.id` e `vinculo.id`). A premissa é
+que uma conta vive numa base só: o mesmo instrumento nas duas bases com ids diferentes são duas contas (dois BDVs), e a mesma
+agência e o mesmo número em dois ids também; a precedência da primeira fonte só vale para o mesmo id (lacuna
+`chave-de-conta-entre-fontes` do contrato).
 
 **Sem diferença: a abertura que não é data recusa a geração, nos dois.** A abertura é texto livre no Midaz e o
 template a escreve com `|date:"2006-01-02"` (`template.tpl:61`), o filtro que o template de hoje usa: um
@@ -401,7 +383,7 @@ O binding de referência (`binding.example.yaml`) lê duas fontes:
 | `plugin_crm` | MongoDB do CRM do Midaz (uma organização por geração) | Os titulares (`holders`) e os instrumentos (`aliases`), com as partes relacionadas de cada um |
 
 **Versão mínima do Reporter: 4.16.0-beta.5.** O binding de referência escreve o marcador `-` na agência da conta e da
-parte com `whenBlank`, e o contrato 0.2.0 faz da agência um campo obrigatório e parte da chave. O `whenBlank`
+parte com `whenBlank`, e o contrato 0.2.0 faz da agência um campo obrigatório, que não é chave (a chave é o id do instrumento). O `whenBlank`
 existe no motor a partir do Reporter 4.16.0-beta.5. Um Reporter anterior (a 4.16.0-rc.2, por exemplo) recusa o
 binding ao carregá-lo, por chave desconhecida, e o ACCS005 0.2.0 não gera nele; a lacuna `motor-sem-marcador-de-vazio` do
 contrato registra o mesmo limite.
@@ -411,9 +393,8 @@ consultado como parte relacionada de outros instrumentos. As duas listas se unem
 só, com todas as partes de cada instrumento. Instrumento e titular excluídos logicamente não entram.
 
 Cada leitura é filtrada **na fonte**, encadeada à pessoa consultada. Uma conta que aparece em mais
-de uma fonte se une pela agência e pelo número como gravados, e a conta sem agência leva o marcador `-` nas duas
-fontes; as lacunas dessa união estão em `knownGaps` no contrato (`chave-de-conta-entre-fontes`,
-`conta-sem-numero`).
+de uma fonte se une pelo id do instrumento, e só com o mesmo id; a conta sem agência leva o marcador `-` nas duas
+fontes, que não entra na chave; a lacuna dessa união está em `knownGaps` no contrato (`chave-de-conta-entre-fontes`).
 
 Fica no snapshot da geração, e não na purga do br-ccs, o dado pessoal da resposta (documentos e
 nomes de titulares e partes e o retrato de liminares): ver `dado-pessoal-no-snapshot`.
@@ -451,6 +432,11 @@ a geração (`RPT-0138`): o contrato quer o dia escrito `AAAA-MM-DD`. O `civilDa
 ele lê um instante com zona à meia-noite UTC (o que o Midaz grava), e o texto sem zona de um `TIMESTAMP`
 passa por ele como veio. É assim que as datas do br-ccs (`DATE`) chegam, como o dia e sem `civilDate`:
 crie as quatro colunas como `DATE`.
+
+**Pré-requisito: um id estável por conta e por vínculo.** A conta é o id do instrumento e a parte é o id dela, e a base
+externa, por ser fonte adicional (`also`), os expõe: `conta.id` é o `instrumentoId` e `vinculo.id` é o `parteId`. Eles têm
+de ser estáveis (o mesmo id para a mesma conta e para o mesmo vínculo a cada leitura) e únicos: uma conta repetida na
+mesma leitura (o mesmo id duas vezes) recusa a geração (RPT-0138).
 
 ### `pessoa`
 
@@ -579,7 +565,7 @@ Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os 
 ### O que ele lê
 
 O Midaz é lido como no binding de referência. A base externa entra como segunda fonte (`also`) dos
-conjuntos `contas` e `partes`, e o contrato une as fontes pela agência e pelo número da conta. O
+conjuntos `contas` e `partes`, e o contrato une as fontes pelo id do instrumento (`instrumentoId`) e pelo id da parte (`parteId`). O
 mapeamento escreve em `contas.fonte` o rótulo da fonte (`midaz` ou `base-externa`), e o template decide o
 julgamento do titular por ele: `fonte` só admite esses dois valores (`domain` do contrato), e outro rótulo
 (`legado`, uma grafia errada) recusa a geração, em vez de ganhar as regras do Midaz em silêncio. O
@@ -648,16 +634,15 @@ conta de cada uma:
 ### Conta nos dois cadastros
 
 A conta migrada para o Midaz (`migrada_em` preenchida) é lida só do Midaz, e a lançada por engano
-(`excluida_em`) não é lida de lugar nenhum. A consolidação do contrato une as fontes pela agência e pelo número da conta
-**como gravados**: a mesma conta nas duas fontes sairia unida, e a filtragem por
-`migrada_em` evita que ela chegue pelas duas. O número da base externa é um texto de dígitos e o Midaz pode
-gravá-lo com hífen; duas grafias do mesmo número não se unem e saem como duas contas (ver
-`chave-de-conta-entre-fontes` no contrato). O mesmo número em agências diferentes, nas duas fontes ou numa só, são
-duas contas. A conta de pagamento sem agência se une nas duas fontes pelo marcador `-` (`whenBlank` em todas as
-leituras que alimentam `contas`); a mesma conta com agência numa fonte e sem agência na outra tem duas chaves e
-sai como duas contas. Duas contas da base externa com a mesma agência e o mesmo número, ou dois titulares vigentes
-na mesma conta (ou dois encerrados numa conta sem titular vigente), repetem a chave na mesma fonte e recusam a
-geração (a mesma lacuna).
+(`excluida_em`) não é lida de lugar nenhum. A consolidação do contrato une as fontes pelo id do instrumento
+(`instrumentoId`): a mesma conta nas duas fontes só sairia unida se tivesse o mesmo id, e a filtragem por
+`migrada_em` evita que ela chegue pelas duas. O `conta.id` da base externa não é o `_id` do Midaz, então a conta que
+estivesse nas duas bases sairia como duas contas (dois BDVs): a premissa é que uma conta vive numa base só (ver
+`chave-de-conta-entre-fontes` no contrato). A agência e o número não identificam a conta: o mesmo número em agências
+diferentes, ou na mesma, são contas diferentes, cada uma com o seu id, como no arquivo de hoje. A conta de pagamento sem
+agência leva o marcador `-` (`whenBlank` em todas as leituras que alimentam `contas`), que não entra na chave. Dois
+titulares vigentes na mesma conta (ou dois encerrados numa conta sem titular vigente) repetem a chave, o id da conta,
+na mesma fonte e recusam a geração (a mesma lacuna).
 
 ### O que o mapeamento não faz
 
