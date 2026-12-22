@@ -191,9 +191,12 @@ catálogo>` roda o mesmo teste sobre uma cópia, para ver um mutante reprovar.
 Com a base externa ao lado do Midaz, o catálogo lê o titular vigente de cada conta, ou o único titular encerrado de uma
 conta sem vigente. O titular que saiu e teve sucessor, e a pessoa consultada que só foi titular por um vínculo encerrado,
 nunca chegavam a `contas`: o pedido do período em que eles eram titulares saía sem eles (`SitInfDettPessoa` 02, ou
-`SitCt` 1 sem o titular da época). Agora o catálogo detecta o caso e recusa a geração, em vez de responder errado
+`SitCt` 1 sem o titular da época), e a conta que a pessoa alcança por outro vínculo e que trocou de titular saía sem o
+titular da época. Agora o catálogo detecta o caso e recusa a geração, em vez de responder errado
 (`titularesEncerrados` no CCS0002 e no ACCS005, `titularesAnteriores` no CCS0004; os dois só detectam e não vão ao
-arquivo). Não há lado de hoje (o br-ccs lê só o Midaz), e a prova é o lado do catálogo (`externa_test.go`):
+arquivo). A leitura dos vínculos encerrados cobre toda conta que a resposta pode trazer, e o fim do vínculo é o dele ou o
+encerramento da conta, o que vier primeiro. Não há lado de hoje (o br-ccs lê só o Midaz), e a prova é o lado do
+catálogo (`externa_test.go`):
 
 | Cenário | Documento | Resultado |
 |---|---|---|
@@ -202,6 +205,18 @@ arquivo). Não há lado de hoje (o br-ccs lê só o Midaz), e a prova é o lado 
 | `ej-titular-vigente-na-base-externa` | ccs0002, accs005 | titular vigente: resposta como antes |
 | `ek-ex-titular-sob-liminar-por-vinculo-encerrado-no-periodo` | ccs0002, accs005 | a pessoa sob liminar tem a resposta 01 e nenhuma informação dela sai, com ou sem a conta do vínculo encerrado: não recusa (o arquivo tem um grupo 01 por BDV do período, então sem a conta há um grupo a menos; aqui a pessoa não tem outro BDV e o ramo sem BDV imprime um só) |
 | `ep-ex-titular-que-a-conta-responde-por-outro-vinculo` | ccs0002, accs005 | a conta chega a `contas` por outro vínculo da pessoa e traz o titular encerrado: respondida, não recusa |
+| `eu-parte-em-conta-que-trocou-de-titular-no-periodo`, `ev-parte-em-conta-cujo-titular-anterior-estava-no-periodo-e-o-vigente-nao` | ccs0002, accs005 | recusa: a pessoa é parte de uma conta que trocou de titular, e o titular da época terminou no período (antes: o BDV saía sem ele) |
+| `fo-titular-vigente-em-conta-que-trocou-de-titular-no-periodo` | ccs0002, accs005 | recusa: o titular vigente tem a conta com um titular anterior no período (antes: o BDV saía sem ele) |
+| `ew-parte-em-conta-que-trocou-de-titular-antes-do-periodo` | ccs0002, accs005 | a troca foi antes do período: o titular vinculado é o vigente, como antes |
+| `fp-parte-com-vinculo-fora-do-periodo-em-conta-que-trocou-de-titular` | ccs0002, accs005 | o vínculo da pessoa está fora do período e a conta não sai: `SitInfDettPessoa` 02, sem recusa |
+| `ex-ex-titular-hoje-representante-so-o-vinculo-novo-no-periodo` | ccs0002, accs005 | o ex-titular sem sucessor que é hoje representante: o BDV do vínculo de parte (antes: `SitInfDettPessoa` 02) |
+| `ey-titular-sem-data-de-inicio-e-sem-abertura`, `ez-parte-em-conta-de-titular-sem-data-de-inicio` | ccs0002, accs005 | recusa: vínculo do titular sem data de início (antes: `SitInfDettPessoa` 02, ou o BDV sem o titular vinculado) |
+| `fq-conta-titular-sem-data-de-inicio-e-sem-abertura` | ccs0004 | recusa: vínculo do titular sem data de início (como antes) |
+| `fi-vinculo-encerrado-depois-do-encerramento-da-conta`, `fj-conta-encerrada-vinculo-anterior-termina-depois-do-encerramento` | ccs0002, accs005; ccs0004 | o vínculo gravado como terminado depois do encerramento da conta termina no encerramento: sem recusa para um período depois dele (antes: recusa) |
+| `fk-representante-com-vinculo-antigo-e-vigente` | ccs0002, accs005 | a pessoa com um vínculo antigo e um vigente na conta, num pedido que só cobre o vigente: o BDV do vigente (antes: recusa, `listed more than once`) |
+| `fl-representante-com-dois-vinculos-no-periodo` | ccs0002, accs005 | recusa: dois vínculos da pessoa no período |
+| `fm-conta-sem-titular-vigente-ex-titular-hoje-representante`, `fn-...-com-os-dois-vinculos-no-periodo` | ccs0004 | o ex-titular sem sucessor que é hoje representante: listado pelo vínculo de parte do período (antes: recusa, `would list no person`); com os dois vínculos no período, uma vez, como titular |
+| `fr-midaz-representante-com-vinculo-antigo-e-vigente` | ccs0002, accs005 | só o Midaz: a pessoa repetida na conta recusa qualquer que seja o período, como hoje (o mapeamento do Midaz não muda) |
 | `el-conta-trocou-de-titular-pedido-do-periodo-antigo` | ccs0004 | recusa: o titular anterior tinha o vínculo no período pedido (antes: `SitCt` 1 sem ele) |
 | `eo-conta-trocou-de-titular-o-vigente-comeca-depois-da-referencia-com-representante` | ccs0004 | recusa (antes: `SitCt` 1 só com o representante) |
 | `em-conta-trocou-de-titular-pedido-do-periodo-atual` | ccs0004 | o vínculo anterior terminou antes do período: `SitCt` 1 com o titular vigente, como antes |
