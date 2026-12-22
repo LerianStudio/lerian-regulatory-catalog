@@ -157,13 +157,15 @@ ACCS001 dos dois lados, com os mesmos dados, em nove cenários: a atualização 
 exclusão e o evento entre 00:00 e 03:00 UTC saem iguais, byte a byte; o mesmo número de conta em duas agências e a conta
 de pagamento sem agência saem iguais ao arquivo de hoje (a agência na chave e o marcador do vazio não aparecem no
 arquivo); a conta sem registro de titular sai igual depois da diferença aprovada `conta-sem-registro-de-titular`; e
-quatro casos saem no arquivo de hoje e são recusados pelo catálogo (`conta-exigida-e-unica`, ainda não aprovada): duas
+quatro casos saem no arquivo de hoje e são recusados pelo catálogo (`conta-exigida-e-unica`, aprovada como temporária): duas
 contas vivas com a mesma chave, uma conta sem número, duas contas sem número na mesma agência e um instrumento sem
 número apagado ao lado de outro, vivo, do mesmo titular, participante e agência. As outras diferenças desta seção vêm só
 da leitura: nenhum dos nove cenários faz uma delas mudar o arquivo. Cada diferença tem um
-identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o produto aprovou; a **de mecânica**
-não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à parte, no fim da seção, e não valem como
-aprovadas.
+identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença **aprovada** é a que o produto aprovou; a
+**aprovada como temporária** é a que o produto aprovou só por enquanto, com a condição de uso de "Antes de habilitar este
+documento para um cliente"; a **de mecânica** não muda o arquivo de um dado válido; as **ainda não aprovadas** ficam à
+parte, no fim da seção, e não valem como aprovadas. A prova byte a byte lê as aprovadas como aprovadas, as temporárias
+com o estado próprio e só sai com erro quando sobra diferença não aprovada.
 
 **Diferença aprovada: a conta sem registro de titular entra no arquivo.** (id: `conta-sem-registro-de-titular`)
 
@@ -194,7 +196,7 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
   mesmo titular, participante e agência, e a união de um instrumento apagado com um vivo (`withinSource.prefer`,
   `whenKeyRepeats: combine`) fica com a linha do vivo e deixa o fim do apagado de fora do arquivo, sem recusar nada.
   Por isso o instrumento sem número recusa a geração, como as duas contas vivas de mesma chave: o que a chave obriga a
-  recusar está em "Diferenças ainda não aprovadas" (`conta-exigida-e-unica`).
+  recusar está em "Diferenças aprovadas como temporárias" (`conta-exigida-e-unica`).
 - (id: `titular-na-chave-da-conta`) O titular faz parte da chave porque o Midaz só confere a unicidade da conta entre
   instrumentos vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
   cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
@@ -214,13 +216,13 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 - (id: `mecanica-sem-efeito-na-saida`) Mecânica sem efeito na saída: `cabecalho.x` no lugar de
   `plugin_ccs.batch_header.0.x`, e a data de apagamento do titular lida na linha da conta.
 
-### Diferenças ainda não aprovadas
+### Diferenças aprovadas como temporárias
 
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
-poder aceitá-la.
+O produto aprovou as duas diferenças abaixo em 2026-12-21, só como temporárias e com a mesma condição de uso: este documento
+não é habilitado para um cliente antes de o motor do Reporter ter os dois recursos descritos em "Antes de habilitar este
+documento para um cliente".
 
-**Diferença ainda não aprovada: toda conta precisa de número, e só uma conta viva por participante, agência, número e titular.** (id: `conta-exigida-e-unica`)
+**Diferença aprovada como temporária: toda conta precisa de número, e só uma conta viva por participante, agência, número e titular.** (id: `conta-exigida-e-unica`)
 
 - **Hoje**: o template lê por instrumento e não usa o número da conta nem a agência (`accs001.tpl:52`): um instrumento
   sem número, duas contas sem número, ou dois instrumentos vivos do mesmo titular com o mesmo número e a mesma agência,
@@ -249,8 +251,14 @@ poder aceitá-la.
   detalhamento por conta usa "número da conta, código da agência e CNPJ da instituição"
   (`resolucao-bcb-179-2022-ccs.txt:14`). O que o BCB espera de uma conta sem número, ou de duas contas vivas de mesmo
   número e agência: **sem fonte**.
+- **Aprovação**: aprovada pelo produto em 2026-12-21 como TEMPORÁRIA, com a condição de "Antes de habilitar este
+  documento para um cliente": o documento não é habilitado para um cliente enquanto o motor não souber identificar a conta
+  sem número pelo id do instrumento.
+- **Consequência aceita**: uma instituição com conta sem número ou repetida, viva ou apagada, não gera o ACCS001 por este
+  documento. Um instrumento apagado não é editável no Midaz, então um instrumento sem número já apagado recusa todo arquivo
+  diário seguinte.
 
-**Diferença ainda não aprovada: o instrumento apagado e recriado sem arquivo aceito no meio vira uma linha só.** (id: `instrumento-recriado-sem-arquivo-no-meio`)
+**Diferença aprovada como temporária: o instrumento apagado e recriado sem arquivo aceito no meio vira uma linha só.** (id: `instrumento-recriado-sem-arquivo-no-meio`)
 
 - **Hoje**: o template lê um instrumento por vez e emitiria o fim do antigo e o início do novo (`accs001.tpl:52`).
 - **Neste documento**: a consolidação junta os dois numa linha, a do novo (`template.tpl:53`), e o arquivo não traz o
@@ -258,6 +266,42 @@ poder aceitá-la.
 - **Âncora oficial**: a instituição responde "pela exatidão e tempestividade no fornecimento de dados ao CCS, na sua
   atualização diária" (`resolucao-bcb-179-2022-ccs.txt:36`) e informa as datas de início e de término do relacionamento
   (`resolucao-bcb-179-2022-ccs.txt:11`).
+- **Aprovação**: aprovada pelo produto em 2026-12-21 como TEMPORÁRIA, com a condição de "Antes de habilitar este
+  documento para um cliente": o documento não é habilitado para um cliente enquanto o motor não souber manter como dois
+  períodos um instrumento apagado e outro vivo de mesma identidade.
+- **Consequência aceita**: o instrumento com número apagado e recriado antes do próximo arquivo aceito vira uma linha só, e o
+  arquivo do dia sai sem o fim do período antigo e sem o início do novo.
+
+### Diferenças ainda não aprovadas
+
+Nenhuma. Toda diferença deste documento para o arquivo de hoje está na lista acima, aprovada pelo produto, aprovada como
+temporária ou de mecânica.
+
+## Antes de habilitar este documento para um cliente
+
+As duas aprovações temporárias de 2026-12-21 (`conta-exigida-e-unica` e `instrumento-recriado-sem-arquivo-no-meio`) têm uma
+só condição: **este documento não deve ser habilitado para um cliente enquanto o motor do Reporter não souber** (a)
+identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento) e (b) manter como dois períodos um
+instrumento apagado e outro vivo de mesma identidade (participante, agência, número e titular) quando o vivo foi criado
+depois do apagamento. **Até lá, o arquivo diário de hoje do br-ccs continua sendo o usado.**
+
+- **O que o recurso (a) resolve.** Com o id do instrumento no lugar do número que falta, o catálogo distingue os
+  instrumentos sem número e a recusa de `conta-exigida-e-unica` deixa de ser necessária. Hoje o motor não tem "usar outra
+  coluna quando vazia".
+- **O que o recurso (b) resolve.** Com o apagado e o vivo mantidos como dois períodos, o arquivo do dia traz o `DtFim` do
+  antigo e o `DtIni` do novo, como o template de hoje (`instrumento-recriado-sem-arquivo-no-meio`). Hoje a consolidação
+  junta os dois numa linha só.
+- **Por que o instrumento apagado pesa.** Lido em `origin/develop@c6e4310cb`, um instrumento apagado não é editável no
+  Midaz: a atualização do instrumento só casa o que tem `deleted_at` vazio (`instrument.mongodb.go:313-317`, o `UpdateOne`
+  de `Update`). Um instrumento sem número que já foi apagado não recebe o número depois, e recusa todo arquivo diário
+  seguinte enquanto alguém não ajustar o banco por fora do Midaz.
+- **Por que não dá para esconder o problema: filtrar essas contas na leitura não é opção.** A Resolução BCB 179/2022 define
+  cliente como quem detém "contas ou ativos financeiros sob a forma de bens, direitos e valores"
+  (`resolucao-bcb-179-2022-ccs.txt:6`, art. 1º, parágrafo único) e trata do "número da conta e respectiva agência, quando
+  houver" (`resolucao-bcb-179-2022-ccs.txt:24`, art. 2º, § 2º, II): o ativo sem número faz parte do cadastro. Um filtro que
+  o tirasse da leitura deixaria o relacionamento fora do arquivo, sem recusa e sem aviso, e a instituição responde pela
+  exatidão do que informa ao CCS (`resolucao-bcb-179-2022-ccs.txt:36`). A recusa visível é o que este documento faz até o
+  motor ter os dois recursos.
 
 ## Dia UTC dos instantes (exceção temporária)
 
@@ -309,13 +353,15 @@ poder aceitá-la.
   por geração: um conglomerado com membros em mais de uma gera um arquivo incompleto.
 - **Chave da conta como escrita** (`chave-da-conta-como-escrita`). Uma conta, uma agência ou o documento do
   titular grafado de modo diferente nas duas bases vira duas linhas.
-- **Instrumento recriado sem arquivo aceito no meio** (`instrumento-recriado-sem-arquivo-no-meio`).
+- **Instrumento recriado sem arquivo aceito no meio** (`instrumento-recriado-sem-arquivo-no-meio`, aprovada como
+  temporária em 2026-12-21).
   O mesmo titular apaga e recadastra o instrumento da conta, e os dois eventos caem antes do próximo
   arquivo aceito (queda, dia perdido, recuperação em lote). Os dois instrumentos viram uma linha, a do
   novo: o arquivo não traz o `DtFim` do período antigo nem o `DtIni` do novo, e o espelho segue com o
   período antigo em aberto. O template de hoje emitiria os dois. Com um arquivo aceito entre os dois
   eventos o resultado é o certo, e apagado e recriado no mesmo dia nenhum dos templates emite nada.
-- **Instrumento sem número ou duas contas na mesma chave** (`instrumento-sem-conta`). Um instrumento sem número, ou
+- **Instrumento sem número ou duas contas na mesma chave** (`instrumento-sem-conta`, aprovada como temporária em
+  2026-12-21). Um instrumento sem número, ou
   duas contas vivas do mesmo titular, com o mesmo participante, agência e número, recusam a geração do dia (ver
   `conta-exigida-e-unica`). O motor ainda não tem "usar outra coluna quando vazia" nem "combinar com alerta".
 - **Cadastro em modo envelope** (`busca-cifrada-envelope`): o Reporter não decifra o documento e a

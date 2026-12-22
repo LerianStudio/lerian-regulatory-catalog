@@ -452,7 +452,15 @@ knownGaps:
       participante e agência, e a dobra de um apagado e um vivo deixaria o fim do apagado de fora do arquivo, em
       silêncio. O motor ainda não tem "usar outra coluna quando vazia" (o id do instrumento no lugar do número)
       nem "combinar com alerta" duas linhas vivas de mesma chave. O template de hoje lê por instrumento e não
-      tem essa precondição. O mesmo número em duas agências passa.
+      tem essa precondição. O mesmo número em duas agências passa. Isto foi aprovado pelo produto em 2026-12-21 como
+      temporário, com a consequência aceita: uma instituição com conta sem número ou repetida, viva ou apagada, não
+      gera o ACCS001 por este documento, e um instrumento apagado não é editável no Midaz, então um instrumento sem
+      número já apagado recusa todo arquivo diário seguinte. Condição de uso: não habilitar este documento para um
+      cliente enquanto o motor do Reporter não souber identificar a conta sem número por outra coluna do mesmo
+      registro (o id do instrumento) e manter como dois períodos um instrumento apagado e outro vivo de mesma
+      identidade, quando o vivo foi criado depois do apagamento; até lá o arquivo diário de hoje do br-ccs continua
+      sendo o usado. Filtrar essas contas na leitura não é opção: a Resolução BCB 179/2022 trata o ativo sem número
+      como parte do cadastro (art. 1º, parágrafo único, e art. 2º, § 2º, II).
   - id: motor-sem-marcador-de-vazio
     description: >-
       O binding de referência escreve o marcador `-` na agência da conta com `whenBlank`, e a agência é
@@ -472,7 +480,12 @@ knownGaps:
       emitiria o fim do antigo e o início do novo. Com um arquivo aceito entre o apagamento e o novo cadastro,
       o arquivo sai certo; apagado e recriado no mesmo dia, nenhum dos dois templates emite nada (o período
       segue contínuo). Conta recriada por OUTRO titular não entra aqui: o titular é chave de `contas` e de
-      `vinculos`, e cada um tem a sua linha (e os seus vínculos).
+      `vinculos`, e cada um tem a sua linha (e os seus vínculos). Isto foi aprovado pelo produto em 2026-12-21 como
+      temporário, com a consequência aceita: o arquivo do dia sai sem o fim do período antigo e sem o início do novo.
+      Condição de uso: não habilitar este documento para um cliente enquanto o motor do Reporter não souber
+      identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento) e manter como dois
+      períodos um instrumento apagado e outro vivo de mesma identidade, quando o vivo foi criado depois do
+      apagamento; até lá o arquivo diário de hoje do br-ccs continua sendo o usado.
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
