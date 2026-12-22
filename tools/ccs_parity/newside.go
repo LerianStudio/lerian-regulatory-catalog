@@ -257,8 +257,9 @@ func withComputes(r row, computes []binding.Compute) (row, error) {
 // base, the period and the movement date). It is derived here from the views of
 // today: the queried-party view gives branch and account, the header gives the
 // kind and the period, the attempt view gives the movement date, and the
-// participant base is the one of the instrument the queried branch and account
-// name (the issuer's base when no instrument does).
+// participant base is the one the request names (`header.participant_cnpj_base`);
+// a request that names none takes the one of the instrument the queried branch
+// and account name, and the issuer's base when no instrument does.
 func catalogStores(sc scenario) stores {
 	out := stores{}
 	for k, v := range sc.st {
