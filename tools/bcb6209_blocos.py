@@ -36,18 +36,23 @@ import json
 import re
 import sys
 from collections import OrderedDict
+from pathlib import Path
 
 import yaml
 
-# Registro: nome -> {"funcao": gerador do corpo, "base": nome do bloco de que este parte, ou None}.
+REFERENCIA = Path(__file__).resolve().parent.parent / "br" / "bcb" / "cadoc-6209" / "binding.example.yaml"
+
+# Registro: nome -> {"funcao": gerador do corpo, "base": nome do bloco de que este parte, ou None, "canal": se o
+# bloco liga o canal}. O teste das variantes lê `canal` para saber quais montagens têm de guardar o canal.
 BLOCOS = OrderedDict()
 
 PARES_DE_EXEMPLO = [("app", "01"), ("internet", "03")]
 
 
-def registrar(nome, funcao, base=None):
-    """Registra o bloco `nome`. `funcao(pares)` devolve o corpo (sem o cabeçalho `# bloco`)."""
-    BLOCOS[nome] = {"funcao": funcao, "base": base}
+def registrar(nome, funcao, base=None, canal=False):
+    """Registra o bloco `nome`. `funcao(pares)` devolve o corpo (sem o cabeçalho `# bloco`). `canal=True` marca o
+    bloco que liga o canal à cadeia do TRANSOPA e do USUREMOT."""
+    BLOCOS[nome] = {"funcao": funcao, "base": base, "canal": canal}
 
 
 def bloco(nome, pares=None):
@@ -156,6 +161,161 @@ def _conjuntos(linhas):
                 termino -= 1
             achados[(nome, _CAMPO.match(linhas[j]).group(1))] = (j, termino)
     return secao, achados
+
+
+# ---------------------------------------------------------------- bloco do canal: coluna
+
+# Os códigos do canal (TRANSOPA) e o que cada um vale no USUREMOT: só o 01 (mobile) e o 03 (internet) são acesso remoto.
+CODIGOS_DO_CANAL = ["01", "02", "03", "04", "05", "06", "07", "08", "99"]
+CANAL_REMOTO = {"01": "mobile", "03": "internet"}
+
+
+def _consultas_da_referencia():
+    """nome da consulta -> o texto dela na referência do repositório (a fonte de todo bloco que a reescreve)."""
+    return consultas_do_texto(REFERENCIA.read_text(encoding="utf-8"))
+
+
+def _trocar(texto, antigo, novo):
+    """Troca `antigo` por `novo`, que tem de aparecer uma vez só: a referência mudou se não aparece."""
+    if texto.count(antigo) != 1:
+        raise ValueError("a referência mudou: esperava uma vez %r e achei %d" % (antigo, texto.count(antigo)))
+    return texto.replace(antigo, novo)
+
+
+def _caso(nome, coluna, pares, indice=6):
+    """O item de `compute` que leva o valor de `coluna` ao código: `otherwise: refuse`."""
+    e = " " * indice
+    linhas = ["%s- as: %s" % (e, nome), "%s  case:" % e, "%s    column: %s" % (e, coluna), "%s    when:" % e]
+    linhas += ["%s      %s: {constant: %s}" % (e, _json(valor), _json(codigo)) for valor, codigo in pares]
+    linhas.append("%s    otherwise: refuse" % e)
+    return "\n".join(linhas) + "\n"
+
+
+def _caso_do_remoto():
+    return _caso("canalRemoto", "canal", [(c, CANAL_REMOTO.get(c, "fora")) for c in CODIGOS_DO_CANAL])
+
+
+def _com_calculo(texto, item, antes, comentario=""):
+    """Põe o item de `compute` antes da linha `antes` (em consulta com `compute:` ele entra no fim da lista)."""
+    marca = "\n" + antes
+    if texto.count(marca) != 1:
+        raise ValueError("a referência mudou: esperava uma vez %r" % antes)
+    if "\n    compute:\n" not in texto:
+        item = "    compute:\n" + item
+    return texto.replace(marca, "\n" + comentario + item.rstrip("\n") + marca)
+
+
+def _cabeca(texto, comentario):
+    """Põe os comentários logo acima do `- name:` da consulta, depois dos comentários que a referência já tem."""
+    linhas = texto.split("\n")
+    for i, linha in enumerate(linhas):
+        if linha.startswith("  - name: "):
+            linhas[i:i] = comentario.rstrip("\n").split("\n")
+            break
+    return "\n".join(linhas)
+
+
+def _corpo_canal_coluna(pares):
+    c = _consultas_da_referencia()
+    pares = [tuple(par) for par in pares]
+    caso = _caso("canal", "canalBruto", pares)
+    saida = OrderedDict()
+
+    # a leitura do valor cru: `sub_type` (minúscula) ou `scheme` (maiúscula) da transação
+    ajuda_da_coluna = (
+        "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
+        "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula\n"
+        "  # no `case` de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`.\n")
+    for nome in ("lancamentos", "liberacoes_lidas", "uso_lido"):
+        t = _trocar(c[nome], "columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}",
+                    "columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id, "
+                    "canalBruto: sub_type}")
+        saida[nome] = t
+    saida["lancamentos"] = _cabeca(_trocar(
+        saida["lancamentos"], "groupBy: [mes, rotaTransacao, route_id, type, direction]",
+        "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]"),
+        ajuda_da_coluna + "  # O razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam gerar.\n")
+    saida["liberacoes_lidas"] = _trocar(
+        saida["liberacoes_lidas"], "select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]",
+        "select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao, canalBruto]")
+    saida["uso_lido"] = _trocar(
+        _trocar(saida["uso_lido"], "groupBy: [contaCliente, rotaTransacao, mes]",
+                "groupBy: [contaCliente, rotaTransacao, canalBruto, mes]"),
+        "  # A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da conta é só a conta.\n",
+        "  # O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em `uso_por_mes`.\n")
+
+    # o `case` do canal, depois do filtro de produto: o valor que ele não lista recusa e a mensagem nomeia a
+    # consulta e a coluna `canalBruto`
+    texto = _com_calculo(
+        c["operacoes_por_mes"], caso, "    filters:",
+        "      # Troque os valores da instituição pelos códigos do canal (01 a 08, 99). O `case` age só nas linhas que\n"
+        "      # o filtro de produto mantém. Valor que ele não lista para a geração e a mensagem nomeia esta consulta\n"
+        "      # e a coluna `canalBruto`.\n")
+    saida["operacoes_por_mes"] = _trocar(texto, "groupBy: [produto, mes]", "groupBy: [canal, produto, mes]")
+
+    saida["liberacoes_trimestre"] = _trocar(
+        _com_calculo(c["liberacoes_trimestre"], caso, "    aggregate:"),
+        "groupBy: [produto]", "groupBy: [canal, produto]")
+
+    t = c["operacoes_com_liberacoes"]
+    t = _trocar(t, "groupBy: [produto, mes]", "groupBy: [canal, produto, mes]")
+    t = _trocar(t, "match: {produto: produto}, column: quantidade", "match: {canal: canal, produto: produto}, column: quantidade")
+    t = _trocar(t, "match: {produto: produto}, column: valor", "match: {canal: canal, produto: produto}, column: valor")
+    saida["operacoes_com_liberacoes"] = _cabeca(t, (
+        "  # O canal vai no `groupBy` (o mês fica por último: o total corrente anda pelo mês) e no `match` da abertura.\n"
+        "  # O console mostra uma consulta com `running` só para leitura: grave este bloco pela API do mapeamento,\n"
+        "  # nunca pelo editor.\n"))
+
+    saida["operacoes_trimestre"] = _trocar(c["operacoes_trimestre"], "groupBy: [produto]", "groupBy: [canal, produto]")
+
+    # USUREMOT
+    saida["uso_por_mes"] = _trocar(
+        _com_calculo(c["uso_por_mes"], caso, "    filters:"),
+        "groupBy: [contaCliente, mes]", "groupBy: [contaCliente, canal, mes]")
+    saida["uso_de_liberacoes"] = _trocar(
+        _com_calculo(c["uso_de_liberacoes"], caso, "    filters:"),
+        "groupBy: [account_id]", "groupBy: [account_id, canal]")
+    t = c["uso_com_liberacoes"]
+    t = _trocar(t, "groupBy: [contaCliente, mes]", "groupBy: [contaCliente, canal, mes]")
+    saida["uso_com_liberacoes"] = _trocar(
+        t, "match: {contaCliente: account_id}", "match: {contaCliente: account_id, canal: canal}")
+    saida["uso_por_conta"] = _trocar(c["uso_por_conta"], "groupBy: [contaCliente]", "groupBy: [contaCliente, canal]")
+
+    t = _com_calculo(c["usuarios_titulares"], _caso_do_remoto(), "    filters:")
+    t = _trocar(t, "      - {field: tipoConta, operator: eq, values: [cliente]}\n",
+                "      - {field: tipoConta, operator: eq, values: [cliente]}\n"
+                "      - {field: canalRemoto, operator: nin, values: [fora]}\n")
+    saida["usuarios_titulares"] = _trocar(t, "groupBy: [pessoa]", "groupBy: [canalRemoto, pessoa]")
+
+    # o cotitular: por canal, depois o canal em acesso remoto
+    t = _trocar(c["cotitulares_por_canal"], "groupBy: [pessoaConjunta]", "groupBy: [canal, pessoaConjunta]")
+    saida["cotitulares_por_canal"] = _trocar(
+        t, "  # Sem canal, o cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`.\n",
+        "  # O cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`. O canal vem da conta.\n")
+    saida["cotitulares_por_uso"] = (
+        "  # Leva o canal do cotitular ao acesso remoto, com os mesmos valores de `canalRemoto`.\n"
+        "  - name: cotitulares_por_uso\n"
+        "    from: cotitulares_por_canal\n"
+        "    compute:\n" + _caso("canalConjunto", "canal", [(c_, CANAL_REMOTO.get(c_, "fora")) for c_ in CODIGOS_DO_CANAL]) +
+        "    aggregate:\n"
+        "      groupBy: [canalConjunto, pessoaConjunta]\n"
+        "      measures:\n"
+        "        - {as: cotitulares, fn: sum, of: cotitulares}")
+    saida["usuarios_trimestre"] = _trocar(_trocar(
+        c["usuarios_trimestre"], "match: {pessoa: pessoaConjunta}",
+        "match: {canalRemoto: canalConjunto, pessoa: pessoaConjunta}"),
+        "- query: cotitulares_por_canal", "- query: cotitulares_por_uso")
+
+    texto = "".join(t_.rstrip("\n") + "\n" for t_ in saida.values())
+    return ("# O canal vem da coluna da transação. A instituição escreve, em cada `case` do canal, cada valor cru dela\n"
+            "# e o código do canal; a tarifa e o Pix recebido não precisam de canal.\n"
+            "queries:\n" + texto +
+            "\ndatasets:\n"
+            "  operacoes:\n    fields:\n      canal: {from: query, column: canal}\n"
+            "  usuarios:\n    fields:\n      canalRemoto: {from: query, column: canalRemoto}\n")
+
+
+registrar("canal-coluna", _corpo_canal_coluna, canal=True)
 
 
 # ---------------------------------------------------------------- respostas

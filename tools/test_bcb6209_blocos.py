@@ -9,8 +9,10 @@ Roda com `python3 tools/test_bcb6209_blocos.py -v`. Não escreve nada no reposit
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -82,6 +84,13 @@ LACUNAS_DA_REFERENCIA = {
         "de conta que só existe aqui (só consulta, SMS, home, office, outra empresa) vai em `quantidade`, com "
         "`origem`; ou declare que não há"
     ),
+}
+
+
+# Cada variante montada: nome -> blocos, respostas e as lacunas que a montagem deixa. A variante de um cliente
+# responde tudo e liga o canal (zero lacunas); uma com resposta e sem bloco de canal deixa as duas do canal.
+VARIANTES = {
+    "cliente-coluna": {"blocos": ["canal-coluna"], "respostas": RESPOSTAS, "lacunas": []},
 }
 
 
@@ -236,6 +245,87 @@ class Montar(unittest.TestCase):
         self.assertEqual(antes, saida.split("\n  operacoes:\n")[0])
 
 
+class Variantes(unittest.TestCase):
+    def test_canal_coluna(self):
+        texto = gerador.bloco("canal-coluna")
+        self.assertTrue(texto.startswith("# bloco canal-coluna\n"))
+        self.assertIn("canalBruto", texto)
+        self.assertNotIn("canalInformado", texto)
+        caso = yaml.safe_load(texto)
+        por_nome = {q["name"]: q for q in caso["queries"]}
+        quando = [c for c in por_nome["operacoes_por_mes"]["compute"] if c["as"] == "canal"][0]["case"]
+        self.assertEqual("canalBruto", quando["column"])
+        self.assertEqual("refuse", quando["otherwise"])
+        self.assertEqual({"constant": "01"}, quando["when"]["app"])
+        self.assertEqual({"constant": "03"}, quando["when"]["internet"])
+        self.assertTrue(gerador.BLOCOS["canal-coluna"]["canal"])
+
+    def test_canal_remoto(self):
+        por_nome = {q["name"]: q for q in yaml.safe_load(gerador.bloco("canal-coluna"))["queries"]}
+        remoto = [c for c in por_nome["usuarios_titulares"]["compute"] if c["as"] == "canalRemoto"][0]["case"]
+        self.assertEqual("canal", remoto["column"])
+        self.assertEqual("refuse", remoto["otherwise"])
+        esperado = {c: {"constant": "mobile" if c == "01" else "internet" if c == "03" else "fora"}
+                    for c in ["01", "02", "03", "04", "05", "06", "07", "08", "99"]}
+        self.assertEqual(esperado, remoto["when"])
+
+    def test_variantes_tem_as_lacunas_esperadas(self):
+        ref = ler_referencia()
+        for nome, v in VARIANTES.items():
+            self.assertEqual(v["lacunas"], gerador.lacunas(gerador.montar(ref, v["blocos"], v["respostas"])), nome)
+
+    def test_variantes_guardam_o_canal(self):
+        ref = ler_referencia()
+        feitas = 0
+        for nome, v in VARIANTES.items():
+            if not any(gerador.BLOCOS[b]["canal"] for b in v["blocos"]):
+                continue
+            feitas += 1
+            dados = yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))
+            q = {x["name"]: x for x in dados["queries"]}
+
+            def agrupa(n):
+                return q[n]["aggregate"]["groupBy"]
+
+            for n in ("operacoes_por_mes", "liberacoes_trimestre", "operacoes_com_liberacoes", "operacoes_trimestre",
+                      "uso_por_mes", "uso_de_liberacoes", "uso_com_liberacoes", "uso_por_conta"):
+                self.assertIn("canal", agrupa(n), "%s: %s" % (nome, n))
+            for n in ("operacoes_por_mes", "operacoes_com_liberacoes", "uso_por_mes", "uso_com_liberacoes"):
+                self.assertEqual("mes", agrupa(n)[-1], "%s: %s" % (nome, n))
+            for n in ("operacoes_com_liberacoes", "uso_com_liberacoes"):
+                for correndo in q[n]["aggregate"]["running"]:
+                    self.assertEqual("canal", correndo["opening"]["match"]["canal"], "%s: %s" % (nome, n))
+            for n, consulta in q.items():
+                computa = [c for c in consulta.get("compute") or [] if (c.get("case") or {}).get("column") == "canalBruto"]
+                if not computa or n in ("liberacoes_trimestre", "uso_de_liberacoes"):
+                    continue
+                cadeia, atual = [consulta], consulta
+                while atual.get("from") in q:
+                    atual = q[atual["from"]]
+                    cadeia.append(atual)
+                filtro = {"field": "produto", "operator": "nin", "values": ["fora"]}
+                self.assertTrue(any(filtro in (c.get("filters") or []) for c in cadeia), "%s: %s" % (nome, n))
+        self.assertGreaterEqual(feitas, 1)
+
+    def test_canal_coluna_so_troca_o_canal(self):
+        ref = ler_referencia()
+        saida = gerador.montar(ref, ["canal-coluna"], None)
+        antes, depois = gerador.consultas_do_texto(ref), gerador.consultas_do_texto(saida)
+        trocadas = {"lancamentos", "liberacoes_lidas", "uso_lido", "operacoes_por_mes", "liberacoes_trimestre",
+                    "operacoes_com_liberacoes", "operacoes_trimestre", "uso_por_mes", "uso_de_liberacoes",
+                    "uso_com_liberacoes", "uso_por_conta", "usuarios_titulares", "cotitulares_por_canal",
+                    "usuarios_trimestre"}
+        for nome, texto in antes.items():
+            if nome in trocadas:
+                self.assertNotEqual(texto, depois[nome], nome)
+            else:
+                self.assertEqual(texto, depois[nome], nome)
+        self.assertEqual(list(antes) + ["cotitulares_por_uso"], list(depois))
+        # montar com o bloco e as respostas fecha as lacunas; sem o bloco, ficam as duas do canal
+        self.assertEqual([], gerador.lacunas(gerador.montar(ref, ["canal-coluna"], RESPOSTAS)))
+        self.assertEqual(["operacoes.canal", "usuarios.canalRemoto"], gerador.lacunas(gerador.montar(ref, [], RESPOSTAS)))
+
+
 class Manual(unittest.TestCase):
     PADRAO = re.compile(r"^```yaml\n(# bloco (\S+)\n.*?)^```$", re.DOTALL | re.MULTILINE)
 
@@ -290,11 +380,71 @@ class LinhaDeComando(unittest.TestCase):
         lista = self.executar("lista")
         self.assertEqual(0, lista.returncode, lista.stderr)
         self.assertEqual(sorted(gerador.BLOCOS), lista.stdout.split())
+        self.assertIn("canal-coluna", lista.stdout.split())
+        bloco = self.executar("bloco", "canal-coluna")
+        self.assertEqual(0, bloco.returncode, bloco.stderr)
+        self.assertEqual(gerador.bloco("canal-coluna"), bloco.stdout)
         erro = self.executar("bloco", "nao-existe")
         self.assertEqual(2, erro.returncode)
         self.assertIn("nao-existe", erro.stderr)
         self.assertEqual("", erro.stdout)
         self.assertEqual(2, self.executar().returncode)
+
+
+CHECKOUT = os.environ.get("REPORTER_CHECKOUT", "")
+PACOTE = "./pkg/reporter/binding/"
+RECUSA_DO_MOTOR = re.compile(r"(RPT-\d+ - .*|Should be empty, but was .*)")
+
+
+@unittest.skipUnless(CHECKOUT, "REPORTER_CHECKOUT não aponta um checkout do Reporter")
+class Motor(unittest.TestCase):
+    """A referência e cada variante montada carregam e planejam no Reporter de integração (o carregador real do
+    mapeamento recusa `running` fora do último `groupBy` e a abertura sem par)."""
+
+    @classmethod
+    def setUpClass(cls):
+        checkout = Path(CHECKOUT).expanduser()
+        if not (checkout / "pkg" / "reporter" / "binding").is_dir():
+            raise unittest.SkipTest("REPORTER_CHECKOUT=%s não é um checkout do Reporter" % CHECKOUT)
+        if shutil.which("go") is None:
+            raise unittest.SkipTest("go não está no PATH; a prova compila o teste de conformidade do Reporter")
+        cls._tmp = tempfile.mkdtemp(prefix="bcb6209-motor-")
+        cls._binario = str(Path(cls._tmp) / "binding.test")
+        cls._cwd = str(checkout / "pkg" / "reporter" / "binding")
+        feito = subprocess.run(["go", "test", "-c", "-o", cls._binario, PACOTE], cwd=str(checkout),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        if feito.returncode != 0:
+            shutil.rmtree(cls._tmp, ignore_errors=True)
+            raise RuntimeError("go test -c falhou em %s:\n%s%s" % (checkout, feito.stdout, feito.stderr))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def test_a_referencia_e_cada_variante_carregam_e_planejam(self):
+        ref = ler_referencia()
+        raiz = Path(self._tmp) / "catalog"
+        pasta = raiz / "br" / "bcb" / "cadoc-6209"
+        pasta.mkdir(parents=True)
+        (pasta / "contract.yaml").write_text((DOC / "contract.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+        (pasta / "template.tpl").write_text((DOC / "template.tpl").read_text(encoding="utf-8"), encoding="utf-8")
+        arquivos = ["binding.example.yaml"]
+        (pasta / "binding.example.yaml").write_text(ref, encoding="utf-8")
+        for nome, v in VARIANTES.items():
+            arquivo = "binding.%s.example.yaml" % nome
+            (pasta / arquivo).write_text(gerador.montar(ref, v["blocos"], v["respostas"]), encoding="utf-8")
+            arquivos.append(arquivo)
+        ambiente = dict(os.environ, REGULATORY_CATALOG_CONFORMANCE_DIR=str(raiz),
+                        REGULATORY_CATALOG_CONFORMANCE_EXPECT="br.bcb.cadoc-6209")
+        proc = subprocess.run([self._binario, "-test.run", "^TestCatalogConformance$", "-test.v", "-test.count=1"],
+                              cwd=self._cwd, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              universal_newlines=True, timeout=300)
+        saida = proc.stdout
+        recusas = "\n".join(m.group(1) for m in RECUSA_DO_MOTOR.finditer(saida))
+        self.assertEqual(0, proc.returncode, "o motor recusou:\n%s\n%s" % (recusas, saida[-3000:]))
+        for arquivo in arquivos:
+            self.assertIn("--- PASS: TestCatalogConformance/br.bcb.cadoc-6209/%s" % arquivo, saida)
+        self.assertNotIn("--- SKIP", saida)
 
 
 if __name__ == "__main__":
