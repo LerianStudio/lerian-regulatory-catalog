@@ -147,6 +147,20 @@ func TestTheEvidenceLineListsATemporaryDifferenceOnce(t *testing.T) {
 	}
 }
 
+// With one final approved difference and one temporary one, the verdict that rests on approved differences lists the
+// temporary one once, as temporary; a verdict with only temporary ones lists them without the repetition.
+func TestTheEvidenceLineListsATemporaryDifferenceOnceInAnApprovedVerdict(t *testing.T) {
+	mixed := verdict{State: stateTemporary, IDs: []string{"final", "temporaria"}, Temporary: []string{"temporaria"}}
+	if got, want := ids(mixed), "final, (temporárias: temporaria)"; got != want {
+		t.Errorf("ids = %q, want %q", got, want)
+	}
+
+	only := verdict{State: stateTemporary, IDs: []string{"temporaria"}, Temporary: []string{"temporaria"}}
+	if got, want := ids(only), "temporaria"; got != want {
+		t.Errorf("ids = %q, want %q", got, want)
+	}
+}
+
 func TestJudgeADeclaredPendingDifferenceDependsOnIt(t *testing.T) {
 	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "pendente", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
 	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" {
