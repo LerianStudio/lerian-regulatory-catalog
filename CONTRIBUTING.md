@@ -472,6 +472,37 @@ filters:
   `allowedMonths` de 03, 06, 09 e 12). `of: quarter` ao lado de `at: end` também é aceito.
 - Um total acumulado (`running`) não abre num trimestre: `span.of` continua `semester` ou `year`.
 
+## Reduzir os grupos (`having`)
+
+O `having` fica ao lado do `aggregate` e guarda só os grupos cuja medida passa na comparação:
+
+```yaml
+aggregate:
+  groupBy: [rota]
+  measures:
+    - {as: contas, fn: countDistinct, of: conta}
+having:
+  - {field: contas, operator: gt, values: ["1"]}
+```
+
+O motor o executa numa forma só: a leitura agregada de uma tabela PostgreSQL (sem `from`) que não é fonte
+do conjunto dividido, em que cada condição é uma folha de UM valor, um número, num operador `eq`, `gt`,
+`gte`, `lt` ou `lte`, sobre o `as` de uma medida `sum`, `count` ou `countDistinct` da mesma consulta. Numa
+leitura estreitada (`narrowBy`) ele roda depois da dobra das partes.
+
+O resto o motor guarda e não executa, e o validador o recusa numa consulta que um conjunto lê (a geração
+pararia nela):
+
+- uma composição (`from`) e a fonte particionada do conjunto dividido;
+- uma condição combinada (`anyOf`, `allOf`) ou mais de um valor numa condição;
+- um valor que vem de um parâmetro, ou que não é um número;
+- uma medida `only` ou uma coluna do `groupBy` como campo;
+- um operador que não compara (`in`, `nin`).
+
+Para reduzir os grupos fora dessa forma, filtre as linhas numa composição sobre a leitura. Numa leitura do
+MongoDB, de um arquivo ou do CRM o Reporter não executa o `having`, e a prontidão bloqueia a geração; o
+validador não conhece a loja e não vê isso.
+
 ## O dia útil de cada linha, duas colunas e a exclusão por outra leitura
 
 Três pedaços do vocabulário do motor que um mapeamento de referência usa juntos, e que o

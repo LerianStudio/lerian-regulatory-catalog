@@ -190,6 +190,17 @@ class EngineParity(unittest.TestCase):
                 code, out = self._conform({path: data[path]}, [doc_id])
                 self.assertEqual(code, 0, out[-4000:])
 
+    def test_a_having_on_a_table_read_loads_in_the_engine(self) -> None:
+        """O having que o motor executa, numa leitura agregada e numa estreitada, também carrega: cada um num só documento."""
+        for builder, path, doc_id in (
+            (test_validate.having_on_a_table_read, test_validate.PLANO, "zz.fixture.plano"),
+            (test_validate.having_on_a_narrowed_read, test_validate.SPLIT, "zz.fixture.split"),
+        ):
+            with self.subTest(builder=builder.__name__):
+                data = builder(fixtures.bundle())
+                code, out = self._conform({path: data[path]}, [doc_id])
+                self.assertEqual(code, 0, out[-4000:])
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import math
 import os
 import re
 import subprocess
@@ -702,7 +703,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
 
     check_binding_queries(doc_dir, binding)
     _check_query_joins(doc_dir, binding)
-    _check_unexecuted_constructs(doc_dir, binding)
+    _check_unexecuted_constructs(doc_dir, contract, binding)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
@@ -2519,24 +2520,29 @@ def _queries_read_by_sets(binding: dict) -> set[str]:
     return read
 
 
-def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
+def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict) -> None:
     """Um binding de referência usa só o que o motor executa (espelha unsupportedIn).
 
     O motor carrega e guarda o que ainda não executa, e o diz no plano; numa consulta
     que um conjunto lê, a geração para nele. O binding de referência é o que o cliente
     copia, então ele não pode ensinar o que não roda: o motor de conformidade o recusa.
     Uma consulta que nenhum conjunto lê não é extraída, e o que só ela usa não para nada.
+    O having é a exceção que roda, e só numa forma (`_having_is_executed`); qualquer outra
+    o motor guarda e não executa.
     """
     read = _queries_read_by_sets(binding)
+    split_sources = _split_source_queries(contract, binding)
 
     for query in query_list(binding):
         qname = query.get("name")
         if not isinstance(qname, str) or qname not in read:
             continue
         at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
-        if query.get("having"):
-            fail(f"{at} declara having, e o motor ainda não executa a redução depois da agregação; "
-                 "um conjunto lê esta consulta, e a geração pararia nela")
+        if query.get("having") and not _having_is_executed(query, split_sources):
+            fail(f"{at} declara having, e o motor o executa só numa leitura agregada de uma tabela, "
+                 "comparando uma medida (sum, count ou countDistinct) da própria consulta com um número "
+                 "escrito, por eq, gt, gte, lt ou lte, e não numa fonte do conjunto dividido; um conjunto "
+                 "lê esta consulta, e a geração pararia nela. Reduza os grupos numa composição sobre a leitura")
         filters = query.get("filters")
         if isinstance(filters, list) and any(
                 isinstance(c, dict) and ("anyOf" in c or "allOf" in c) for c in filters):
@@ -2548,6 +2554,57 @@ def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
                 fail(f"{at} compõe sobre '{query.get('from')}' e junta uma tabela ou seleciona; uma composição "
                      "lê as linhas de outra consulta, não tem tabela a juntar, e o select sobre elas o motor "
                      "ainda não executa")
+
+
+def _having_value_is_number(value: object) -> bool:
+    """Se o valor de um having é um número, como o YAML o entrega (regra provisória).
+
+    Um inteiro que não é bool, um decimal finito ou um texto que, sem as pontas, é um
+    número em notação decimal. O que o motor lê é o texto como foi escrito, e essa conferência
+    vem no passo seguinte; até lá, esta regra julga o valor já lido pelo YAML.
+    """
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, str):
+        return re.fullmatch(r"[+-]?[0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)?", value.strip(), re.ASCII) is not None
+    return False
+
+
+def _having_is_executed(query: dict, split_sources: set[str]) -> bool:
+    """Se o motor executa o having desta consulta (espelha executedHaving e HavingConditions).
+
+    Roda numa consulta sem `from` (uma composição nunca o roda) que não é fonte do conjunto
+    dividido, com `aggregate`, e cada condição uma folha de UM valor, número, num operador
+    de HAVING_OPERATORS, sobre o `as` de uma medida do MESMO aggregate que não é `only`.
+    Qualquer forma errada é "não executa", nunca um estouro.
+    """
+    having = query.get("having")
+    aggregate = _aggregation(query)
+    if (aggregate is None or query.get("from") is not None or not isinstance(having, list) or not having
+            or (isinstance(query.get("name"), str) and query["name"] in split_sources)):
+        return False
+    measures = aggregate.get("measures")
+    if not isinstance(measures, list):
+        return False
+    runnable = {m.get("as") for m in measures
+                if isinstance(m, dict) and isinstance(m.get("as"), str) and m.get("fn") != "only"}
+
+    for condition in having:
+        if not isinstance(condition, dict) or "anyOf" in condition or "allOf" in condition:
+            return False
+        values = condition.get("values")
+        field, operator = condition.get("field"), condition.get("operator")
+        if (not isinstance(operator, str) or operator not in HAVING_OPERATORS
+                or not isinstance(field, str) or field not in runnable
+                or not isinstance(values, list) or len(values) != 1
+                or not _having_value_is_number(values[0])):
+            return False
+
+    return True
 
 
 def _pairing_field(ds: dict, entry: dict, key: str, column: object) -> bool:
@@ -2608,6 +2665,8 @@ MEASURE_KEYS = {"as", "fn", "of"}
 # As funções que o motor calcula numa medida (dataset.IsMeasureFn): soma, o valor único,
 # a contagem das linhas com `of` não nulo e a dos valores diferentes e não nulos.
 MEASURE_FNS = ("sum", "only", "count", "countDistinct")
+# Os operadores com que o motor executa um having (HavingOperators).
+HAVING_OPERATORS = ("eq", "gt", "gte", "lt", "lte")
 DERIVE_REQUIRED = ("as", "from", "apply")
 DERIVE_KEYS = set(DERIVE_REQUIRED) | {"civilDate"}
 # As transformações que o motor EXECUTA numa derivada (binding.DeriveApplyMonth e

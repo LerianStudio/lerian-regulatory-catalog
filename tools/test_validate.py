@@ -126,13 +126,39 @@ def with_reference(contract: dict) -> dict:
 def having(bundle: dict) -> list:
     """O having de `por_titular` (HIER), escrito quando a fixture não o traz.
 
-    O motor carrega um having e ainda não o executa (unsupportedIn), então o binding de
-    referência válido não o declara; as mutações que conferem a forma dele o escrevem aqui.
+    `por_titular` é uma composição, e o motor não executa o having de uma composição
+    (nem uma condição combinada), então o binding de referência válido não o declara;
+    as mutações que conferem a forma dele o escrevem aqui. A forma que o motor executa
+    é a de `having_on_a_table_read`.
     """
     return query(bundle[HIER]["binding"], "por_titular").setdefault("having", [{"anyOf": [
         {"field": "tipo", "operator": "eq", "values": ["PJ"]},
         {"field": "total", "operator": "gte", "values": ["100.00"]},
     ]}])
+
+
+def having_on_a_table_read(bundle: dict) -> dict:
+    """PLANO `saldos_por_rubrica`: um having sobre a leitura agregada de uma tabela, a forma que o motor executa."""
+    query(bundle[PLANO]["binding"], "saldos_por_rubrica")["having"] = [
+        {"field": "valor", "operator": "gt", "values": ["0"]}]
+    return bundle
+
+
+def having_on_a_narrowed_read(bundle: dict) -> dict:
+    """SPLIT `movimentos`: um having numa leitura estreitada por `narrowBy`, que não é fonte do conjunto dividido."""
+    query(bundle[SPLIT]["binding"], "movimentos")["having"] = [
+        {"field": "creditos", "operator": "gt", "values": ["0"]}]
+    return bundle
+
+
+def having_on_a_split_source(bundle: dict) -> None:
+    """SPLIT `pessoas`, a fonte particionada: sem `select` (uma consulta que agrega e seleciona o motor recusa
+    ao carregar), agregada por contagem e com um having, que o motor não executa nela."""
+    pessoas = query(bundle[SPLIT]["binding"], "pessoas")
+    pessoas.pop("select", None)
+    pessoas["aggregate"] = {"groupBy": ["tipo", "documento", "nome"],
+                            "measures": [{"as": "quantas", "fn": "count", "of": "documento"}]}
+    pessoas["having"] = [{"field": "quantas", "operator": "gt", "values": ["0"]}]
 
 
 def count_and_quarter(bundle: dict) -> dict:
@@ -983,9 +1009,72 @@ MUTATIONS: list[Mutation] = [
     # ele usa só o que o motor executa (unsupportedIn).
     Mutation(
         "having-numa-consulta-lida",
-        "o motor ainda não executa a redução depois da agregação",
+        "o motor não executa o having de uma composição, nem uma condição combinada (anyOf)",
         having,
-        "consulta 'por_titular' declara having, e o motor ainda não executa",
+        "consulta 'por_titular' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-em-composicao",
+        "o motor não executa o having de uma composição: ela lê as linhas de outra consulta",
+        lambda b: query(b[HIER]["binding"], "por_titular").update({"having": [{"field": "total", "operator": "gte", "values": ["100.00"]}]}),
+        "consulta 'por_titular' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-em-fonte-do-conjunto-dividido",
+        "o motor não executa o having na fonte particionada do conjunto dividido",
+        having_on_a_split_source,
+        "consulta 'pessoas' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-operador-que-nao-compara",
+        "o motor executa o having só com eq, gt, gte, lt ou lte",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "nin", "values": ["0"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-dois-valores",
+        "o motor executa o having com um valor só por condição",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "in", "values": ["1", "2"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-de-parametro",
+        "o motor compara o having com um número escrito, não com um parâmetro",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "lt", "values": [{"parameter": "dataBase", "at": "end"}]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-sobre-medida-only",
+        "o motor executa o having só sobre uma medida sum, count ou countDistinct",
+        lambda b: query(b[SPLIT]["binding"], "movimentos").update({"having": [{"field": "tipo", "operator": "gt", "values": ["0"]}]}),
+        "consulta 'movimentos' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-sobre-coluna-do-agrupamento",
+        "o motor executa o having só sobre uma medida, não sobre uma coluna do agrupamento",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "rota", "operator": "gt", "values": ["0"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-que-nao-e-numero",
+        "o motor compara o having com um número",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["zero"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-combinado",
+        "o motor não executa uma condição combinada (anyOf) no having",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"anyOf": [{"field": "valor", "operator": "gt", "values": ["0"]}, {"field": "valor", "operator": "lt", "values": ["-10"]}]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
         engine=True,
     ),
     Mutation(
@@ -6867,6 +6956,65 @@ class ValidatorSuite(unittest.TestCase):
         """Estreitada por `documento`, que está no `groupBy`, a leitura não dobra de novo: o `countDistinct` vale."""
         code, out = _run(self._write(count_distinct_on_its_narrowed_column(fixtures.bundle())))
         self.assertEqual(code, 0, out)
+
+    def test_a_having_on_an_aggregated_table_read_is_valid(self) -> None:
+        """A forma que o motor executa: um having sobre a leitura agregada de uma tabela, uma medida contra um número."""
+        code, out = _run(self._write(having_on_a_table_read(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+
+        def count_having(saldos: dict) -> None:
+            saldos["aggregate"]["measures"].append({"as": "linhas", "fn": "count", "of": "montante"})
+            saldos["having"] = [{"field": "linhas", "operator": "gt", "values": ["1"]}]
+
+        cases = {
+            "um inteiro do YAML": lambda s: s.update({"having": [{"field": "valor", "operator": "gt", "values": [0]}]}),
+            "um decimal negativo": lambda s: s.update({"having": [{"field": "valor", "operator": "gt", "values": ["-1.5"]}]}),
+            "um número com espaços": lambda s: s.update({"having": [{"field": "valor", "operator": "gt", "values": [" 2 "]}]}),
+            "o operador lte": lambda s: s.update({"having": [{"field": "valor", "operator": "lte", "values": ["0"]}]}),
+            "uma contagem": count_having,
+        }
+        for label, change in cases.items():
+            with self.subTest(caso=label):
+                data = fixtures.bundle()
+                change(query(data[PLANO]["binding"], "saldos_por_rubrica"))
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, out)
+
+    def test_a_having_on_a_narrowed_read_is_valid(self) -> None:
+        """Uma leitura estreitada por `narrowBy` não é fonte do conjunto dividido: o having roda depois da dobra."""
+        code, out = _run(self._write(having_on_a_narrowed_read(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+
+    def test_no_shape_of_a_having_makes_the_tool_crash(self) -> None:
+        """A varredura do binding, só sobre os caminhos do having: a forma errada reprova, nunca estoura."""
+        shapes = {"lista": ["x"], "texto": "x", "inteiro": 7, "mapa": {"k": "v"}, "nulo": None, "lista vazia": []}
+        crashes: list[str] = []
+        root = self._write(having_on_a_table_read(fixtures.bundle()))
+        previous = validate.ROOT
+        validate.ROOT = root
+        try:
+            contract = fixtures.bundle()[PLANO]["contract"]
+            example = root / PLANO / "binding.example.yaml"
+            paths = sorted(p for p in _value_paths(having_on_a_table_read(fixtures.bundle())[PLANO]["binding"])
+                           if ".having" in p)
+            self.assertEqual(6, len(paths), paths)
+            for path in paths:
+                for name, shape in shapes.items():
+                    data = having_on_a_table_read(fixtures.bundle())
+                    if not _set_at(data[PLANO]["binding"], path, copy.deepcopy(shape)):
+                        continue
+                    example.write_text(yaml.safe_dump(data[PLANO]["binding"], sort_keys=False,
+                                                      allow_unicode=True), encoding="utf-8")
+                    try:
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            validate.check_binding_example(root / PLANO, contract)
+                    except Exception as exc:  # noqa: BLE001 — apanhar QUALQUER estouro é o objetivo
+                        crashes.append(f"{path} = {name} -> {type(exc).__name__}: {exc}")
+        finally:
+            validate.ROOT = previous
+            validate.FAILURES.clear()
+            validate.WARNINGS.clear()
+        self.assertEqual([], crashes, "a ferramenta ESTOUROU em vez de reprovar:\n  " + "\n  ".join(crashes))
 
     def test_a_partitioned_split_binding_without_narrowing_is_valid(self) -> None:
         """Só a partição, sem estreitar nada: toda outra leitura é feita inteira, uma vez."""
