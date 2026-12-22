@@ -7754,104 +7754,104 @@ class CcsFamily(unittest.TestCase):
 
     @staticmethod
     def fold_contas(consolidation: dict, rows: list[dict]) -> list[dict]:
-        """Um modelo mínimo da consolidação de UMA fonte, como o Reporter a executa.
+        """Um modelo mínimo do que o motor faz com as linhas de UMA fonte de `contas` e de `vinculos`.
 
-        Agrupa pela chave; em cada grupo ordena pelo `withinSource.prefer` (o campo, a ordem e onde vai a
-        linha sem valor), fica com a primeira e dobra as outras nela pela regra de cada coluna: `first`
-        mantém, `equal` recusa quando os valores diferem (reporter `pkg/reporter/dataset/consolidate_within.go`
-        e `consolidate.go`, CombineEqual). É um modelo do que o contrato declara, não o motor.
+        O contrato não declara `withinSource`, então a consolidação não roda numa fonte só: as linhas ficam como
+        vieram, e o motor as ordena pela chave, como texto, em ordem de bytes (reporter
+        `pkg/reporter/binding/materialize.go`, `sortByKeys`; a linha sem valor numa chave vai primeiro). Uma chave
+        repetida recusa a geração na conferência do grão (RPT-0138, `contract/rendercontext.go`). É um modelo do
+        que o contrato declara, não o motor.
         """
-        prefer = consolidation["withinSource"]["prefer"]
-        groups: dict[tuple, list[dict]] = {}
+        if "withinSource" in consolidation:
+            raise ValueError("o contrato declara withinSource: este modelo não o conhece")
+        key = consolidation["key"]
+        seen: set[tuple] = set()
         for row in rows:
-            groups.setdefault(tuple(row[k] for k in consolidation["key"]), []).append(row)
-
-        out = []
-        for group in groups.values():
-            empty_first = prefer["empty"] == "first"
-            field = prefer["field"]
-            filled = sorted((r for r in group if r[field]), key=lambda r: r[field],
-                            reverse=prefer["order"] == "descending")
-            blank = [r for r in group if not r[field]]
-            group = blank + filled if empty_first else filled + blank
-            kept = dict(group[0])
-            for other in group[1:]:
-                for column, rule in consolidation["columns"].items():
-                    if rule == "equal" and other[column] != kept[column]:
-                        raise ValueError(f"{column}: {kept[column]!r} != {other[column]!r}")
-            out.append(kept)
-        return out
+            identity = tuple(row[k] for k in key)
+            if identity in seen:
+                raise ValueError("this combination arrived more than once")
+            seen.add(identity)
+        return sorted(rows, key=lambda r: tuple("" if r[k] is None else str(r[k]) for k in key))
 
     def test_accs001_contas_keeps_an_account_re_registered_to_another_holder_apart(self) -> None:
         """Uma conta apagada do titular D1 e cadastrada de novo no titular D2 sai em duas linhas, sem recusar.
 
         O Midaz só confere unicidade entre instrumentos VIVOS, então o apagado e o vivo repartem participante e
-        conta. Se o titular não fizesse parte da chave, a dobra os juntaria, `titularDocumento: equal` veria D1
-        e D2 e a geração inteira do ACCS001 diário seria recusada para sempre. Com o titular na chave, cada
-        titular tem a sua linha, como o template do br-ccs, que lê um instrumento por vez.
+        conta. Cada instrumento é uma linha (o id do instrumento é a última parte da chave), e o titular continua na
+        chave antes do id, como o template do br-ccs, que lê um instrumento por vez.
         """
         contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
         contas = next(d for d in contract["datasets"] if d["name"] == "contas")
         consolidation = contas["consolidation"]
 
-        def row(titular: str, removido: str | None, abertura: str | None) -> dict:
+        def row(titular: str, removido: str | None, abertura: str | None, instrumento: str) -> dict:
             base = {name: None for name in (f["name"] for f in contas["fields"])}
             return {**base, "participante": "12345678", "conta": "123", "titularDocumento": titular,
-                    "abertura": abertura, "criadaEm": abertura, "removidoEm": removido}
+                    "abertura": abertura, "criadaEm": abertura, "removidoEm": removido, "instrumentoId": instrumento}
 
-        apagada = row("11111111111", "2026-03-01", "2020-01-01")
-        nova = row("22222222222", None, None)
+        apagada = row("11111111111", "2026-03-01", "2020-01-01", "i1")
+        nova = row("22222222222", None, None, "i2")
         folded = self.fold_contas(consolidation, [apagada, nova])
         self.assertEqual(
             [("11111111111", "2026-03-01"), ("22222222222", None)],
             sorted(((r["titularDocumento"], r["removidoEm"]) for r in folded), key=lambda t: t[0]),
             "o instrumento apagado de D1 e o vivo de D2 deveriam sair em duas linhas")
         self.assertEqual(contas["grain"], consolidation["key"], "o grain é a chave da consolidação")
+        self.assertEqual("instrumentoId", consolidation["key"][-1], "o id do instrumento é a última parte da chave")
 
-        # O que a chave existe para unir continua unido: o mesmo titular, o apagado ao lado do vivo.
-        same = self.fold_contas(consolidation, [apagada, row("11111111111", None, None)])
-        self.assertEqual([None], [r["removidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
+        # A mesma conta do mesmo titular, apagada e cadastrada de novo: dois instrumentos, duas linhas. A chave pelo
+        # número juntava as duas e o arquivo saía sem o fim do período antigo e o início do novo.
+        same = self.fold_contas(consolidation, [apagada, row("11111111111", None, "2026-12-08", "i3")])
+        self.assertEqual(["2026-03-01", None], sorted((r["removidoEm"] for r in same), key=lambda v: v or "z"),
+                         "o apagado e o que o substituiu, do mesmo titular, são duas linhas")
 
-    def test_accs001_vinculos_keeps_the_bond_of_each_holder_era_apart(self) -> None:
-        """O vínculo da era do titular D1 sobrevive ao instrumento vivo de D2 na mesma conta.
+        # A mesma linha de instrumento chegada duas vezes repete a chave e recusa a geração.
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            self.fold_contas(consolidation, [apagada, dict(apagada)])
 
-        O Midaz só confere unicidade entre instrumentos VIVOS: o instrumento apagado de D1 e o vivo de D2
-        repartem participante e conta, e a mesma parte ligada, com o mesmo papel e início, consta nos dois.
-        Sem o titular na chave de `vinculos`, a dobra junta as duas linhas e fica com a do vivo: o vínculo da
-        era D1 (que o template de hoje, lendo um instrumento por vez, emite com o fim do apagamento) some do
-        arquivo em silêncio. A chave espelha a de `contas`.
+    def test_accs001_vinculos_keeps_the_bond_of_each_instrument_apart(self) -> None:
+        """O vínculo da era do instrumento apagado sobrevive ao do instrumento vivo, mesmo com a mesma conta.
+
+        O Midaz só confere unicidade entre instrumentos VIVOS: o instrumento apagado de D1 e o vivo de D2 (ou o
+        apagado e o que o substituiu, do mesmo titular) repartem participante e conta, e a mesma parte ligada, com o
+        mesmo papel e início, consta nos dois. Com o id do instrumento na chave de `vinculos`, cada instrumento
+        tem o seu vínculo: o da era antiga (que o template de hoje, lendo um instrumento por vez, emite com o fim
+        do apagamento) não some do arquivo. A chave espelha a de `contas`.
         """
         contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
         vinculos = next(d for d in contract["datasets"] if d["name"] == "vinculos")
         consolidation = vinculos["consolidation"]
 
-        def row(titular: str, conta_removido: str | None) -> dict:
+        def row(titular: str, conta_removido: str | None, instrumento: str) -> dict:
             base = {name: None for name in (f["name"] for f in vinculos["fields"])}
             return {**base, "participante": "12345678", "conta": "123", "documento": "33333333333",
                     "inicio": "2021-01-01", "papel": "LEGAL_REPRESENTATIVE", "titularDocumento": titular,
-                    "contaRemovidoEm": conta_removido}
+                    "contaRemovidoEm": conta_removido, "instrumentoId": instrumento}
 
-        era_d1 = row("11111111111", "2026-03-01")
-        era_d2 = row("22222222222", None)
+        era_d1 = row("11111111111", "2026-03-01", "i1")
+        era_d2 = row("22222222222", None, "i2")
         folded = self.fold_contas(consolidation, [era_d1, era_d2])
         self.assertEqual(
             [("11111111111", "2026-03-01"), ("22222222222", None)],
             sorted(((r["titularDocumento"], r["contaRemovidoEm"]) for r in folded), key=lambda t: t[0]),
             "o vínculo da era de D1 e o da era de D2 deveriam sair em duas linhas")
 
-        # O que a chave existe para unir continua unido: o mesmo titular, o apagado ao lado do vivo.
-        same = self.fold_contas(consolidation, [era_d1, row("11111111111", None)])
-        self.assertEqual([None], [r["contaRemovidoEm"] for r in same], "o vivo do mesmo titular dobra o apagado")
+        same = self.fold_contas(consolidation, [era_d1, row("11111111111", None, "i3")])
+        self.assertEqual(["2026-03-01", None], sorted((r["contaRemovidoEm"] for r in same), key=lambda v: v or "z"),
+                         "o vínculo do apagado e o do que o substituiu, do mesmo titular, são duas linhas")
 
-    # --- ACCS001: a agência na chave da conta e o marcador do vazio só na agência (o número não tem) ---
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            self.fold_contas(consolidation, [era_d1, dict(era_d1)])
 
-    # O marcador do vazio na agência da conta. É o texto que o motor escreve no lugar do valor em branco ANTES de
-    # unir as linhas pela chave (`whenBlank`). A agência não chega ao arquivo: o template do ACCS001 não a lê. O
-    # número da conta NÃO tem marcador: um texto fixo daria a mesma chave a todo instrumento sem número do mesmo
-    # titular, participante e agência, e a dobra de um apagado e um vivo perderia o fim do apagado em silêncio.
+    # --- ACCS001: a identidade da conta é o id do instrumento; a agência e o número levam o marcador do vazio ---
+
+    # O marcador do vazio na agência e no número da conta. É o texto que o motor escreve no lugar do valor em branco
+    # ANTES de unir as linhas pela chave (`whenBlank`). Nenhum dos dois chega ao arquivo: o template do ACCS001 não os
+    # lê. O marcador não junta instrumentos: o id do instrumento (o `_id` do alias no CRM, `instrumentoId`) é a última
+    # parte da chave e os distingue, como o arquivo de hoje do br-ccs, que lê um instrumento por vez.
     ACCS001_MARKER = "-"
-    ACCS001_ACCOUNT_KEY = ["participante", "agencia", "conta", "titularDocumento"]
-    ACCS001_BOND_KEY = ["participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel"]
+    ACCS001_ACCOUNT_KEY = ["participante", "agencia", "conta", "titularDocumento", "instrumentoId"]
+    ACCS001_BOND_KEY = ["participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel", "instrumentoId"]
 
     def _accs001_files(self) -> tuple[dict, dict, str]:
         base = self.REPO / self.FAMILY / "accs001"
@@ -7860,8 +7860,8 @@ class CcsFamily(unittest.TestCase):
                 (base / "template.tpl").read_text(encoding="utf-8"))
 
     def _accs001_marker_findings(self, contract: dict, binding: dict, template: str) -> list[str]:
-        """O que falta para a agência entrar na chave da conta sem travar o arquivo do dia, nem vazar para ele, e o
-        que sobra no número da conta, que não pode ter marcador."""
+        """O que falta para o id do instrumento ser a identidade da conta, para a agência e o número entrarem na
+        chave sem travar o arquivo do dia nem vazar para ele, e o que sobra no contrato."""
         found = []
         sets = {d["name"]: d for d in contract["datasets"]}
         for name, key in (("contas", self.ACCS001_ACCOUNT_KEY), ("vinculos", self.ACCS001_BOND_KEY)):
@@ -7870,37 +7870,43 @@ class CcsFamily(unittest.TestCase):
                 found.append(f"a chave de {name} é {dataset['consolidation']['key']}, e devia ser {key}")
             if dataset["grain"] != dataset["consolidation"]["key"]:
                 found.append(f"o grain de {name} não é a chave da consolidação")
-            if "agencia" in dataset["consolidation"].get("columns", {}):
-                found.append(f"{name}.agencia é chave e não pode ser coluna dobrada")
+            if "withinSource" in dataset["consolidation"]:
+                found.append(f"{name} declara withinSource: com o id na chave nenhuma fonte repete a chave de propósito")
+            for field in ("agencia", "conta", "instrumentoId"):
+                if field in dataset["consolidation"].get("columns", {}):
+                    found.append(f"{name}.{field} é chave e não pode ser coluna dobrada")
             declared = {f["name"]: f for f in dataset["fields"]}
-            for field in ("agencia", "conta"):
+            for field in ("agencia", "conta", "instrumentoId"):
                 if field not in declared:
                     found.append(f"{name} não declara o campo {field}")
                 elif declared[field].get("required") is not True:
-                    found.append(f"{name}.{field} é chave e é obrigatório: o marcador garante o valor")
+                    found.append(f"{name}.{field} é chave e é obrigatório")
             mapped = binding["datasets"][name]["fields"]
-            if mapped.get("agencia", {}).get("whenBlank") != self.ACCS001_MARKER:
-                found.append(f"{name}.agencia do binding não escreve o marcador '{self.ACCS001_MARKER}' no vazio")
-            if "whenBlank" in mapped.get("conta", {}):
-                found.append(f"{name}.conta do binding tem marcador do vazio: o instrumento sem número deixaria de "
-                             "recusar e a dobra do apagado com o vivo perderia o fim do apagado em silêncio")
-        vinculos = next(q for q in binding["queries"] if q["name"] == "vinculos")
-        if "banking_details.branch" not in vinculos["select"]:
-            found.append("a consulta vinculos não lê banking_details.branch")
-        if re.search(r"\.(agencia|conta)\b", template):
-            found.append("o template lê a agência ou o número da conta: o marcador poderia chegar ao arquivo")
+            for field in ("agencia", "conta"):
+                if mapped.get(field, {}).get("whenBlank") != self.ACCS001_MARKER:
+                    found.append(f"{name}.{field} do binding não escreve o marcador '{self.ACCS001_MARKER}' no vazio")
+            if mapped.get("instrumentoId") != {"from": "query", "column": "_id"}:
+                found.append(f"{name}.instrumentoId do binding não lê o `_id` do instrumento: {mapped.get('instrumentoId')}")
+            if "whenBlank" in mapped.get("instrumentoId", {}):
+                found.append(f"{name}.instrumentoId do binding tem marcador do vazio: o id não pode faltar")
+            query = next(q for q in binding["queries"] if q["name"] == name)
+            for column in ("_id", "banking_details.branch", "banking_details.account"):
+                if column not in query["select"]:
+                    found.append(f"a consulta {name} não lê {column}")
+        if re.search(r"\.(agencia|conta|instrumentoId)\b", template):
+            found.append("o template lê a agência, o número da conta ou o id do instrumento: o marcador poderia chegar ao arquivo")
         return found
 
-    def test_accs001_keys_carry_the_agency_and_the_blank_ones_get_a_marker_that_never_reaches_the_file(self) -> None:
+    def test_accs001_keys_carry_the_instrument_id_and_the_blank_agency_and_number_get_a_marker_that_never_reaches_the_file(self) -> None:
         contract, binding, template = self._accs001_files()
         self.assertEqual([], self._accs001_marker_findings(contract, binding, template))
 
     def test_accs001_key_and_marker_are_caught_when_one_of_them_is_dropped(self) -> None:
-        def drop_key(name: str):
+        def drop_key(name: str, field: str):
             def apply(c: dict, b: dict, t: str) -> str:
                 dataset = next(d for d in c["datasets"] if d["name"] == name)
-                dataset["consolidation"]["key"].remove("agencia")
-                dataset["grain"].remove("agencia")
+                dataset["consolidation"]["key"].remove(field)
+                dataset["grain"].remove(field)
                 return t
             return apply
 
@@ -7910,32 +7916,66 @@ class CcsFamily(unittest.TestCase):
                 return t
             return apply
 
-        def put_marker(name: str, field: str):
+        def drop_select(name: str, column: str):
             def apply(c: dict, b: dict, t: str) -> str:
-                b["datasets"][name]["fields"][field]["whenBlank"] = self.ACCS001_MARKER
+                next(q for q in b["queries"] if q["name"] == name)["select"].remove(column)
                 return t
             return apply
 
-        def drop_select(c: dict, b: dict, t: str) -> str:
-            next(q for q in b["queries"] if q["name"] == "vinculos")["select"].remove("banking_details.branch")
+        def unmap_id(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b["datasets"][name]["fields"]["instrumentoId"]
+                return t
+            return apply
+
+        def id_from_another_column(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                b["datasets"][name]["fields"]["instrumentoId"]["column"] = "account_id"
+                return t
+            return apply
+
+        def id_not_last(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"].insert(0, dataset["consolidation"]["key"].pop())
+                dataset["grain"].insert(0, dataset["grain"].pop())
+                return t
+            return apply
+
+        def prefer_within_source(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["withinSource"] = {
+                "prefer": {"field": "removidoEm", "order": "descending", "empty": "first"}}
             return t
 
-        def leak(c: dict, b: dict, t: str) -> str:
-            return t.replace("{{ c.titularRemovidoEm }};", "{{ c.titularRemovidoEm }}{{ c.agencia }};", 1)
+        def leak(field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                return t.replace("{{ c.titularRemovidoEm }};", "{{ c.titularRemovidoEm }}{{ c.%s }};" % field, 1)
+            return apply
 
         def fold_agency(c: dict, b: dict, t: str) -> str:
             next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"] = "first"
             return t
 
         mutants = {
-            "chave de contas sem a agência": drop_key("contas"),
-            "chave de vínculos sem a agência": drop_key("vinculos"),
+            "id fora da chave de contas": drop_key("contas", "instrumentoId"),
+            "id fora da chave de vínculos": drop_key("vinculos", "instrumentoId"),
+            "id no começo da chave de contas": id_not_last("contas"),
+            "chave de contas sem a agência": drop_key("contas", "agencia"),
+            "chave de vínculos sem a agência": drop_key("vinculos", "agencia"),
+            "`_id` fora do select de contas": drop_select("contas", "_id"),
+            "`_id` fora do select de vínculos": drop_select("vinculos", "_id"),
+            "id de contas sem mapeamento": unmap_id("contas"),
+            "id de vínculos sem mapeamento": unmap_id("vinculos"),
+            "id de contas lido de outra coluna": id_from_another_column("contas"),
             "agência de contas sem marcador": drop_marker("contas", "agencia"),
-            "número de contas com marcador": put_marker("contas", "conta"),
+            "número de contas sem marcador": drop_marker("contas", "conta"),
             "agência de vínculos sem marcador": drop_marker("vinculos", "agencia"),
-            "número de vínculos com marcador": put_marker("vinculos", "conta"),
-            "vínculos sem ler a agência": drop_select,
-            "template que imprime a agência": leak,
+            "número de vínculos sem marcador": drop_marker("vinculos", "conta"),
+            "vínculos sem ler a agência": drop_select("vinculos", "banking_details.branch"),
+            "contas com preferência dentro da fonte": prefer_within_source,
+            "template que imprime a agência": leak("agencia"),
+            "template que imprime o número": leak("conta"),
+            "template que imprime o id": leak("instrumentoId"),
             "agência chave e coluna dobrada": fold_agency,
         }
         for label, mutate in mutants.items():
@@ -7949,41 +7989,52 @@ class CcsFamily(unittest.TestCase):
         _, _, template = self._accs001_files()
         self.assertIn("{{ c.titularRemovidoEm }};", template)
 
-    def test_accs001_contas_files_the_same_number_of_two_agencies_apart_and_marks_the_blank_ones(self) -> None:
-        """O mesmo número em duas agências são duas linhas; a conta sem agência leva o marcador.
+    def test_accs001_contas_files_every_instrument_apart_whatever_its_number_and_agency(self) -> None:
+        """Cada instrumento é uma linha: o mesmo número em duas agências, a conta sem agência, a conta sem número,
+        duas vivas de mesmo número e a apagada ao lado da que a substituiu.
 
-        O marcador entra ANTES da união pela chave (como `materialize` o escreve), então a conta de pagamento
-        (sem agência) tem uma chave. A recusa do instrumento sem número e de duas contas vivas na mesma chave é do
-        motor, e quem a prova são os cenários `t-`, `z-` e `x-` da prova byte a byte (`tools/ccs_parity`).
+        O marcador entra ANTES da união pela chave (como `materialize` o escreve), então a conta sem agência e a sem
+        número têm uma chave. O que decide é o id do instrumento: nenhum marcador junta duas contas. Quem prova que o
+        arquivo sai como o de hoje são os cenários `t-`, `u-`, `x-`, `z-` e `fa-` a `fd-` da prova byte a byte
+        (`tools/ccs_parity`).
         """
         contract, binding, _ = self._accs001_files()
         contas = next(d for d in contract["datasets"] if d["name"] == "contas")
         consolidation = contas["consolidation"]
         marker = binding["datasets"]["contas"]["fields"]["agencia"]["whenBlank"]
+        self.assertEqual(marker, binding["datasets"]["contas"]["fields"]["conta"]["whenBlank"])
 
-        def row(agencia, conta: str, removido: str | None = None) -> dict:
+        def row(agencia, conta, instrumento: str, removido: str | None = None) -> dict:
             base = {name: None for name in (f["name"] for f in contas["fields"])}
             return {**base, "participante": "12345678", "titularDocumento": "11111111111", "removidoEm": removido,
-                    "agencia": agencia or marker, "conta": conta}
+                    "agencia": agencia or marker, "conta": conta or marker, "instrumentoId": instrumento}
 
-        two = self.fold_contas(consolidation, [row("0001", "123"), row("0002", "123")])
+        two = self.fold_contas(consolidation, [row("0001", "123", "i1"), row("0002", "123", "i2")])
         self.assertEqual(["0001", "0002"], sorted(r["agencia"] for r in two),
                          "o mesmo número em duas agências deveria sair em duas linhas")
 
-        payment = self.fold_contas(consolidation, [row(None, "123"), row("0001", "123")])
+        payment = self.fold_contas(consolidation, [row(None, "123", "i1"), row("0001", "123", "i2")])
         self.assertEqual(sorted([marker, "0001"]), sorted(r["agencia"] for r in payment),
                          "a conta sem agência deveria ter a sua linha, com o marcador")
 
-        # Por que o número não tem marcador: com um texto fixo no lugar dele, o instrumento sem número apagado e o
-        # vivo do mesmo titular, participante e agência têm a mesma chave e viram UMA linha, a do vivo, sem
-        # recusa: o arquivo do dia perderia o fim do apagado. Sem marcador, a linha sem número é recusada antes.
-        folded = self.fold_contas(consolidation, [row("0001", marker, "2026-12-05"), row("0001", marker)])
-        self.assertEqual([None], [r["removidoEm"] for r in folded],
-                         "com um marcador fixo no número, o apagado e o vivo se dobrariam e o fim do apagado sumiria")
+        # A conta sem número, o marcador no lugar do número: com o id na chave, duas contas sem número da mesma
+        # agência e titular, sejam vivas ou uma apagada e uma viva, ficam em duas linhas e o fim do apagado
+        # continua no arquivo.
+        numberless = self.fold_contas(consolidation, [row("0001", None, "i1", "2026-12-05"), row("0001", None, "i2")])
+        self.assertEqual(["2026-12-05", None], sorted((r["removidoEm"] for r in numberless), key=lambda v: v or "z"),
+                         "com o id na chave, o marcador no número não junta o apagado e o vivo")
 
-        # O que continua unido: o apagado ao lado do vivo da mesma chave.
-        same = self.fold_contas(consolidation, [row("0001", "123", "2026-03-01"), row("0001", "123")])
-        self.assertEqual([None], [r["removidoEm"] for r in same])
+        live = self.fold_contas(consolidation, [row("0001", "123", "i1"), row("0001", "123", "i2")])
+        self.assertEqual(["i1", "i2"], [r["instrumentoId"] for r in live], "duas vivas de mesmo número são duas linhas")
+
+        replaced = self.fold_contas(consolidation, [row("0001", "123", "i1", "2026-03-01"), row("0001", "123", "i2")])
+        self.assertEqual(["2026-03-01", None], sorted((r["removidoEm"] for r in replaced), key=lambda v: v or "z"),
+                         "o apagado e o que o substituiu, de mesmo número, são duas linhas")
+
+        # A ordem das linhas é a da chave como texto: com os quatro primeiros campos iguais, a do id. É o que a
+        # diferença `ordem-dos-periodos-por-id-do-instrumento` do manual descreve.
+        read_order = [row("0001", "123", "c9"), row("0001", "123", "c1")]
+        self.assertEqual(["c1", "c9"], [r["instrumentoId"] for r in self.fold_contas(consolidation, read_order)])
 
     @staticmethod
     def _field_sources(dataset: dict) -> list[tuple[str, dict]]:
@@ -8029,138 +8080,65 @@ class CcsFamily(unittest.TestCase):
         self.assertNotEqual([], self._blank_marker_floor_findings(
             contract, [binding], manual.replace("Versão mínima do Reporter", "Reporter")))
 
-    def test_accs001_contract_says_an_unnumbered_instrument_refuses_and_why_it_has_no_marker(self) -> None:
+    def test_accs001_contract_says_the_instrument_id_is_the_identity_and_what_is_left_of_the_old_refusals(self) -> None:
         contract, _, _ = self._accs001_files()
         gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
-        text = gaps["instrumento-sem-conta"]
-        for needle in ("Um instrumento sem número de conta", "recusam a geração", "não tem marcador de vazio",
-                       "em silêncio", "usar outra coluna quando vazia", "combinar com alerta"):
+        # As duas lacunas da chave pelo número (a recusa do instrumento sem número e o recriado sem arquivo no meio)
+        # deixaram de existir: com o id na chave, o arquivo sai como o de hoje nos dois casos.
+        for gone in ("instrumento-sem-conta", "instrumento-recriado-sem-arquivo-no-meio"):
+            self.assertNotIn(gone, gaps, f"a lacuna `{gone}` não vale mais")
+        source = (self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8")
+        flat = " ".join(re.sub(r"(?m)^\s*#\s?", "", source).split())
+        for needle in ("A IDENTIDADE DE UMA CONTA É O ID DO INSTRUMENTO", "o `_id` do alias", "o `account_id` pode ser reaproveitado",
+                       "NÃO há `withinSource`", "conferência do grão", "id estável por instrumento",
+                       "uma conta vive numa base só"):
             with self.subTest(needle=needle):
-                self.assertIn(needle, text)
-        # o marcador que sobra é o da agência, e a lacuna do Reporter mínimo fala só dele
-        self.assertNotIn("e no número da conta", gaps["motor-sem-marcador-de-vazio"])
+                self.assertIn(needle, flat)
+        for needle in ("aprovado pelo produto em 2026-12-21 como temporário", "não habilitar este documento para um cliente",
+                       "usar outra coluna quando vazia", "combinar com alerta"):
+            self.assertNotIn(needle, flat, f"o contrato não fala mais de '{needle}'")
+        # O que ainda vale: o piso do motor (whenBlank), a parte repetida e a ordem por id.
+        for gap in ("motor-sem-marcador-de-vazio", "parte-repetida-no-instrumento", "ordem-dos-periodos-por-id-do-instrumento",
+                    "chave-da-conta-como-escrita"):
+            self.assertIn(gap, gaps)
+        self.assertIn("RPT-0138", gaps["parte-repetida-no-instrumento"])
+        self.assertIn("na agência e no número da conta", gaps["motor-sem-marcador-de-vazio"])
+        # a fonte adicional: id estável por instrumento e uma conta numa base só
+        self.assertIn("id estável por instrumento", gaps["chave-da-conta-como-escrita"])
+        self.assertIn("uma conta vive numa base só", gaps["chave-da-conta-como-escrita"])
+        contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+        self.assertNotIn("withinSource", contas["consolidation"])
 
-    def test_the_accs001_manual_states_the_key_the_markers_and_the_two_refusals_left(self) -> None:
+    def test_the_accs001_manual_states_the_identity_the_markers_and_what_is_left_of_the_old_refusals(self) -> None:
         manual = self._manual("accs001")
+        flat = " ".join(manual.split())
         needed = {
-            "a chave nova": "`[participante, agencia, conta, titularDocumento]`",
-            "o marcador": "marcador",
-            "o recurso do motor": "`whenBlank`",
-            "a recusa do instrumento sem número": "o instrumento sem número recusa a geração",
-            "a recusa que sobra de duas sem número": "duas contas sem número",
-            "por que o número não tem marcador": "O número da conta não tem marcador, de propósito",
-            "a dobra silenciosa do apagado com o vivo": "deixa o fim do apagado de fora do arquivo",
-            "a recusa visível preferida": "Uma recusa visível é preferida a um arquivo com um fim faltando",
-            "a recusa que sobra de duas vivas": "duas contas vivas",
-            "o que o motor não tem: outra coluna": "usar outra coluna quando vazia",
-            "o que o motor não tem: combinar com alerta": "combinar com alerta",
+            "a chave nova": "`[participante, agencia, conta, titularDocumento, instrumentoId]`",
+            "a identidade é o id": "A identidade da conta é o id do instrumento",
+            "o `_id` do alias": "Só o `_id` do alias distingue o instrumento apagado da sua recriação",
+            "por que o número não identifica": "o número da conta não é impresso",
+            "o arquivo é por pessoa e participante": "O arquivo é por pessoa e participante",
+            "o marcador": "marcador `-` (`whenBlank`",
+            "o marcador não junta": "o marcador não junta nada",
+            "o motor ordena pela chave": "ordena as linhas de `contas` e de `vinculos` pela chave, como texto",
+            "a fonte adicional: id estável": "id estável por instrumento",
+            "a fonte adicional: uma conta numa base só": "uma conta vive numa base só",
+            "a parte repetida": "`parte-repetida-no-instrumento`",
+            "o piso do Reporter": "Versão mínima do Reporter: 4.16.0-beta.5",
         }
         for label, text in needed.items():
             with self.subTest(label=label):
-                self.assertIn(text, " ".join(manual.split()), f"o manual não diz {label}")
-        temporary = self._section(manual, self.TEMPORARY_HEADING)
-        self.assertIn("(id: `conta-exigida-e-unica`)", temporary)
-        self.assertIn("usar outra coluna quando vazia", " ".join(temporary.split()))
-
-    # --- ACCS001: as duas aprovações temporárias de 2026-12-21 e a condição de uso ---
-    # O produto aprovou, só como temporárias e com a mesma condição, (1) a recusa do arquivo do dia por um instrumento
-    # sem número ou por dois vivos de mesma identidade e (2) o instrumento com número apagado e recriado antes do
-    # próximo arquivo aceito virar uma linha só. O documento não deve ser habilitado para um cliente antes de o motor
-    # do Reporter identificar a conta sem número pelo id do instrumento e manter como dois períodos o apagado e o vivo
-    # de mesma identidade. Filtrar na leitura não é opção: a Resolução BCB 179/2022 inclui o ativo sem número.
-
-    ACCS001_CONDITION_HEADING = "## Antes de habilitar este documento para um cliente"
-    ACCS001_TEMPORARY_ON = "aprovada pelo produto em 2026-12-21 como TEMPORÁRIA"
-    ACCS001_CONDITION_GAPS = ("instrumento-sem-conta", "instrumento-recriado-sem-arquivo-no-meio")
-
-    def _accs001_temporary_findings(self, manual: str, contract: dict) -> list[str]:
-        found = []
-        flat_manual = " ".join(manual.split())
-        temporary = self._section(manual, self.TEMPORARY_HEADING)
-        for diff_id in sorted(self.TODAY_TEMPORARY_IDS["accs001"]):
-            at = temporary.find(f"(id: `{diff_id}`)")
-            if at < 0:
-                found.append(f"a diferença `{diff_id}` não está entre as aprovadas como temporárias")
-                continue
-            start = temporary.rfind("\n", 0, at) + 1
-            nxt = temporary.find("\n**Diferença", at)
-            block = " ".join(temporary[start: nxt if nxt > 0 else len(temporary)].split())
-            if not block.startswith("**Diferença aprovada como temporária:"):
-                found.append(f"o título de `{diff_id}` não diz 'Diferença aprovada como temporária'")
-            for needle in (self.ACCS001_TEMPORARY_ON, "Antes de habilitar este documento para um cliente"):
-                if needle not in block:
-                    found.append(f"`{diff_id}` não diz '{needle}'")
-        flat_temporary = " ".join(temporary.split())
-        for needle in ("não gera o ACCS001 por este documento", "viva ou apagada", "um instrumento sem número já apagado recusa todo arquivo diário seguinte",
-                       "sem o fim do período antigo e sem o início do novo"):
-            if needle not in flat_temporary:
-                found.append(f"as aprovações temporárias não dizem a consequência aceita: {needle}")
-        condition = " ".join(self._section(manual, self.ACCS001_CONDITION_HEADING).split())
-        if not condition:
-            found.append(f"o manual não tem a seção '{self.ACCS001_CONDITION_HEADING}'")
-        for label, needle in {
-            "o recurso (a): o id do instrumento no lugar do número": "identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento)",
-            "o recurso (b): dois períodos": "manter como dois períodos um instrumento apagado e outro vivo de mesma identidade",
-            "o vivo criado depois do apagamento": "criado depois do apagamento",
-            "até lá, o arquivo de hoje": "o arquivo diário de hoje do br-ccs continua sendo o usado",
-            "o instrumento apagado não é editável": "um instrumento apagado não é editável no Midaz",
-            "a âncora do filtro do Midaz": "instrument.mongodb.go:313-317",
-            "o commit do Midaz": "origin/develop@c6e4310cb",
-            "por que filtrar não é opção": "filtrar essas contas na leitura não é opção",
-            "âncora: o ativo faz parte do cliente": "contas ou ativos financeiros sob a forma de bens, direitos e valores",
-            "âncora: arts. 1º e 2º": "resolucao-bcb-179-2022-ccs.txt:6",
-            "âncora: número da conta, quando houver": "resolucao-bcb-179-2022-ccs.txt:24",
-            "âncora: o texto do quando houver": "número da conta e respectiva agência, quando houver",
-        }.items():
-            if needle not in condition:
-                found.append(f"a condição de uso não diz {label}")
-        if "TEMPORÁRIA" not in flat_manual:
-            found.append("o manual não diz TEMPORÁRIA")
-        gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
-        for gap in self.ACCS001_CONDITION_GAPS:
-            text = gaps.get(gap, "")
-            for needle in ("aprovado pelo produto em 2026-12-21 como temporário", "não habilitar este documento para um cliente",
-                           "identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento)",
-                           "manter como dois períodos um instrumento apagado e outro vivo de mesma identidade"):
-                if needle not in text:
-                    found.append(f"a lacuna `{gap}` não diz '{needle}'")
-        return found
-
-    def test_accs001_records_the_two_temporary_approvals_their_consequence_and_the_condition_of_use(self) -> None:
-        contract, _, _ = self._accs001_files()
-        self.assertEqual([], self._accs001_temporary_findings(self._manual("accs001"), contract))
-
-    def test_accs001_temporary_approvals_are_caught_when_a_piece_goes_missing(self) -> None:
-        contract, _, _ = self._accs001_files()
-        manual = self._manual("accs001")
-        def without(phrase: str, instead: str) -> str:
-            """O manual com a frase trocada em todo lugar, onde quer que ela quebre de linha."""
-            return re.sub(r"\s+".join(re.escape(word) for word in phrase.split()), instead, manual)
-
-        section_at = manual.index(self.ACCS001_CONDITION_HEADING)
-        section_end = manual.index("\n## ", section_at + 1)
-        mutants = {
-            "a seção da condição some": manual[:section_at] + manual[section_end + 1:],
-            "a aprovação perde a data": manual.replace(self.ACCS001_TEMPORARY_ON, "aprovada pelo produto como TEMPORÁRIA"),
-            "a diferença volta às não aprovadas": manual.replace(self.TEMPORARY_HEADING, "### Outras"),
-            "o título perde o 'temporária'": manual.replace("**Diferença aprovada como temporária:", "**Diferença aprovada:"),
-            "o fato do instrumento apagado some": without("um instrumento apagado não é editável no Midaz", "um instrumento apagado"),
-            "a âncora oficial some": without("resolucao-bcb-179-2022-ccs.txt:24", "resolucao-bcb-179-2022-ccs.txt"),
-            "o recurso (b) some": without("manter como dois períodos um instrumento apagado e outro vivo de mesma identidade", "outro recurso"),
-            "o recurso (a) some": without("identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento)", "outro recurso"),
-            "a volta ao arquivo de hoje some": without("o arquivo diário de hoje do br-ccs continua sendo o usado", "tudo certo"),
-        }
-        for label, mutated in mutants.items():
-            with self.subTest(label=label):
-                self.assertNotEqual(manual, mutated)
-                self.assertNotEqual([], self._accs001_temporary_findings(mutated, contract), f"{label} deveria reprovar")
-        for gap in self.ACCS001_CONDITION_GAPS:
-            with self.subTest(gap=gap):
-                dropped = {**contract, "knownGaps": [
-                    {**g, "description": g["description"].replace("não habilitar este documento para um cliente", "adotar")}
-                    if g["id"] == gap else g for g in contract["knownGaps"]]}
-                self.assertNotEqual(contract, dropped)
-                self.assertNotEqual([], self._accs001_temporary_findings(manual, dropped))
+                self.assertIn(text, flat, f"o manual não diz {label}")
+        # As duas diferenças aprovadas como temporárias e a condição de uso deixaram de existir.
+        for gone in ("conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio", "TEMPORÁRIA",
+                     "Antes de habilitar este documento para um cliente", "usar outra coluna quando vazia",
+                     "combinar com alerta", self.TEMPORARY_HEADING):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, manual)
+        # A diferença que sobra da chave nova está entre as ainda não aprovadas, com a ordem dos períodos.
+        unapproved = self._section(manual, self.UNAPPROVED_HEADING)
+        self.assertIn("(id: `ordem-dos-periodos-por-id-do-instrumento`)", unapproved)
+        self.assertIn("Aprovação**: nenhuma", " ".join(unapproved.split()))
 
     # --- CCS0002 e ACCS005: a agência na chave da conta e da parte, o marcador só na agência, e a abertura ---
 
@@ -10264,12 +10242,12 @@ class CcsFamily(unittest.TestCase):
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
              "mecanica-sem-efeito-na-saida"},
-            set()),
+            {"ordem-dos-periodos-por-id-do-instrumento"}),
     }
     # As diferenças que o produto aprovou como TEMPORÁRIAS (2026-12-21) ficam na subseção própria, entre as aprovadas
     # e as ainda não aprovadas; a ferramenta da prova byte a byte as lê como aprovadas, com o estado próprio.
     TEMPORARY_HEADING = "### Diferenças aprovadas como temporárias"
-    TODAY_TEMPORARY_IDS = {"accs001": {"conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio"}}
+    TODAY_TEMPORARY_IDS: dict[str, set[str]] = {}
 
     def _today_diff_findings(self, doc: str, manual: str) -> list[str]:
         """A seção diz o template de hoje (commit e sha256), dá um identificador único a cada diferença e põe à
