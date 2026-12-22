@@ -339,7 +339,7 @@ datasets:
     emptyOnlyWhenDeclared: true
     fields:
       - {name: nome, type: string, required: true, pattern: '^[^\t\r\n]+$', description: Nome da instituição. O arquivo leva os 50 primeiros caracteres.}
-      - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: 'Código do participante (M p.6, CONGLOME 056-063, 9(008): código ISPB da instituição participante). Leitura nossa (FC2): sem ISPB, vale a raiz do CNPJ (os 8 primeiros caracteres, alfanuméricos aceitos), como no cabeçalho; por isso o padrão aceita letras, que o 9(008) do manual não mostra. Na linha 1 vai a líder do conglomerado.'}
+      - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: 'Código do participante. O manual diz que o CONGLOME 056-063 é 9(008), "Código ISPB da instituição participante" (M p.6), e que a líder vai na primeira linha (M p.6). Leitura nossa: o participante sem ISPB usa os 8 primeiros caracteres do seu CNPJ, com letras aceitas, o que o 9(008) não mostra; por isso o padrão aceita letras.'}
 
   # CONTATOS (M p.22-23). Quatro linhas: o diretor, dois técnicos e o e-mail institucional.
   - name: contatos
@@ -481,16 +481,16 @@ warnWhen:
 knownGaps:
   - id: canal-fora-do-ledger
     description: >-
-      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai (o acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em operacoesDeclaradas): a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo serve só para a instituição que tem um canal só.
+      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai: a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo serve só para a instituição que tem um canal só. O acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em operacoesDeclaradas.
   - id: operacoes-fora-do-ledger
     description: >-
-      Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), tentativas e tipos de boleto, variação do crédito rotativo e uso do limite não são lançamentos do ledger. A instituição os escreve nos conjuntos declarados.
+      Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), tentativas e tipos de boleto, os acréscimos do saldo usado do crédito rotativo (uma operação por acréscimo, FAQ 6.5.13, M p.35) e uso do limite não são lançamentos do ledger. A instituição os escreve nos conjuntos declarados.
   - id: cotitulares-fora-do-ledger
     description: >-
       O Midaz não sabe qual titular usou o canal nem quem tem cadastro nele. O padrão conta uma pessoa por conta usada. A instituição declara os cotitulares que usaram o canal em usuariosDeclarados.cotitulares, e o total por chave não passa da contagem do CRM para a mesma chave (usuarios.cotitulares).
   - id: usuarios-que-so-consultam
     description: >-
-      Quem só consulta saldo ou extrato, e quem só recebe alerta por SMS, é usuário do canal para o BCB, e o ledger não os mostra. O tomador sem uso do canal e o usuário de home e office banking também não aparecem. A instituição escreve todos em usuariosDeclarados.
+      Quem só consulta saldo ou extrato, e quem só recebe alerta por SMS, são usuários do canal para o BCB (alerta por SMS: FAQ 5.2.1, M p.30), e o ledger não os mostra. O tomador sem uso do canal e o usuário de home e office banking também não aparecem. A instituição escreve todos em usuariosDeclarados.
   - id: estorno-maior-que-a-tarifa
     description: >-
       Se o estorno de tarifas do trimestre passar das tarifas cobradas, o valor da operação 09 fica negativo e a geração é recusada: o leiaute não tem sinal e o manual não diz o que fazer.
