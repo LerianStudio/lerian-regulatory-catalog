@@ -248,6 +248,23 @@ usa. Antes da correção, os cenários `ca-` e `cc-` falhavam nos quatro documen
 | `cf-arquivo-abertura-escrita-sem-fuso` | `2026-12-08T10:00:00`, só no ACCS001 | `IGUAL`: o `|date` de hoje lê o instante sem fuso e o `pattern` do ACCS001 o aceita |
 | `ce-arquivo-abertura-com-hora-que-nao-existe`, `cd-pessoa-abertura-com-hora-que-nao-existe-so-no-template` | `2026-12-08T25:00:00Z` | `IGUAL (OS DOIS RECUSAM)`: hoje pelo `|date`; o catálogo, pelo `pattern` da abertura |
 
+## O participante do instrumento escrito vazio
+
+O Midaz aceita o documento do participante do instrumento vazio e o grava (não há validador). O arquivo de hoje tira
+pontos, barras, hifens e espaços do participante e fica com os 8 primeiros caracteres: o texto vazio nunca casa com o
+espelho nem com o conglomerado, e o instrumento, com as partes que ele traz, fica fora do arquivo. O filtro `notNull` da
+consulta deixa passar o texto vazio, e o campo é cifrado no cadastro: nenhum filtro o compara. O catálogo escreve o marcador
+`SEMPART` no participante em branco (`whenBlank` do binding), que nunca casa com uma base de oito caracteres. Antes da
+correção, os cenários `cg-`, `ch-` e `cj-` falhavam com "Field 'participante' of set 'contas' ... requires a value", e o
+motor recusava o arquivo do dia inteiro.
+
+| Cenário | Dado | Estado |
+|---|---|---|
+| `cg-arquivo-instrumento-com-participante-vazio` | o participante do instrumento de Joao gravado `""`, ao lado do instrumento normal de Maria | `IGUAL` |
+| `ch-arquivo-instrumento-com-participante-so-com-espacos` | o participante gravado `"   "` | `IGUAL` |
+| `ci-arquivo-instrumento-com-participante-so-com-pontuacao` | o participante gravado `./-` (o motor já o aceitava: a normalização o esvazia depois da conferência) | `IGUAL` |
+| `cj-arquivo-participante-vazio-de-pessoa-que-esta-no-espelho` | Joao consta no espelho e só tem o instrumento de participante vazio | `IGUAL` |
+
 ## A busca da conta e a agência
 
 O br-ccs procura a conta no CRM assim (`internal/integration/adapters/http/crm/client.go`, `AliasesByBranchAccount`):
