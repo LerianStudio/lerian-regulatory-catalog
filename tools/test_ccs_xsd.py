@@ -148,6 +148,42 @@ for _doc in ("ccs0002", "accs005"):
 CASES[("bg-conta-parte-sem-documento-fora-do-periodo", "ccs0004")] = ["<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>"]
 ABSENT[("bg-conta-parte-sem-documento-fora-do-periodo", "ccs0004")] = ["Sem Documento", "<CNPJ_CPFPessoa></CNPJ_CPFPessoa>"]
 
+# O documento de uma pessoa chega canônico (`normalize: alphanumeric`): uma pessoa sob liminar que o CRM grava em minúsculas, com
+# tab e espaço sem quebra nas bordas ou com sublinhado no meio sai como protegida (`SitInfDettVincd` 01 no CCS0002 e no
+# ACCS005, omitida no CCS0004), e o nome e o documento dela, como gravados, nunca vão ao arquivo. O CCS0004 não imprime o
+# nome de quem está sob liminar, e o documento que sai de quem não está é o canônico.
+LOWER = "12abc34501de35"
+UNDERSCORED = "444444_44444"
+for _doc in ("ccs0002", "accs005"):
+    for _name in ("ck-pessoa-parte-sob-liminar-em-minusculas", "cl-pessoa-parte-sob-liminar-com-tab-e-nbsp",
+                  "cm-pessoa-parte-sob-liminar-com-sublinhado"):
+        CASES[(_name, _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Maria Silva</NomPessoa>"]
+        ABSENT[(_name, _doc)] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
+    CASES[("cn-pessoa-titular-sob-liminar-em-minusculas", _doc)] = ["<SitInfDettVincd>01</SitInfDettVincd>", "<NomPessoa>Pedro Lima</NomPessoa>"]
+    ABSENT[("cn-pessoa-titular-sob-liminar-em-minusculas", _doc)] = ["Empresa Alfa", LOWER]
+    CASES[("cp-pessoa-parte-igual-ao-titular-em-minusculas", _doc)] = [
+        "<NomPessoa>Empresa Alfa Ltda</NomPessoa>", "<NomPessoaVincd>Pedro Lima</NomPessoaVincd>"]
+    ABSENT[("cp-pessoa-parte-igual-ao-titular-em-minusculas", _doc)] = ["<NomPessoaVincd>Empresa Alfa", LOWER]
+    CASES[("cx-pessoa-parte-sem-liminar-gravada-com-sublinhado", _doc)] = [
+        "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>", "<NomPessoaVincd>Pedro Lima</NomPessoaVincd>"]
+    ABSENT[("cx-pessoa-parte-sem-liminar-gravada-com-sublinhado", _doc)] = [UNDERSCORED, "<SitInfDettVincd>"]
+CASES[("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002")] = [
+    "<CNPJ_CPFPessoaVincd>12ABC34501DE35</CNPJ_CPFPessoaVincd>", "<NomPessoaVincd>Empresa Alfa Ltda</NomPessoaVincd>"]
+ABSENT[("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002")] = [LOWER, "<SitInfDettVincd>"]
+CASES[("cv-conta-parte-repetida-gravada-de-duas-formas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
+for _name in ("cq-conta-parte-sob-liminar-em-minusculas", "cr-conta-parte-sob-liminar-com-tab-e-nbsp",
+              "cs-conta-parte-sob-liminar-com-sublinhado"):
+    CASES[(_name, "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Maria Silva</NomPessoa>"]
+    ABSENT[(_name, "ccs0004")] = ["Empresa Alfa", "Pedro Lima", LOWER, UNDERSCORED, "\t", "\u00a0"]
+CASES[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
+ABSENT[("ct-conta-titular-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", LOWER]
+CASES[("cy-conta-parte-sem-liminar-gravada-em-minusculas", "ccs0004")] = [
+    "<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>12ABC34501DE35</CNPJ_CPFPessoa>"]
+ABSENT[("cy-conta-parte-sem-liminar-gravada-em-minusculas", "ccs0004")] = [LOWER]
+CASES[("cz-conta-parte-sem-liminar-gravada-com-sublinhado", "ccs0004")] = [
+    "<SitCt>1</SitCt>", "<CNPJ_CPFPessoa>44444444444</CNPJ_CPFPessoa>"]
+ABSENT[("cz-conta-parte-sem-liminar-gravada-com-sublinhado", "ccs0004")] = [UNDERSCORED]
+
 # O marcador do vazio na agência da conta (`whenBlank` do binding: ACCS001, CCS0002 e ACCS005) é só da chave: nenhum
 # elemento de arquivo algum leva só ele. O ACCS001 não lê a agência, e os outros dois a imprimem só depois de tirar o
 # marcador (`branch(c)`); este teste pega o dia em que um deles o deixar passar.
