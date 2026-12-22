@@ -459,7 +459,9 @@ knownGaps:
       obrigatória e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do contrato). O `whenBlank` existe no
       Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao carregá-lo
       (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento é a
-      4.16.0-beta.5.
+      4.16.0-beta.5. Nenhuma release publicou a família ccs: as mudanças do documento depois do 0.2.0 (as datas
+      como instantes do dia UTC, a abertura como texto) saem sob a mesma versão, junto com o CCS0002, o CCS0004 e o
+      ACCS005, que também estão em 0.2.0.
   - id: instrumento-recriado-sem-arquivo-no-meio
     description: >-
       O mesmo titular apaga o instrumento de uma conta e o cadastra de novo (mesmo participante e número), e
