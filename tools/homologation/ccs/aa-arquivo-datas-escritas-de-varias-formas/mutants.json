@@ -13,6 +13,19 @@
     }
   },
   {
+    "name": "o dia UTC no lugar do dia escrito move a abertura de 22h com fuso -03:00 (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": "{% set st = c.aberturaDia|date:\"2006-01-02\" %}",
+    "new": "{% set st = c.aberturaDia|date:\"2006-01-02\" %}{% if c.abertura|length > 10 and c.abertura|slice:\"19:20\" == \"-\" %}{% set hh = c.abertura|slice:\"11:13\"|integer %}{% set oo = c.abertura|slice:\"20:22\"|integer %}{% if hh + oo >= 24 %}{% set nx = c.aberturaDia|cut:\"-\"|integer|add:1|stringformat:\"%d\" %}{% set st = nx|slice:\":4\" + \"-\" + nx|slice:\"4:6\" + \"-\" + nx|slice:\"6:\" %}{% endif %}{% endif %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 16,
+      "field": 1
+    }
+  },
+  {
     "name": "fuso de Sao Paulo no lugar do UTC move o fim da parte (accs001)",
     "document": "br/bcb/ccs/accs001",
     "file": "contract.yaml",
