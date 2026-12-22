@@ -229,8 +229,10 @@ recusa nos dois). `contas` tem uma linha por instrumento (chave `[instrumentoId]
 `conta.id` na base externa) e `partes`, uma por parte (chave `[instrumentoId, parteId]`: o `_id` da parte relacionada e
 `vinculo.id`), e o template liga a parte à conta pelo id do instrumento, e não pela agência e pelo número. A agência é
 obrigatória e leva o marcador `-` (`whenBlank`) quando vazia, que o template trata como vazio e nunca imprime; o número da
-conta não tem marcador. O nome do titular chega por um junte da tabela `holders` que renomeia a coluna (`titular_nome`), porque
-um junte de consulta traria o `_id` do titular no lugar do id do instrumento. **Pré-requisito de uma fonte adicional
+conta não tem marcador. O nome do titular chega por um junte de consulta (`titulares_das_contas`, uma leitura de `holders`), porque
+o nome é cifrado no CRM e o Reporter não abre o campo de uma tabela juntada: a leitura que o trouxesse por um junte da tabela
+`holders` seria recusada. O junte de consulta traz também a coluna pela qual a consulta casa, e um `_id` do titular tomaria o
+lugar do id do instrumento; por isso a consulta expõe o `_id` do titular como `titular_id` e casa por ele. **Pré-requisito de uma fonte adicional
 (`also`)**: expor um id estável por conta e por vínculo. A base externa padrão tem (`conta.id` e `vinculo.id`). A premissa é
 que uma conta vive numa base só: o mesmo instrumento nas duas bases com ids diferentes são duas contas (dois BDVs), e a mesma
 agência e o mesmo número em dois ids também; a precedência da primeira fonte só vale para o mesmo id (lacuna
