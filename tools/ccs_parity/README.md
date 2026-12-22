@@ -263,3 +263,32 @@ dia no fuso UTC do contrato, como já fazia no ACCS001.
 |---|---|---|
 | `bd-pessoa-datas-em-instante-fora-da-meia-noite-utc` | encerramento `2026-03-05T03:00:00Z`, vínculo de `2026-03-02T03:00:00Z` a `2026-03-09T01:00:00Z`, por pessoa (CCS0002 e ACCS005) | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa); o controle de fuso difere |
 | `be-conta-datas-em-instante-fora-da-meia-noite-utc` | os mesmos dados, por conta (CCS0004) | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa); o controle de fuso difere |
+
+## A pessoa vinculada sem documento, sem início, e o titular sem nome
+
+O template de hoje, sozinho, deixa a parte sem `start_date` fora do período e segue, imprime a parte sem documento com o
+documento vazio quando ela está no período (o CCS0004 recusa: "bound person document is neither a CPF nor a CNPJ") e
+imprime o titular sem nome com `NomPessoa` vazio. Antes do template, porém, o cliente do CRM do br-ccs recusa o
+instrumento que tem uma parte sem documento ou sem início legível (`crm/client.go`, `decodeRelatedParties`,
+`ErrIncompleteAlias`). Por isso cada caso roda de dois jeitos: **só o template de hoje** (`templateOnly`), que mede o
+que cada template faz, e **o fluxo inteiro do br-ccs** (sufixo `-no-fluxo-do-br-ccs`), onde o lado de hoje recusa.
+
+O catálogo recusa só o que iria para o arquivo: a parte sem documento recusa a geração (CCS0002 e ACCS005) quando é
+impressa, e fora do período não trava; a parte sem início recusa sempre; o titular sem nome recusa o BDV que sai.
+
+| Cenário | O que é | Estado |
+|---|---|---|
+| `bf-pessoa-parte-sem-documento-fora-do-periodo`, `bg-conta-parte-sem-documento-fora-do-periodo` | parte sem documento, vínculo terminado antes do período | `IGUAL` (antes: recusa, `partes.documento` obrigatório) |
+| `bh-pessoa-parte-sem-documento-fora-do-periodo-com-documento-nulo` | o mesmo, com o documento nulo no CRM | `IGUAL` |
+| `bi-pessoa-parte-sem-documento-no-periodo` | parte sem documento no período, a titular consultada | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (hoje imprime o documento vazio; o catálogo recusa) |
+| `bj-conta-parte-sem-documento-no-periodo` | o mesmo por conta (CCS0004) | `IGUAL (OS DOIS RECUSAM)` |
+| `bk-...-pessoa-consultada-sob-liminar`, `bl-...` | a pessoa consultada sob liminar, e a consultada que é parte: a parte sem documento não é impressa | `IGUAL` |
+| `bo-pessoa-parte-sem-inicio`, `bp-conta-parte-sem-inicio` | parte sem início | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (hoje segue; o catálogo recusa) |
+| `bq-pessoa-titular-sem-nome` | titular sem nome, a conta aparece | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (hoje imprime vazio; o catálogo recusa) |
+| `br-conta-titular-sem-nome`, `bs-...` | o CCS0004 imprime o titular sem nome como hoje; a conta de outro titular sem nome não entra | `IGUAL` |
+| `bt` a `bx` (`-no-fluxo-do-br-ccs`) | os mesmos casos pelo fluxo inteiro | o cliente do CRM recusa antes: `IGUAL SÓ COM DIFERENÇAS APROVADAS` onde o catálogo responde, `IGUAL (OS DOIS RECUSAM)` onde recusa |
+| `bm-pessoa-duas-partes-sem-documento-fora-do-periodo`, `bn-...` | duas partes sem documento, mesmo papel e início | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`parte-sem-documento-na-chave`: a chave não tem marcador no documento, e o motor recusa) |
+
+Com a base externa ao lado do Midaz, a união exige valor em toda coluna da chave: `eq-...` e `er-...` (só o lado do
+catálogo, como os outros cenários da base externa) provam que ela recusa toda parte sem documento
+(`returned a row with no 'documento'`).
