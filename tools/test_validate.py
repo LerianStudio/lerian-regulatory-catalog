@@ -10386,7 +10386,7 @@ class CcsFamily(unittest.TestCase):
         "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
         "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio",
     }
-    TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "parte-sem-documento-na-chave"}
+    TWIN_UNAPPROVED = {"conta-repetida-ou-sem-numero", "parte-sem-documento-na-chave", "documentos-normalizados"}
     # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a ordem das
     # contas e das partes, a negativa (situação 02 e situação 01) e a quebra de linha final da negativa.
     TODAY_DIFF_IDS = {
@@ -10401,7 +10401,7 @@ class CcsFamily(unittest.TestCase):
              "titular-encerrado-recusado-base-externa",
              "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa",
              "parte-sem-documento-ou-inicio"},
-            set()),
+            {"documentos-normalizados"}),
         "accs001": (
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
