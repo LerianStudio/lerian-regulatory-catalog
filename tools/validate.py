@@ -1032,6 +1032,9 @@ def _check_empty_set(doc_dir: Path, dataset: str, entry: dict, declared: dict) -
     O motor não lê nem cria pendência para ele, e o arquivo sai sem nenhuma linha
     do conjunto. Recusado onde o arquivo exige linha — `nonEmpty`, um singleton,
     linhas do catálogo — e ao lado de qualquer outra chave do conjunto.
+
+    `emptyReason` é também como se declara vazio um conjunto `emptyOnlyWhenDeclared`:
+    a chave não é recusada nele (só onde o arquivo exige linha).
     """
     where = doc_dir.relative_to(ROOT)
     reason = entry.get("emptyReason")
@@ -1600,7 +1603,8 @@ def _verdict_on_pending(doc_dir: Path, generatable, declared_incomplete, overrid
     É a regra que a prosa do binding descrevia e nada impunha.
 
     Um binding que se declara `generatable: false` pode ainda ENUMERAR, entre os
-    incompletos, campos obrigatórios `manual` simples sem valor (`client_fills`): eles
+    incompletos, campos obrigatórios `manual` simples sem valor e conjuntos `nonEmpty` ou
+    `emptyOnlyWhenDeclared` com `rows: []` e `pendingReason` (`client_fills`): eles
     não o obrigam a se declarar incompleto, mas também não tornam a lista
     desatualizada — é o que a referência ainda não tem e o cliente preenche.
     """
@@ -2768,7 +2772,7 @@ def _texts(items: object) -> list[str]:
 
 
 def _check_measure_fns(doc_dir: Path, qname: str, query: dict) -> None:
-    """Uma medida é as, fn e of, e fn é uma função que o motor calcula: `sum` ou `only`.
+    """Uma medida é as, fn e of, e fn é uma função que o motor calcula (as de MEASURE_FNS: `sum`, `only`, `count`, `countDistinct`).
 
     espelha readMeasure e dataset.Spec.Validate: uma função desconhecida seria
     ignorada, e o arquivo levaria uma soma com o nome de outra coisa.
