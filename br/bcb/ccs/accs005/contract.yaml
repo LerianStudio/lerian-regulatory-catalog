@@ -332,15 +332,32 @@ knownGaps:
       br-ccs une as linhas de cada geração e decide sobre a união.
   - id: chave-de-conta-entre-fontes
     description: >-
-      Com mais de uma fonte, a conta se une pelo número como gravado, com a agência igual nas fontes. Uma conta
-      candidata sem número (TpBDV 4 sem CtCli/CtPgto) recusa a consolidação; duas contas da mesma fonte com o
-      mesmo número em agências diferentes também (a chave se repete na fonte); a mesma conta com agência numa
-      fonte e sem na outra recusa (equal). Grafias diferentes do número (com e sem hífen, zeros à esquerda) não
-      se unem e saem como duas contas. Com uma fonte só não há consolidação e nada disso se aplica.
+      A conta se identifica pela agência e pelo número como gravados (a chave de `contas`), e a mesma chave serve à
+      união das fontes e à unicidade das linhas de cada fonte: o grain recusa a geração quando duas linhas da
+      mesma fonte repetem a chave (RPT-0138), com uma fonte só ou com várias. O mesmo número em agências
+      diferentes são duas contas e passam, como no arquivo de hoje. A conta sem agência (a de pagamento) tem o
+      marcador `-` (`whenBlank` do binding) no lugar da agência, em todas as fontes, e o marcador não chega ao
+      arquivo. A mesma conta com agência numa fonte e sem agência na outra tem duas chaves e não se une: sai como
+      duas contas. Grafias diferentes da agência ou do número (com e sem hífen, zeros à esquerda) não se unem e
+      saem como duas contas. Recusam a geração duas contas da mesma fonte com a mesma agência e o mesmo número, duas
+      sem agência com o mesmo número e duas sem número na mesma agência (ou sem agência): ver `conta-sem-numero`.
   - id: conta-sem-numero
     description: >-
-      As partes se ligam à conta por agência e conta. Duas contas candidatas sem número (TpBDV 4, outros
-      investimentos, sem CtCli nem CtPgto) não se distinguem: as partes de uma aparecem na outra.
+      Uma conta sem número (TpBDV 4, outros investimentos, sem CtCli nem CtPgto) sai sem o número, como no arquivo de
+      hoje, e basta a agência para distingui-la quando é a única daquela agência: a de agência diferente tem a
+      sua chave. O número não tem marcador de vazio: um texto fixo no lugar dele daria a mesma chave a toda conta
+      sem número da mesma agência, juntaria contas diferentes (de fontes diferentes) numa linha só e ligaria as
+      partes de uma à outra. Por isso duas contas sem número na mesma agência, ou ambas sem agência, repetem a
+      chave e recusam a geração, ainda que o arquivo de hoje as imprima como dois BDVs. O motor ainda não tem
+      "usar outra coluna quando vazia" (o id da conta no lugar do número) nem "combinar com alerta" duas linhas de
+      mesma chave.
+  - id: motor-sem-marcador-de-vazio
+    description: >-
+      O binding de referência escreve o marcador `-` na agência das contas e das partes com `whenBlank`, e a agência
+      é obrigatória e parte da chave de `contas` e de `partes` (versão 0.2.0 do contrato). O `whenBlank` existe no
+      Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao carregá-lo
+      (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento é a
+      4.16.0-beta.5.
   - id: busca-cifrada-envelope
     description: >-
       Organização do CRM em modo envelope recusa filtro por campo cifrado (document,
