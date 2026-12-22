@@ -436,10 +436,6 @@ def check_template(doc_dir: Path, contract: dict) -> None:
 
     body = template.read_text(encoding="utf-8")
     body = re.sub(r"\{#.*?#\}", "", body, flags=re.DOTALL)  # comentários não contam
-    # `linha._plain.campo` é o mesmo campo, sem a marca que o motor põe no valor formatado
-    # (contract.PlainKey): o nome conferido é o do campo.
-    body = body.replace("._plain.", ".")
-
     datasets, parameters = declared_names(contract)
     children = {
         ds["name"]: child_parent(ds)
@@ -482,6 +478,19 @@ def check_template(doc_dir: Path, contract: dict) -> None:
                 return child
 
         return None
+
+    # `linha._plain.campo` é o mesmo campo, sem a marca que o motor põe no valor formatado
+    # (contract.PlainKey). O motor tira o `_plain` só logo depois de um conjunto que ele
+    # resolveu (document-reads.go, resolveRead), com `system` já posto de lado; em outro
+    # lugar o render não tem `_plain`, e a leitura continua recusada como qualquer nome
+    # que o contrato não declara.
+    def read_plain(match: re.Match) -> str:
+        head = match.group(1)
+        if head == "system" or dataset_of(head) is None:
+            return match.group(0)
+        return f"{head}."
+
+    body = re.sub(r"(?<![\w.])([A-Za-z_]\w*)\._plain\.(?=[A-Za-z_])", read_plain, body)
 
     refs = set(re.findall(r"\{\{\s*([A-Za-z_]\w*)\.(\w+)", body))
 

@@ -2288,6 +2288,24 @@ MUTATIONS: list[Mutation] = [
              lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
                  "{{ c.valor }}", "{{ c._plain.naoDeclarado }}")}),
              "template usa saldos.naoDeclarado", engine=True),
+    # O motor tira o `_plain` só logo depois de um conjunto que ele resolveu, com `system` já
+    # posto de lado (document-reads.go, resolveRead); em outro lugar a leitura segue recusada.
+    Mutation("plain-em-system", "`system` não tem `_plain`: o parâmetro vai direto, sem a marca",
+             lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
+                 "{{ system.dataBase }}", "{{ system._plain.dataBase }}")}),
+             "template usa system._plain", engine=False,
+             catalog_only="o motor deixa `system` de lado e não confere o que vem depois dele; o render não tem `_plain` ali, "
+                          "e o parâmetro sairia vazio num arquivo que parece completo"),
+    Mutation("plain-no-iteravel-de-laco", "o iterável de um laço não lê `_plain`: o filho não resolve e o laço sai vazio",
+             lambda b: b[HIER].update({"template": b[HIER]["template"].replace(
+                 "r.detalhes", "r._plain.detalhes")}),
+             "'d' não resolve para nenhum conjunto", engine=False,
+             catalog_only="o motor não resolve um iterável com `_plain` e não confere o laço; as linhas do filho "
+                          "saem em branco num arquivo que parece completo"),
+    Mutation("plain-em-nome-sem-conjunto", "um nome que não resolve para conjunto não vira campo por levar `_plain`",
+             lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
+                 "{{ c.valor }}", "{{ zz._plain.valor }}")}),
+             "'zz' não resolve para nenhum conjunto", engine=True),
     # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
     # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
     # resolveSplit, filing_event_id.go, filing_excludes.go).

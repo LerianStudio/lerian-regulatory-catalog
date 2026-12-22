@@ -216,11 +216,17 @@ O leiaute escolhe a codificação do arquivo com um marcador, na forma única qu
 ## O valor sem formatação (`_plain`)
 
 `x._plain.campo` lê o campo `campo` do conjunto `x` sem a formatação que o contrato declara,
-para a conta que o leiaute faz com ele, como `n(soma(x._plain.valor, "0"), 15)`:
+para a conta que o leiaute faz com ele, como `n(soma(x._plain.valor, "0"), 15)`, em que `n` e
+`soma` são macros que o próprio template define (sem elas o motor recusa o template, RPT-0141):
 
 - É o mesmo campo declarado. Um campo que o contrato não declara é recusado como em qualquer
   leitura (`template usa x.campo, que o contrato não declara`), e o motor o recusa também.
-- Nada pode vir depois do campo, e um `x._plain` sem campo continua recusado.
+- O `_plain` só vale logo depois de um conjunto (ou do nome de um laço sobre ele). Em `system`, no
+  iterável de um `for` ou depois de um nome que não resolve para conjunto, o validador segue
+  recusando como sem o `_plain` (o motor recusa só o último caso; nos outros o render não tem
+  `_plain` e o valor sai vazio). Um `x._plain` sem campo também continua recusado.
+- O que vem depois do campo (`x._plain.valor.extra`) nenhuma conferência olha: o validador e o
+  motor leem `x.valor` e param ali.
 
 ## O que uma exclusão exclui (`filing.excludes`)
 
