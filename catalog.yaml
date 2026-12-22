@@ -361,7 +361,7 @@ documents:
     document: CCS0004
     family: ccs
     title: CCS0004 — Pessoas vinculadas a conta
-    version: 0.1.0
+    version: 0.2.0
     status: draft
     periodicity: eventual
     appliesTo:

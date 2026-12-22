@@ -47,7 +47,7 @@ metadata:
     Resposta do participante a um pedido de detalhamento por conta do CCS (CCS0003): a situação da conta
     na data de referência e as pessoas vinculadas a ela no período, com as contas candidatas nas linhas
     para o br-ccs decidir antes de enviar.
-  version: 0.1.0
+  version: 0.2.0
   status: draft
   output: xml
   # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
