@@ -504,7 +504,7 @@ knownGaps:
       O motor ordena as linhas de `contas` e de `vinculos` pela chave como texto, e o id do instrumento é a primeira
       parte dela: as operações de uma pessoa saem na ordem dos ids, qualquer que seja o número da conta. O template de
       hoje as escreve na ordem em que o Reporter lê os instrumentos do CRM, e essa leitura não pede ordem ao Mongo
-      (`pkg/reporter/mongodb/datasource_query.go:187-206`, `:447` e `pkg/reporter/engine/connector_mongo.go:608-635`,
+      (`pkg/reporter/mongodb/datasource_query.go:187-203`, `:447` e `pkg/reporter/engine/connector_mongo.go:608-635`,
       sem `SetSort`, em `reporter@5ba729fc`). O `_id` é um UUID v7 gerado na criação do instrumento
       (`components/ledger/internal/crm/services/create-instrument.go:54`, `midaz origin/develop@f57fb2d1b`), que
       cresce com o tempo: com a coleção na ordem de criação, os bytes são os de hoje. Só difere quando o CRM entrega os

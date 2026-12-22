@@ -124,10 +124,10 @@ erDiagram
 | Coleção | Campo lido | Campo do contrato |
 |---|---|---|
 | `holders` | `_id`, `document`, `type`, `created_at`, `deleted_at` | `titulares.titularId`, `documento`, `tipo`, `criadoEm`, `removidoEm` |
-| `aliases` | `_id` | `contas.instrumentoId` e `vinculos.instrumentoId` (a identidade da conta: a última parte da chave) |
+| `aliases` | `_id` | `contas.instrumentoId` e `vinculos.instrumentoId` (a identidade da conta: a primeira parte da chave) |
 | `aliases` | `regulatory_fields.participant_document` | `contas.participante` (só os 8 primeiros caracteres vão ao arquivo) |
-| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, antes do id; sem número, o marcador `-`; não vai ao arquivo) |
-| `aliases` | `banking_details.branch` | `contas.agencia` e `vinculos.agencia` (chave, antes do id; sem agência, o marcador `-`; não vai ao arquivo) |
+| `aliases` | `banking_details.account` | `contas.conta` e `vinculos.conta` (chave, depois do id; sem número, o marcador `-`; não vai ao arquivo) |
+| `aliases` | `banking_details.branch` | `contas.agencia` e `vinculos.agencia` (chave, depois do id; sem agência, o marcador `-`; não vai ao arquivo) |
 | `aliases` | `document` | `contas.titularDocumento` |
 | `aliases` ⨝ `holders` | `holders.deleted_at` | `contas.titularRemovidoEm` (encerra o relacionamento) |
 | `aliases` | `banking_details.opening_date`, `created_at`, `banking_details.closing_date`, `deleted_at` | `contas.abertura`, `criadaEm`, `encerramento`, `removidoEm` |
@@ -163,10 +163,15 @@ e exclusão; o evento entre 00:00 e 03:00 UTC; as datas escritas de várias form
 e a conta de pagamento sem agência; a conta sem número (uma, duas, e uma apagada ao lado de outra, viva); duas contas vivas
 de mesmo número; o instrumento apagado e cadastrado de novo com o mesmo número, com dias de intervalo (o fim do antigo e o
 início do novo, como hoje) e no mesmo dia (o período segue contínuo); o vínculo de uma conta recriada; e dois instrumentos
-de mesmo número cujas operações entram na mesma fase do arquivo, com os ids na ordem em que o cadastro os entrega. A conta
-sem registro de titular sai igual depois da diferença aprovada `conta-sem-registro-de-titular`. Um caso sai diferente: os
-mesmos dois instrumentos com os ids fora da ordem em que o cadastro os entrega (`ordem-dos-periodos-por-id-do-instrumento`,
-ainda não aprovada). As outras diferenças desta seção vêm só da leitura: nenhum desses cenários faz uma delas mudar o
+de mesmo número, ou de números diferentes em ordem de texto inversa à dos ids, cujas operações entram na mesma fase do
+arquivo, com os ids na ordem em que o cadastro os entrega; a mesma parte nos dois instrumentos; e dois participantes que só
+estão no conglomerado, cuja ordem de texto é a inversa da ordem dos instrumentos. A conta sem registro de titular sai igual
+depois da diferença aprovada `conta-sem-registro-de-titular`. Quatro casos saem diferentes, só na ordem das operações de uma
+pessoa ou na recusa, e nenhuma diferença é aprovada: os instrumentos com os ids fora da ordem em que o cadastro os entrega
+(`ordem-dos-periodos-por-id-do-instrumento`), a pessoa titular de um instrumento e parte de outro
+(`contas-antes-das-partes-na-ordem-da-pessoa`), a mesma pessoa em dois papéis no mesmo instrumento
+(`ordem-das-partes-no-instrumento`) e a mesma parte duas vezes no mesmo instrumento (`parte-repetida-no-instrumento`),
+todos ainda não aprovados. As outras diferenças desta seção vêm só da leitura: nenhum desses cenários faz uma delas mudar o
 arquivo. Cada diferença tem um identificador estável, `(id: ...)`, que testes e ferramentas podem citar. A diferença
 **aprovada** é a que o produto aprovou; a **de mecânica** não muda o arquivo de um dado válido; as **ainda não aprovadas**
 ficam à parte, no fim da seção, e não valem como aprovadas. A prova byte a byte lê as aprovadas como aprovadas e só sai com
@@ -191,18 +196,23 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 - (id: `documentos-normalizados`) Os documentos chegam normalizados pelo contrato (`normalize: alphanumeric`: letras
   maiúsculas e dígitos), no lugar da cadeia `cut` de `.`, `/`, `-` e espaço do template de hoje (`accs001.tpl:48`).
 - (id: `chave-da-conta`) **A identidade da conta é o id do instrumento.** A conta passa a ter chave:
-  `[participante, agencia, conta, titularDocumento, instrumentoId]` (`contract.yaml`, conjunto `contas`), em que
-  `instrumentoId` é o `_id` do cadastro da conta no CRM, a última parte da chave. O template de hoje lê por instrumento e
+  `[instrumentoId, participante, agencia, conta, titularDocumento]` (`contract.yaml`, conjunto `contas`), em que
+  `instrumentoId` é o `_id` do cadastro da conta no CRM, a primeira parte da chave. O template de hoje lê por instrumento e
   não tem chave; com o id, cada instrumento do cadastro é uma linha, como o arquivo de hoje lê. O arquivo é por pessoa e
   participante: o template une os períodos por pessoa e participante e nunca lê a agência nem o número da conta
   (`template.tpl:53`, `:59`), e o número da conta não é impresso. Por isso o número não pode ser a identidade: um
   instrumento sem número, dois instrumentos vivos de mesmo número e um instrumento apagado e cadastrado de novo com o mesmo
   número seriam recusados ou juntados numa linha só, e o arquivo sairia sem o fim do período antigo e o início do novo. Só o
   `_id` do alias distingue o instrumento apagado da sua recriação (o `account_id` pode ser reaproveitado). A agência e o
-  número ficam na chave, antes do id, e os dois levam o marcador `-` (`whenBlank`, `binding.example.yaml`) quando a fonte
+  número ficam na chave, depois do id, e os dois levam o marcador `-` (`whenBlank`, `binding.example.yaml`) quando a fonte
   os deixa vazios, porque uma chave precisa de um valor em toda linha: o marcador não junta nada, porque o id distingue os
-  instrumentos, e não chega ao arquivo. Em dado válido o arquivo sai como o de hoje, e a única mudança que a chave faz nele é
-  a de `ordem-dos-periodos-por-id-do-instrumento`, descrita abaixo. Com o id na chave, duas linhas só repetem a chave se a
+  instrumentos, e não chega ao arquivo. O id é a primeira parte porque o motor ordena as linhas pela chave, como texto, e o
+  template escreve as operações de uma pessoa na ordem das linhas de `contas`: com o id primeiro, os instrumentos saem na
+  ordem dos ids, que é a da criação (`_id` é um UUID v7), e não na ordem de texto da agência e do número. É a ordem em
+  que o arquivo de hoje os lê quando o CRM os entrega na ordem dos ids. Em dado válido o arquivo sai como o de hoje, e o
+  que a chave muda nele é só a ordem das operações de uma pessoa, nos casos de
+  `ordem-dos-periodos-por-id-do-instrumento`, `contas-antes-das-partes-na-ordem-da-pessoa` e
+  `ordem-das-partes-no-instrumento`, descritos abaixo. Com o id na chave, duas linhas só repetem a chave se a
   mesma linha de instrumento (em `vinculos`, a mesma parte, com o mesmo papel e início) vier duas vezes: o contrato não
   declara mais preferência entre linhas de uma fonte (`withinSource`), e a geração é recusada pela conferência do grão
   (RPT-0138), como em qualquer conjunto (lacuna `parte-repetida-no-instrumento`).
@@ -210,7 +220,7 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
   instrumentos vivos: o instrumento apagado do titular D1 e o vivo de D2 podem repartir participante e conta, e
   cada um sai como o seu relacionamento, como no template de hoje. Sem o titular na chave, a
   consolidação os juntaria e recusaria a geração diária de vez. O mesmo vale para `vinculos`, cuja
-  chave é `[participante, agencia, conta, titularDocumento, documento, inicio, papel, instrumentoId]`: a mesma parte, com o
+  chave é `[instrumentoId, participante, agencia, conta, titularDocumento, documento, inicio, papel]`: a mesma parte, com o
   mesmo papel e início, na conta apagada de D1 e na viva de D2 são dois vínculos, e o da era de D1
   não some do arquivo.
 - (id: `dia-utc-dos-instantes`) **O dia dos instantes do CRM é o mesmo de hoje (dia UTC), por exceção temporária.** Ver a
@@ -227,17 +237,57 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 
 ### Diferenças ainda não aprovadas
 
-**Diferença ainda não aprovada: duas operações de uma pessoa saem na ordem do id do instrumento, e não na ordem em que o cadastro entrega os instrumentos.** (id: `ordem-dos-periodos-por-id-do-instrumento`)
+**Diferença ainda não aprovada: as operações de uma pessoa saem na ordem dos ids dos instrumentos, e não na ordem em que o CRM os entrega.** (id: `ordem-dos-periodos-por-id-do-instrumento`)
 
-- **Hoje**: o template lê os instrumentos na ordem em que o cliente do CRM os entrega e escreve as operações de uma pessoa
-  nessa ordem (`accs001.tpl:52`).
+- **Hoje**: o template lê os instrumentos na ordem em que o Reporter os recebe do CRM (`accs001.tpl:52`, `:66-69`) e escreve
+  as operações de uma pessoa nessa ordem. O Reporter lê o Mongo sem pedir ordem (nenhum `SetSort`:
+  `pkg/reporter/mongodb/datasource_query.go:187-203`, `:447`; `pkg/reporter/engine/connector_mongo.go:608`, `:635`, em
+  `reporter@5ba729fc`), então a ordem é a que o Mongo devolve.
 - **Neste documento**: o motor ordena as linhas de `contas` e de `vinculos` pela chave, como texto, e o id do instrumento é
-  a última parte dela: dois instrumentos do mesmo titular, participante, agência e número saem na ordem do id
-  (`template.tpl:53`). Com os ids na ordem em que o cadastro os entrega, os bytes são os de hoje; com os ids fora dessa
-  ordem, as mesmas operações saem em outra ordem (dois períodos da mesma pessoa trocam de lugar), sem mudar o que o arquivo
-  diz de cada pessoa. O `_id` do instrumento no Midaz é um UUID v7 (`create-instrument.go:51`, `origin/develop@f57fb2d1b`),
-  cuja ordem é a da criação do instrumento.
+  a primeira parte dela: as operações de uma pessoa saem na ordem dos ids, qualquer que seja o número da conta, e os
+  instrumentos de uma pessoa saem na ordem de hoje quando o CRM os entrega na ordem dos ids. Só quando o CRM os entrega fora
+  dessa ordem, as mesmas operações saem em outra ordem (dois períodos da mesma pessoa trocam de lugar), sem mudar o que o
+  arquivo diz de cada pessoa.
+- **Alcance**: o `_id` do instrumento no Midaz é um UUID v7, gerado na criação (`create-instrument.go:54`,
+  `midaz origin/develop@f57fb2d1b`), e a ordem do texto é a da criação. A ordem natural da coleção, a que a leitura devolve,
+  não foi verificada como sendo a da criação, e nada nesta leitura a garante: pode acontecer com o Midaz. A API do CRM lista
+  por `_id` crescente (`instrument_query.mongodb.go:57`, mesmo commit), mas não é o caminho desta leitura.
 - **Âncora oficial**: sem fonte. Nenhum texto oficial lido diz em que ordem as operações de uma pessoa aparecem no arquivo.
+- **Aprovação**: nenhuma. Depende de decisão do produto.
+
+**Diferença ainda não aprovada: a pessoa que é titular de um instrumento e parte de outro tem as operações dos instrumentos de que é titular antes das dos de que é parte.** (id: `contas-antes-das-partes-na-ordem-da-pessoa`)
+
+- **Hoje**: as linhas de uma pessoa são ordenadas pela posição do instrumento e, dentro dele, a conta (`accs001.tpl:52`) vem
+  antes das partes (`:58`, `:63`): conta e partes intercaladas, instrumento a instrumento.
+- **Neste documento**: o template escreve primeiro as linhas de `contas` da pessoa e depois as de `vinculos`
+  (`template.tpl:53`, `:59`). Quem é parte de um instrumento mais antigo e titular de um mais novo, com períodos que não se
+  tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Medido na prova byte a byte
+  (`fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro`).
+- **Âncora oficial**: sem fonte, como acima.
+- **Aprovação**: nenhuma. Depende de decisão do produto.
+
+**Diferença ainda não aprovada: as partes de um mesmo instrumento saem ordenadas pelo documento, pelo início e pelo papel, e não na ordem em que o cadastro as lista.** (id: `ordem-das-partes-no-instrumento`)
+
+- **Hoje**: a posição de uma parte é a do instrumento e o contador do laço de `related_parties` (`accs001.tpl:58`, `:63`):
+  as partes saem na ordem do cadastro.
+- **Neste documento**: as linhas de `vinculos` de um instrumento saem pela chave, depois do id: o documento da parte, o
+  início e o papel. A mesma pessoa ligada duas vezes ao mesmo instrumento, em períodos que não se tocam, com a parte de
+  início mais tardio listada antes da de início mais cedo, tem as duas operações em ordem trocada. Medido na prova byte a
+  byte (`fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento`). O Midaz grava um id em cada parte relacionada
+  (`instrument.go:72-74`, `midaz origin/develop@f57fb2d1b`), que daria a ordem do cadastro das partes, e o contrato ainda não
+  o lê.
+- **Âncora oficial**: sem fonte, como acima.
+- **Aprovação**: nenhuma. Depende de decisão do produto.
+
+**Diferença ainda não aprovada: a mesma parte, com o mesmo papel e início, duas vezes no mesmo instrumento recusa a geração.** (id: `parte-repetida-no-instrumento`)
+
+- **Hoje**: o arquivo sai com a pessoa uma vez: duas linhas idênticas de parte dão a mesma entrada de período, e o template
+  escreve só a primeira (`accs001.tpl:179`, `:391`, `seen_start`).
+- **Neste documento**: as duas linhas repetem a chave de `vinculos` e a geração é recusada pela conferência do grão
+  (RPT-0138, "this combination arrived more than once"). O contrato não declara preferência entre linhas de uma fonte
+  (`withinSource`): duas linhas que nada distingue não têm uma preferida. Medido na prova byte a byte
+  (`fk-arquivo-parte-repetida-no-mesmo-instrumento`).
+- **Âncora oficial**: sem fonte. Nenhum texto oficial lido diz como tratar uma parte repetida no cadastro.
 - **Aprovação**: nenhuma. Depende de decisão do produto.
 
 ## Dia UTC dos instantes (exceção temporária)
@@ -293,6 +343,6 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 - **Mesma parte duas vezes no mesmo instrumento** (`parte-repetida-no-instrumento`). Um instrumento cujo cadastro traz a
   mesma pessoa ligada duas vezes, com o mesmo papel e o mesmo início, recusa a geração do dia (RPT-0138: a combinação chegou
   mais de uma vez), e o arquivo de hoje sai com a pessoa uma vez. O Midaz dá um id a cada parte relacionada, que o contrato
-  ainda não lê. Medido na prova byte a byte sem cenário publicado, porque a recusa seria diferença ainda não aprovada.
+  ainda não lê. É diferença ainda não aprovada, medida na prova byte a byte (ver "Diferenças ainda não aprovadas").
 - **Cadastro em modo envelope** (`busca-cifrada-envelope`): o Reporter não decifra o documento e a
   geração falha.
