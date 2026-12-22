@@ -8040,6 +8040,54 @@ class CcsFamily(unittest.TestCase):
                 mutate(binding)
                 self.assertNotEqual([], self._accs001_participant_findings(binding), f"{label} deveria reprovar")
 
+    # Os documentos das pessoas de um relacionamento. O Midaz grava o documento de uma parte como veio (só confere que
+    # não é vazio) e o retrato de liminares traz o documento na forma canônica do br-ccs (letras em maiúsculas, nada
+    # além de letras e dígitos). Se o contrato não normaliza o documento, uma parte protegida gravada em minúsculas, com
+    # tab ou espaço sem quebra nas bordas ou com sublinhado no meio não casa com a liminar, e o arquivo imprime o nome
+    # dela no lugar de `SitInfDettVincd` 01. O motor aplica o `normalize` do campo antes de a conferência do template ler
+    # o valor, e as duas pontas de toda comparação (parte × liminar, pessoa consultada × titular, parte × titular) passam
+    # a ter a mesma forma. A prova byte a byte é a dos cenários `ck-` a `cv-` (`tools/ccs_parity`).
+    CANONICAL_DOCUMENTS = {
+        "ccs0002": (("alvo", "documentoConsultado"), ("liminares", "documento"), ("contas", "titularDocumento"),
+                    ("partes", "documento")),
+        "accs005": (("alvo", "documentoConsultado"), ("liminares", "documento"), ("contas", "titularDocumento"),
+                    ("partes", "documento")),
+        "ccs0004": (("liminares", "documento"), ("contas", "titularDocumento"), ("titulares", "documento"),
+                    ("partes", "documento")),
+    }
+
+    def _canonical_document_findings(self, doc: str, contract: dict) -> list[str]:
+        found = []
+        for dataset, field in self.CANONICAL_DOCUMENTS[doc]:
+            declared = next((f for d in contract["datasets"] if d["name"] == dataset for f in d["fields"]
+                             if f["name"] == field), None)
+            if declared is None:
+                found.append(f"{dataset}.{field} não existe no contrato")
+            elif declared.get("normalize") != "alphanumeric":
+                found.append(f"{dataset}.{field} não declara `normalize: alphanumeric`: {declared.get('normalize')!r}")
+        return found
+
+    def _contract_file(self, doc: str) -> dict:
+        return yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+
+    def test_the_documents_of_the_people_of_a_relationship_are_canonical_before_the_injunction_is_checked(self) -> None:
+        for doc in self.CANONICAL_DOCUMENTS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._canonical_document_findings(doc, self._contract_file(doc)))
+
+    def test_a_document_that_loses_its_normalization_is_caught(self) -> None:
+        for doc, fields in self.CANONICAL_DOCUMENTS.items():
+            for dataset, field in fields:
+                with self.subTest(doc=doc, field=f"{dataset}.{field}"):
+                    contract = self._contract_file(doc)
+                    declared = next(f for d in contract["datasets"] if d["name"] == dataset for f in d["fields"]
+                                    if f["name"] == field)
+                    declared.pop("normalize", None)
+                    self.assertNotEqual([], self._canonical_document_findings(doc, contract))
+                    declared["normalize"] = "digits"
+                    self.assertNotEqual([], self._canonical_document_findings(doc, contract),
+                                        "`digits` apaga as letras do CNPJ alfanumérico")
+
     def test_accs001_contas_files_every_instrument_apart_whatever_its_number_and_agency(self) -> None:
         """Cada instrumento é uma linha: o mesmo número em duas agências, a conta sem agência, a conta sem número,
         duas vivas de mesmo número e a apagada ao lado da que a substituiu.
