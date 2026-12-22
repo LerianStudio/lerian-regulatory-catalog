@@ -1,0 +1,28 @@
+[
+  {
+    "name": "liminar da consultada com conta sai com 02 e nao 01 (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "<SitInfDettPessoa>01</SitInfDettPessoa>",
+    "new": "<SitInfDettPessoa>02</SitInfDettPessoa>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 15,
+      "field": 1
+    }
+  },
+  {
+    "name": "liminar da consultada com conta sai com 02 e nao 01 (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "<SitInfDettPessoa>01</SitInfDettPessoa>",
+    "new": "<SitInfDettPessoa>02</SitInfDettPessoa>",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 14,
+      "field": 1
+    }
+  }
+]

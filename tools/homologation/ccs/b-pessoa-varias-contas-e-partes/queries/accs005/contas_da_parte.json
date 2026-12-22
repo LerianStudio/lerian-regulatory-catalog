@@ -1,0 +1,26 @@
+[
+  {
+    "_id": "a1",
+    "deleted_at": null,
+    "holder_id": "11111111-1111-4111-8111-111111111111",
+    "related_parties.document": null
+  },
+  {
+    "_id": "a2",
+    "deleted_at": null,
+    "holder_id": "11111111-1111-4111-8111-111111111111",
+    "related_parties.document": null
+  },
+  {
+    "_id": "a3",
+    "deleted_at": null,
+    "holder_id": "99999999-9999-4999-8999-999999999999",
+    "related_parties.document": null
+  },
+  {
+    "_id": "a5",
+    "deleted_at": null,
+    "holder_id": "33333333-3333-4333-8333-333333333333",
+    "related_parties.document": null
+  }
+]

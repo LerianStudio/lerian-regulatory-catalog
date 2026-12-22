@@ -1,0 +1,24 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs005": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    },
+    "br/bcb/ccs/ccs0002": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A pessoa consultada (Pedro) e procurador da conta 12345-6 da agencia 0001 (titular Maria) e cotitular da conta 12345-6 da agencia 0002 (titular Ana): saem dois BDVs, e cada um liga a pessoa a sua conta e traz so o titular dela.",
+  "documents": [
+    "br/bcb/ccs/ccs0002",
+    "br/bcb/ccs/accs005"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

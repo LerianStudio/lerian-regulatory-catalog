@@ -1,0 +1,28 @@
+[
+  {
+    "name": "a parte de uma conta passa para a conta de mesmo numero (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
+    "new": "{%- if p.fonte == c.fonte and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 30,
+      "field": 1
+    }
+  },
+  {
+    "name": "a parte de uma conta passa para a conta de mesmo numero (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
+    "new": "{%- if p.fonte == c.fonte and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 30,
+      "field": 1
+    }
+  }
+]

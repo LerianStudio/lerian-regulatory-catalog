@@ -1,0 +1,24 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs005": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    },
+    "br/bcb/ccs/ccs0002": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A pessoa consultada (Maria) e titular de uma conta de pagamento sem agencia (12345-6, com o procurador Pedro) e de um deposito a vista com o mesmo numero na agencia 0001 (com o cotitular Joao): saem dois BDVs, o primeiro sem AgIF e sem as pessoas do segundo.",
+  "documents": [
+    "br/bcb/ccs/ccs0002",
+    "br/bcb/ccs/accs005"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

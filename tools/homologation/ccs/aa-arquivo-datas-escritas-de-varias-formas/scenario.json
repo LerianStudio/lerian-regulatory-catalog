@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A atualizacao diaria de 2026-12-10 com as datas escritas de varias formas, e nenhuma recusa o dia. A abertura e texto livre no Midaz: Maria abriu uma conta escrita como instante com fuso, 2026-12-08T22:00:00-03:00 (o dia escrito, 2026-12-08, e o que sai; o dia UTC seria 2026-12-09), Outra a abriu escrita como dia (2026-12-07) e Joao como instante UTC (2026-12-06T00:00:00Z). A conta de Ana, aceita desde 2020-05-01, foi encerrada em 2026-12-05 as 03:00 UTC (meia-noite de Brasilia). O procurador (Pedro) tem o vinculo de 2026-12-02 as 03:00 UTC a 2026-12-09 as 01:00 UTC: os instantes das partes saem no dia UTC.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

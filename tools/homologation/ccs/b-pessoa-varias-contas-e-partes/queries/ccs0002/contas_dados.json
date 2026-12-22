@@ -1,0 +1,58 @@
+[
+  {
+    "_id": "a1",
+    "account_id": "acc-a1",
+    "banking_details.account": "12345-6",
+    "banking_details.branch": "0001",
+    "banking_details.closing_date": null,
+    "banking_details.opening_date": "2020-01-02",
+    "created_at": "2020-01-02T12:00:00Z",
+    "deleted_at": null,
+    "document": "12345678901",
+    "holder_id": "11111111-1111-4111-8111-111111111111",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
+  },
+  {
+    "_id": "a2",
+    "account_id": "acc-a2",
+    "banking_details.account": "99999-0",
+    "banking_details.branch": "0001",
+    "banking_details.closing_date": "2026-03-31T00:00:00Z",
+    "banking_details.opening_date": "2010-01-01",
+    "created_at": "2010-01-01T12:00:00Z",
+    "deleted_at": null,
+    "document": "12345678901",
+    "holder_id": "11111111-1111-4111-8111-111111111111",
+    "regulatory_fields.account_type": "SAVINGS",
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
+  },
+  {
+    "_id": "a3",
+    "account_id": "acc-a3",
+    "banking_details.account": "55555-5",
+    "banking_details.branch": null,
+    "banking_details.closing_date": null,
+    "banking_details.opening_date": "2018-03-01T10:00:00-03:00",
+    "created_at": "2018-03-01T13:00:00Z",
+    "deleted_at": null,
+    "document": "11222333000181",
+    "holder_id": "99999999-9999-4999-8999-999999999999",
+    "regulatory_fields.account_type": "PAYMENT",
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
+  },
+  {
+    "_id": "a5",
+    "account_id": "acc-a5",
+    "banking_details.account": "31313-1",
+    "banking_details.branch": "0002",
+    "banking_details.closing_date": null,
+    "banking_details.opening_date": "2019-09-09",
+    "created_at": "2019-09-09T12:00:00Z",
+    "deleted_at": null,
+    "document": "33333333333",
+    "holder_id": "33333333-3333-4333-8333-333333333333",
+    "regulatory_fields.account_type": "DEPOSIT",
+    "regulatory_fields.participant_document": "12.345.678/0001-90"
+  }
+]

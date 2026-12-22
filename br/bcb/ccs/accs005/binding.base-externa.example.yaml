@@ -1,0 +1,595 @@
+# Binding de EXEMPLO do ACCS005 com a base externa do cliente ao lado do Midaz.
+#
+# É o MESMO binding do CCS0002 (br.bcb.ccs.ccs0002): os dois contratos declaram os mesmos conjuntos, e só
+# `contract:` muda entre os dois arquivos.
+#
+# Igual ao binding de referência (binding.example.yaml) para o que vem do Midaz, mais a base externa padrão
+# do CCS como fonte ADICIONAL (`also`) dos conjuntos contas e partes. A base externa é um PostgreSQL de nome
+# de configuração `ccs_base_externa`, com o modelo de quatro tabelas do manual (pessoa, conta, vinculo e
+# conta_identificacao_anterior).
+#
+# O QUE O MOTOR FAZ COM UMA FONTE ADICIONAL. Ela é lida sem o corte da instituição ("sem escopo"): quem
+# escolhe a instituição, aqui, são as condições da própria leitura. E ela só espera por leituras que só
+# fontes adicionais fazem; por isso a pessoa consultada e o cabeçalho do pedido são lidos de novo
+# (alvo_externa e cabecalho_externa), e nenhuma consulta abaixo reaproveita as do Midaz.
+#
+# O CORTE PELA INSTITUIÇÃO. A base pode ser compartilhada por mais de uma instituição do mesmo cliente.
+# Por isso ext_conta filtra a conta pela RAIZ DO CNPJ do participante (issuer_cnpj_base, 8 posições) do
+# cabeçalho do pedido que o br-ccs gravou: a raiz nunca é um valor livre do pedido, e o único parâmetro da
+# geração é o attemptId. Sem esse filtro, a conta de outra instituição entraria no arquivo.
+#
+# A PESSOA DA BASE EXTERNA SÓ POR UM VÍNCULO DE CONTA DA INSTITUIÇÃO. O pedido traz o documento da pessoa,
+# e a tabela pessoa não tem coluna de instituição: ela nunca é lida pelo documento. O documento entra só na
+# leitura do vínculo, que junta (inner) a conta e a pessoa na própria leitura e leva, nela, o corte pela
+# raiz do CNPJ (conta_instituicao) além do documento (pessoa_documento). Daí a conta é lida pelo id desses
+# vínculos, e o resto (o titular vigente e as demais pessoas) só pelas contas já cortadas. Nenhuma leitura
+# usa o documento ou o número do pedido sem o corte, e a tabela conta_identificacao_anterior não é lida.
+#
+# OS DOIS CAMINHOS DA PESSOA, como no Midaz: a pessoa consultada é o titular vigente de uma conta
+# (ext_vinculo_titular) ou parte de uma conta (ext_vinculo_parte). A união é uma só conta, uma vez cada,
+# porque ext_conta a lê pelo id.
+#
+# SEM CONTA DUPLICADA. A conta migrada para o Midaz (migrada_em preenchida) e a conta lançada por engano (excluida_em
+# preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do contrato une pelo id do
+# instrumento (instrumentoId): o `conta.id` da base externa, que o Midaz não conhece, é outro id, e a mesma conta nas
+# duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e o filtro acima a garante. A parte
+# se liga à conta da própria fonte: `partes` leva `fonte`, como `contas`, e o template liga a parte à conta pelo id do
+# instrumento E pela fonte. O id da base externa que for o mesmo texto que o `_id` de um alias do Midaz não faz da parte
+# da base externa uma vinculada da conta do Midaz, nem faz o vínculo de titular encerrado dela (`titularesEncerrados`
+# leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a mesma agência e o mesmo número nas duas fontes a
+# conta é a mesma nas duas bases, o que a premissa não admite: uma parte ou um vínculo de titular encerrado da base
+# externa para ela recusa a geração (`the same account appears in both account bases`), em vez de sair da resposta em
+# silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, o
+# BDV da conta sai no período pedido (ou a linha é da própria pessoa consultada) e a linha cai no período (a parte pelas
+# datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado). Fora disso a resposta sai
+# como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01 e a
+# conta cujo BDV não sai não leva linha de quem não é a pessoa consultada. O mesmo id com outra agência, outro número ou
+# outro titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
+#
+# O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
+# porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem
+# sucessor), vem de ext_titular_encerrado: o vínculo de titular das contas de ext_conta que ext_titular não
+# devolveu (nin). As duas leituras nunca devolvem a mesma conta, e as duas alimentam contas pelo mesmo
+# mapeamento. Sem a segunda, a conta alcançada por ext_vinculo_parte não chegaria a contas, enquanto
+# ext_partes ainda emitiria as partes dela.
+#
+# O VÍNCULO DE TITULAR ENCERRADO É DETECTADO E RECUSADO. ext_vinculo_titular lê o vigente e ext_vinculo_parte exclui o
+# titular, então a pessoa que foi titular só por um vínculo encerrado nunca é achada, e a conta que ela alcança como
+# parte e que trocou de titular sairia sem o titular da época: a resposta sairia SitInfDettPessoa 02 (relacionamento
+# inexistente), ou sem esse titular, ainda que o vínculo caia no período pedido. ext_vinculo_titular_encerrado lê os
+# vínculos PRIMARY_HOLDER com data_fim da pessoa consultada (com o mesmo corte pela raiz do CNPJ) só para dizer em que
+# contas ela foi titular, e não alimenta ext_conta. ext_titular_encerrado_da_conta lê os vínculos de titular
+# encerrados de toda conta que a resposta pode trazer (as de ext_conta e essas), de qualquer titular, com o documento
+# dele e o encerramento da conta, só para detectar: o conjunto titularesEncerrados não vai ao arquivo. O template
+# recusa a geração quando um deles cai no período pedido (o fim do vínculo é o dele ou o encerramento da conta, o que
+# vier primeiro) e a resposta não o traz como o titular daquela conta, se o vínculo é da pessoa consultada ou se a
+# conta está na resposta; fora do período, ou numa conta que a resposta não imprime, a resposta sai como antes.
+# Responder com o titular da época, em vez de recusar, pede o histórico completo de titulares, que ainda não existe e
+# é pré-requisito para adotar a base externa (manual, "O que o mapeamento não faz").
+#
+# O PERÍODO DO TITULAR É O DO PRÓPRIO VÍNCULO. As duas leituras trazem data_inicio e data_fim do vínculo, e o
+# mapeamento as entrega em titularInicio e titularFim: a data de início e a de fim do titular, como pessoa
+# consultada ou como vinculado de uma parte, são as do vínculo, com o mesmo corte de período das partes. O
+# vínculo do titular que segue aberto numa conta encerrada termina no encerramento da conta (o DER deixa o
+# vínculo do titular aberto ao encerrar a conta). O cadastro do Midaz não tem essas datas e não as mapeia: o
+# titular dele segue valendo pela vida da conta.
+#
+# UMA conta sem titular vigente e com mais de um titular encerrado (a troca de titular e depois o encerramento
+# do vínculo) repete a chave de contas na mesma fonte e recusa a geração: a leitura não escolhe um deles por
+# data, e contas guarda um titular por conta.
+#
+# O pedido não traz número de conta: a conta é achada só pelo id do vínculo da pessoa. numero_conta é
+# NUMERIC e chega como texto de dígitos; o Midaz pode gravar o número com hífen, e duas grafias do mesmo
+# número não são a mesma conta aqui: a conta é o id do instrumento (chave-de-conta-entre-fontes, no contrato).
+#
+# OS IDS. Cada leitura da base externa expõe o id da conta (`conta.id`, instrumentoId) e, nas partes, o id do
+# vínculo (`vinculo.id`, parteId): são a identidade da conta e da parte, como o `_id` do instrumento e o `_id` da parte
+# relacionada no Midaz. Uma fonte adicional só entra se expuser um id estável por conta e por vínculo.
+#
+# UM PARCEIRO NÃO GERA POR ESTE MAPEAMENTO: a geração tem leitura sem corte, e o motor recusa a credencial
+# de parceiro (RPT-0297) quando o plano a tem. Quem gera é a credencial do próprio cliente.
+
+# A CONTA É O ID DO INSTRUMENTO, E A PARTE É O ID DELA (contrato 0.2.0). A agência é obrigatória e não é chave: a
+# agência vazia leva o marcador `-` (`whenBlank: "-"`) em TODA leitura que alimenta `contas` e `partes`: o Midaz e
+# as três da base externa (`ext_titular`, `ext_titular_encerrado` e `ext_partes`), e o template o trata como vazio e
+# nunca o imprime. O número da conta não tem marcador e não identifica a conta. Precisa do Reporter 4.16.0-beta.5 ou
+# mais novo (`whenBlank`).
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.ccs.accs005
+contractVersion: 0.2.0
+
+queries:
+  - name: alvo
+    description: A pessoa consultada da tentativa, gravada pelo br-ccs antes da geração, com a data de movimento.
+    dataSource: plugin_ccs
+    table: detail_request_queried_party
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, detail_request_id, consulted_document]
+    join:
+      - query: movimento
+        match: {attempt_id: attempt_id}
+        type: left
+
+  - name: movimento
+    description: A data de movimento (DtMovto) da tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_attempt
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [attempt_id, movement_date]
+
+  - name: cabecalho
+    description: O cabeçalho do pedido desta tentativa.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo, column: detail_request_id}]}
+    select: [request_type, period_start, period_end, num_ctrl_if, answer_nuop, num_ctrl_ccs_or, num_remessa_arq,
+             issuer_cnpj_base, destinatario_cnpj_base]
+
+  - name: liminares
+    description: O retrato de liminares desta tentativa (só bloqueios vigentes no instante do retrato).
+    dataSource: plugin_ccs
+    table: detail_injunction_document
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [document, document_hash]
+
+  - name: titulares_do_documento
+    description: Titulares cujo documento é o consultado (GET /holders?document=).
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: document, operator: in, values: [{query: alvo, column: consulted_document}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id]
+
+  - name: contas_do_titular
+    description: Instrumentos dos titulares acima (GET /instruments?holder_id=).
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: holder_id, operator: in, values: [{query: titulares_do_documento, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, holder_id]
+
+  - name: contas_da_parte
+    description: Instrumentos em que o documento consultado é parte relacionada (GET /instruments?related_party_document=).
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: related_parties.document, operator: in, values: [{query: alvo, column: consulted_document}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, holder_id]
+
+  - name: titulares_das_contas
+    description: O nome do titular de cada instrumento candidato (NomPessoa).
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}, {query: contas_da_parte, column: holder_id}]}
+    # O `_id` do titular sai como `titular_id`: com o nome de `_id` ele tomaria o lugar do `_id` do instrumento.
+    compute:
+      - as: titular_id
+        case:
+          column: _id
+          when:
+            sem-titular: {column: _id}
+          otherwise: {column: _id}
+    select: [name]
+
+  - name: contas_dados
+    description: Os instrumentos candidatos, a união dos dois caminhos, uma vez cada, com o nome do titular.
+    dataSource: plugin_crm
+    table: aliases
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    # O _id é o do instrumento, a identidade da conta. O nome do titular vem por um junte de consulta: o nome é cifrado
+    # no CRM, e o junte de uma tabela não o abre (o Reporter recusa a leitura); a consulta é uma leitura à parte, e abre.
+    # O junte de consulta traz também a coluna pela qual a parceira casa, e `_id` já é do instrumento: a parceira casa
+    # por `titular_id`, uma cópia do `_id` do titular com outro nome (`titulares_das_contas`).
+    select: [_id, holder_id, account_id, document, banking_details.branch, banking_details.account,
+             banking_details.opening_date, banking_details.closing_date, regulatory_fields.account_type,
+             regulatory_fields.participant_document, created_at]
+    join:
+      # De esquerda: um titular que não está no cadastro deixa a conta sem nome, e o template recusa imprimi-la.
+      - query: titulares_das_contas
+        match: {holder_id: titular_id}
+        type: left
+
+  - name: partes_dados
+    description: >-
+      Todas as partes relacionadas dos instrumentos candidatos, com o id do instrumento, o id da parte e a agência e a
+      conta do instrumento.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
+      - {field: deleted_at, operator: isNull}
+    select: [_id, banking_details.branch, banking_details.account, related_parties._id, related_parties.document,
+             related_parties.name, related_parties.role, related_parties.start_date, related_parties.end_date]
+
+  # ---- a base externa: só fontes adicionais leem as consultas abaixo ----
+
+  - name: alvo_externa
+    description: >-
+      A pessoa consultada da tentativa, lida de novo para a base externa. Traz o `detail_request_id` e o
+      documento, e é cortada só pelo attemptId: a leitura não tem o corte da instituição.
+    dataSource: plugin_ccs
+    table: detail_request_queried_party
+    filters:
+      - {field: attempt_id, operator: eq, values: [{parameter: attemptId}]}
+    select: [detail_request_id, consulted_document]
+
+  - name: cabecalho_externa
+    description: >-
+      O cabeçalho do pedido da tentativa, lido de novo para a base externa: dele vem a raiz do CNPJ do
+      participante (issuer_cnpj_base) que corta a instituição. É lido pelo pedido da tentativa, nunca por um
+      valor livre.
+    dataSource: plugin_ccs
+    table: detail_request_header
+    filters:
+      - {field: detail_request_id, operator: in, values: [{query: alvo_externa, column: detail_request_id}]}
+    select: [issuer_cnpj_base]
+
+  - name: ext_vinculo_titular
+    description: >-
+      Os vínculos de titular vigente da pessoa consultada, em contas da instituição. É a única leitura que
+      recebe o documento do pedido, e o recebe junto com o corte pela raiz do CNPJ, pelo junte da conta, na
+      mesma leitura: a pessoa nunca é lida sem a conta da instituição.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_instituicao, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: pessoa_documento, operator: in, values: [{query: alvo_externa, column: consulted_document}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: isNull}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_instituicao: instituicao_cnpj_base}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: inner
+        columns: {pessoa_documento: documento}
+    select: [conta_id]
+
+  - name: ext_vinculo_parte
+    description: >-
+      Os vínculos da pessoa consultada como parte (representante, responsável) em contas da instituição, com o
+      mesmo corte da leitura acima.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_instituicao, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: pessoa_documento, operator: in, values: [{query: alvo_externa, column: consulted_document}]}
+      - {field: tipo_vinculo, operator: nin, values: [PRIMARY_HOLDER]}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_instituicao: instituicao_cnpj_base}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: inner
+        columns: {pessoa_documento: documento}
+    select: [conta_id]
+
+  - name: ext_vinculo_titular_encerrado
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com `data_fim`) da pessoa consultada, em contas da
+      instituição, com o mesmo corte das leituras acima (a raiz do CNPJ e o documento, na mesma leitura, pelo junte da
+      conta e da pessoa) e sem a conta lançada por engano nem a migrada para o Midaz. Só detecta: ela não alimenta
+      `ext_conta`, e a conta que a pessoa só teve por um vínculo encerrado não chega a `contas`. Só diz as contas em
+      que ela foi titular por um vínculo encerrado, para `ext_titular_encerrado_da_conta` ler o histórico delas.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_instituicao, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: pessoa_documento, operator: in, values: [{query: alvo_externa, column: consulted_document}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: notNull}
+      - {field: excluido_em, operator: isNull}
+      - {field: conta_excluida, operator: isNull}
+      - {field: conta_migrada, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_instituicao: instituicao_cnpj_base, conta_excluida: excluida_em, conta_migrada: migrada_em,
+                  conta_agencia: agencia, conta_numero: numero_conta}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: inner
+        columns: {pessoa_documento: documento}
+    select: [id, conta_id, data_inicio, data_fim]
+
+  - name: ext_conta
+    description: >-
+      As contas da base externa de que a pessoa consultada é titular ou parte E da instituição da consulta (a
+      raiz do CNPJ), em qualquer agência; sem a conta lançada por engano e sem a migrada para o Midaz. Uma
+      conta com a pessoa nos dois vínculos sai uma vez.
+    dataSource: ccs_base_externa
+    table: conta
+    filters:
+      - {field: id, operator: in, values: [{query: ext_vinculo_titular, column: conta_id}, {query: ext_vinculo_parte, column: conta_id}]}
+      - {field: instituicao_cnpj_base, operator: in, values: [{query: cabecalho_externa, column: issuer_cnpj_base}]}
+      - {field: excluida_em, operator: isNull}
+      - {field: migrada_em, operator: isNull}
+    select: [id]
+
+  - name: ext_titular
+    description: >-
+      O titular vigente de cada conta acima, com os dados da conta e da pessoa e o início e o fim do próprio
+      vínculo. Lido só pelas contas de ext_conta.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: isNull}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta, conta_tipo: tipo_conta,
+                  conta_instituicao: instituicao_cnpj_base, conta_abertura: data_abertura,
+                  conta_encerramento: data_encerramento}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento, pessoa_nome: nome}
+    select: [conta_id, pessoa_id, data_inicio, data_fim]
+
+  - name: ext_titular_encerrado
+    description: >-
+      O titular da conta que não tem titular vigente (a conta encerrada junto com o vínculo do titular, ou o
+      titular que saiu sem sucessor), com os dados da conta e da pessoa e o início e o fim do próprio vínculo.
+      Lido só pelas contas de ext_conta que ext_titular não devolveu: uma conta com o titular antigo e o atual
+      sai só pelo atual.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}]}
+      - {field: conta_id, operator: nin, values: [{query: ext_titular, column: conta_id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta, conta_tipo: tipo_conta,
+                  conta_instituicao: instituicao_cnpj_base, conta_abertura: data_abertura,
+                  conta_encerramento: data_encerramento}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento, pessoa_nome: nome}
+    select: [conta_id, pessoa_id, data_inicio, data_fim]
+
+  - name: ext_titular_encerrado_da_conta
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com `data_fim`) de cada conta que a resposta pode trazer: as
+      contas de `ext_conta` (as que a pessoa consultada alcança como titular vigente ou como parte) e as contas em que
+      ela só foi titular por um vínculo encerrado (`ext_vinculo_titular_encerrado`), de qualquer titular, com o documento
+      da pessoa e o encerramento da conta. É a leitura do histórico de titulares que o catálogo ainda não responde: só
+      detecta, e o conjunto `titularesEncerrados` não vai ao arquivo. O template recusa a geração quando um vínculo
+      deles cai no período pedido e a resposta não o traz como o titular daquela conta. Lido só pelas contas de
+      `ext_conta` e de `ext_vinculo_titular_encerrado`, já cortadas pela instituição.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}, {query: ext_vinculo_titular_encerrado, column: conta_id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: notNull}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta, conta_encerramento: data_encerramento}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento}
+    select: [id, conta_id, data_inicio, data_fim]
+
+  - name: ext_partes
+    description: >-
+      As demais pessoas vinculadas às contas de ext_conta (representantes e responsáveis), uma linha por
+      vínculo, com a agência e o número da conta. O titular, vigente ou encerrado, vem por ext_titular e
+      ext_titular_encerrado. Lido só pelas contas de ext_conta.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}]}
+      - {field: tipo_vinculo, operator: nin, values: [PRIMARY_HOLDER]}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento, pessoa_nome: nome}
+    select: [id, conta_id, tipo_vinculo, data_inicio, data_fim]
+
+datasets:
+  alvo:
+    from:
+      query: alvo
+    fields:
+      attemptId: {from: query, column: attempt_id}
+      pedido: {from: query, column: detail_request_id}
+      documentoConsultado: {from: query, column: consulted_document}
+      dataMovimento: {from: query, column: movement_date}
+
+  cabecalho:
+    from:
+      query: cabecalho
+    fields:
+      tipo: {from: query, column: request_type}
+      inicioPeriodo: {from: query, column: period_start}
+      fimPeriodo: {from: query, column: period_end}
+      numCtrlIF: {from: query, column: num_ctrl_if}
+      nuop: {from: query, column: answer_nuop}
+      numCtrlCCSOr: {from: query, column: num_ctrl_ccs_or}
+      numRemessaArq: {from: query, column: num_remessa_arq}
+      cnpjBaseEmissor: {from: query, column: issuer_cnpj_base}
+      cnpjBaseDestinatario: {from: query, column: destinatario_cnpj_base}
+
+  liminares:
+    from:
+      query: liminares
+    fields:
+      documento: {from: query, column: document}
+      hashDocumento: {from: query, column: document_hash}
+
+  contas:
+    from:
+      query: contas_dados
+    fields:
+      fonte: {from: constant, value: midaz}
+      instrumentoId: {from: query, column: _id}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
+      conta: {from: query, column: banking_details.account}
+      contaId: {from: query, column: account_id}
+      titularId: {from: query, column: holder_id}
+      titularDocumento: {from: query, column: document}
+      titularNome: {from: query, column: name}
+      # O cadastro do Midaz não guarda o vínculo do titular com datas próprias: o titular vale pela vida da conta, e
+      # o template sai como sempre saiu. As duas datas ficam sem valor aqui (uma pendência que não bloqueia).
+      titularInicio:
+        from: manual
+        pendingReason: O Midaz não guarda o início do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
+      titularFim:
+        from: manual
+        pendingReason: O Midaz não guarda o fim do vínculo do titular; o titular vale pela vida da conta. Deixe sem valor.
+      tipoConta: {from: query, column: regulatory_fields.account_type}
+      cnpjParticipante: {from: query, column: regulatory_fields.participant_document}
+      abertura: {from: query, column: banking_details.opening_date}
+      criacao: {from: query, column: created_at}
+      encerramento: {from: query, column: banking_details.closing_date}
+    also:
+      - from:
+          query: ext_titular
+        fields:
+          fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
+          conta: {from: query, column: conta_numero}
+          contaId: {from: query, column: conta_id}
+          titularId: {from: query, column: pessoa_id}
+          titularDocumento: {from: query, column: pessoa_documento}
+          titularNome: {from: query, column: pessoa_nome}
+          titularInicio: {from: query, column: data_inicio}
+          titularFim: {from: query, column: data_fim}
+          tipoConta: {from: query, column: conta_tipo}
+          cnpjParticipante: {from: query, column: conta_instituicao}
+          abertura: {from: query, column: conta_abertura}
+          criacao: {from: query, column: conta_abertura}
+          encerramento: {from: query, column: conta_encerramento}
+      - from:
+          query: ext_titular_encerrado
+        fields:
+          fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
+          conta: {from: query, column: conta_numero}
+          contaId: {from: query, column: conta_id}
+          titularId: {from: query, column: pessoa_id}
+          titularDocumento: {from: query, column: pessoa_documento}
+          titularNome: {from: query, column: pessoa_nome}
+          titularInicio: {from: query, column: data_inicio}
+          titularFim: {from: query, column: data_fim}
+          tipoConta: {from: query, column: conta_tipo}
+          cnpjParticipante: {from: query, column: conta_instituicao}
+          abertura: {from: query, column: conta_abertura}
+          criacao: {from: query, column: conta_abertura}
+          encerramento: {from: query, column: conta_encerramento}
+
+  partes:
+    from:
+      query: partes_dados
+    fields:
+      fonte: {from: constant, value: midaz}
+      instrumentoId: {from: query, column: _id}
+      parteId: {from: query, column: related_parties._id}
+      agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
+      conta: {from: query, column: banking_details.account}
+      documento: {from: query, column: related_parties.document}
+      nome: {from: query, column: related_parties.name}
+      papel: {from: query, column: related_parties.role}
+      inicio: {from: query, column: related_parties.start_date}
+      fim: {from: query, column: related_parties.end_date}
+    also:
+      - from:
+          query: ext_partes
+        fields:
+          fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
+          parteId: {from: query, column: id}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
+          conta: {from: query, column: conta_numero}
+          documento: {from: query, column: pessoa_documento}
+          nome: {from: query, column: pessoa_nome}
+          papel: {from: query, column: tipo_vinculo}
+          inicio: {from: query, column: data_inicio}
+          fim: {from: query, column: data_fim}
+
+  # Só a base externa lê os vínculos de titular encerrados. O conjunto não tem leitura própria (o motor lê a base
+  # externa sem o corte da instituição, e só como fonte adicional), e o mapeamento próprio dele fica sem valor: o
+  # conjunto tem as linhas da fonte adicional e nenhuma outra. Uma pendência que não bloqueia.
+  titularesEncerrados:
+    fields:
+      vinculoId:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      fonte:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      instrumentoId:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      agencia:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      conta:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      documento:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      inicio:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      fim:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      encerramento:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+    also:
+      - from:
+          query: ext_titular_encerrado_da_conta
+        fields:
+          vinculoId: {from: query, column: id}
+          fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
+          agencia: {from: query, column: conta_agencia, whenBlank: "-"}
+          conta: {from: query, column: conta_numero}
+          documento: {from: query, column: pessoa_documento}
+          inicio: {from: query, column: data_inicio}
+          fim: {from: query, column: data_fim}
+          encerramento: {from: query, column: conta_encerramento}

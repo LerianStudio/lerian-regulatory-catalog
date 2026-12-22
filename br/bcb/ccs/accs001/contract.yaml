@@ -1,0 +1,583 @@
+# Contrato do ACCS001 do CCS (atualização diária do Cadastro de Clientes do SFN).
+#
+# QUEM CURA: a Lerian. Leiaute: Leiautes de Arquivos e Mensagens do CCS v1.2.5, item 2.3.1
+# (ACCS001, CCSArqAtlzDiaria), o XSD ACCS001.xsd do Banco Central (v4, o mesmo de br-ccs
+# pkg/bacenlayout/schema/v4/ACCS001.xsd) e o Catálogo v5.13, Vol. V, que lista o arquivo.
+# Norma: Res. BCB 179/2022.
+#
+# QUEM PEDE E QUEM TRANSMITE: o br-ccs. Ele gera este documento uma vez por lote
+# aprovado (parâmetro batchId), baixa o rascunho, confere (invariantes, B6) e transmite
+# ao BCB. O NumRemessaArq sai do template, a partir do último aceito que o br-ccs grava
+# no lote (cabecalho.ultimaRemessaAceita). O Reporter não aprova nem transmite: sem
+# filing.remittance, sem filing.fileName e sem prazo ligado ao documento.
+#
+# O QUE O ARQUIVO É: o delta do dia entre o que o BCB já aceitou (o espelho do br-ccs)
+# e o que o cadastro de origem prova hoje: inclusões (I), alterações (A) e exclusões
+# (E) de relacionamento pessoa × participante, com DtIni/DtFim. O delta, os períodos,
+# a liminar e a transferência são decididos no template (pongo2), como hoje; o contrato
+# só declara as linhas que ele lê.
+#
+# DE ONDE VEM CADA CONJUNTO: cabecalho, espelho, transferidos, conglomerado e liminares
+# vêm das visões publicadas do br-ccs (plugin_ccs, esquema fixo, Lerian); titulares,
+# contas e vinculos vêm do cadastro do cliente (no binding de referência, o CRM do
+# Midaz).
+#
+# A IDENTIDADE DE UMA CONTA É O ID DO INSTRUMENTO: cada instrumento do cadastro (o `_id` do alias
+# no CRM) é uma linha de `contas`, e cada parte relacionada de um instrumento é uma linha de
+# `vinculos` (a identidade da parte é o id dela, o `_id` da parte relacionada), como o arquivo de hoje do br-ccs, que lê
+# um instrumento por vez. O número da conta
+# não identifica o instrumento: o instrumento sem número, dois instrumentos vivos de mesmo número
+# e o instrumento apagado e cadastrado de novo com o mesmo número são todos instrumentos
+# diferentes, e cada um tem a sua linha (o arquivo é por pessoa e participante; o número da conta
+# não é impresso). Uma segunda base como fonte adicional (`also`) só entra se expuser um id estável
+# por instrumento (e, em `vinculos`, um id estável por parte), e só com a premissa de que uma conta vive numa base só: o mesmo instrumento nas
+# duas bases com ids diferentes seriam duas linhas, e a precedência da primeira fonte não valeria
+# para ele.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.ccs.accs001
+  country: BR
+  regulator: BCB
+  document: ACCS001
+  family: ccs
+  title: ACCS001 — Atualização diária de relacionamentos (arquivo)
+  summary: >-
+    Arquivo diário do CCS com as inclusões, alterações e exclusões de relacionamento de clientes por
+    participante, calculado entre o espelho aceito pelo BCB e o cadastro de contas e vínculos da instituição.
+  version: 0.2.0
+  status: draft
+  output: xml
+  # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
+  # cumprimento de uma regra. O template de hoje formata os instantes do Mongo (apagamento e criação de titular,
+  # conta e instrumento) com `|date`, que escreve o dia UTC, e este documento sai igual, byte a byte. O
+  # `|date` escreve o dia do fuso do processo do worker do Reporter, UTC quando o pod não define TZ, que é o
+  # padrão: confira esse fuso antes de comparar byte a byte. Nenhum texto oficial lido diz em qual fuso se
+  # conta o dia de um instante (a Resolução BCB 179/2022 define a data-base como a data em que ocorrer o
+  # evento, sem fuso): o fuso é sem fonte. O resto do fluxo de envio (grade de submissão, data de movimento,
+  # numeração de remessa) usa o dia de Brasília (America/Sao_Paulo), e este documento fica com dois fusos.
+  # Efeito: o evento entre 21h e 24h de Brasília (00:00 a 03:00 UTC) sai com o dia seguinte. Trocar para
+  # America/Sao_Paulo muda o arquivo desses eventos (major) e reprova os testes de dia de
+  # tools/test_validate.py. O encerramento e as datas das partes são instantes do CRM, lidos sem `civilDate`,
+  # e este fuso também os corta no dia UTC, como o `|date` de hoje; a abertura é texto e não depende dele (o
+  # template a escreve como foi escrita); as do br-ccs (SQL DATE) chegam como dia. Nenhum outro campo lê o fuso
+  # (sem instantSequence).
+  timezone: UTC
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  periodicity: daily
+  layout:
+    version: "ACCS001 XSD v4"
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/ccs
+
+parameters:
+  - name: batchId
+    type: string
+    required: true
+    pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    description: >-
+      Id do lote do br-ccs (UUID em minúsculas). Declarante (config) e data de movimento vêm da visão
+      batch_header pelo lote; nenhum dado pessoal nem data passa como parâmetro.
+
+filing:
+  period: [batchId]
+  # Um reenvio do mesmo lote gera de novo a mesma entrega: só a geração mais nova vale.
+  approve: newest
+
+datasets:
+  # ---------------------------------------------------------------------------
+  # Visões do br-ccs (plugin_ccs).
+  # ---------------------------------------------------------------------------
+  - name: cabecalho
+    description: A linha do lote em batch_header (BCARQ, DtMovto e a base da numeração).
+    grain: singleton
+    fields:
+      - name: batchId
+        type: string
+        required: true
+        description: batch_id; o br-ccs confere que é o lote que pediu.
+      - name: configId
+        type: string
+        required: true
+        description: config_id do declarante; escopo de todas as outras visões do br-ccs.
+      - name: dataMovimento
+        type: date
+        required: true
+        description: movement_date (DtMovto e o dia contra o qual todo período é cortado).
+      - name: emissor
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: issuer_cnpj_base (IdentdEmissor), CNPJ base do declarante.
+      - name: destinatario
+        type: string
+        required: true
+        pattern: '^[0-9]{8}$'
+        description: destinatario_cnpj_base (IdentdDestinatario), o BCB (00038166).
+      - name: ultimaRemessaAceita
+        type: string
+        required: true
+        pattern: '^[0-9]{12}$'
+        description: >-
+          ult_num_remessa_arq, o maior NumRemessaArq que o BCB aceitou para o declarante (AAAAMMDDnnnn), ou doze
+          zeros. O template numera o arquivo a partir dele: nnnn + 1 no mesmo dia, 0001 noutro.
+
+  - name: espelho
+    description: >-
+      mirror_relationship: o relacionamento que o BCB aceitou, um período por pessoa e participante. Só o br-ccs
+      escreve; uma fonte só.
+    grain: [participante, documentoHash, inicio]
+    consolidation:
+      key: [participante, documentoHash, inicio]
+      whenKeyRepeats: refuse
+      columns: {documento: first, tipoPessoa: first, fim: first, qualificador: first}
+    fields:
+      - name: participante
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: cnpj_base_part (CNPJBasePart).
+      - name: documentoHash
+        type: string
+        required: true
+        description: document_hash; identidade estável da pessoa no espelho (índice único com o participante e o início).
+      - name: documento
+        type: string
+        required: false
+        description: >-
+          document, o CPF/CNPJ legível. Ausente numa linha ainda não preenchida: o template não a cruza, e a
+          trava de invariantes do br-ccs recusa o arquivo que a excluiria.
+      - name: tipoPessoa
+        type: string
+        required: true
+        domain: ["F", "J"]
+        description: person_type (TpPessoa).
+      - name: inicio
+        type: date
+        required: true
+        description: start_date (DtIni aceita).
+      - name: fim
+        type: date
+        required: false
+        description: end_date (DtFim aceita); ausente é relacionamento aberto no BCB.
+      - name: qualificador
+        type: string
+        required: false
+        domain: ["N", "L", "E", "C", "P"]
+        description: >-
+          qualifier (QualifdrOpCCS) gravado pelo br-ccs; o template o repete em A e E e nunca o origina (toda
+          inclusão sai com N). O H (carga de histórico de 2005) não é do arquivo diário e fica fora do domínio.
+
+  - name: transferidos
+    description: mirror_suppressed — relacionamentos transferidos a outro participante (regra 6), com a data confirmada.
+    grain: [participante, documentoHash]
+    consolidation:
+      key: [participante, documentoHash]
+      whenKeyRepeats: refuse
+      columns: {documento: first, dataTransferencia: first}
+    fields:
+      - name: participante
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: cnpj_base_part do participante cedente.
+      - name: documentoHash
+        type: string
+        required: true
+        description: document_hash.
+      - name: documento
+        type: string
+        required: false
+        description: document legível.
+      - name: dataTransferencia
+        type: date
+        required: false
+        description: transfer_date; ausente é transferência sem data confirmada (alert_pending_closure).
+
+  - name: conglomerado
+    description: >-
+      snapshot_conglomerate do dia — os participantes do conglomerado do declarante no retrato da data de movimento.
+      Um participante só pode estrear no arquivo (sem espelho) se estiver aqui.
+    grain: [participante]
+    consolidation:
+      key: [participante]
+      whenKeyRepeats: refuse
+      columns: {}
+    fields:
+      - name: participante
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: cnpj_base_part (participant_cnpj_base do retrato).
+
+  - name: liminares
+    description: >-
+      snapshot_injunction_document do dia — as pessoas sob bloqueio judicial em vigor. O template retém a pessoa
+      nas duas pontas (espelho e cadastro) enquanto o bloqueio vale.
+    grain: [documentoHash]
+    consolidation:
+      key: [documentoHash]
+      whenKeyRepeats: refuse
+      columns: {documento: first}
+    fields:
+      - name: documentoHash
+        type: string
+        required: true
+        description: document_hash do bloqueio (único por declarante, dia e pessoa).
+      - name: documento
+        type: string
+        required: false
+        description: >-
+          document legível, a chave que cruza com o cadastro. Ausente: o bloqueio não retém ninguém (a trava de
+          invariantes do br-ccs recusa o arquivo).
+
+  # ---------------------------------------------------------------------------
+  # Cadastro da instituição (o cliente mapeia).
+  # ---------------------------------------------------------------------------
+  - name: titulares
+    description: >-
+      Os cadastros de titular, VIVOS E APAGADOS (o apagamento é o fim do relacionamento, regra 1). Mais de um
+      cadastro por documento é esperado (o titular apagado e cadastrado de novo).
+    grain: [titularId]
+    consolidation:
+      key: [titularId]
+      whenKeyRepeats: refuse
+      columns: {documento: first, tipo: first, criadoEm: first, removidoEm: first}
+    fields:
+      - name: titularId
+        type: string
+        required: true
+        description: Identificador do cadastro na fonte (_id do holder no CRM).
+      - name: documento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: CPF/CNPJ do titular, só letras e dígitos (CNPJ alfanumérico incluído).
+      - name: tipo
+        type: string
+        required: false
+        domain: ["NATURAL_PERSON", "LEGAL_PERSON"]
+        description: Tipo do cadastro (TpPessoa F/J); ausente, o template deduz pelo tamanho do documento.
+      - name: criadoEm
+        type: string
+        required: false
+        description: >-
+          Instante de criação, RFC 3339 sem fração de segundo. Só ordena os cadastros de um documento (o mais novo
+          dá o tipo); empate no mesmo segundo cai no titularId.
+      - name: removidoEm
+        type: date
+        required: false
+        description: Dia do apagamento lógico do cadastro (deleted_at); ausente no cadastro vivo.
+
+  - name: contas
+    description: >-
+      Uma linha por instrumento do cadastro (a conta), viva ou não, com as datas que delimitam o
+      relacionamento. A identidade é o id do instrumento: dois instrumentos do mesmo titular, participante,
+      agência e número (um apagado e o que o substituiu, ou dois vivos) são duas linhas.
+    grain: [instrumentoId, participante, agencia, conta, titularDocumento]
+    consolidation:
+      # O id do instrumento é a primeira parte da chave e é o que identifica a conta: cada instrumento do cadastro
+      # tem a sua linha, como no template do br-ccs, que lê um instrumento por vez. O arquivo é por pessoa e
+      # participante, e o template une os períodos por pessoa e participante e nunca lê a agência nem o número da
+      # conta; por isso o número não identifica nada. Com o id na chave, nada se junta e nada se recusa por causa do
+      # número: o instrumento sem número, os dois vivos de mesmo número e o apagado ao lado do que o substituiu saem
+      # como linhas próprias, e o arquivo é o de hoje. Só o id do alias distingue um instrumento apagado da sua
+      # recriação: o `account_id` pode ser reaproveitado, e o número, a agência e o titular são os mesmos.
+      # O participante, a agência, o número e o titular continuam na chave, depois do id. O motor ordena as linhas
+      # pela chave como texto, e o template escreve as operações de uma pessoa na ordem das linhas de `contas`: com o
+      # id primeiro, os instrumentos saem na ordem dos ids, qualquer que seja o número da conta, e não na ordem de
+      # texto do participante, da agência e do número. O número e a agência já ordenavam o conjunto antes de o id
+      # entrar na chave, e com o id depois deles dois instrumentos da mesma pessoa de números diferentes, em ordem de
+      # texto inversa à dos ids, saíam trocados em relação ao arquivo de hoje. O `_id` é um UUID v7 (a ordem do texto
+      # é a da criação), e o template de hoje escreve na ordem em que o Reporter lê o CRM (lacuna
+      # `ordem-dos-periodos-por-id-do-instrumento`).
+      # A agência e o número levam o marcador `-` (whenBlank) do binding quando a fonte os deixa vazios: uma chave
+      # precisa de um valor em toda linha, a conta de pagamento não tem agência e o instrumento sem número não tem
+      # número. O marcador não junta nada, porque o id distingue os instrumentos, e não chega ao arquivo.
+      # `whenKeyRepeats: combine` e `columns` só valem para uma fonte adicional (`also`), que precisa expor um id
+      # estável por instrumento e vale a premissa de que uma conta vive numa base só; o mesmo id nas duas fontes é
+      # uma linha, unida pela regra de cada coluna. NÃO há `withinSource`: com o id na chave, uma só fonte nunca
+      # repete a chave de propósito, e a mesma linha de instrumento chegada duas vezes (a leitura repetida) é
+      # recusada pela conferência do grão, como em qualquer conjunto.
+      key: [instrumentoId, participante, agencia, conta, titularDocumento]
+      whenKeyRepeats: combine
+      columns:
+        titularRemovidoEm: first
+        abertura: first
+        criadaEm: first
+        encerramento: first
+        removidoEm: first
+    fields:
+      - name: participante
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: >-
+          Documento do participante dono da conta (o template usa os 8 primeiros caracteres, o CNPJ base). A
+          chave compara o valor COMO A FONTE O ESCREVE: as duas bases têm de grafá-lo igual. O instrumento
+          cujo participante o cadastro grava vazio (o Midaz o aceita) chega com o marcador `SEMPART` do binding,
+          que tem sete caracteres e nunca casa com uma base de oito: o instrumento fica fora do arquivo, como no
+          de hoje, e não recusa o dia.
+      - name: agencia
+        type: string
+        required: true
+        description: >-
+          Agência como gravada; chave junto com o participante, a conta, o titular e o id do instrumento. O
+          instrumento sem agência (a conta de pagamento, DR-33) chega com o marcador `-` do binding, que não vai
+          ao arquivo.
+      - name: conta
+        type: string
+        required: true
+        description: >-
+          Número da conta como gravado; chave junto com o participante, a agência, o titular e o id do
+          instrumento, mas não é o que identifica a conta (é o id). O instrumento sem número chega com o marcador
+          `-` do binding, que não vai ao arquivo: o id distingue os instrumentos, então o marcador não junta nenhum.
+      - name: titularDocumento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ do titular da conta. Chave, junto com o participante, a agência, a conta e o id do instrumento,
+          comparado COMO A FONTE O ESCREVE.
+      - name: instrumentoId
+        type: string
+        required: true
+        description: >-
+          Id do instrumento na fonte, o `_id` do cadastro no CRM. É a identidade da conta e a primeira parte da
+          chave: cada instrumento é uma linha, e o apagado e o que o substituiu, com o mesmo número, são duas.
+          Uma fonte adicional (`also`) precisa expor um id estável por instrumento.
+      - name: titularRemovidoEm
+        type: date
+        required: false
+        description: Dia do apagamento do cadastro do titular desta conta; encerra o relacionamento (regra 1 (a)).
+      - name: abertura
+        type: string
+        required: false
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.,][0-9]+)?(Z|[+-]([01][0-9]|2[0-4]):([0-5][0-9]|60))?)?$'
+        description: >-
+          Abertura como gravada: texto livre no Midaz (AAAA-MM-DD ou RFC 3339, com ou sem deslocamento). O template
+          a escreve com `|date:"2006-01-02"`, como o de hoje, e sai o dia escrito (`2026-12-08T22:00:00-03:00` é
+          2026-12-08); ausente, vale criadaEm.
+      - name: aberturaDia
+        type: string
+        length: 10
+        required: false
+        prefixOf: abertura
+        description: >-
+          Os 10 primeiros caracteres da abertura, o dia escrito (AAAA-MM-DD), cortados pelo motor: nenhum mapeamento o
+          preenche. O `|date` do template lê este corte, porque uma abertura escrita com fração de segundo que termina
+          em zero (`2026-12-08T00:00:00.000Z`, a forma do `toISOString` do JavaScript) chega ao template cercada pelo
+          motor, e o `|date` não lê o texto cercado. O padrão da abertura confere a hora e o fuso que o corte deixa de fora.
+      - name: criadaEm
+        type: date
+        required: false
+        description: Dia da criação do registro; início quando a abertura falta.
+      - name: encerramento
+        type: date
+        required: false
+        description: Dia do encerramento (closing_date).
+      - name: removidoEm
+        type: date
+        required: false
+        description: >-
+          Dia do apagamento lógico do instrumento (ou, numa base legada, da migração da conta para outra base);
+          encerra o relacionamento quando não há encerramento anterior.
+
+  - name: vinculos
+    description: >-
+      As outras pessoas ligadas a cada conta (cotitular, representante, responsável), uma linha por vínculo, com o
+      contexto da conta repetido. Conjunto PLANO pela chave da conta: uma fonte adicional não pende de outra linha.
+    # O papel é chave: a mesma pessoa com dois papéis na mesma conta desde o mesmo dia são duas linhas.
+    # Duas bases que grafam o papel diferente (TITULAR x PRIMARY_HOLDER) deixam o vínculo em duas linhas,
+    # o que não muda o arquivo: o template une os períodos por pessoa e participante.
+    # O id do instrumento é a primeira parte da chave, como em contas: o mesmo vínculo (a mesma parte, com o mesmo
+    # papel e início) no instrumento apagado e no que o substituiu, com o mesmo número, são duas linhas, cada uma
+    # com o contexto do seu instrumento (e o fim pelo apagamento do antigo), como no template do br-ccs, que lê um
+    # instrumento por vez. O titular continua na chave, depois do id, como em contas.
+    # O id da parte (`parteId`, o `_id` da parte relacionada, que o Midaz grava para cada parte) vem logo depois do
+    # titular: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao MESMO instrumento são duas partes,
+    # com dois ids e duas linhas, e o template, que une os períodos por pessoa e participante, a escreve uma vez,
+    # como o de hoje. O Midaz não impede o caso: confere cada parte sozinha e o PATCH acrescenta partes com ids novos,
+    # sem chave de idempotência. As linhas de um mesmo instrumento saem na ordem dos ids das partes, que é a da lista
+    # do cadastro (UUID v7, gerado ao acrescentar a parte); o documento, o início e o papel ficam na chave depois do
+    # id (lacuna `ordem-das-partes-no-instrumento`).
+    grain: [instrumentoId, participante, agencia, conta, titularDocumento, parteId, documento, inicio, papel]
+    consolidation:
+      key: [instrumentoId, participante, agencia, conta, titularDocumento, parteId, documento, inicio, papel]
+      whenKeyRepeats: combine
+      columns:
+        fim: first
+        titularRemovidoEm: first
+        contaAbertura: first
+        contaCriadaEm: first
+        contaEncerramento: first
+        contaRemovidoEm: first
+    fields:
+      - name: participante
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: O participante da conta, grafado como em contas.
+      - name: agencia
+        type: string
+        required: true
+        description: A agência da conta, grafada como em contas (o instrumento sem agência chega com o marcador).
+      - name: conta
+        type: string
+        required: true
+        description: >-
+          O número da conta, grafado como em contas (o instrumento sem número chega com o marcador, e o id do
+          instrumento o distingue dos outros).
+      - name: parteId
+        type: string
+        required: true
+        description: >-
+          Id da parte relacionada na fonte, o `_id` dela dentro do instrumento (o Midaz grava um por parte). Chave,
+          depois do titular: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao mesmo instrumento são
+          duas partes com dois ids, duas linhas, e o template escreve a pessoa uma vez, como o de hoje. Uma fonte
+          adicional (`also`) precisa expor um id estável por parte.
+      - name: documento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: CPF/CNPJ da pessoa ligada.
+      - name: inicio
+        type: date
+        required: true
+        description: Início do vínculo; o template o corta na abertura da conta.
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo; o template o corta no encerramento da conta.
+      - name: papel
+        type: string
+        required: true
+        description: Papel como gravado (PRIMARY_HOLDER, LEGAL_REPRESENTATIVE, RESPONSIBLE_PARTY...). Chave; não vai ao arquivo.
+      - name: titularDocumento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: >-
+          Titular da conta; a pessoa ligada que é o próprio titular não gera vínculo. Chave, junto com a conta, o
+          vínculo e o id do instrumento, comparado COMO A FONTE O ESCREVE: o mesmo vínculo sob titulares diferentes
+          são duas linhas.
+      - name: instrumentoId
+        type: string
+        required: true
+        description: >-
+          Id do instrumento da conta na fonte (o `_id` do cadastro no CRM), o mesmo de `contas.instrumentoId`.
+          Primeira parte da chave: o mesmo vínculo no instrumento apagado e no que o substituiu, com o mesmo número,
+          são duas linhas.
+      - name: titularRemovidoEm
+        type: date
+        required: false
+        description: Apagamento do titular da conta; o vínculo morre com ele.
+      - name: contaAbertura
+        type: string
+        required: false
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.,][0-9]+)?(Z|[+-]([01][0-9]|2[0-4]):([0-5][0-9]|60))?)?$'
+        description: Abertura da conta, como gravada (texto livre no Midaz); o template a escreve com `|date`, o dia escrito.
+      - name: contaAberturaDia
+        type: string
+        length: 10
+        required: false
+        prefixOf: contaAbertura
+        description: >-
+          Os 10 primeiros caracteres da abertura, o dia escrito (AAAA-MM-DD), cortados pelo motor: nenhum mapeamento o
+          preenche. O `|date` do template lê este corte, porque uma abertura escrita com fração de segundo que termina
+          em zero (`2026-12-08T00:00:00.000Z`, a forma do `toISOString` do JavaScript) chega ao template cercada pelo
+          motor, e o `|date` não lê o texto cercado. O padrão da abertura confere a hora e o fuso que o corte deixa de fora.
+      - name: contaCriadaEm
+        type: date
+        required: false
+        description: Criação do registro da conta; início quando a abertura falta.
+      - name: contaEncerramento
+        type: date
+        required: false
+        description: Encerramento da conta.
+      - name: contaRemovidoEm
+        type: date
+        required: false
+        description: Apagamento lógico da conta (ou migração, numa base legada).
+
+knownGaps:
+  - id: uma-organizacao-por-geracao
+    description: >-
+      O Reporter lê o plugin_crm de UMA organização por geração (a do escopo da instituição). Um declarante cujo
+      conglomerado tem membros em mais de uma organização do CRM gera um ACCS001 incompleto: não adotar o catálogo
+      para ele até o motor ler várias organizações por geração (R3). Com R3, o binding de referência filtra
+      holders e aliases por organization_id in [{query: conglomerado, column: crm_organization_id}].
+  - id: chave-da-conta-como-escrita
+    description: >-
+      Só vale para uma fonte adicional (`also`), que esta versão do catálogo não traz mapeada. A consolidação
+      compara participante, agência, conta, titular e id do instrumento como cada fonte os escreve (a normalização
+      do campo vem depois), e a identidade da conta é o id: uma base precisa expor um id estável por instrumento
+      (e, em `vinculos`, um id estável por parte relacionada, o `parteId`), e vale a premissa de que uma conta vive numa base só. O mesmo instrumento nas duas bases com ids diferentes, ou
+      com a agência ou o documento do titular grafado diferente, vira duas linhas: o relacionamento sai certo pela
+      união dos períodos por pessoa e participante, mas a precedência da primeira fonte (first) não vale para ele.
+  - id: motor-sem-marcador-de-vazio
+    description: >-
+      O binding de referência escreve o marcador `-` na agência e no número da conta com `whenBlank` (e o marcador
+      `SEMPART` no participante vazio, que deixa o instrumento fora do arquivo), e a agência, o
+      número e o id do instrumento são obrigatórios e parte da chave de `contas` e de `vinculos` (versão 0.2.0 do
+      contrato). O marcador não junta instrumentos (o id os distingue) e não chega ao arquivo. O `whenBlank` existe
+      no Reporter a partir da 4.16.0-beta.5. Um Reporter anterior, como a 4.16.0-rc.2, recusa o binding ao
+      carregá-lo (chave desconhecida), e o documento não gera nele. A versão mínima do Reporter para este documento
+      é a 4.16.0-beta.5. Nenhuma release publicou a família ccs: as mudanças do documento depois do 0.2.0 (as datas
+      como instantes, a abertura como texto, o id do instrumento na chave) saem sob a mesma versão, e os quatro
+      documentos da família saem juntos em 0.2.0.
+  - id: ordem-dos-periodos-por-id-do-instrumento
+    description: >-
+      O motor ordena as linhas de `contas` e de `vinculos` pela chave como texto, e o id do instrumento é a primeira
+      parte dela: as operações de uma pessoa saem na ordem dos ids, qualquer que seja o número da conta. O template de
+      hoje as escreve na ordem em que o Reporter lê os instrumentos do CRM, e essa leitura não pede ordem ao Mongo
+      (`pkg/reporter/mongodb/datasource_query.go:187-203`, `:447` e `pkg/reporter/engine/connector_mongo.go:608-635`,
+      sem `SetSort`, em `reporter@5ba729fc`). O `_id` é um UUID v7 gerado na criação do instrumento
+      (`components/ledger/internal/crm/services/create-instrument.go:54`, `midaz origin/develop@f57fb2d1b`), que
+      cresce com o tempo: com a coleção na ordem de criação, os bytes são os de hoje. Só difere quando o CRM entrega os
+      instrumentos fora da ordem dos ids. Isso pode acontecer com o Midaz: a leitura não pede ordem e este catálogo
+      não verificou que a ordem natural da coleção é a da criação (a API do CRM lista por `_id` crescente,
+      `instrument_query.mongodb.go:57`, mas não é o caminho desta leitura). Diferença aprovada pelo produto em
+      2026-12-22 (ver o manual).
+  - id: contas-antes-das-partes-na-ordem-da-pessoa
+    description: >-
+      Para uma pessoa, o template escreve primeiro as operações dos instrumentos de que ela é titular (`contas`) e
+      depois as dos instrumentos de que ela é parte (`vinculos`) (`template.tpl:53`, `:59`). O template de hoje as
+      intercala pela ordem dos instrumentos: a conta de um instrumento e depois as partes dele, instrumento a
+      instrumento (`accs001.tpl:52`, `:63`). A pessoa que é parte de um instrumento mais antigo e titular de um mais novo, os dois do
+      mesmo participante, com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura.
+      Diferença aprovada pelo produto em 2026-12-22 (ver o manual).
+  - id: ordem-das-partes-no-instrumento
+    description: >-
+      As linhas de `vinculos` de um mesmo instrumento saem na ordem dos ids das partes (`parteId`, logo depois do titular
+      na chave). O template de hoje as escreve na ordem em que o cadastro lista as partes do instrumento
+      (`accs001.tpl:58`, `:63`, o laço de `related_parties` e o seu contador). O Midaz gera o id de cada parte (UUID v7) ao
+      cadastrá-la ou ao acrescentá-la ao instrumento, no fim da lista, então a ordem dos ids é a da lista e o arquivo sai como o
+      de hoje. Só difere quando a lista do cadastro está fora da ordem dos ids (réplicas com relógios diferentes acrescentando
+      partes ao mesmo instrumento, ou um cadastro gravado fora da API do Midaz): a mesma pessoa ligada duas vezes ao mesmo
+      instrumento, em períodos que não se tocam, tem as duas operações em ordem trocada. Diferença aprovada pelo produto em
+      2026-12-22 (ver o manual).
+  - id: busca-cifrada-envelope
+    description: >-
+      Organização do CRM em modo envelope: o Reporter não decifra o documento (RPT-0065) e a geração falha. Sem
+      filtro por campo cifrado neste documento, nada sai vazio em silêncio.
+  - id: apagados-de-vez
+    description: >-
+      Cadastro ou instrumento apagado de vez (hard delete) e parte relacionada removida do instrumento somem da
+      leitura: o espelho fica sem cobertura e cai na regra 7 (nenhuma emissão, alert_no_end_date).
+  - id: titular-sem-documento
+    description: >-
+      O BCB só quer o relacionamento de conta especial (popular) quando o cliente apresenta o CPF, com a data
+      de início real e o qualificador P. Este contrato exige o documento do titular (`titulares.documento`,
+      `contas.titularDocumento`) e o template nunca origina o P: uma conta cujo titular não tem documento
+      não é omitida até o CPF chegar, e a geração pode recusar. Não adotar o catálogo para quem tem
+      titular sem documento até a omissão e o P estarem no contrato.
+  - id: cnpj-alfanumerico-fora-do-xsd
+    description: >-
+      Os documentos são normalizados para letras maiúsculas e dígitos (CNPJ alfanumérico incluído), mas o
+      ACCS001.xsd do Banco Central aceita em CNPJ_CPFPessoa só `[0-9]{11}|[0-9]{14}`: um CNPJ com letra sai
+      no arquivo e o esquema o recusa. Não adotar o catálogo para quem tem titular, vinculado ou participante
+      com CNPJ alfanumérico até o BCB publicar o esquema que o admita.

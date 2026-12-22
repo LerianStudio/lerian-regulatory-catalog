@@ -1,0 +1,28 @@
+[
+  {
+    "name": "vinculado sob liminar sai com 02 e nao 01 (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "<SitInfDettVincd>01</SitInfDettVincd>",
+    "new": "<SitInfDettVincd>02</SitInfDettVincd>",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 32,
+      "field": 1
+    }
+  },
+  {
+    "name": "vinculado sob liminar sai com 02 e nao 01 (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "<SitInfDettVincd>01</SitInfDettVincd>",
+    "new": "<SitInfDettVincd>02</SitInfDettVincd>",
+    "count": 2,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 32,
+      "field": 1
+    }
+  }
+]

@@ -784,6 +784,64 @@ o gabarito escrito à mão.
 | `e-renda-ausente-3042` | **Sintético.** SCR 3042 sobre a comparação do `b-comparacao-3042` com um titular PF e um PJ sem renda ou faturamento no CRM: `FatAnual` em branco só nos dois `Cli`, o resto da comparação como no `b`. Um mutante: o template que escreve `0.01` |
 | `e-valor-justo-3040` | **Sintético.** SCR 3040 com o valor justo que o Lender publica, data-base 2027-02: operação a valor justo viva (`VlrJusto` diferente de `VlrContBr`, sem `TJE`), a custo amortizado (sem `VlrJusto`), a valor justo baixada a prejuízo (`VlrContBr` e `VlrJusto` em `0.00`) e a que saiu no mês por cessão (`Inf` 0304 com a data de aceite da cessão como `Cd`, sem `ProvConsttd`, `ClasAtFin`, `VlrContBr`, `VlrJusto` nem `CartProvMin`). Um mutante: o template que escreve `VlrJusto` sem conferir o valor |
 
+## CCS: o arquivo do motor, byte a byte, e o mesmo arquivo no XSD do BCB (`ccs/`)
+
+Mesma forma do `scr/` (cenário com binding: `queries/<documento>/<consulta>.json`, `binding-edits.json`, `expected/<documento>.txt`, `mutants.json`), para os quatro documentos da família: `accs001`, `accs005`, `ccs0002` e `ccs0004`, todos pelo `binding.example.yaml` (CRM do Midaz). Duas provas, uma em cada lado:
+
+| Prova | Onde roda | O que prova |
+|---|---|---|
+| `TestCatalogHomologationBinding` e os mutantes | Reporter, com `REGULATORY_CATALOG_HOMOLOGATION_DIR` apontando para este catálogo | o motor gera de cada `queries/` exatamente os bytes de `expected/` |
+| `tools/test_ccs_xsd.py` | CI do catálogo (`pr-validation.yml`), sem Go nem Reporter | cada `expected/` passa no XSD do documento em `br/bcb/ccs/<documento>/schema/` |
+
+**O gabarito da família CCS é gerado pelo motor, não escrito à mão.** Ao contrário do SIMBA e do SCR, o `expected` daqui é a saída do próprio motor sobre as linhas do cenário, lida por uma pessoa e conferida no XSD. O que impede de regravá-lo às cegas é o teste Python (`CASES`, o que cada caso tem de dizer: `TpVinc` 2 do cotitular, `SitInfDettPessoa` 01 e 02, `SitCt` 1 a 4, `TpOpCCS` I, A e E, o dia UTC) e os mutantes. O gabarito não prova que o template segue a norma; prova que o arquivo é o mesmo de antes e que é válido para o BCB.
+
+**Codificação.** O motor entrega UTF-16BE com BOM (`reporter:output-encoding=utf-16be`), e o `expected` guarda esses bytes. O `xmllint` lê o arquivo como está, sem decodificar: o teste valida os mesmos bytes que o Reporter guarda. Para ler um gabarito: `iconv -f UTF-16 -t UTF-8 expected/ccs0002.txt`. Na falha do teste do Reporter o diff sai com os bytes UTF-16 (um `\x00` antes de cada caractere); a linha do diff é a do arquivo.
+
+**Como ler o `expect` dos mutantes.** O arquivo é XML, sem TAB: o campo é sempre 1, e a linha é a do XML decodificado.
+
+| Cenário | Documentos | O que cobre |
+|---|---|---|
+| `a-pessoa-resposta-normal` | ccs0002, accs005 | resposta por pessoa: titular com cotitular (`TpVinc` 2), procurador (3) e o próprio titular listado como parte, que não se repete |
+| `b-pessoa-varias-contas-e-partes` | ccs0002, accs005 | quatro instrumentos da mesma pessoa: titular, titular de conta encerrada no período, responsável de conta de pagamento (`TpVincBDV` 3, sem agência) e cotitular da conta de outro titular (`TpVincBDV` 2); as contas saem na ordem da chave (agência, depois número), então a conta de pagamento sem agência vem primeiro |
+| `c-pessoa-negativa` | ccs0002, accs005 | só conta encerrada antes do período: `SitInfDettPessoa` 02 |
+| `d-pessoa-liminar-com-conta`, `e-pessoa-liminar-sem-conta` | ccs0002, accs005 | a pessoa consultada sob liminar, com e sem conta: `SitInfDettPessoa` 01 |
+| `f-pessoa-liminar-de-vinculado` | ccs0002, accs005 | o procurador sob liminar: `SitInfDettVincd` 01 |
+| `g-conta-ativa` a `k-conta-com-um-vinculado-sob-liminar` | ccs0004 | resposta por conta: `SitCt` 1 (titular, cotitular e procurador), 2 (agência sem a conta), 3 (encerrada, com `DtFimVinc`), 4 (todos sob liminar) e o vinculado sob liminar omitido |
+| `l-arquivo-inclusao-encerramento-e-exclusao` | accs001 | atualização diária: inclusão (`I`) de titular, cotitular e procurador sem cadastro de titular, encerramento por `A` com `DtFim` e exclusão (`E`) de um início errado do espelho seguida da inclusão do certo |
+| `m-arquivo-evento-entre-meia-noite-e-3h-utc` | accs001 | evento entre 00:00 e 03:00 UTC de 2026-12-09 (21h a 24h de 2026-12-08 em Brasília): conta sem abertura criada às 01:30 UTC sai com `DtIni` 2026-12-09, e conta apagada às 02:15 UTC com `DtFim` 2026-12-09. O mutante troca o fuso do contrato para `America/Sao_Paulo` |
+| `aa-arquivo-datas-escritas-de-varias-formas` | accs001 | as datas escritas como o CRM as aceita, sem recusar o dia: a abertura (texto livre no Midaz) como instante com fuso (`2026-12-08T22:00:00-03:00` sai `DtIni` 2026-12-08, o dia escrito, e não o dia UTC), como dia e como instante UTC; o encerramento às 03:00 UTC (`DtFim` 2026-12-05) e o vínculo do procurador de 03:00 UTC a 01:00 UTC (`DtFim` 2026-12-09, o dia UTC). Três mutantes: o formato do dia escrito da abertura muda (o arquivo se reordena); o dia UTC no lugar do dia escrito (o motor não deixa fazer isso só pelo contrato, porque a abertura como `date` não carrega com o dia cortado dela, então o mutante faz no template o que um contrato `date` faria: a abertura de 22h com fuso -03:00 sai um dia depois); e o fuso do contrato vira `America/Sao_Paulo` (o fim do vínculo muda de dia) |
+| `n-arquivo-mesmo-numero-em-duas-agencias` | accs001 | a agência na chave da conta: o mesmo número em duas agências do mesmo titular são duas contas (uma com cotitular, a outra com procurador), e as três pessoas entram com `I`. Um mutante: a pessoa da conta da agência 0002 some do arquivo |
+| `o-arquivo-conta-de-pagamento-sem-agencia` | accs001 | a conta de pagamento sem agência, com o mesmo número de uma conta de outra titular numa agência: o marcador fixo (`whenBlank`) dá a chave à agência vazia, o marcador não aparece no arquivo, e as três pessoas entram com `I`. Um mutante: a pessoa da conta sem agência some do arquivo |
+| `fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento`, `fk-arquivo-parte-repetida-no-mesmo-instrumento` | accs001 | o id da parte (`parteId`, o `_id` da parte relacionada) na chave de `vinculos`: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao mesmo instrumento sai uma vez, como no arquivo de hoje (o gabarito vem do `-export` da prova byte a byte, que confere os mesmos bytes contra o template do br-ccs), e as partes de um instrumento saem na ordem do cadastro (`fj-`: o representante de 2026-12-07 a 2026-12-08, listado antes, sai antes do cotitular de 2026-12-02 a 2026-12-03). Dois mutantes: o template sem a conferência do início já escrito escreve a parte repetida duas vezes (`fk-`), e o id da parte depois do papel na chave põe as partes na ordem do documento, do início e do papel (`fj-`) |
+| `ai-pessoa-mesmo-numero-em-duas-agencias` | ccs0002, accs005 | a conta pelo id do instrumento: o mesmo número (12345-6) em duas agências da mesma pessoa saem como dois BDVs, o primeiro com o cotitular (`TpVinc` 2) e o segundo com o procurador (3). Um mutante: a parte se liga à conta só pelo número, e as pessoas de uma conta aparecem na outra |
+| `aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia` | ccs0002, accs005 | a conta de pagamento sem agência (o marcador `-` escreve a agência vazia) ao lado do mesmo número na agência 0001: dois BDVs, o de pagamento sem `AgIF`. Um mutante: o marcador chega ao arquivo (`<AgIF>-</AgIF>`) |
+| `ak-pessoa-parte-em-duas-contas-de-mesmo-numero` | ccs0002, accs005 | a pessoa consultada (Pedro) é parte de duas contas de mesmo número em agências diferentes (procurador de uma, cotitular da outra): dois BDVs, cada um liga a pessoa à sua conta. Um mutante: o `TpVincBDV` junta o vínculo das duas contas |
+| `al-pessoa-uma-conta-sem-numero`, `ao-pessoa-conta-sem-numero-e-sem-agencia` | ccs0002, accs005 | uma conta de outros investimentos sem número, a única da agência, e uma sem agência e sem número: o BDV sai sem `CtCli` (e sem `AgIF`). Mutantes: o número vazio é impresso, e a agência vazia é impressa |
+| `ga-pessoa-duas-contas-com-a-mesma-agencia-e-o-mesmo-numero`, `gb-pessoa-duas-contas-sem-agencia-com-o-mesmo-numero` | ccs0002, accs005 | duas contas da mesma pessoa com a mesma agência e o mesmo número (e duas de pagamento sem agência com o mesmo número): o id do instrumento as distingue, dois BDVs, cada um com as pessoas da sua conta. Um mutante em cada: a parte se liga à conta só pelo número, e as pessoas de uma conta aparecem na outra |
+| `an-pessoa-duas-contas-sem-numero-em-agencias-diferentes` | ccs0002, accs005 | duas contas sem número, uma em cada agência: duas chaves, dois BDVs sem `CtCli`. Um mutante: a agência da conta não chega ao arquivo |
+| `ar-pessoa-abertura-vazia` | ccs0002, accs005 | a abertura vazia vale a criação da conta (`DtIni` 2020-01-02), como hoje. Um mutante: a abertura vazia deixa de cair na criação |
+| `y-conta-sem-abertura-criada-depois-da-referencia` | ccs0004 | conta sem abertura criada em 2025-06-01 e pedido de 2024: o titular não entra no período (o corte usa a criação, a mesma data que o `DtIniVinc` imprime) e a resposta sai com `SitCt` 1 só com o procurador, cujo vínculo o cadastro data em 2024-03-01. Um mutante: o corte volta a olhar só a abertura, e o titular sai com `DtIniVinc` 2025-06-01 |
+| `bd-pessoa-datas-em-instante-fora-da-meia-noite-utc` | ccs0002, accs005 | o encerramento às 03:00 UTC (`DtFim` 2026-03-05) e o vínculo do cotitular de 2026-03-02 às 03:00 UTC a 2026-03-09 às 01:00 UTC (`DtIniVinc` e `DtFimVinc` no dia UTC): a geração não recusa o instante fora da meia-noite UTC. Um mutante: o fuso do contrato vira `America/Sao_Paulo` e o fim do vínculo muda de dia |
+| `be-conta-datas-em-instante-fora-da-meia-noite-utc` | ccs0004 | a mesma conta por conta: `SitCt` 3, o titular com `DtFimVinc` 2026-03-05 e o cotitular de 2026-03-02 a 2026-03-09. Um mutante: o fuso de São Paulo move o fim do vínculo |
+| `cg-arquivo-instrumento-com-participante-vazio` | accs001 | o instrumento de Joao, com o documento do participante gravado vazio (o Midaz grava o texto como veio), fica fora do arquivo, com o procurador que ele traz, ao lado do instrumento normal de Maria: o marcador `SEMPART` (`whenBlank` do binding) não casa com nenhuma base de oito caracteres, e a geração não recusa o dia. Um mutante no `cg`: o marcador vira uma base de verdade (`12345678`) e o instrumento entra no arquivo |
+| `ck-pessoa-parte-sob-liminar-em-minusculas` | ccs0002, accs005 | a parte sob liminar que o CRM grava em minúsculas (CNPJ alfanumérico) sai como `SitInfDettVincd` 01, sem nome nem documento: o contrato declara `normalize: alphanumeric` nos documentos. Um mutante em `ck` e outro no `ccs0004` tiram o `normalize` do documento da parte, e a parte entra no arquivo |
+| `cq-conta-parte-sob-liminar-em-minusculas`, `ct-conta-titular-sob-liminar-em-minusculas` | ccs0004 | a pessoa sob liminar gravada em minúsculas (a parte, `cq`, e o titular, `ct`) é omitida da lista. Um mutante no `ct` tira o `normalize` de `titulares.documento`, e o titular sob liminar é listado |
+
+A família tem outros cenários, gerados pela ferramenta da prova byte a byte (`tools/ccs_parity`, com `-export`), que entram no repositório em separado; a tabela acima lista os que já estão aqui, os que levam mutantes.
+
+Os casos em que o template sempre gera (negativa, `SitCt` 2 e 4, liminar total) são os de `c`, `d`, `e`, `h` e `j`.
+
+```bash
+# No Reporter: os cenários da família, byte a byte, e os mutantes
+GOWORK=off REGULATORY_CATALOG_HOMOLOGATION_DIR=<este catálogo> \
+  go test -count=1 -tags unit -run 'TestCatalogHomologationBinding' -v ./pkg/reporter/binding/
+
+# No catálogo: o XSD (precisa de xmllint; sem ele o teste reprova)
+python3 tools/test_ccs_xsd.py
+```
+
+Mudou o template, o contrato ou o binding de um documento da família: gere o `expected` de novo com o motor, leia a diferença (`iconv`), confira os mutantes e o `CASES` do teste Python.
+
 ## O que esta ferramenta já encontrou
 
 - **Contrato sem `filing.eventId` não casa o retorno da Receita.** Os contratos 1.0.0

@@ -420,6 +420,28 @@ def mapped_mark(bundle: dict) -> dict:
     return bundle
 
 
+def _saldos_codigo(bundle: dict) -> dict:
+    """A origem do campo `saldos.codigo` do binding de PLANO: uma leitura de consulta."""
+    return bundle[PLANO]["binding"]["datasets"]["saldos"]["fields"]["codigo"]
+
+
+def _classe_valor(bundle: dict, index: int) -> dict:
+    """O caso `index` de byRowClass do campo `linhas.valor` de FECHADO (0 lê a consulta, 1 é manual)."""
+    return bundle[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][index]
+
+
+def _plano_also(bundle: dict) -> dict:
+    """PLANO com uma fonte adicional em `saldos` (uma leitura de outra tabela); devolve os campos dela."""
+    binding = bundle[PLANO]["binding"]
+    binding["queries"].append({"name": "saldos_legado", "dataSource": "fonte_y", "table": "lancamento_legado",
+                               "select": ["rota", "valor", "natureza"]})
+    fields = {"codigo": {"from": "query", "column": "rota"},
+              "valor": {"from": "query", "column": "valor"},
+              "naturezaRegistrada": {"from": "query", "column": "natureza", "whenBlank": "-"}}
+    binding["datasets"]["saldos"]["also"] = [{"from": {"query": "saldos_legado"}, "fields": fields}]
+    return fields
+
+
 class Mutation:
     """Uma quebra deliberada e a reprovação que ela deve provocar.
 
@@ -4691,15 +4713,6 @@ MUTATIONS: list[Mutation] = [
         "titulares.tipo resolve por parameter com parameter ''",
     ),
     Mutation(
-        "valor-de-consulta-derivada-da-propria-origem-que-seleciona",
-        "o select fecha o que a origem entrega antes das derivadas dela, como no motor",
-        lambda b: (b[HIER]["binding"]["queries"].append(
-                       {"name": "selecionada", "dataSource": "crm", "table": "holders", "select": ["_id"],
-                        "derive": [{"as": "dia_sel", "from": "criado_em", "apply": "month"}]}),
-                   chained_filter(b, query="selecionada", column="dia_sel")),
-        "lê a coluna 'dia_sel' de 'selecionada', que ela não entrega antes do junte",
-    ),
-    Mutation(
         "parametro-de-caso-de-classe-que-nao-e-nome",
         "o caso de classe é o outro caminho do mesmo campo e tem a mesma conferência de forma",
         lambda b: b[FECHADO]["binding"]["datasets"]["linhas"]["fields"]["valor"]["byRowClass"][1].update(
@@ -6013,6 +6026,247 @@ MUTATIONS: list[Mutation] = [
         lambda b: _with_twins(b, lambda t: t[ORIGINAL]["binding"]["datasets"]["Op"]["fields"]["Mod"].update(column="outra")),
         "o mapeamento dos conjuntos do binding de referência difere",
     ),
+
+    # ----------------------------------- origem de um campo: as regras da carga do motor
+    Mutation(
+        "binding-whenblank-vazio",
+        "um marcador de nada é o vazio que ele existe para trocar",
+        lambda b: _saldos_codigo(b).update({"whenBlank": ""}),
+        "saldos.codigo.whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-so-espacos",
+        "o motor apara o marcador: um texto só de espaços também é nada",
+        lambda b: _saldos_codigo(b).update({"whenBlank": "   "}),
+        "saldos.codigo.whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-e-mapa",
+        "o marcador é um texto, e um mapa não é",
+        lambda b: _saldos_codigo(b).update({"whenBlank": {"a": 1}}),
+        "saldos.codigo.whenBlank é {'a': 1}; é um texto",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-em-constante",
+        "uma constante nunca é vazia, e o marcador não mudaria nada num binding que parece mudar",
+        lambda b: _saldos_codigo(b).update({"from": "constant", "value": "X", "whenBlank": "-"}),
+        "saldos.codigo.whenBlank está num campo que vem de 'constant'",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-que-o-campo-recusa",
+        "o marcador é escrito na linha como digitado: o tipo do campo o recusa ao salvar o mapeamento",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"]["fields"]["valor"].update({"whenBlank": "-"}),
+        "saldos.valor.whenBlank escreve '-', que o campo 'saldos.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-que-o-campo-recusa",
+        "o caminho gêmeo: o marcador do caso de byRowClass também é conferido pelo campo (decimal)",
+        lambda b: _classe_valor(b, 0).update({"whenBlank": "-"}),
+        "linhas.valor.byRowClass[0].whenBlank escreve '-', que o campo 'linhas.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-ao-lado-de-pendingreason",
+        "um vazio não abre uma lacuna para a pessoa e é escrito como valor ao mesmo tempo",
+        lambda b: _saldos_codigo(b).update({"whenBlank": "-", "pendingReason": "a entidade informa"}),
+        "saldos.codigo.whenBlank está ao lado de pendingReason",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-vazio",
+        "o caminho gêmeo do campo: o caso de byRowClass lê a origem pela mesma regra",
+        lambda b: _classe_valor(b, 0).update({"whenBlank": ""}),
+        "linhas.valor.byRowClass[0].whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-em-manual",
+        "o caminho gêmeo: só um valor lido de consulta pode vir vazio",
+        lambda b: _classe_valor(b, 1).update({"whenBlank": "-"}),
+        "linhas.valor.byRowClass[1].whenBlank está num campo que vem de 'manual'",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-que-o-normalize-apaga",
+        "o marcador passa pelo normalize antes das conferências do campo: o '-' de um campo de dígitos sai vazio",
+        lambda b: _saldos_codigo(b).update({"whenBlank": "-"}),
+        "saldos.codigo.whenBlank escreve '-', que o campo 'saldos.codigo' recusa: o pattern",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-obrigatorio-sem-nada-depois-do-normalize",
+        "sem pattern que o recuse, o marcador que o normalize apaga deixaria vazia a posição de um campo obrigatório",
+        lambda b: (field(b[PLANO]["contract"], "saldos", "codigo").pop("pattern"),
+                   _saldos_codigo(b).update({"whenBlank": "-"})),
+        "o campo é obrigatório e o marcador não deixa nada depois do normalize",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-numero-que-o-campo-recusa",
+        "o motor lê o marcador pelo texto escrito: `0` é o texto \"0\", que o pattern de dez dígitos recusa",
+        lambda b: _saldos_codigo(b).update({"whenBlank": 0}),
+        "saldos.codigo.whenBlank escreve '0', que o campo 'saldos.codigo' recusa: o pattern",
+        engine=True,
+    ),
+    Mutation(
+        "binding-whenblank-booleano-que-o-campo-recusa",
+        "`true` sem aspas é o texto \"true\" para o motor, e um campo decimal o recusa",
+        lambda b: b[PLANO]["binding"]["datasets"]["saldos"]["fields"]["valor"].update({"whenBlank": True}),
+        "saldos.valor.whenBlank escreve 'true', que o campo 'saldos.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-whenblank-booleano-que-o-campo-recusa",
+        "o caminho gêmeo: o caso de byRowClass também lê o marcador pelo texto escrito",
+        lambda b: _classe_valor(b, 0).update({"whenBlank": True}),
+        "linhas.valor.byRowClass[0].whenBlank escreve 'true', que o campo 'linhas.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-whenblank-vazio",
+        "o motor lê o `also` pelo mesmo leitor do conjunto: o marcador vazio de uma fonte adicional é o vazio que ele troca",
+        lambda b: _plano_also(b)["naturezaRegistrada"].update({"whenBlank": ""}),
+        "saldos.also[1].naturezaRegistrada.whenBlank está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-whenblank-que-o-campo-recusa",
+        "o marcador de uma fonte adicional é escrito na linha como digitado: o tipo do campo o recusa ao salvar",
+        lambda b: _plano_also(b)["valor"].update({"whenBlank": "-"}),
+        "saldos.also[1].valor.whenBlank escreve '-', que o campo 'saldos.valor' recusa: é decimal",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-constante-sem-valor",
+        "uma constante sem valor numa fonte adicional não escreve nada e não avisa",
+        lambda b: _plano_also(b).update({"naturezaRegistrada": {"from": "constant", "value": ""}}),
+        "saldos.also[1].naturezaRegistrada é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-chave-desconhecida",
+        "uma chave que o motor não lê numa fonte adicional é uma regra que o autor crê aplicada",
+        lambda b: _plano_also(b)["codigo"].update({"quandoVazio": "-"}),
+        "saldos.also[1].codigo declara 'quandoVazio', que a origem de um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-origem-desconhecida",
+        "o motor lê toda fonte pelo mesmo leitor: um `from` que não é uma origem recusa numa fonte adicional como no conjunto",
+        lambda b: _plano_also(b)["codigo"].update({"from": "bogus"}),
+        "saldos.also[1].codigo resolve por 'bogus'; use query, constant, parameter, manual, rowSet ou byRowClass",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-classe-vazia",
+        "um byRowClass vazio numa fonte adicional não declara de onde vem o valor: o motor o recusa como no conjunto",
+        lambda b: _plano_also(b).update({"codigo": {"byRowClass": []}}),
+        "saldos.also[1].codigo.byRowClass está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-caso-de-classe-sem-quando",
+        "um caso de byRowClass sem `when` de uma fonte adicional casaria toda linha com todo caso",
+        lambda b: _plano_also(b).update({"codigo": {"byRowClass": [{"from": "constant", "value": "x"}]}}),
+        "saldos.also[1].codigo.byRowClass[0] sem `when`",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-origem-em-texto-simples",
+        "a origem de um campo é um mapa em toda fonte: um texto simples numa fonte adicional não diz de onde vem o valor",
+        lambda b: _plano_also(b).update({"codigo": "x"}),
+        "saldos.also[1].codigo é 'x'; a origem de um campo é um mapa",
+        engine=True,
+    ),
+    Mutation(
+        "binding-campo-chave-desconhecida",
+        "uma chave que o motor não lê é uma regra que o autor crê aplicada",
+        lambda b: _saldos_codigo(b).update({"quandoVazio": "-"}),
+        "saldos.codigo declara 'quandoVazio', que a origem de um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-chave-desconhecida",
+        "o caso de byRowClass recusa a chave desconhecida como o campo",
+        lambda b: _classe_valor(b, 0).update({"quandoVazio": "-"}),
+        "linhas.valor.byRowClass[0] declara 'quandoVazio', que a origem de um campo não tem",
+        engine=True,
+    ),
+    Mutation(
+        "binding-constante-sem-valor",
+        "uma constante sem valor não escreve nada e não avisa",
+        lambda b: _saldos_codigo(b).update({"from": "constant", "value": ""}),
+        "saldos.codigo é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-constante-sem-chave-value",
+        "sem a chave value é o mesmo vazio: o motor lê o ausente como texto vazio",
+        lambda b: _saldos_codigo(b).update({"from": "constant"}),
+        "saldos.codigo é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-caso-de-classe-constante-sem-valor",
+        "o caminho gêmeo da constante: o caso de byRowClass não a deixa vazia",
+        lambda b: _classe_valor(b, 1).update({"from": "constant", "value": ""}),
+        "linhas.valor.byRowClass[1] é uma constante sem valor",
+        engine=True,
+    ),
+    Mutation(
+        "binding-resposta-de-case-constante-vazia",
+        "a resposta {constant: ''} de um case escreve vazio no lugar de um valor decidido",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["compute"][0]["case"]["when"].update(
+            {"+": {"constant": ""}}),
+        "when '+' de 'valor_no_razao' responde com um valor vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-resposta-de-case-coluna-vazia",
+        "o motor recusa a resposta vazia seja qual for a chave: coluna e negate também",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["compute"][0]["case"]["when"].update(
+            {"-": {"negate": ""}}),
+        "when '-' de 'valor_no_razao' responde com um valor vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-resposta-de-case-e-mapa",
+        "a resposta é um texto: um mapa dentro dela o motor recusa",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["compute"][0]["case"]["when"].update(
+            {"+": {"constant": {"a": 1}}}),
+        "when '+' de 'valor_no_razao' responde com {'a': 1}",
+        engine=True,
+    ),
+
+    # ------------------------------------ binding de referência x versão do contrato
+    Mutation(
+        "binding-contractversion-diverge",
+        "o binding de referência fica numa versão que o contrato já deixou",
+        lambda b: b[PLANO]["binding"].update({"contractVersion": "0.9.0"}),
+        "contractVersion '0.9.0' difere da versão do contrato '1.0.0'",
+        engine=False,
+        catalog_only="o motor só guarda o contractVersion do binding no plano; quem o compara com o contrato é a curadoria",
+    ),
+    Mutation(
+        "binding-contractversion-ausente",
+        "sem o contractVersion ninguém sabe contra que versão o exemplo foi escrito",
+        lambda b: b[PLANO]["binding"].pop("contractVersion"),
+        "não declara contractVersion",
+        engine=False,
+        catalog_only="o motor lê o contractVersion como opcional; o exemplo do catálogo o declara para o cliente saber a versão",
+    ),
+    Mutation(
+        "binding-contractversion-e-mapa",
+        "a versão é um texto, e um mapa não é",
+        lambda b: b[PLANO]["binding"].update({"contractVersion": {"a": 1}}),
+        "contractVersion é {'a': 1}; é a versão do contrato, escrita como texto",
+        engine=True,
+    ),
 ]
 
 
@@ -6027,6 +6281,8 @@ _NOT_CONTRACT_KEYS = {
     "table", "source", "filters", "select", "groupBy", "lookup", "of", "as", "on",
     "accumulate", "rowKey", "compute", "case", "otherwise", "at", "calendar", "operator",
     "values", "parameter", "anyOf", "allOf", "sourceVersion", "digest", "civilDate",
+    # o marcador do vazio de uma origem e a versão do contrato que o binding de referência mapeia
+    "whenBlank", "contractVersion",
     # a gramática de binding das Fases 1–2: total corrido, medida, derivada, partição e estreitamento
     "running", "along", "span", "opening", "apply", "partition", "narrowBy", "fn", "also",
     # o texto livre que saiu da gramática: lido só para ser recusado
@@ -6272,6 +6528,69 @@ class ValidatorSuite(unittest.TestCase):
         code, out = _run(self._write(with_family(broken=True)))
         self.assertEqual(code, 1, f"o contrato de quatro níveis deveria ser conferido:\n{out}")
         self.assertIn(f"{familia}", out)
+
+    def test_a_when_blank_marker_on_a_query_value_is_valid(self) -> None:
+        """O `whenBlank` de um valor lido de consulta valida, no campo e no caso de byRowClass, e o nulo é "não escrito".
+
+        Sem isso, uma conferência apertada demais reprovaria o marcador que o motor aceita, e a suíte só veria as recusas.
+        """
+        def marked(bundle: dict) -> dict:
+            # O marcador é um valor que o campo aceita: o pattern de dez dígitos e o decimal de duas casas.
+            _saldos_codigo(bundle).update({"whenBlank": "0000000000"})
+            _classe_valor(bundle, 0).update({"whenBlank": "0.00"})
+            return bundle
+
+        def written_as_null(bundle: dict) -> dict:
+            _saldos_codigo(bundle).update({"whenBlank": None})
+            return bundle
+
+        for name, apply in {"escrito": marked, "nulo": written_as_null}.items():
+            with self.subTest(whenBlank=name):
+                code, out = _run(self._write(apply(fixtures.bundle())))
+                self.assertEqual(code, 0, f"whenBlank {name} deveria validar:\n{out}")
+
+    def test_a_when_blank_marker_is_judged_as_the_field_writes_it(self) -> None:
+        """O marcador passa pelo `normalize` do campo e é lido pelo texto escrito, como no motor.
+
+        Cada caso aceito é o par de uma recusa da suíte de mutações (`binding-whenblank-que-o-normalize-apaga`
+        e as de número e booleano): sem eles, uma conferência apertada demais reprovaria o marcador que o
+        motor aceita, e a suíte só veria as recusas.
+        """
+        def codigo(marker: object) -> Callable[[dict], None]:
+            return lambda bundle: _saldos_codigo(bundle).update({"whenBlank": marker})
+
+        def without_pattern(marker: str) -> Callable[[dict], None]:
+            def apply(bundle: dict) -> None:
+                field(bundle[PLANO]["contract"], "saldos", "codigo").pop("pattern")
+                _saldos_codigo(bundle).update({"whenBlank": marker})
+            return apply
+
+        def optional_that_normalizes_to_nothing(bundle: dict) -> None:
+            field(bundle[PLANO]["contract"], "saldos", "naturezaRegistrada").update({"normalize": "digits"})
+            bundle[PLANO]["binding"]["datasets"]["saldos"]["fields"]["naturezaRegistrada"]["whenBlank"] = "-"
+
+        cases = {
+            # O pattern de dez dígitos vale para o que o normalize deixa, não para o que foi digitado.
+            "máscara que o normalize tira": (codigo("00.000.000-00"), None),
+            "número cujo texto escrito o campo aceita": (codigo(1234567890), None),
+            # `0000000000` sem aspas o YAML lê como o número 0; o motor lê o texto escrito, e ele cabe no pattern.
+            "zeros à esquerda como escritos": (codigo("0000000000"), ("'0000000000'", "0000000000")),
+            "o que sobra depois do normalize num obrigatório": (without_pattern("-7"), None),
+            "campo opcional que o normalize esvazia": (optional_that_normalizes_to_nothing, None),
+        }
+        for name, (apply, rewrite) in cases.items():
+            with self.subTest(whenBlank=name):
+                bundle = fixtures.bundle()
+                apply(bundle)
+                root = self._write(bundle)
+                if rewrite is not None:
+                    binding = root / PLANO / "binding.example.yaml"
+                    text = binding.read_text(encoding="utf-8")
+                    self.assertIn(f"whenBlank: {rewrite[0]}", text, "o marcador não saiu como o caso espera")
+                    binding.write_text(text.replace(f"whenBlank: {rewrite[0]}", f"whenBlank: {rewrite[1]}"),
+                                       encoding="utf-8")
+                code, out = _run(root)
+                self.assertEqual(code, 0, f"whenBlank ({name}) deveria validar:\n{out}")
 
     def test_a_comparison_in_every_removal_mode_is_valid(self) -> None:
         """Ausência (sem `removedWhen`), explícito (a fixture) e nunca (sem `removed`) validam.
@@ -7041,11 +7360,15 @@ class ReleasedVersions(unittest.TestCase):
         return root
 
     def version(self, root: Path, value: str) -> None:
-        """Troca a versão do PLANO no contrato e no índice, que a guarda de índice exige iguais."""
+        """Troca a versão do PLANO no contrato, no binding de referência e no índice, que a conferência exige iguais."""
         contract = root / PLANO / "contract.yaml"
         data = yaml.safe_load(contract.read_text(encoding="utf-8"))
         data["metadata"]["version"] = value
         contract.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        binding = root / PLANO / "binding.example.yaml"
+        mapped = yaml.safe_load(binding.read_text(encoding="utf-8"))
+        mapped["contractVersion"] = value
+        binding.write_text(yaml.safe_dump(mapped, allow_unicode=True, sort_keys=False), encoding="utf-8")
         index = yaml.safe_load((root / "catalog.yaml").read_text(encoding="utf-8"))
         for entry in index["documents"]:
             if entry.get("path") == PLANO:
@@ -7383,6 +7706,4053 @@ class ReleasedVersions(unittest.TestCase):
                 unittest.defaultTestLoader.loadTestsFromName("test_mudanca_sem_subir_a_versao_reprova",
                                                              ReleasedVersions))
         self.assertEqual(1, len(result.failures))
+
+
+CCS_DOCS = ("ccs0002", "ccs0004", "accs005", "accs001")
+
+# O XSD oficial de cada documento da família, como o BCB o publica (a cópia vive em br-ccs,
+# `pkg/bacenlayout/schema/`). O sha256 fixa os BYTES: o XSD é ISO-8859-1 com CRLF, e um
+# editor ou um merge que "conserte" o fim de linha ou a codificação o torna outro arquivo.
+CCS_XSD_SHA256 = {
+    "ccs0002": ("CCS0002.xsd", "c4f7d1e21fda43cd20aa277ea71a23c05433871f5b0e412b88fdadba69132456"),
+    "ccs0004": ("CCS0004.xsd", "6e05312c5ed590ef2ef2300974e60ff3750ad144dd2cf66403feb4bda41390cf"),
+    "accs001": ("ACCS001.xsd", "6e223ba540c32163ae4224ac2f14c71d3aac38888ebc7af3269245a7cba288fb"),
+    "accs005": ("ACCS005.xsd", "be004ffc7d51b941eee923402aea08f53c7bdc43d347d83e8cd4a05dff4c2a8c"),
+}
+
+
+class CcsFamily(unittest.TestCase):
+    """A família ccs: o validador aceita os quatro documentos publicados e recusa o contrato quebrado.
+
+    A fixture é feita dos arquivos REAIS de `br/bcb/ccs/` e das entradas REAIS deles no
+    `catalog.yaml`, copiados para uma árvore só com a família. Assim ela segue o catálogo
+    quando o documento muda, e a conferência não depende de os outros 19 documentos estarem
+    verdes. O caso negativo quebra uma coisa só e exige que a recusa a nomeie.
+    """
+
+    REPO = TOOLS.parent
+    FAMILY = Path("br") / "bcb" / "ccs"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="catalog-ccs-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = self.tmp / "catalog"
+
+    def build(self) -> None:
+        """A árvore só com a família: os diretórios dos quatro documentos e as entradas deles no índice."""
+        shutil.rmtree(self.root, ignore_errors=True)
+
+        for doc in CCS_DOCS:
+            shutil.copytree(self.REPO / self.FAMILY / doc, self.root / self.FAMILY / doc)
+
+        real = yaml.safe_load((self.REPO / "catalog.yaml").read_text(encoding="utf-8"))
+        entries = [d for d in real["documents"] if d["path"] in {f"{self.FAMILY.as_posix()}/{x}" for x in CCS_DOCS}]
+        self.assertEqual(
+            [f"br.bcb.ccs.{x}" for x in CCS_DOCS], [d["id"] for d in entries],
+            "o catalog.yaml real deveria listar os quatro documentos da família ccs")
+
+        (self.root / "catalog.yaml").write_text(
+            yaml.safe_dump({**{k: v for k, v in real.items() if k != "documents"}, "documents": entries},
+                           sort_keys=False, allow_unicode=True),
+            encoding="utf-8")
+
+    def mutate(self, doc: str, change: Callable[[dict], object], file: str = "contract.yaml") -> None:
+        """Reescreve só o contrato (ou o binding de referência) de um documento depois de quebrar uma coisa nele."""
+        path = self.root / self.FAMILY / doc / file
+        contract = yaml.safe_load(path.read_text(encoding="utf-8"))
+        change(contract)
+        path.write_text(yaml.safe_dump(contract, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    def test_the_four_published_documents_are_valid(self) -> None:
+        self.build()
+        code, out = _run(self.root)
+        self.assertEqual(0, code, f"os quatro documentos ccs deveriam validar:\n{out}")
+        self.assertIn("4 documento(s) conferido(s), nenhum problema.", out)
+        self.assertNotIn("erro:", out)
+
+    # Os casos negativos de um contrato quebrado (campo sem `type`, título que diverge do índice) saíram
+    # daqui: cada um cai no mesmo ramo que uma mutação genérica já cobre — `required_text` em
+    # `tipo-de-campo-e-lista` e o laço de `mirrored` de `check_index` em `indice-divergente`.
+    # O que é da família fica: os quatro documentos validam e os gêmeos CCS se conferem (abaixo).
+
+    def test_each_document_ships_its_official_xsd_byte_for_byte(self) -> None:
+        """O XSD de `schema/` é o do BCB, sem um byte alterado, e é XML bem formado."""
+        import hashlib
+        import xml.etree.ElementTree as ET
+
+        self.assertEqual(set(CCS_DOCS), set(CCS_XSD_SHA256), "todo documento da família precisa de um XSD fixado")
+        for doc, (name, sha256) in CCS_XSD_SHA256.items():
+            with self.subTest(doc=doc):
+                path = self.REPO / self.FAMILY / doc / "schema" / name
+                self.assertTrue(path.is_file(), f"{path.relative_to(self.REPO)} deveria existir")
+                data = path.read_bytes()
+                self.assertEqual(sha256, hashlib.sha256(data).hexdigest(),
+                                 f"{path.relative_to(self.REPO)} difere do XSD oficial")
+                self.assertEqual("{http://www.w3.org/2001/XMLSchema}schema", ET.fromstring(data).tag)
+
+    def test_the_template_root_is_the_element_and_namespace_its_xsd_declares(self) -> None:
+        """O template emite a raiz e o namespace que o XSD do mesmo documento define.
+
+        É o elo entre o `schema/` e o que o documento gera: um template que troca `DOC` por `CCSDOC`, ou
+        aponta o namespace de outro leiaute, reprova aqui e não só na validação do BCB.
+        """
+        import xml.etree.ElementTree as ET
+
+        xs = "{http://www.w3.org/2001/XMLSchema}"
+        for doc, (name, _) in CCS_XSD_SHA256.items():
+            with self.subTest(doc=doc):
+                base = self.REPO / self.FAMILY / doc
+                schema = ET.fromstring((base / "schema" / name).read_bytes())
+                roots = [e.get("name") for e in schema.findall(f"{xs}element")]
+                self.assertEqual(1, len(roots), f"o XSD de {doc} deveria definir um só elemento raiz: {roots}")
+
+                template = (base / "template.tpl").read_bytes().decode("utf-8")
+                found = re.findall(r'^<(\w+) xmlns="([^"]+)">', template, re.MULTILINE)
+                self.assertEqual([(roots[0], schema.get("targetNamespace"))], found,
+                                 f"o template de {doc} deveria abrir só com a raiz e o namespace do XSD")
+
+    @staticmethod
+    def fold_contas(consolidation: dict, rows: list[dict]) -> list[dict]:
+        """Um modelo mínimo do que o motor faz com as linhas de UMA fonte de `contas` e de `vinculos`.
+
+        O contrato não declara `withinSource`, então a consolidação não roda numa fonte só: as linhas ficam como
+        vieram, e o motor as ordena pela chave, como texto, em ordem de bytes (reporter
+        `pkg/reporter/binding/materialize.go`, `sortByKeys`; a linha sem valor numa chave vai primeiro). Uma chave
+        repetida recusa a geração na conferência do grão (RPT-0138, `contract/rendercontext.go`). É um modelo do
+        que o contrato declara, não o motor.
+        """
+        if "withinSource" in consolidation:
+            raise ValueError("o contrato declara withinSource: este modelo não o conhece")
+        key = consolidation["key"]
+        seen: set[tuple] = set()
+        for row in rows:
+            identity = tuple(row[k] for k in key)
+            if identity in seen:
+                raise ValueError("this combination arrived more than once")
+            seen.add(identity)
+        return sorted(rows, key=lambda r: tuple("" if r[k] is None else str(r[k]) for k in key))
+
+    def test_accs001_contas_keeps_an_account_re_registered_to_another_holder_apart(self) -> None:
+        """Uma conta apagada do titular D1 e cadastrada de novo no titular D2 sai em duas linhas, sem recusar.
+
+        O Midaz só confere unicidade entre instrumentos VIVOS, então o apagado e o vivo repartem participante e
+        conta. Cada instrumento é uma linha (o id do instrumento é a primeira parte da chave), e o titular continua na
+        chave, como o template do br-ccs, que lê um instrumento por vez.
+        """
+        contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
+        contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+        consolidation = contas["consolidation"]
+
+        def row(titular: str, removido: str | None, abertura: str | None, instrumento: str) -> dict:
+            base = {name: None for name in (f["name"] for f in contas["fields"])}
+            return {**base, "participante": "12345678", "conta": "123", "titularDocumento": titular,
+                    "abertura": abertura, "criadaEm": abertura, "removidoEm": removido, "instrumentoId": instrumento}
+
+        apagada = row("11111111111", "2026-03-01", "2020-01-01", "i1")
+        nova = row("22222222222", None, None, "i2")
+        folded = self.fold_contas(consolidation, [apagada, nova])
+        self.assertEqual(
+            [("11111111111", "2026-03-01"), ("22222222222", None)],
+            sorted(((r["titularDocumento"], r["removidoEm"]) for r in folded), key=lambda t: t[0]),
+            "o instrumento apagado de D1 e o vivo de D2 deveriam sair em duas linhas")
+        self.assertEqual(contas["grain"], consolidation["key"], "o grain é a chave da consolidação")
+        self.assertEqual("instrumentoId", consolidation["key"][0], "o id do instrumento é a primeira parte da chave")
+
+        # A mesma conta do mesmo titular, apagada e cadastrada de novo: dois instrumentos, duas linhas. A chave pelo
+        # número juntava as duas e o arquivo saía sem o fim do período antigo e o início do novo.
+        same = self.fold_contas(consolidation, [apagada, row("11111111111", None, "2026-12-08", "i3")])
+        self.assertEqual(["2026-03-01", None], sorted((r["removidoEm"] for r in same), key=lambda v: v or "z"),
+                         "o apagado e o que o substituiu, do mesmo titular, são duas linhas")
+
+        # A mesma linha de instrumento chegada duas vezes repete a chave e recusa a geração.
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            self.fold_contas(consolidation, [apagada, dict(apagada)])
+
+    def test_accs001_vinculos_keeps_the_bond_of_each_instrument_apart(self) -> None:
+        """O vínculo da era do instrumento apagado sobrevive ao do instrumento vivo, mesmo com a mesma conta.
+
+        O Midaz só confere unicidade entre instrumentos VIVOS: o instrumento apagado de D1 e o vivo de D2 (ou o
+        apagado e o que o substituiu, do mesmo titular) repartem participante e conta, e a mesma parte ligada, com o
+        mesmo papel e início, consta nos dois. Com o id do instrumento na chave de `vinculos`, cada instrumento
+        tem o seu vínculo: o da era antiga (que o template de hoje, lendo um instrumento por vez, emite com o fim
+        do apagamento) não some do arquivo. A chave espelha a de `contas`.
+        """
+        contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
+        vinculos = next(d for d in contract["datasets"] if d["name"] == "vinculos")
+        consolidation = vinculos["consolidation"]
+
+        def row(titular: str, conta_removido: str | None, instrumento: str) -> dict:
+            base = {name: None for name in (f["name"] for f in vinculos["fields"])}
+            return {**base, "participante": "12345678", "conta": "123", "documento": "33333333333",
+                    "inicio": "2021-01-01", "papel": "LEGAL_REPRESENTATIVE", "titularDocumento": titular,
+                    "contaRemovidoEm": conta_removido, "instrumentoId": instrumento}
+
+        era_d1 = row("11111111111", "2026-03-01", "i1")
+        era_d2 = row("22222222222", None, "i2")
+        folded = self.fold_contas(consolidation, [era_d1, era_d2])
+        self.assertEqual(
+            [("11111111111", "2026-03-01"), ("22222222222", None)],
+            sorted(((r["titularDocumento"], r["contaRemovidoEm"]) for r in folded), key=lambda t: t[0]),
+            "o vínculo da era de D1 e o da era de D2 deveriam sair em duas linhas")
+
+        same = self.fold_contas(consolidation, [era_d1, row("11111111111", None, "i3")])
+        self.assertEqual(["2026-03-01", None], sorted((r["contaRemovidoEm"] for r in same), key=lambda v: v or "z"),
+                         "o vínculo do apagado e o do que o substituiu, do mesmo titular, são duas linhas")
+
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            self.fold_contas(consolidation, [era_d1, dict(era_d1)])
+
+        # A mesma pessoa, com o mesmo papel e início, ligada duas vezes ao MESMO instrumento: duas partes, com dois ids
+        # (o Midaz grava um por parte), duas linhas. O template as escreve uma vez, como o de hoje (a prova byte a byte,
+        # `fk-`, `fw-`, `fx-` e `fy-`). A mesma parte lida duas vezes (o mesmo id) continua recusada.
+        first, second = {**era_d1, "parteId": "p1"}, {**era_d1, "parteId": "p2"}
+        self.assertEqual(["p1", "p2"], [r["parteId"] for r in self.fold_contas(consolidation, [second, first])],
+                         "a parte repetida são duas linhas, na ordem dos ids")
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            self.fold_contas(consolidation, [first, dict(first)])
+
+        # As partes de um instrumento saem na ordem dos ids, e não na do documento, do início e do papel: com o id da
+        # parte antes deles na chave, a lista do cadastro (a ordem dos ids) é a ordem do arquivo.
+        late = {**era_d1, "parteId": "p1", "documento": "33333333333", "inicio": "2026-12-07"}
+        early = {**era_d1, "parteId": "p2", "documento": "33333333333", "inicio": "2026-12-02"}
+        self.assertEqual(["2026-12-07", "2026-12-02"],
+                         [r["inicio"] for r in self.fold_contas(consolidation, [early, late])])
+
+    # --- ACCS001: a identidade da conta é o id do instrumento; a agência e o número levam o marcador do vazio ---
+
+    # O marcador do vazio na agência e no número da conta. É o texto que o motor escreve no lugar do valor em branco
+    # ANTES de unir as linhas pela chave (`whenBlank`). Nenhum dos dois chega ao arquivo: o template do ACCS001 não os
+    # lê. O marcador não junta instrumentos: o id do instrumento (o `_id` do alias no CRM, `instrumentoId`) é a
+    # primeira parte da chave e os distingue, como o arquivo de hoje do br-ccs, que lê um instrumento por vez.
+    ACCS001_MARKER = "-"
+    # Os campos que o CRM do Midaz guarda cifrados (`crmfields` do Reporter). O campo de uma tabela juntada não é aberto.
+    CRM_ENCRYPTED_COLUMNS = frozenset({
+        "document", "name", "contact.primary_email", "contact.secondary_email", "contact.mobile_phone",
+        "contact.other_phone", "legal_person.representative.name", "legal_person.representative.document",
+        "legal_person.representative.email", "natural_person.mother_name", "natural_person.father_name",
+        "natural_person.monthly_gross_income.value", "banking_details.account", "banking_details.iban",
+        "regulatory_fields.participant_document", "related_parties.document",
+    })
+    ACCS001_ACCOUNT_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento"]
+    ACCS001_BOND_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento", "parteId", "documento", "inicio", "papel"]
+
+    def _accs001_files(self) -> tuple[dict, dict, str]:
+        base = self.REPO / self.FAMILY / "accs001"
+        return (yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8")),
+                yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8")),
+                (base / "template.tpl").read_text(encoding="utf-8"))
+
+    def _accs001_marker_findings(self, contract: dict, binding: dict, template: str) -> list[str]:
+        """O que falta para o id do instrumento ser a identidade da conta, para a agência e o número entrarem na
+        chave sem travar o arquivo do dia nem vazar para ele, e o que sobra no contrato."""
+        found = []
+        sets = {d["name"]: d for d in contract["datasets"]}
+        for name, key in (("contas", self.ACCS001_ACCOUNT_KEY), ("vinculos", self.ACCS001_BOND_KEY)):
+            dataset = sets[name]
+            if dataset["consolidation"]["key"] != key:
+                found.append(f"a chave de {name} é {dataset['consolidation']['key']}, e devia ser {key}")
+            if dataset["grain"] != dataset["consolidation"]["key"]:
+                found.append(f"o grain de {name} não é a chave da consolidação")
+            if "withinSource" in dataset["consolidation"]:
+                found.append(f"{name} declara withinSource: com o id na chave nenhuma fonte repete a chave de propósito")
+            for field in ("agencia", "conta", "instrumentoId"):
+                if field in dataset["consolidation"].get("columns", {}):
+                    found.append(f"{name}.{field} é chave e não pode ser coluna dobrada")
+            declared = {f["name"]: f for f in dataset["fields"]}
+            for field in ("agencia", "conta", "instrumentoId"):
+                if field not in declared:
+                    found.append(f"{name} não declara o campo {field}")
+                elif declared[field].get("required") is not True:
+                    found.append(f"{name}.{field} é chave e é obrigatório")
+            mapped = binding["datasets"][name]["fields"]
+            for field in ("agencia", "conta"):
+                if mapped.get(field, {}).get("whenBlank") != self.ACCS001_MARKER:
+                    found.append(f"{name}.{field} do binding não escreve o marcador '{self.ACCS001_MARKER}' no vazio")
+            if mapped.get("instrumentoId") != {"from": "query", "column": "_id"}:
+                found.append(f"{name}.instrumentoId do binding não lê o `_id` do instrumento: {mapped.get('instrumentoId')}")
+            if "whenBlank" in mapped.get("instrumentoId", {}):
+                found.append(f"{name}.instrumentoId do binding tem marcador do vazio: o id não pode faltar")
+            query = next(q for q in binding["queries"] if q["name"] == name)
+            for column in ("_id", "banking_details.branch", "banking_details.account"):
+                if column not in query["select"]:
+                    found.append(f"a consulta {name} não lê {column}")
+        # O id da parte: o `_id` da parte relacionada, lido pela consulta de vínculos, obrigatório e na chave depois do titular
+        # (a mesma parte listada duas vezes são duas linhas, e as partes de um instrumento saem na ordem dos ids).
+        bonds = sets["vinculos"]
+        declared = {f["name"]: f for f in bonds["fields"]}
+        if "parteId" not in declared:
+            found.append("vinculos não declara o campo parteId")
+        elif declared["parteId"].get("required") is not True:
+            found.append("vinculos.parteId é chave e é obrigatório")
+        if "parteId" in bonds["consolidation"].get("columns", {}):
+            found.append("vinculos.parteId é chave e não pode ser coluna dobrada")
+        mapped_party = binding["datasets"]["vinculos"]["fields"].get("parteId")
+        if mapped_party != {"from": "query", "column": "related_parties._id"}:
+            found.append(f"vinculos.parteId do binding não lê o `_id` da parte relacionada: {mapped_party}")
+        vinculos_query = next(q for q in binding["queries"] if q["name"] == "vinculos")
+        if "related_parties._id" not in vinculos_query["select"]:
+            found.append("a consulta vinculos não lê related_parties._id")
+        if "related_parties._id" in next(q for q in binding["queries"] if q["name"] == "contas")["select"]:
+            found.append("a consulta contas lê related_parties._id: só os vínculos têm parte")
+        if re.search(r"\.(agencia|conta|instrumentoId|parteId)\b", template):
+            found.append("o template lê a agência, o número da conta, o id do instrumento ou o da parte: o marcador ou o id poderia chegar ao arquivo")
+        return found
+
+    def test_accs001_keys_carry_the_instrument_id_and_the_blank_agency_and_number_get_a_marker_that_never_reaches_the_file(self) -> None:
+        contract, binding, template = self._accs001_files()
+        self.assertEqual([], self._accs001_marker_findings(contract, binding, template))
+
+    def test_accs001_key_and_marker_are_caught_when_one_of_them_is_dropped(self) -> None:
+        def drop_key(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"].remove(field)
+                dataset["grain"].remove(field)
+                return t
+            return apply
+
+        def drop_marker(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b["datasets"][name]["fields"][field]["whenBlank"]
+                return t
+            return apply
+
+        def drop_select(name: str, column: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                next(q for q in b["queries"] if q["name"] == name)["select"].remove(column)
+                return t
+            return apply
+
+        def unmap_id(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b["datasets"][name]["fields"]["instrumentoId"]
+                return t
+            return apply
+
+        def id_from_another_column(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                b["datasets"][name]["fields"]["instrumentoId"]["column"] = "account_id"
+                return t
+            return apply
+
+        def id_not_first(name: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"].append(dataset["consolidation"]["key"].pop(0))
+                dataset["grain"].append(dataset["grain"].pop(0))
+                return t
+            return apply
+
+        def prefer_within_source(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["withinSource"] = {
+                "prefer": {"field": "removidoEm", "order": "descending", "empty": "first"}}
+            return t
+
+        def leak(field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                return t.replace("{{ c.titularRemovidoEm }};", "{{ c.titularRemovidoEm }}{{ c.%s }};" % field, 1)
+            return apply
+
+        def fold_agency(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"] = "first"
+            return t
+
+        def party_id_from_another_column(c: dict, b: dict, t: str) -> str:
+            b["datasets"]["vinculos"]["fields"]["parteId"]["column"] = "related_parties.document"
+            return t
+
+        def party_id_optional(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "vinculos" for f in d["fields"] if f["name"] == "parteId")["required"] = False
+            return t
+
+        def party_id_before_the_holder(c: dict, b: dict, t: str) -> str:
+            dataset = next(d for d in c["datasets"] if d["name"] == "vinculos")
+            for part in (dataset["grain"], dataset["consolidation"]["key"]):
+                part.remove("parteId")
+                part.insert(part.index("titularDocumento"), "parteId")
+            return t
+
+        mutants = {
+            "id da parte fora da chave de vínculos": drop_key("vinculos", "parteId"),
+            "`_id` da parte fora do select de vínculos": drop_select("vinculos", "related_parties._id"),
+            "id da parte sem mapeamento": lambda c, b, t: (b["datasets"]["vinculos"]["fields"].pop("parteId"), t)[1],
+            "id da parte lido de outra coluna": party_id_from_another_column,
+            "id da parte opcional": party_id_optional,
+            "id da parte antes do titular": party_id_before_the_holder,
+            "template que imprime o id da parte": leak("parteId"),
+            "id fora da chave de contas": drop_key("contas", "instrumentoId"),
+            "id fora da chave de vínculos": drop_key("vinculos", "instrumentoId"),
+            "id no fim da chave de contas": id_not_first("contas"),
+            "id no fim da chave de vínculos": id_not_first("vinculos"),
+            "chave de contas sem a agência": drop_key("contas", "agencia"),
+            "chave de vínculos sem a agência": drop_key("vinculos", "agencia"),
+            "`_id` fora do select de contas": drop_select("contas", "_id"),
+            "`_id` fora do select de vínculos": drop_select("vinculos", "_id"),
+            "id de contas sem mapeamento": unmap_id("contas"),
+            "id de vínculos sem mapeamento": unmap_id("vinculos"),
+            "id de contas lido de outra coluna": id_from_another_column("contas"),
+            "agência de contas sem marcador": drop_marker("contas", "agencia"),
+            "número de contas sem marcador": drop_marker("contas", "conta"),
+            "agência de vínculos sem marcador": drop_marker("vinculos", "agencia"),
+            "número de vínculos sem marcador": drop_marker("vinculos", "conta"),
+            "vínculos sem ler a agência": drop_select("vinculos", "banking_details.branch"),
+            "contas com preferência dentro da fonte": prefer_within_source,
+            "template que imprime a agência": leak("agencia"),
+            "template que imprime o número": leak("conta"),
+            "template que imprime o id": leak("instrumentoId"),
+            "agência chave e coluna dobrada": fold_agency,
+        }
+        for label, mutate in mutants.items():
+            with self.subTest(label=label):
+                contract, binding, template = self._accs001_files()
+                mutated = mutate(contract, binding, template)
+                self.assertNotEqual(
+                    [], self._accs001_marker_findings(contract, binding, mutated),
+                    f"{label} deveria reprovar")
+        # o mutante do vazamento só vale se a troca aconteceu
+        _, _, template = self._accs001_files()
+        self.assertIn("{{ c.titularRemovidoEm }};", template)
+
+    # O participante vazio. O Midaz aceita o documento do participante do instrumento vazio, e o campo é obrigatório e
+    # parte da chave: sem um marcador, uma linha só recusa o arquivo do dia inteiro. O marcador (`whenBlank`) é
+    # alfanumérico, porque o campo se normaliza antes da chave, e tem menos de oito caracteres, porque a base de um
+    # participante tem oito e o marcador não pode casar com o espelho nem com o conglomerado: o instrumento fica fora
+    # do arquivo, como no de hoje. A prova byte a byte é a dos cenários `cg-`, `ch-`, `ci-` e `cj-`.
+    ACCS001_PARTICIPANT_MARKER = "SEMPART"
+
+    def _accs001_participant_findings(self, binding: dict) -> list[str]:
+        found = []
+        for name in ("contas", "vinculos"):
+            marker = binding["datasets"][name]["fields"]["participante"].get("whenBlank")
+            if marker != self.ACCS001_PARTICIPANT_MARKER:
+                found.append(f"{name}.participante do binding não escreve o marcador '{self.ACCS001_PARTICIPANT_MARKER}' no vazio: "
+                             f"{marker!r}")
+                continue
+            if not re.fullmatch(r"[0-9A-Za-z]{1,7}", marker):
+                found.append(f"o marcador do participante de {name} não é alfanumérico de até 7 caracteres: {marker!r}")
+        return found
+
+    def test_accs001_blank_participant_gets_a_marker_that_matches_no_participant_base(self) -> None:
+        _, binding, template = self._accs001_files()
+        self.assertEqual([], self._accs001_participant_findings(binding))
+        # o marcador não pode ser uma base de participante (8 caracteres), nem chegar ao arquivo pelo template
+        self.assertLess(len(self.ACCS001_PARTICIPANT_MARKER), 8)
+        self.assertNotIn(self.ACCS001_PARTICIPANT_MARKER, template)
+
+    def test_accs001_blank_participant_marker_is_caught_when_dropped_or_changed(self) -> None:
+        def drop(name: str):
+            def apply(b: dict) -> None:
+                del b["datasets"][name]["fields"]["participante"]["whenBlank"]
+            return apply
+
+        def change(name: str, marker: str):
+            def apply(b: dict) -> None:
+                b["datasets"][name]["fields"]["participante"]["whenBlank"] = marker
+            return apply
+
+        mutants = {
+            "contas sem marcador": drop("contas"),
+            "vínculos sem marcador": drop("vinculos"),
+            "marcador de contas com a pontuação do campo": change("contas", "-"),
+            "marcador de vínculos de oito caracteres": change("vinculos", "SEMPARTI"),
+            "marcador de vínculos diferente do de contas": change("vinculos", "SEMBASE"),
+        }
+        for label, mutate in mutants.items():
+            with self.subTest(label=label):
+                _, binding, _ = self._accs001_files()
+                mutate(binding)
+                self.assertNotEqual([], self._accs001_participant_findings(binding), f"{label} deveria reprovar")
+
+    # Os documentos das pessoas de um relacionamento. O Midaz grava o documento de uma parte como veio (só confere que
+    # não é vazio) e o retrato de liminares traz o documento na forma canônica do br-ccs (letras em maiúsculas, nada
+    # além de letras e dígitos). Se o contrato não normaliza o documento, uma parte protegida gravada em minúsculas, com
+    # tab ou espaço sem quebra nas bordas ou com sublinhado no meio não casa com a liminar, e o arquivo imprime o nome
+    # dela no lugar de `SitInfDettVincd` 01. O motor aplica o `normalize` do campo antes de a conferência do template ler
+    # o valor, e as duas pontas de toda comparação (parte × liminar, pessoa consultada × titular, parte × titular) passam
+    # a ter a mesma forma. A prova byte a byte é a dos cenários `ck-` a `cv-` (`tools/ccs_parity`).
+    CANONICAL_DOCUMENTS = {
+        "ccs0002": (("alvo", "documentoConsultado"), ("liminares", "documento"), ("contas", "titularDocumento"),
+                    ("partes", "documento")),
+        "accs005": (("alvo", "documentoConsultado"), ("liminares", "documento"), ("contas", "titularDocumento"),
+                    ("partes", "documento")),
+        "ccs0004": (("liminares", "documento"), ("contas", "titularDocumento"), ("titulares", "documento"),
+                    ("partes", "documento")),
+    }
+
+    def _canonical_document_findings(self, doc: str, contract: dict) -> list[str]:
+        found = []
+        for dataset, field in self.CANONICAL_DOCUMENTS[doc]:
+            declared = next((f for d in contract["datasets"] if d["name"] == dataset for f in d["fields"]
+                             if f["name"] == field), None)
+            if declared is None:
+                found.append(f"{dataset}.{field} não existe no contrato")
+            elif declared.get("normalize") != "alphanumeric":
+                found.append(f"{dataset}.{field} não declara `normalize: alphanumeric`: {declared.get('normalize')!r}")
+        return found
+
+    def _contract_file(self, doc: str) -> dict:
+        return yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+
+    def test_the_documents_of_the_people_of_a_relationship_are_canonical_before_the_injunction_is_checked(self) -> None:
+        for doc in self.CANONICAL_DOCUMENTS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._canonical_document_findings(doc, self._contract_file(doc)))
+
+    def test_a_document_that_loses_its_normalization_is_caught(self) -> None:
+        for doc, fields in self.CANONICAL_DOCUMENTS.items():
+            for dataset, field in fields:
+                with self.subTest(doc=doc, field=f"{dataset}.{field}"):
+                    contract = self._contract_file(doc)
+                    declared = next(f for d in contract["datasets"] if d["name"] == dataset for f in d["fields"]
+                                    if f["name"] == field)
+                    declared.pop("normalize", None)
+                    self.assertNotEqual([], self._canonical_document_findings(doc, contract))
+                    declared["normalize"] = "digits"
+                    self.assertNotEqual([], self._canonical_document_findings(doc, contract),
+                                        "`digits` apaga as letras do CNPJ alfanumérico")
+
+    def test_accs001_contas_files_every_instrument_apart_whatever_its_number_and_agency(self) -> None:
+        """Cada instrumento é uma linha: o mesmo número em duas agências, a conta sem agência, a conta sem número,
+        duas vivas de mesmo número e a apagada ao lado da que a substituiu.
+
+        O marcador entra ANTES da união pela chave (como `materialize` o escreve), então a conta sem agência e a sem
+        número têm uma chave. O que decide é o id do instrumento: nenhum marcador junta duas contas. Quem prova que o
+        arquivo sai como o de hoje são os cenários `t-`, `u-`, `x-`, `z-` e `fa-` a `fd-` da prova byte a byte
+        (`tools/ccs_parity`).
+        """
+        contract, binding, _ = self._accs001_files()
+        contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+        consolidation = contas["consolidation"]
+        marker = binding["datasets"]["contas"]["fields"]["agencia"]["whenBlank"]
+        self.assertEqual(marker, binding["datasets"]["contas"]["fields"]["conta"]["whenBlank"])
+
+        def row(agencia, conta, instrumento: str, removido: str | None = None) -> dict:
+            base = {name: None for name in (f["name"] for f in contas["fields"])}
+            return {**base, "participante": "12345678", "titularDocumento": "11111111111", "removidoEm": removido,
+                    "agencia": agencia or marker, "conta": conta or marker, "instrumentoId": instrumento}
+
+        two = self.fold_contas(consolidation, [row("0001", "123", "i1"), row("0002", "123", "i2")])
+        self.assertEqual(["0001", "0002"], sorted(r["agencia"] for r in two),
+                         "o mesmo número em duas agências deveria sair em duas linhas")
+
+        payment = self.fold_contas(consolidation, [row(None, "123", "i1"), row("0001", "123", "i2")])
+        self.assertEqual(sorted([marker, "0001"]), sorted(r["agencia"] for r in payment),
+                         "a conta sem agência deveria ter a sua linha, com o marcador")
+
+        # A conta sem número, o marcador no lugar do número: com o id na chave, duas contas sem número da mesma
+        # agência e titular, sejam vivas ou uma apagada e uma viva, ficam em duas linhas e o fim do apagado
+        # continua no arquivo.
+        numberless = self.fold_contas(consolidation, [row("0001", None, "i1", "2026-12-05"), row("0001", None, "i2")])
+        self.assertEqual(["2026-12-05", None], sorted((r["removidoEm"] for r in numberless), key=lambda v: v or "z"),
+                         "com o id na chave, o marcador no número não junta o apagado e o vivo")
+
+        live = self.fold_contas(consolidation, [row("0001", "123", "i1"), row("0001", "123", "i2")])
+        self.assertEqual(["i1", "i2"], [r["instrumentoId"] for r in live], "duas vivas de mesmo número são duas linhas")
+
+        replaced = self.fold_contas(consolidation, [row("0001", "123", "i1", "2026-03-01"), row("0001", "123", "i2")])
+        self.assertEqual(["2026-03-01", None], sorted((r["removidoEm"] for r in replaced), key=lambda v: v or "z"),
+                         "o apagado e o que o substituiu, de mesmo número, são duas linhas")
+
+        # A ordem das linhas é a da chave como texto, e o id é a primeira parte dela: as linhas saem na ordem dos ids,
+        # a ordem em que o CRM guarda os instrumentos (o `_id` é um UUID v7, que cresce com a criação), e não na do
+        # número da conta. Dois instrumentos de números diferentes, em ordem de texto inversa à dos ids, saem na ordem
+        # dos ids; as operações de uma pessoa saem então na ordem do arquivo de hoje. Com os ids fora da ordem em que
+        # o cadastro entrega os instrumentos, a ordem é a dos ids: é a diferença
+        # `ordem-dos-periodos-por-id-do-instrumento` do manual.
+        by_id = self.fold_contas(consolidation, [row("0001", "10001-1", "c9"), row("0001", "20002-2", "c1")])
+        self.assertEqual(["c1", "c9"], [r["instrumentoId"] for r in by_id],
+                         "o número da conta não ordena antes do id do instrumento")
+        same_number = self.fold_contas(consolidation, [row("0001", "123", "c9"), row("0001", "123", "c1")])
+        self.assertEqual(["c1", "c9"], [r["instrumentoId"] for r in same_number])
+
+    @staticmethod
+    def _field_sources(dataset: dict) -> list[tuple[str, dict]]:
+        """Cada (campo, origem) de um conjunto do binding: a leitura principal e as de cada fonte adicional (`also`)."""
+        out = [(field, source) for field, source in (dataset.get("fields") or {}).items()]
+        for extra in dataset.get("also") or []:
+            out += [(field, source) for field, source in extra["fields"].items()]
+        return out
+
+    ACCS001_REPORTER_FLOOR = "4.16.0-beta.5"
+    ACCS001_FLOOR_GAP = "motor-sem-marcador-de-vazio"
+
+    def _blank_marker_floor_findings(self, contract: dict, bindings: list[dict], manual: str) -> list[str]:
+        """Quem escreve o marcador com `whenBlank`, em qualquer mapeamento de exemplo, diz, no contrato e no
+        manual, o Reporter mínimo que o traz."""
+        uses = [f"{name}.{field}" for binding in bindings for name, dataset in binding["datasets"].items()
+                for field, source in self._field_sources(dataset) if "whenBlank" in source]
+        if not uses:
+            return []
+        found = []
+        gaps = {g["id"]: " ".join(g["description"].split()) for g in contract.get("knownGaps") or []}
+        if self.ACCS001_FLOOR_GAP not in gaps:
+            found.append(f"o contrato usa whenBlank ({uses[0]}) e não registra '{self.ACCS001_FLOOR_GAP}' em knownGaps")
+        elif self.ACCS001_REPORTER_FLOOR not in gaps[self.ACCS001_FLOOR_GAP]:
+            found.append(f"a lacuna '{self.ACCS001_FLOOR_GAP}' não diz o Reporter {self.ACCS001_REPORTER_FLOOR}")
+        flat = " ".join(manual.split())
+        if f"Versão mínima do Reporter: {self.ACCS001_REPORTER_FLOOR}" not in flat:
+            found.append(f"o manual não diz 'Versão mínima do Reporter: {self.ACCS001_REPORTER_FLOOR}'")
+        return found
+
+    def test_accs001_states_the_reporter_version_that_has_the_blank_marker(self) -> None:
+        contract, binding, _ = self._accs001_files()
+        manual = self._manual("accs001")
+        self.assertEqual([], self._blank_marker_floor_findings(contract, [binding], manual))
+        # o que ele escreve é o marcador do `whenBlank`: sem ele a regra não vale, e com ele sem a lacuna reprova
+        self.assertTrue(any("whenBlank" in s for d in binding["datasets"].values() for s in d["fields"].values()))
+        without_gap = {**contract, "knownGaps": [g for g in contract["knownGaps"] if g["id"] != self.ACCS001_FLOOR_GAP]}
+        self.assertNotEqual([], self._blank_marker_floor_findings(without_gap, [binding], manual))
+        older = {**contract, "knownGaps": [
+            {**g, "description": g["description"].replace(self.ACCS001_REPORTER_FLOOR, "4.15.0")}
+            if g["id"] == self.ACCS001_FLOOR_GAP else g for g in contract["knownGaps"]]}
+        self.assertNotEqual([], self._blank_marker_floor_findings(older, [binding], manual))
+        self.assertNotEqual([], self._blank_marker_floor_findings(
+            contract, [binding], manual.replace("Versão mínima do Reporter", "Reporter")))
+
+    def test_accs001_contract_says_the_instrument_id_is_the_identity_and_what_is_left_of_the_old_refusals(self) -> None:
+        contract, _, _ = self._accs001_files()
+        gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
+        # As duas lacunas da chave pelo número (a recusa do instrumento sem número e o recriado sem arquivo no meio)
+        # deixaram de existir: com o id na chave, o arquivo sai como o de hoje nos dois casos.
+        for gone in ("instrumento-sem-conta", "instrumento-recriado-sem-arquivo-no-meio"):
+            self.assertNotIn(gone, gaps, f"a lacuna `{gone}` não vale mais")
+        source = (self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8")
+        flat = " ".join(re.sub(r"(?m)^\s*#\s?", "", source).split())
+        for needle in ("A IDENTIDADE DE UMA CONTA É O ID DO INSTRUMENTO", "o `_id` do alias", "o `account_id` pode ser reaproveitado",
+                       "NÃO há `withinSource`", "conferência do grão", "id estável por instrumento",
+                       "uma conta vive numa base só"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+        for needle in ("aprovado pelo produto em 2026-12-21 como temporário", "não habilitar este documento para um cliente",
+                       "usar outra coluna quando vazia", "combinar com alerta"):
+            self.assertNotIn(needle, flat, f"o contrato não fala mais de '{needle}'")
+        # O que ainda vale: o piso do motor (whenBlank) e as três diferenças de ordem, aprovadas pelo produto em
+        # 2026-12-22. A parte repetida no mesmo instrumento deixou de ser diferença: o id da parte, na chave, a
+        # distingue, e o arquivo sai com a pessoa uma vez, como o de hoje.
+        for gap in ("motor-sem-marcador-de-vazio", "ordem-dos-periodos-por-id-do-instrumento",
+                    "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento",
+                    "chave-da-conta-como-escrita"):
+            self.assertIn(gap, gaps)
+        self.assertNotIn("parte-repetida-no-instrumento", gaps, "a parte repetida sai como hoje: a lacuna não vale mais")
+        for gap in ("ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
+                    "ordem-das-partes-no-instrumento"):
+            self.assertIn("aprovada pelo produto em 2026-12-22", gaps[gap], f"`{gap}` consta como aprovada")
+            self.assertNotIn("Ainda não aprovada", gaps[gap])
+        self.assertIn("na agência e no número da conta", gaps["motor-sem-marcador-de-vazio"])
+        # a fonte adicional: id estável por instrumento e uma conta numa base só
+        self.assertIn("id estável por instrumento", gaps["chave-da-conta-como-escrita"])
+        self.assertIn("uma conta vive numa base só", gaps["chave-da-conta-como-escrita"])
+        contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+        self.assertNotIn("withinSource", contas["consolidation"])
+
+    def test_the_accs001_manual_states_the_identity_the_markers_and_what_is_left_of_the_old_refusals(self) -> None:
+        manual = self._manual("accs001")
+        flat = " ".join(manual.split())
+        needed = {
+            "a chave nova": "`[instrumentoId, participante, agencia, conta, titularDocumento]`",
+            "a identidade é o id": "A identidade da conta é o id do instrumento",
+            "o `_id` do alias": "Só o `_id` do alias distingue o instrumento apagado da sua recriação",
+            "por que o número não identifica": "o número da conta não é impresso",
+            "o arquivo é por pessoa e participante": "O arquivo é por pessoa e participante",
+            "o marcador": "marcador `-` (`whenBlank`",
+            "o marcador não junta": "o marcador não junta nada",
+            "o motor ordena pela chave": "ordena as linhas de `contas` e de `vinculos` pela chave, como texto",
+            "a fonte adicional: id estável": "id estável por instrumento",
+            "a fonte adicional: uma conta numa base só": "uma conta vive numa base só",
+            "o id da parte na chave": "`[instrumentoId, participante, agencia, conta, titularDocumento, parteId, documento, inicio, papel]`",
+            "a identidade da parte é o id dela": "A identidade da parte é o id dela",
+            "a parte repetida sai uma vez": "ligada duas vezes ao mesmo instrumento, com o mesmo papel e início, que sai uma vez",
+            "o piso do Reporter": "Versão mínima do Reporter: 4.16.0-beta.5",
+        }
+        for label, text in needed.items():
+            with self.subTest(label=label):
+                self.assertIn(text, flat, f"o manual não diz {label}")
+        # As duas diferenças aprovadas como temporárias e a condição de uso deixaram de existir.
+        for gone in ("conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio", "TEMPORÁRIA",
+                     "Antes de habilitar este documento para um cliente", "usar outra coluna quando vazia",
+                     "combinar com alerta", "### Diferenças aprovadas como temporárias"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, manual)
+        # As diferenças que sobram da chave nova são só de ordem das operações de uma pessoa (os instrumentos fora da
+        # ordem dos ids, a conta antes das partes, as partes do instrumento), e o produto as aprovou em 2026-12-22:
+        # nenhuma diferença do ACCS001 está entre as ainda não aprovadas, e a parte repetida no mesmo instrumento
+        # não é diferença, o arquivo sai como o de hoje.
+        self.assertNotIn(self.UNAPPROVED_HEADING, manual)
+        self.assertNotIn("(id: `parte-repetida-no-instrumento`)", manual)
+        for gap_id in ("ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
+                       "ordem-das-partes-no-instrumento"):
+            at = manual.index(f"(id: `{gap_id}`)")
+            ends = [i for i in (manual.find("**Diferença", at + 1), manual.find("Outras diferenças", at + 1)) if i > 0]
+            block = manual[at:min(ends)]
+            self.assertIn("aprovado pelo produto em 2026-12-22", " ".join(block.split()), f"`{gap_id}` consta como aprovada")
+            self.assertNotIn("Aprovação**: nenhuma", block)
+
+    # --- CCS0002 e ACCS005: o id do instrumento e o id da parte na chave, o marcador só na agência, e a abertura ---
+
+    PERSON_DOCS = ("ccs0002", "accs005")
+    PERSON_BINDINGS = ("binding.example.yaml", "binding.base-externa.example.yaml")
+    PERSON_ACCOUNT_KEY = ["instrumentoId"]
+    PERSON_PARTY_KEY = ["instrumentoId", "parteId"]
+
+    def _person_files(self, doc: str) -> tuple[dict, dict[str, dict], str]:
+        base = self.REPO / self.FAMILY / doc
+        return (yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8")),
+                {name: yaml.safe_load((base / name).read_text(encoding="utf-8")) for name in self.PERSON_BINDINGS},
+                (base / "template.tpl").read_text(encoding="utf-8"))
+
+    def _person_key_findings(self, contract: dict, bindings: dict[str, dict], template: str) -> list[str]:
+        """O que falta para o id do instrumento e o id da parte serem a identidade da conta e da parte, sem travar a
+        geração nem vazar para o arquivo, e o que sobra na agência e no número da conta, que não identificam ninguém."""
+        found = []
+        sets = {d["name"]: d for d in contract["datasets"]}
+        for name, key in (("contas", self.PERSON_ACCOUNT_KEY), ("partes", self.PERSON_PARTY_KEY)):
+            dataset = sets[name]
+            if dataset["consolidation"]["key"] != key:
+                found.append(f"a chave de {name} é {dataset['consolidation']['key']}, e devia ser {key}")
+            if dataset["grain"] != dataset["consolidation"]["key"]:
+                found.append(f"o grain de {name} não é a chave da consolidação")
+            if "withinSource" in dataset["consolidation"]:
+                found.append(f"{name} declara withinSource: com o id na chave nenhuma fonte repete a chave de propósito")
+            columns = dataset["consolidation"].get("columns", {})
+            declared = {f["name"]: f for f in dataset["fields"]}
+            for field in key:
+                if field in columns:
+                    found.append(f"{name}.{field} é chave e não pode ser coluna dobrada")
+                if declared.get(field, {}).get("required") is not True:
+                    found.append(f"{name}.{field} é chave e é obrigatório")
+            for field in ("agencia", "conta"):
+                if field not in columns:
+                    found.append(f"{name}.{field} não é chave e precisa de regra de coluna na consolidação")
+            if declared["agencia"].get("required") is not True:
+                found.append(f"{name}.agencia é obrigatória: o marcador garante o valor")
+        if sets["contas"]["fields"][[f["name"] for f in sets["contas"]["fields"]].index("conta")].get("required") is True:
+            found.append("contas.conta é obrigatória: a conta sem número deixaria de sair como hoje")
+        # A parte leva a fonte, como a conta: os ids das duas fontes são espaços diferentes, e a parte se liga à conta pelo
+        # id do instrumento E pela fonte. A fonte não é chave (a mesma parte do mesmo instrumento nas duas fontes é uma
+        # linha só, a da primeira, como a conta) e entra na consolidação como `first`, no mesmo domínio fechado de `contas`.
+        source = next((f for f in sets["partes"]["fields"] if f["name"] == "fonte"), None)
+        if source is None:
+            found.append("partes não tem o campo `fonte`: a parte da base externa se ligaria à conta do Midaz de mesmo id")
+        elif source.get("required") is not True or source.get("domain") != ["midaz", "base-externa"]:
+            found.append("partes.fonte deve ser obrigatória e de domínio fechado [midaz, base-externa], como contas.fonte")
+        if "fonte" in sets["partes"]["consolidation"]["key"]:
+            found.append("partes.fonte está na chave: a parte repetida nas duas fontes viraria duas linhas")
+        if sets["partes"]["consolidation"].get("columns", {}).get("fonte") != "first":
+            found.append("partes.fonte precisa da regra `first` na consolidação, como contas.fonte")
+        for file, binding in bindings.items():
+            for name, id_fields in (("contas", ("instrumentoId",)), ("partes", ("instrumentoId", "parteId"))):
+                for field, source in self._field_sources(binding["datasets"][name]):
+                    if field == "agencia" and source.get("whenBlank") != self.ACCS001_MARKER:
+                        found.append(f"{file}: {name}.agencia de uma leitura não escreve o marcador "
+                                     f"'{self.ACCS001_MARKER}' no vazio")
+                    if field == "conta" and "whenBlank" in source:
+                        found.append(f"{file}: {name}.conta tem marcador do vazio: não é o número que identifica a conta")
+                    if field in id_fields and "whenBlank" in source:
+                        found.append(f"{file}: {name}.{field} tem marcador do vazio: o id não pode faltar")
+                mapped = dict(self._field_sources(binding["datasets"][name]))
+                for field in id_fields:
+                    if field not in mapped:
+                        found.append(f"{file}: {name} não mapeia {field}")
+                    for extra in binding["datasets"][name].get("also") or []:
+                        if field not in extra["fields"]:
+                            found.append(f"{file}: uma fonte adicional de {name} não mapeia {field}: sem id estável ela não entra")
+            main = binding["datasets"]["contas"]["fields"]
+            if main.get("instrumentoId") != {"from": "query", "column": "_id"}:
+                found.append(f"{file}: contas.instrumentoId não lê o `_id` do instrumento: {main.get('instrumentoId')}")
+            main_parts = binding["datasets"]["partes"]["fields"]
+            if main_parts.get("fonte") != {"from": "constant", "value": "midaz"}:
+                found.append(f"{file}: partes.fonte não é a constante `midaz`: {main_parts.get('fonte')}")
+            for extra in binding["datasets"]["partes"].get("also") or []:
+                if extra["fields"].get("fonte") != {"from": "constant", "value": "base-externa"}:
+                    found.append(f"{file}: a parte da base externa não escreve a constante `base-externa` em `fonte`")
+            if main_parts.get("instrumentoId") != {"from": "query", "column": "_id"}:
+                found.append(f"{file}: partes.instrumentoId não lê o `_id` do instrumento")
+            if main_parts.get("parteId") != {"from": "query", "column": "related_parties._id"}:
+                found.append(f"{file}: partes.parteId não lê o `_id` da parte relacionada: {main_parts.get('parteId')}")
+            for query, column in (("contas_dados", "_id"), ("partes_dados", "_id"), ("partes_dados", "related_parties._id")):
+                if column not in next(q for q in binding["queries"] if q["name"] == query)["select"]:
+                    found.append(f"{file}: a consulta {query} não lê {column}")
+            for q in binding["queries"]:
+                if q.get("dataSource") != "plugin_crm":
+                    continue
+                for j in q.get("join") or []:
+                    for column in (j.get("columns") or {}).values():
+                        if column in self.CRM_ENCRYPTED_COLUMNS:
+                            found.append(f"{file}: {q['name']} traz `{column}` por um junte de tabela, e o campo é cifrado no CRM: "
+                                         "o Reporter recusa a leitura porque o campo de uma tabela juntada não é aberto")
+            joins = next(q for q in binding["queries"] if q["name"] == "contas_dados").get("join", [])
+            if joins != [{"query": "titulares_das_contas", "match": {"holder_id": "titular_id"}, "type": "left"}]:
+                found.append(f"{file}: contas_dados não traz o nome do titular por um junte de consulta, de esquerda, que casa "
+                             f"`holder_id` com `titular_id`: {joins}")
+            holders = next((q for q in binding["queries"] if q["name"] == "titulares_das_contas"), None)
+            if holders is None:
+                found.append(f"{file}: falta a consulta titulares_das_contas, que lê o nome do titular aberto")
+            else:
+                if holders.get("dataSource") != "plugin_crm" or holders.get("table") != "holders":
+                    found.append(f"{file}: titulares_das_contas não lê a tabela holders do CRM")
+                if "_id" in holders.get("select", []):
+                    found.append(f"{file}: titulares_das_contas seleciona `_id`: o junte o traria no lugar do `_id` do instrumento")
+                if holders.get("select") != ["name"]:
+                    found.append(f"{file}: titulares_das_contas deve selecionar só `name`: {holders.get('select')}")
+                if [c.get("as") for c in holders.get("compute", [])] != ["titular_id"] or \
+                        holders["compute"][0]["case"]["column"] != "_id" or \
+                        holders["compute"][0]["case"]["otherwise"] != {"column": "_id"}:
+                    found.append(f"{file}: titulares_das_contas não expõe o `_id` do titular como `titular_id`")
+            if binding["datasets"]["contas"]["fields"].get("titularNome") != {"from": "query", "column": "name"}:
+                found.append(f"{file}: contas.titularNome não lê o `name` que o junte de consulta traz")
+        flat = " ".join(template.split())
+        if "{% macro branch(c) %}" not in flat.replace("{%- macro branch(c) -%}", "{% macro branch(c) %}"):
+            found.append("o template não tem a macro branch(c), que tira o marcador da agência")
+        if re.search(r"<AgIF>\{\{ c\.agencia", template):
+            found.append("o template imprime a agência sem tirar o marcador: `<AgIF>-</AgIF>` iria ao arquivo")
+        if "not c.agencia" in template or "{%- if c.agencia %}" in template:
+            found.append("o template confere a agência sem tirar o marcador: a conta sem agência passaria como se tivesse")
+        if re.search(r"\b[a-z]\.(agencia|conta) == [a-z]\.(agencia|conta)\b", template.replace(self.SAME_ACCOUNT_MACRO, "").replace(self.CONSULTED_PARTY_MACRO, "")):
+            found.append("uma parte se liga à conta pela agência ou pelo número: duas contas de mesmo número trocariam as partes")
+        if template.count("p.instrumentoId == c.instrumentoId") == 0:
+            found.append("o template não liga a parte à conta pelo id do instrumento")
+        if template.count("p.instrumentoId == c.instrumentoId") != template.count("p.fonte == c.fonte and p.instrumentoId == c.instrumentoId"):
+            found.append("o template liga a parte à conta pelo id do instrumento sem a fonte: o id de uma fonte pode ser o mesmo texto "
+                         "que o da outra, e a parte da base externa sairia vinculada à conta do Midaz")
+        return found
+
+    def test_person_documents_key_account_and_party_by_id_with_a_marker_that_never_reaches_the_file(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._person_key_findings(*self._person_files(doc)))
+
+    def test_person_key_and_marker_are_caught_when_one_of_them_is_dropped(self) -> None:
+        def drop_key(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"].remove(field)
+                dataset["grain"].remove(field)
+                return t
+            return apply
+
+        def key_by_number(c: dict, b: dict, t: str) -> str:
+            for name, key in (("contas", ["agencia", "conta"]), ("partes", ["agencia", "conta", "documento", "papel", "inicio"])):
+                dataset = next(d for d in c["datasets"] if d["name"] == name)
+                dataset["consolidation"]["key"] = list(key)
+                dataset["grain"] = list(key)
+            return t
+
+        def drop_marker(file: str, name: str, field: str, also: bool):
+            def apply(c: dict, b: dict, t: str) -> str:
+                dataset = b[file]["datasets"][name]
+                target = dataset["also"][0]["fields"] if also else dataset["fields"]
+                del target[field]["whenBlank"]
+                return t
+            return apply
+
+        def put_marker_on_number(c: dict, b: dict, t: str) -> str:
+            b["binding.example.yaml"]["datasets"]["contas"]["fields"]["conta"]["whenBlank"] = self.ACCS001_MARKER
+            return t
+
+        def fold_id(c: dict, b: dict, t: str) -> str:
+            next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["instrumentoId"] = "first"
+            return t
+
+        def unfold_agency(c: dict, b: dict, t: str) -> str:
+            del next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"]
+            return t
+
+        def optional_agency(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "contas" for f in d["fields"] if f["name"] == "agencia")["required"] = False
+            return t
+
+        def optional_id(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                next(f for d in c["datasets"] if d["name"] == name for f in d["fields"] if f["name"] == field)["required"] = False
+                return t
+            return apply
+
+        def require_number(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "contas" for f in d["fields"] if f["name"] == "conta")["required"] = True
+            return t
+
+        def unmap(file: str, name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b[file]["datasets"][name]["fields"][field]
+                return t
+            return apply
+
+        def unmap_also(name: str, field: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                del b["binding.base-externa.example.yaml"]["datasets"][name]["also"][0]["fields"][field]
+                return t
+            return apply
+
+        def id_from_another_column(c: dict, b: dict, t: str) -> str:
+            b["binding.example.yaml"]["datasets"]["contas"]["fields"]["instrumentoId"]["column"] = "account_id"
+            return t
+
+        def drop_select(query: str, column: str):
+            def apply(c: dict, b: dict, t: str) -> str:
+                next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == query)["select"].remove(column)
+                return t
+            return apply
+
+        def holder_by_table_join(c: dict, b: dict, t: str) -> str:
+            query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "contas_dados")
+            query["join"] = [{"table": "holders", "match": {"holder_id": "_id"}, "columns": {"titular_nome": "name"}}]
+            return t
+
+        def holder_matched_by_id(c: dict, b: dict, t: str) -> str:
+            query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "contas_dados")
+            query["join"][0]["match"] = {"holder_id": "_id"}
+            return t
+
+        def holder_query_selects_id(c: dict, b: dict, t: str) -> str:
+            query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "titulares_das_contas")
+            query["select"] = ["_id", "name"]
+            return t
+
+        def leak(c: dict, b: dict, t: str) -> str:
+            return t.replace("<AgIF>{{ branch(c) }}</AgIF>", "<AgIF>{{ c.agencia }}</AgIF>")
+
+        def link_by_number(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.instrumentoId == c.instrumentoId and pd != hd", "p.conta == c.conta and pd != hd")
+
+        def link_by_branch_and_number(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.instrumentoId == c.instrumentoId and pd != hd",
+                             "p.agencia == c.agencia and p.conta == c.conta and pd != hd")
+
+        def trust_agency(c: dict, b: dict, t: str) -> str:
+            return t.replace("branch(c)|length == 0 or not c.conta", "not c.agencia or not c.conta")
+
+        def link_without_source(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd",
+                             "p.instrumentoId == c.instrumentoId and pd != hd")
+
+        def link_without_source_in_party_of(c: dict, b: dict, t: str) -> str:
+            return t.replace("p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and cd and p.documento == cd",
+                             "p.instrumentoId == c.instrumentoId and cd and p.documento == cd")
+
+        def drop_party_source(c: dict, b: dict, t: str) -> str:
+            dataset = next(d for d in c["datasets"] if d["name"] == "partes")
+            dataset["fields"] = [f for f in dataset["fields"] if f["name"] != "fonte"]
+            del dataset["consolidation"]["columns"]["fonte"]
+            return t
+
+        def party_source_open_domain(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "partes" for f in d["fields"] if f["name"] == "fonte").pop("domain")
+            return t
+
+        def party_source_in_key(c: dict, b: dict, t: str) -> str:
+            dataset = next(d for d in c["datasets"] if d["name"] == "partes")
+            dataset["consolidation"]["key"].append("fonte")
+            dataset["grain"].append("fonte")
+            return t
+
+        def party_source_unfolded(c: dict, b: dict, t: str) -> str:
+            del next(d for d in c["datasets"] if d["name"] == "partes")["consolidation"]["columns"]["fonte"]
+            return t
+
+        def party_source_label(c: dict, b: dict, t: str) -> str:
+            b["binding.base-externa.example.yaml"]["datasets"]["partes"]["also"][0]["fields"]["fonte"]["value"] = "midaz"
+            return t
+
+        mutants = {
+            "chave de contas sem o id do instrumento": drop_key("contas", "instrumentoId"),
+            "chave de partes sem o id do instrumento": drop_key("partes", "instrumentoId"),
+            "chave de partes sem o id da parte": drop_key("partes", "parteId"),
+            "chave de contas e de partes pela agência e pelo número": key_by_number,
+            "agência de contas sem marcador": drop_marker("binding.example.yaml", "contas", "agencia", False),
+            "agência de partes sem marcador": drop_marker("binding.example.yaml", "partes", "agencia", False),
+            "agência do titular da base externa sem marcador": drop_marker("binding.base-externa.example.yaml", "contas", "agencia", True),
+            "agência das partes da base externa sem marcador": drop_marker("binding.base-externa.example.yaml", "partes", "agencia", True),
+            "número da conta com marcador": put_marker_on_number,
+            "id do instrumento chave e coluna dobrada": fold_id,
+            "agência sem regra de coluna": unfold_agency,
+            "agência de contas opcional": optional_agency,
+            "id do instrumento de contas opcional": optional_id("contas", "instrumentoId"),
+            "id da parte opcional": optional_id("partes", "parteId"),
+            "número da conta obrigatório": require_number,
+            "id do instrumento de contas sem mapeamento": unmap("binding.example.yaml", "contas", "instrumentoId"),
+            "id do instrumento de partes sem mapeamento": unmap("binding.example.yaml", "partes", "instrumentoId"),
+            "id da parte sem mapeamento": unmap("binding.example.yaml", "partes", "parteId"),
+            "id do instrumento do titular da base externa sem mapeamento": unmap_also("contas", "instrumentoId"),
+            "id da parte da base externa sem mapeamento": unmap_also("partes", "parteId"),
+            "id do instrumento lido de outra coluna": id_from_another_column,
+            "`_id` fora do select de contas": drop_select("contas_dados", "_id"),
+            "`_id` da parte fora do select de partes": drop_select("partes_dados", "related_parties._id"),
+            "nome do titular por junte de tabela": holder_by_table_join,
+            "titular casado pelo `_id`, que tomaria o lugar do `_id` do instrumento": holder_matched_by_id,
+            "consulta do titular que seleciona o `_id`": holder_query_selects_id,
+            "template que imprime o marcador da agência": leak,
+            "parte ligada à conta só pelo número": link_by_number,
+            "parte ligada à conta pela agência e pelo número": link_by_branch_and_number,
+            "obs 5 que aceita o marcador como agência": trust_agency,
+            "parte ligada à conta sem a fonte, na lista de vinculados": link_without_source,
+            "parte ligada à conta sem a fonte, na pessoa consultada": link_without_source_in_party_of,
+            "partes sem o campo `fonte`": drop_party_source,
+            "`fonte` de partes sem domínio fechado": party_source_open_domain,
+            "`fonte` na chave de partes": party_source_in_key,
+            "`fonte` de partes sem regra de coluna": party_source_unfolded,
+            "`fonte` de partes do Midaz sem mapeamento": unmap("binding.example.yaml", "partes", "fonte"),
+            "`fonte` das partes da base externa sem mapeamento": unmap_also("partes", "fonte"),
+            "`fonte` das partes da base externa com o rótulo do Midaz": party_source_label,
+        }
+        for doc in self.PERSON_DOCS:
+            for label, mutate in mutants.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, bindings, template = self._person_files(doc)
+                    original = template
+                    mutated = mutate(contract, bindings, template)
+                    if label.startswith(("template", "parte ligada", "obs 5")):
+                        self.assertNotEqual(original, mutated, f"{label}: a troca no template não aconteceu")
+                    self.assertNotEqual([], self._person_key_findings(contract, bindings, mutated), f"{label} deveria reprovar")
+
+    def test_person_documents_file_two_accounts_of_the_same_number_apart_and_mark_the_blank_branch(self) -> None:
+        """O mesmo número em duas agências, na mesma agência ou sem número são instrumentos, e cada um tem a sua linha.
+
+        O marcador da agência entra ANTES da união pela chave (como `materialize` o escreve) e não entra na chave. A
+        recusa de uma mesma linha chegada duas vezes é do motor, e quem prova o resto é a prova byte a byte
+        (`tools/ccs_parity`, cenários `ai` a `an` e `ga` a `gh`).
+        """
+        for doc in self.PERSON_DOCS:
+            contract, _, _ = self._person_files(doc)
+            contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+            key = contas["consolidation"]["key"]
+
+            def keys(*rows: tuple) -> list[tuple]:
+                return [tuple(row[k] for k in key) for row in ({"instrumentoId": i, "agencia": a or self.ACCS001_MARKER,
+                                                                 "conta": n} for i, a, n in rows)]
+
+            with self.subTest(doc=doc):
+                self.assertEqual(2, len(set(keys(("i1", "0001", "123"), ("i2", "0002", "123")))),
+                                 "o mesmo número em duas agências deveria ter duas chaves")
+                self.assertEqual(2, len(set(keys(("i1", "0001", "123"), ("i2", "0001", "123")))),
+                                 "o mesmo número na mesma agência são dois instrumentos, e têm duas chaves")
+                self.assertEqual(2, len(set(keys(("i1", None, "123"), ("i2", None, "123")))),
+                                 "o mesmo número, sem agência, são dois instrumentos")
+                self.assertEqual(2, len(set(keys(("i1", "0001", None), ("i2", "0001", None)))),
+                                 "duas contas sem número na mesma agência são dois instrumentos")
+                self.assertEqual(1, len(set(keys(("i1", "0001", "123"), ("i1", "0001", "123")))),
+                                 "o mesmo instrumento lido duas vezes repete a chave, e o motor recusa")
+
+    def test_person_templates_write_the_opening_with_the_date_filter_that_refuses_what_is_not_a_date(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+                self.assertIn('{{ c.aberturaDia|date:"2006-01-02" }}', template)
+                self.assertNotIn('c.abertura|slice', template,
+                                 "os 10 primeiros caracteres sem o `|date` deixam uma abertura que não é data ir ao arquivo")
+
+    def test_the_opening_pattern_refuses_an_instant_without_a_zone_like_the_br_ccs_client(self) -> None:
+        """O `|date` do Reporter lê o instante sem fuso, e o cliente do CRM do br-ccs de hoje recusa: o contrato recusa."""
+        def openings(node: object) -> list[dict]:
+            if isinstance(node, dict):
+                found = [node] if node.get("name") == "abertura" and "type" in node else []
+                return found + [x for v in node.values() for x in openings(v)]
+            return [x for v in node for x in openings(v)] if isinstance(node, list) else []
+
+        for doc in ("ccs0004", "ccs0002", "accs005"):
+            with self.subTest(doc=doc):
+                contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+                (field,) = openings(contract)
+                pattern = re.compile(field["pattern"])
+                for ok in ("2026-12-08", "2026-12-08T10:00:00Z", "2026-12-08T22:00:00-03:00", "2026-12-08T01:00:00.123+03:00"):
+                    self.assertTrue(pattern.fullmatch(ok), ok)
+                for refused in ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "hoje", "2026-12-08 10:00:00"):
+                    self.assertIsNone(pattern.fullmatch(refused), refused)
+
+    # Cada abertura e o campo que o motor corta dela: o `|date` lê só o corte.
+    OPENING_DAYS = {
+        "accs001": (("contas", "abertura", "aberturaDia"), ("vinculos", "contaAbertura", "contaAberturaDia")),
+        "ccs0002": (("contas", "abertura", "aberturaDia"),),
+        "accs005": (("contas", "abertura", "aberturaDia"),),
+        "ccs0004": (("contas", "abertura", "aberturaDia"),),
+    }
+
+    def test_each_opening_is_cut_to_its_day_by_the_engine_and_the_date_filter_reads_only_the_cut(self) -> None:
+        """O motor cerca (fence) todo texto que a limpeza de zeros reescreveria, e uma abertura escrita com fração
+        que termina em zero (`2026-12-08T00:00:00.000Z`, o `toISOString` do JavaScript) é um deles: o `|date` não lê
+        o texto cercado e recusa o dia que o arquivo de hoje escreve. O campo derivado (`prefixOf`) é cortado do
+        texto sem a cerca, e o dia de 10 posições não tem ponto algum para limpar.
+        """
+        for doc, days in self.OPENING_DAYS.items():
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for dataset, source, day in days:
+                with self.subTest(doc=doc, field=f"{dataset}.{day}"):
+                    field = self._contract_field(contract, dataset, day)
+                    self.assertEqual(
+                        {"type": "string", "length": 10, "prefixOf": source, "required": False},
+                        {k: field.get(k) for k in ("type", "length", "prefixOf", "required")})
+                    ds = next(d for d in contract["datasets"] if d["name"] == dataset)
+                    self.assertNotIn(day, ds["consolidation"]["columns"], "o motor recorta o derivado depois de unir as linhas")
+                    for name in self.CCS_BINDINGS[doc]:
+                        binding = (self.REPO / self.FAMILY / doc / name).read_text(encoding="utf-8")
+                        self.assertNotRegex(binding, rf"(?m)^\s*{day}:", "nenhum mapeamento preenche um campo derivado")
+                    self.assertEqual([], re.findall(rf"\b\w+\.{source}\|", template),
+                                     "o `|date` lê o texto cercado da abertura e recusa o que o arquivo de hoje escreve")
+                    self.assertTrue(re.search(rf'\b\w+\.{day}\|date:"', template), "o `|date` lê o dia cortado")
+
+    def test_the_opening_pattern_mirrors_what_the_date_filter_reads_since_the_template_reads_only_the_day(self) -> None:
+        """Com o corte, o `|date` só confere o dia: a hora e o fuso quem confere é o padrão, e ele aceita o que o
+        `|date` de hoje lê e recusa o que ele recusa (confrontado com o `time.Parse` do Go em 4 milhões de textos)."""
+        accepted = ("2026-12-08", "2026-12-08T10:00:00Z", "2026-12-08T00:00:00.000Z", "2026-12-08T00:00:00.000-03:00",
+                    "2026-12-08T00:00:00.123Z", "2026-12-08T1:02:03Z", "2026-12-08T10:00:00+24:00", "2026-12-08T10:00:59-03:00",
+                    "2026-12-08T00:00:00,000Z", "2026-12-08T10:00:00,5Z", "2026-12-08T10:00:00,123456789-03:00")
+        refused = ("2026-12-08T25:00:00Z", "2026-12-08T10:00:60Z", "2026-12-08T10:00Z", "2026-12-08t10:00:00z",
+                   "2026-12-08T10:00:00+25:00", "2026-12-08 10:00:00", "hoje", "2026-12-08T10:00:00.Z", "2026-12-08T10:60:00Z",
+                   "2026-12-08T10:00:00,Z")
+        zoneless = ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "2026-12-08T10:00:00,5")
+        for doc, days in self.OPENING_DAYS.items():
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            for dataset, source, _ in days:
+                with self.subTest(doc=doc, field=f"{dataset}.{source}"):
+                    pattern = re.compile(self._contract_field(contract, dataset, source)["pattern"])
+                    for ok in accepted:
+                        self.assertTrue(pattern.fullmatch(ok), ok)
+                    for bad in refused:
+                        self.assertIsNone(pattern.fullmatch(bad), bad)
+                    for text in zoneless:
+                        # só o ACCS001 lê o instante sem fuso: o cliente do CRM do br-ccs recusa o cadastro dos outros
+                        self.assertEqual(doc == "accs001", bool(pattern.fullmatch(text)), text)
+
+    def test_person_documents_state_the_reporter_version_that_has_the_blank_marker(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                contract, bindings, _ = self._person_files(doc)
+                manual = self._manual(doc)
+                self.assertEqual([], self._blank_marker_floor_findings(contract, list(bindings.values()), manual))
+                without_gap = {**contract, "knownGaps": [g for g in contract["knownGaps"] if g["id"] != self.ACCS001_FLOOR_GAP]}
+                self.assertNotEqual([], self._blank_marker_floor_findings(without_gap, list(bindings.values()), manual))
+                self.assertNotEqual([], self._blank_marker_floor_findings(
+                    contract, list(bindings.values()), manual.replace("Versão mínima do Reporter", "Reporter")))
+
+    def test_person_contracts_say_what_the_id_key_means_for_two_sources_and_the_precondition_of_an_extra_source(self) -> None:
+        for doc in self.PERSON_DOCS:
+            contract, _, _ = self._person_files(doc)
+            gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
+            with self.subTest(doc=doc):
+                key = gaps["chave-de-conta-entre-fontes"]
+                for needle in ("id do instrumento", "id dela", "RPT-0138", "id estável por instrumento e por parte",
+                               "`conta.id` e `vinculo.id`", "uma conta vive numa base só", "duas linhas", "o mesmo id"):
+                    self.assertIn(needle, key)
+                for retired in ("conta-sem-numero", "parte-sem-documento-na-chave"):
+                    self.assertNotIn(retired, gaps, "o número da conta e o documento da parte não são chave: a lacuna saiu")
+                    self.assertNotIn(retired, " ".join(gaps.values()))
+
+    def test_person_manuals_say_the_id_key_and_its_precondition_and_hold_no_unapproved_key_difference(self) -> None:
+        for doc in self.PERSON_DOCS:
+            manual = self._manual(doc)
+            unapproved = self._section(manual, self.UNAPPROVED_HEADING)
+            flat = " ".join(manual.split())
+            with self.subTest(doc=doc):
+                for retired in ("conta-repetida-ou-sem-numero", "parte-sem-documento-na-chave", "conta-sem-numero"):
+                    self.assertNotIn(retired, flat, f"a diferença `{retired}` saiu: a prova a dá como igual ao arquivo de hoje")
+                self.assertNotIn("abertura-que-nao-e-data", unapproved,
+                                 "a abertura que não é data recusa como hoje: a diferença saiu da lista")
+                for needle in ("`[instrumentoId]`", "`[instrumentoId, parteId]`", "marcador `-`", "`whenBlank`",
+                               "Pré-requisito de uma fonte adicional", "um id estável por conta e por vínculo",
+                               "uma conta vive numa base só", "a abertura que não é data recusa a geração, nos dois"):
+                    self.assertIn(needle, flat, f"o manual não diz {needle}")
+                self.assertNotIn("**como gravados**", flat)
+
+    # --- o dia dos instantes: UTC por paridade com o arquivo de hoje, exceção temporária ---
+
+    # Os campos `date` que o motor lê de um INSTANTE (sem `civilDate`) na base do CRM, por documento, e o que
+    # cada um é: a criação do cadastro ou a exclusão dele.
+    CRM_INSTANTS = {
+        "accs001": {
+            ("titulares", "removidoEm"): "exclusão", ("contas", "criadaEm"): "criação",
+            ("contas", "removidoEm"): "exclusão", ("contas", "titularRemovidoEm"): "exclusão",
+            ("vinculos", "titularRemovidoEm"): "exclusão", ("vinculos", "contaCriadaEm"): "criação",
+            ("vinculos", "contaRemovidoEm"): "exclusão",
+            ("contas", "encerramento"): "encerramento", ("vinculos", "inicio"): "início da parte",
+            ("vinculos", "fim"): "fim da parte", ("vinculos", "contaEncerramento"): "encerramento",
+        },
+        "accs005": {("contas", "criacao"): "criação", ("contas", "encerramento"): "encerramento",
+                    ("partes", "inicio"): "início da parte", ("partes", "fim"): "fim da parte"},
+        "ccs0002": {("contas", "criacao"): "criação", ("contas", "encerramento"): "encerramento",
+                    ("partes", "inicio"): "início da parte", ("partes", "fim"): "fim da parte"},
+        "ccs0004": {("contas", "criadoEm"): "criação", ("contas", "encerramento"): "encerramento",
+                    ("partes", "inicio"): "início da parte", ("partes", "fim"): "fim da parte"},
+    }
+
+    # (instante, dia que o `|date` do template de hoje escreve, dia em America/Sao_Paulo). Os três primeiros
+    # caem entre 00:00 e 03:00 UTC (21h a 24h de Brasília) e separam os dois fusos; os dois últimos caem no
+    # mesmo dia nos dois e não provam nada, só marcam a borda.
+    DAY_PROBES = (
+        ("2026-03-02T00:00:00Z", "2026-03-02", "2026-03-01"),
+        ("2026-03-02T01:30:00Z", "2026-03-02", "2026-03-01"),
+        ("2026-03-02T02:59:59Z", "2026-03-02", "2026-03-01"),
+        ("2026-03-02T03:00:00Z", "2026-03-02", "2026-03-02"),
+        ("2026-03-02T23:30:00Z", "2026-03-02", "2026-03-02"),
+    )
+
+    def _crm_instants(self, doc: str) -> set:
+        """Os campos `date` lidos de um instante da base do CRM no binding de referência de `doc`."""
+        base = self.REPO / self.FAMILY / doc
+        contract = yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8"))
+        binding = yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8"))
+        sources = {q["name"]: q["dataSource"] for q in binding["queries"]}
+        found = set()
+        for ds in contract["datasets"]:
+            mapped = binding["datasets"][ds["name"]]
+            if "emptyReason" in mapped:
+                continue
+            for f in ds["fields"]:
+                src = mapped["fields"].get(f["name"], {})
+                if (f["type"] == "date" and src.get("from") == "query" and not src.get("civilDate")
+                        and sources[mapped["from"]["query"]] == "plugin_crm"):
+                    found.add((ds["name"], f["name"]))
+        return found
+
+    def test_the_crm_instants_read_as_a_day_are_the_ones_the_day_rule_covers(self) -> None:
+        """Cada documento lê como dia só os instantes conhecidos; um campo novo exige conferir o dia dele."""
+        for doc, expected in self.CRM_INSTANTS.items():
+            with self.subTest(doc=doc):
+                self.assertEqual(
+                    set(expected), self._crm_instants(doc),
+                    "os campos `date` do CRM lidos de um instrumento, sem civilDate, mudaram: confira o dia de cada um")
+
+    def test_each_ccs_contract_declares_the_timezone_that_cuts_the_crm_instants_on_the_utc_day(self) -> None:
+        """O fuso que cada contrato declara corta um instante entre 00:00 e 03:00 UTC no dia UTC.
+
+        O teste não gera arquivo, nem pelo motor nem pelo template: ele fixa o `metadata.timezone` de cada
+        um dos quatro documentos. O motor corta um instante RFC 3339 que alimenta um campo `date` nesse fuso
+        (`instant.In(location).Date()`), e o dia UTC é uma exceção temporária. As sondas ficam entre 00:00 e
+        03:00 UTC, que em America/Sao_Paulo cairiam no dia anterior, e o dia esperado é escrito à mão, não
+        recalculado: o contrato que voltasse a America/Sao_Paulo reprovaria aqui. As sondas das 03:00 e das
+        23:30 UTC caem no mesmo dia nos dois fusos e ficam como controle.
+        """
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        saopaulo = ZoneInfo("America/Sao_Paulo")
+        for doc, fields in self.CRM_INSTANTS.items():
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            zone = ZoneInfo(contract["metadata"]["timezone"])
+            for text, utc_day, saopaulo_day in self.DAY_PROBES:
+                instant = datetime.fromisoformat(text.replace("Z", "+00:00"))
+                self.assertEqual(
+                    saopaulo_day, str(instant.astimezone(saopaulo).date()),
+                    f"{text}: o dia de Brasília da sonda mudou; a sonda perdeu o poder de separar os fusos")
+                for dataset, field in sorted(fields):
+                    with self.subTest(doc=doc, field=f"{dataset}.{field}", instant=text):
+                        self.assertEqual(
+                            utc_day, str(instant.astimezone(zone).date()),
+                            f"{doc}: {dataset}.{field} em {text} deveria sair no dia UTC {utc_day}, "
+                            f"o que o `|date` do template de hoje escreve")
+
+    def test_the_utc_day_is_declared_as_a_temporary_exception_with_no_official_source(self) -> None:
+        """Contrato e manual dos quatro documentos dizem a verdade inteira sobre o dia UTC.
+
+        O dia UTC é exceção temporária, aceita por paridade com o arquivo de hoje; o fuso do dia de um
+        instante não tem fonte oficial; o resto do fluxo de envio conta o dia de Brasília; e o efeito é o
+        evento entre 21h e 24h de Brasília sair com o dia seguinte. Nenhuma frase cita o UTC de outra
+        mensagem do CCS como precedente.
+        """
+        base = self.REPO / self.FAMILY
+        ids = {d: d.upper() for d in CCS_DOCS}
+        for doc in CCS_DOCS:
+            contract_text = (base / doc / "contract.yaml").read_text(encoding="utf-8")
+            manual_text = (base / doc / "manual.md").read_text(encoding="utf-8")
+
+            lines = contract_text.splitlines()
+            at = next(i for i, line in enumerate(lines) if re.match(r"\s+timezone: UTC\s*$", line))
+            first = at
+            while first > 0 and lines[first - 1].lstrip().startswith("#"):
+                first -= 1
+            contract_passage = " ".join(line.lstrip("# ").strip() for line in lines[first:at])
+
+            heading = re.search(r"^(#+) .*[Dd]ia UTC.*$", manual_text, re.MULTILINE)
+            self.assertIsNotNone(heading, f"{doc}/manual.md: falta a seção do dia UTC dos instantes")
+            rest = manual_text[heading.end():]
+            following = re.search(rf"^#{{1,{len(heading.group(1))}}} ", rest, re.MULTILINE)
+            manual_passage = re.sub(r"\s+", " ", rest[:following.start()] if following else rest)
+
+            for name, passage in (("contract.yaml", contract_passage), ("manual.md", manual_passage)):
+                with self.subTest(doc=doc, file=name):
+                    for needle in ("exceção temporária", "sem fonte", "America/Sao_Paulo", "21h", "dia seguinte",
+                                   "Brasília", "paridade"):
+                        self.assertTrue(needle in passage, f"{doc}/{name}: falta '{needle}' na declaração do dia UTC")
+            with self.subTest(doc=doc, file="manual.md", what="o que muda se o fuso for trocado"):
+                self.assertTrue("major" in manual_passage and "CONTRIBUTING.md" in manual_passage,
+                                f"{doc}/manual.md: falta o que muda se o fuso for trocado")
+
+            for name, text in (("contract.yaml", contract_text), ("manual.md", manual_text)):
+                for line in text.splitlines():
+                    if re.search(r"UTC|fuso", line):
+                        others = [i for d, i in ids.items() if d != doc and re.search(i, line, re.IGNORECASE)]
+                        with self.subTest(doc=doc, file=name, what="sem precedente de outra mensagem"):
+                            self.assertEqual(
+                                [], others, f"{doc}/{name}: a linha cita o UTC de outra mensagem como precedente: "
+                                            f"{line.strip()}")
+
+    # --- o par ccs0002 x accs005 é conferido como gêmeos ---
+
+    CCS_TWIN = "br.bcb.ccs.accs005"
+    CCS_ORIGINAL = "br.bcb.ccs.ccs0002"
+
+    def test_the_ccs_twin_pair_is_refused_when_the_bodies_drift_apart(self) -> None:
+        """O ACCS005 repete o corpo do CCS0002: o que muda num, muda no outro, no contrato e no binding.
+
+        Cada quebra mexe só no gêmeo, e a recusa nomeia o par. O que o XSD de cada um decide por si
+        (o padrão do CNPJ base do cabeçalho) não entra na comparação, e o par publicado passa.
+        """
+        def field_of(contract: dict, dataset: str, name: str) -> dict:
+            return CcsFamily._contract_field(contract, dataset, name)
+
+        cases = {
+            "um campo do corpo muda": (
+                "contract.yaml", lambda c: field_of(c, "contas", "agencia").update({"length": 9}),
+                "o conjunto 'contas' difere do br.bcb.ccs.ccs0002"),
+            "um conjunto sai do gêmeo": (
+                "contract.yaml", lambda c: c["datasets"].pop(),
+                "falta o conjunto"),
+            "um conjunto só existe no gêmeo": (
+                "contract.yaml", lambda c: c["datasets"].append({"name": "extra", "grain": "singleton", "fields": []}),
+                "o conjunto 'extra' não existe no br.bcb.ccs.ccs0002"),
+            "a diferença permitida cobre só o padrão e a descrição": (
+                "contract.yaml", lambda c: field_of(c, "cabecalho", "cnpjBaseEmissor").update({"length": 9}),
+                "o conjunto 'cabecalho' difere do br.bcb.ccs.ccs0002"),
+            "uma seção fora dos conjuntos muda": (
+                "contract.yaml", lambda c: c["parameters"][0].update({"description": "outra"}),
+                "a seção 'parameters' difere da do br.bcb.ccs.ccs0002"),
+            "uma consulta do binding muda": (
+                "binding.example.yaml", lambda b: b["queries"][0].update({"table": "outra"}),
+                "as consultas do binding de referência diferem"),
+            "o mapeamento do binding muda": (
+                "binding.example.yaml", lambda b: next(iter(b["datasets"].values())).update({"rowKey": {"x": "y"}}),
+                "o mapeamento dos conjuntos do binding de referência difere"),
+            "uma consulta do binding da base externa muda": (
+                "binding.base-externa.example.yaml", lambda b: b["queries"][-1].update({"table": "outra"}),
+                "as consultas do binding.base-externa.example.yaml diferem"),
+            "o mapeamento do binding da base externa muda": (
+                "binding.base-externa.example.yaml",
+                lambda b: b["datasets"]["contas"]["also"][0]["fields"]["agencia"].update({"column": "outra"}),
+                "o mapeamento dos conjuntos do binding.base-externa.example.yaml difere"),
+        }
+        for what, (file, change, expected) in cases.items():
+            with self.subTest(what=what):
+                self.build()
+                self.mutate("accs005", change, file)
+                code, out = _run(self.root)
+                self.assertEqual(1, code, f"{what}: o gêmeo desviado deveria reprovar:\n{out}")
+                self.assertNotIn("Traceback", out, out)
+                self.assertIn(f"erro: {self.CCS_TWIN}: ", out)
+                self.assertIn(expected, out)
+
+    def test_the_ccs_twin_pair_is_refused_when_one_of_them_lacks_the_external_base_binding(self) -> None:
+        """Um mapeamento da base externa só de um dos dois deixa o outro sem o seu: o par o confere nos dois."""
+        for gone, kept in (("accs005", "ccs0002"), ("ccs0002", "accs005")):
+            with self.subTest(gone=gone):
+                self.build()
+                (self.root / self.FAMILY / gone / self.EXTERNAL).unlink()
+                code, out = _run(self.root)
+                self.assertEqual(1, code, out)
+                self.assertNotIn("Traceback", out, out)
+                self.assertIn("binding.base-externa.example.yaml só existe num dos dois", out)
+
+    def test_the_ccs_twin_pair_names_an_unreadable_external_binding_as_unreadable_and_not_as_missing(self) -> None:
+        """O mapeamento que existe e não se lê (YAML malformado, sem `datasets`) não é o que 'só existe num dos dois'."""
+        unreadable = {
+            "YAML malformado": "datasets: [unclosed\n",
+            "sem datasets": "apiVersion: reporter.lerian.io/v1alpha1\nkind: DocumentBinding\n",
+        }
+        for label, text in unreadable.items():
+            for broken in ("accs005", "ccs0002"):
+                with self.subTest(label=label, broken=broken):
+                    self.build()
+                    (self.root / self.FAMILY / broken / self.EXTERNAL).write_text(text, encoding="utf-8")
+                    code, out = _run(self.root)
+                    self.assertEqual(1, code, out)
+                    self.assertNotIn("Traceback", out, out)
+                    self.assertNotIn("só existe num dos dois", out)
+                    self.assertIn(f"o {self.EXTERNAL} do br.bcb.ccs.{broken} existe, mas não é um mapeamento legível", out)
+
+    def test_the_ccs_twin_pair_is_green_on_a_copy_and_red_when_one_external_mapping_diverges(self) -> None:
+        """A conferência dos gêmeos vale também para o mapeamento da base externa, pela mesma regra de diferença."""
+        self.build()
+        code, out = _run(self.root)
+        self.assertEqual(0, code, out)
+        self.mutate("ccs0002", lambda b: b["queries"][-1].update({"description": "outra"}), self.EXTERNAL)
+        code, out = _run(self.root)
+        self.assertEqual(1, code, out)
+        self.assertIn("as consultas do binding.base-externa.example.yaml diferem", out)
+
+    # --- padrão CNPJ do XSD, created_at harmonizado, nenhum binding fora do exemplo ---
+
+    @staticmethod
+    def _xsd_pattern(xsd: Path, type_name: str) -> str:
+        """O `xs:pattern` do `xs:simpleType` nomeado, lido do XSD oficial (ISO-8859-1)."""
+        text = xsd.read_bytes().decode("latin-1")
+        block = re.search(
+            rf"<xs:simpleType name=['\"]{type_name}['\"]>(.*?)</xs:simpleType>", text, re.DOTALL)
+        assert block, f"{xsd}: sem simpleType {type_name}"
+        found = re.findall(r"<xs:pattern value=['\"]([^'\"]+)['\"]", block.group(1))
+        assert len(found) == 1, f"{xsd}: {type_name} tem {len(found)} patterns"
+        return found[0]
+
+    @staticmethod
+    def _contract_field(contract: dict, dataset: str, field: str) -> dict:
+        ds = next(d for d in contract["datasets"] if d["name"] == dataset)
+        return next(f for f in ds["fields"] if f["name"] == field)
+
+    def test_the_cnpj_base_patterns_follow_the_xsd_of_each_document(self) -> None:
+        """O contrato tipa o CNPJ base como o XSD oficial do PRÓPRIO documento.
+
+        CCS0002 v5.13 e CCS0004 tipam ISPB e CNPJBase como `[0-9A-Z]{8}`
+        (`ccs0002/schema/CCS0002.xsd:491`, `:562`; `ccs0004/schema/CCS0004.xsd:392`, `:450`); o ACCS005
+        v4.04 tipa CNPJBase como `[0-9]{8}` (`accs005/schema/ACCS005.xsd:94`) e fica assim.
+        """
+        base = self.REPO / self.FAMILY
+        cases = {
+            "ccs0002": ("schema/CCS0002.xsd", [("cabecalho", "cnpjBaseEmissor", "ISPB"),
+                                               ("cabecalho", "cnpjBaseEmissor", "CNPJBase"),
+                                               ("cabecalho", "cnpjBaseDestinatario", "ISPB")]),
+            "ccs0004": ("schema/CCS0004.xsd", [("cabecalho", "emissor", "ISPB"),
+                                               ("cabecalho", "emissor", "CNPJBase"),
+                                               ("cabecalho", "destinatario", "ISPB"),
+                                               ("alvo", "cnpjBasePart", "CNPJBase")]),
+            "accs005": ("schema/ACCS005.xsd", [("cabecalho", "cnpjBaseEmissor", "CNPJBase"),
+                                               ("cabecalho", "cnpjBaseDestinatario", "CNPJBase")]),
+        }
+        for doc, (xsd, fields) in cases.items():
+            contract = yaml.safe_load((base / doc / "contract.yaml").read_text(encoding="utf-8"))
+            for dataset, field, xsd_type in fields:
+                with self.subTest(doc=doc, field=f"{dataset}.{field}", xsd_type=xsd_type):
+                    expected = f"^{self._xsd_pattern(base / doc / xsd, xsd_type)}$"
+                    self.assertEqual(expected, self._contract_field(contract, dataset, field)["pattern"])
+
+    def test_the_created_at_of_the_midaz_has_the_same_typing_in_the_twins(self) -> None:
+        """`created_at` do CRM é `date` nos três documentos, no mesmo dia: o dia UTC do template de hoje.
+
+        O campo (`criacao` no CCS0002 e no ACCS005, `criadoEm` no CCS0004) lê o mesmo instante RFC 3339,
+        sem `civilDate`; o motor o corta no `metadata.timezone`, que é UTC por paridade, e o template
+        de hoje escreve o dia UTC (`reporter-templates/ccs0002.tpl:84`, `ccs0004.tpl:75`).
+        """
+        base = self.REPO / self.FAMILY
+        for doc, field in (("ccs0002", "criacao"), ("accs005", "criacao"), ("ccs0004", "criadoEm")):
+            with self.subTest(doc=doc):
+                contract = yaml.safe_load((base / doc / "contract.yaml").read_text(encoding="utf-8"))
+                binding = yaml.safe_load((base / doc / "binding.example.yaml").read_text(encoding="utf-8"))
+                self.assertEqual("date", self._contract_field(contract, "contas", field)["type"])
+                self.assertEqual("UTC", contract["metadata"]["timezone"])
+                mapped = binding["datasets"]["contas"]["fields"][field]
+                self.assertEqual({"from": "query", "column": "created_at"}, mapped)
+
+    def test_the_accs001_reads_the_opening_as_written_and_the_other_dates_as_instants(self) -> None:
+        """O ACCS001 imprime a abertura como o dia escrito e os outros instantes no dia UTC, como o arquivo de hoje.
+
+        A abertura é texto livre no Midaz (AAAA-MM-DD ou RFC 3339, com ou sem deslocamento): o template de hoje a
+        passa por `|date:"2006-01-02"`, que lê o texto no deslocamento que ele traz e escreve o dia escrito
+        (`2026-12-08T22:00:00-03:00` é 2026-12-08, não o dia UTC). O catálogo lê o texto como veio (campo
+        `string`, sem `civilDate`) e o template aplica o mesmo `|date` ao dia cortado dela (`aberturaDia`); um `civilDate` recusaria o instante fora
+        da meia-noite UTC e um campo `date` o cortaria no dia UTC. Encerramento e datas das partes são instantes
+        do CRM: sem `civilDate`, o motor os corta no fuso UTC do contrato, o dia que o `|date` de hoje escreve.
+        """
+        base = self.REPO / self.FAMILY / "accs001"
+        contract = yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8"))
+        binding = yaml.safe_load((base / "binding.example.yaml").read_text(encoding="utf-8"))
+        for dataset, field in (("contas", "abertura"), ("vinculos", "contaAbertura")):
+            with self.subTest(field=f"{dataset}.{field}"):
+                self.assertEqual("string", self._contract_field(contract, dataset, field)["type"])
+                self.assertEqual({"from": "query", "column": "banking_details.opening_date"},
+                                 binding["datasets"][dataset]["fields"][field])
+        for dataset, mapped in binding["datasets"].items():
+            for field, source in mapped["fields"].items():
+                with self.subTest(field=f"{dataset}.{field}"):
+                    self.assertNotIn("civilDate", source, "nenhum campo do ACCS001 lê dia civil: o arquivo de hoje não recusa")
+        template = (base / "template.tpl").read_text(encoding="utf-8")
+        raw = re.findall(r'(?<!if )\b(?:c\.abertura|v\.contaAbertura)\b(?!\|date:"2006-01-02")', template)
+        self.assertEqual([], raw, "o template lê a abertura sem o `|date` que o arquivo de hoje aplica")
+        self.assertEqual(3, len(re.findall(r'\b(?:c\.aberturaDia|v\.contaAberturaDia)\|date:"2006-01-02"', template)))
+
+    def test_no_ccs_binding_reads_a_crm_instant_as_a_civil_day(self) -> None:
+        """O arquivo de hoje escreve o dia UTC do encerramento e das partes, qualquer que seja a hora: `civilDate`
+        recusaria o instante fora da meia-noite UTC (RPT-0143), então nenhum mapeamento da família o usa."""
+        for doc in ("ccs0002", "ccs0004", "accs005", "accs001"):
+            for name in self.CCS_BINDINGS[doc]:
+                with self.subTest(doc=doc, binding=name):
+                    text = (self.REPO / self.FAMILY / doc / name).read_text(encoding="utf-8")
+                    self.assertNotIn("civilDate: true", text)
+
+    def test_the_ccs0004_template_reads_the_created_at_as_the_day(self) -> None:
+        """O `criadoEm` já chega como dia: o template não o reformata com `|date`."""
+        template = (self.REPO / self.FAMILY / "ccs0004" / "template.tpl").read_text(encoding="utf-8")
+        self.assertNotIn("criadoEm|date", template)
+
+    @staticmethod
+    def _ccs0004_decision_findings(template: str) -> list[str]:
+        """O corte que decide a resposta (SitCt 2, 4, c4) conta o titular como o br-ccs: sem início próprio nem abertura,
+        desde sempre. A criação do instrumento só decide o que se imprime (`holder_link`), nunca a resposta."""
+        found = []
+
+        def body(name: str) -> str:
+            match = re.search(rf"\{{%- macro {name}\([^)]*\) -%\}}(.*?)\{{%- endmacro -%\}}", template, re.S)
+            return match.group(1) if match else ""
+
+        counted = body("holder_counted")
+        if "not c.abertura or c.aberturaDia|date:\"20060102\"|integer <= ref" not in counted or "start_day" in counted or "criadoEm" in counted:
+            found.append("holder_counted não conta o titular sem abertura desde sempre")
+        for name in ("reportable", "blocked"):
+            if "holder_counted(c, from, ref)" not in body(name) or "holder_link" in body(name):
+                found.append(f"{name} não decide pelo vínculo do titular que o br-ccs conta (holder_counted)")
+        if "holder_counted" in body("visible_persons") or "holder_counted" in body("conta"):
+            found.append("o que o arquivo imprime não pode usar o vínculo que decide a resposta")
+        return found
+
+    def test_the_ccs0004_answer_is_decided_by_the_holder_link_br_ccs_counts(self) -> None:
+        template = (self.REPO / self.FAMILY / "ccs0004" / "template.tpl").read_text(encoding="utf-8")
+        self.assertEqual([], self._ccs0004_decision_findings(template))
+        mutants = {
+            "reportable volta ao corte da criação": template.replace(
+                "{{ holder_counted(c, from, ref) }}", "{{ holder_link(c, from, ref) }}"),
+            "blocked volta ao corte da criação": template.replace(
+                "holder_counted(c, from, ref)|length and under_injunction", "holder_link(c, from, ref)|length and under_injunction"),
+            "o vínculo que decide lê a criação": template.replace(
+                "(not c.abertura or c.aberturaDia|date:\"20060102\"|integer <= ref) and", "(start_day(c)|length == 0 or start_day(c)|cut:\"-\"|integer <= ref) and"),
+            "a impressão usa o vínculo que decide": template.replace(
+                "{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}",
+                "{%- if holder_counted(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}"),
+        }
+        for label, mutant in mutants.items():
+            with self.subTest(mutant=label):
+                self.assertNotEqual(template, mutant, "o mutante não se aplica")
+                self.assertNotEqual([], self._ccs0004_decision_findings(mutant))
+
+    # Os bindings que cada documento da família publica. O de referência é o do Midaz; um segundo mapeamento
+    # entra aqui só com o corte da instituição provado (`test_the_external_base_binding_...` para a conta,
+    # `test_the_person_external_bindings_...` para o detalhamento por pessoa).
+    CCS_BINDINGS = {
+        "ccs0002": ["binding.base-externa.example.yaml", "binding.example.yaml"],
+        "ccs0004": ["binding.base-externa.example.yaml", "binding.example.yaml"],
+        "accs005": ["binding.base-externa.example.yaml", "binding.example.yaml"],
+        "accs001": ["binding.example.yaml"],
+    }
+
+    def test_a_family_document_publishes_only_the_bindings_listed_for_it(self) -> None:
+        """Um binding fora desta lista é um mapeamento que ninguém conferiu: entra aqui, com o seu teste."""
+        base = self.REPO / self.FAMILY
+        self.assertEqual(set(CCS_DOCS), set(self.CCS_BINDINGS))
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual(self.CCS_BINDINGS[doc], sorted(p.name for p in (base / doc).glob("binding*")))
+
+    # --- o CCS0004 sobre a base externa do cliente: o corte pela raiz do CNPJ da instituição ---
+
+    EXTERNAL = "binding.base-externa.example.yaml"
+    EXTERNAL_SOURCE = "ccs_base_externa"
+    # As colunas pelas quais uma tabela da base externa se acha: valor delas vem sempre da conta já cortada.
+    EXTERNAL_KEYS = ("id", "conta_id", "pessoa_id", "documento", "numero_conta")
+
+    def _external_binding(self) -> dict:
+        path = self.REPO / self.FAMILY / "ccs0004" / self.EXTERNAL
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _leaf_conditions(conditions: object) -> Iterator[dict]:
+        """As condições folha de um `filters`, dentro de `anyOf`/`allOf` também."""
+        for condition in conditions or []:
+            if not isinstance(condition, dict):
+                continue
+            nested = condition.get("anyOf") or condition.get("allOf")
+            if nested is not None:
+                yield from CcsFamily._leaf_conditions(nested)
+            else:
+                yield condition
+
+    @staticmethod
+    def _value_kinds(condition: dict) -> list:
+        """De onde vêm os valores de uma condição: ('query', consulta, coluna), ('parameter', nome) ou ('literal', valor)."""
+        kinds = []
+        for value in condition.get("values") or []:
+            if isinstance(value, dict) and "query" in value:
+                kinds.append(("query", value["query"], value.get("column")))
+            elif isinstance(value, dict) and "parameter" in value:
+                kinds.append(("parameter", value["parameter"]))
+            else:
+                kinds.append(("literal", value))
+        return kinds
+
+    def _account_state_findings(self, name: str, query: dict) -> list[str]:
+        """A leitura da conta pede `excluida_em` e `migrada_em` vazios, cada um como condição própria do `filters`.
+
+        É o que tira a conta lançada por engano e a migrada para o Midaz (que o Midaz já traz): sem o segundo a
+        mesma conta sairia pelas duas fontes. Dentro de um `anyOf` o filtro deixa de cortar, então só vale o
+        da raiz do `filters`.
+        """
+        found = []
+        for field in self.ACCOUNT_NOT_READ:
+            own = [c for c in query.get("filters") or [] if isinstance(c, dict) and c.get("field") == field]
+            if len(own) != 1 or own[0].get("operator") != "isNull" or own[0].get("values"):
+                found.append(f"{name}: a conta não é lida só com {field} isNull (a conta migrada ou a lançada por "
+                             f"engano entraria)")
+        return found
+
+    def _external_findings(self, binding: dict) -> list[str]:
+        """O que reprova no corte da base externa: vazio quando o mapeamento cumpre as duas regras.
+
+        (1) A conta lida da base é cortada pela raiz do CNPJ da instituição, e a raiz vem de uma leitura da
+        linha da tentativa que o br-ccs gravou (cortada só pelo `attemptId`), nunca de um valor livre.
+        (2) Uma tabela da base sem coluna de instituição (pessoa, vínculo, identificação anterior) só é lida
+        por chaves que vêm, em cadeia, da conta já cortada: nem o documento nem o número do pedido a alcançam.
+        E toda consulta fixa lista as colunas que lê (`select`).
+        """
+        found: list[str] = []
+        queries = {q["name"]: q for q in binding.get("queries") or []}
+        external = {n: q for n, q in queries.items() if q.get("dataSource") == self.EXTERNAL_SOURCE}
+        if not external:
+            return [f"nenhuma consulta lê a fonte {self.EXTERNAL_SOURCE}"]
+
+        for name, query in external.items():
+            select = query.get("select")
+            if not isinstance(select, list) or not select or "*" in select:
+                found.append(f"{name}: a consulta não lista as colunas que lê")
+
+        contas = [n for n, q in external.items() if q.get("table") == "conta"]
+        if len(contas) != 1:
+            return found + [f"esperava uma só leitura da tabela conta, achei {contas}"]
+        conta = contas[0]
+        found += self._account_state_findings(conta, external[conta])
+
+        # (1) o corte pela raiz, e de onde a raiz vem
+        cut = [c for c in self._leaf_conditions(external[conta].get("filters"))
+               if c.get("field") == "instituicao_cnpj_base"]
+        sources = [kind for c in cut if c.get("operator") in ("eq", "in") for kind in self._value_kinds(c)]
+        if len(cut) != 1 or len(sources) != 1 or sources[0][0] != "query" or sources[0][2] != "cnpj_base_part":
+            found.append(f"{conta}: a conta não é cortada pela raiz do CNPJ (cnpj_base_part) de uma consulta")
+        else:
+            origin = queries.get(sources[0][1], {})
+            attempt = [c for c in self._leaf_conditions(origin.get("filters")) if c.get("field") == "attempt_id"]
+            if (origin.get("dataSource") != "plugin_ccs" or origin.get("table") != "detail_scope_lookup"
+                    or [self._value_kinds(c) for c in attempt] != [[("parameter", "attemptId")]]):
+                found.append(f"{conta}: a raiz do CNPJ não vem da linha da tentativa (detail_scope_lookup por attemptId)")
+
+        # (2) o resto da base só pelas chaves da conta cortada
+        def ancestors(name: str, seen: frozenset = frozenset()) -> set[str]:
+            out = set()
+            for cond in self._leaf_conditions(queries[name].get("filters")):
+                for kind in self._value_kinds(cond):
+                    if kind[0] == "query" and kind[1] in external and kind[1] not in seen:
+                        out |= {kind[1]} | ancestors(kind[1], seen | {name})
+            return out
+
+        for name, query in external.items():
+            if name == conta:
+                continue
+            keyed = False
+            for cond in self._leaf_conditions(query.get("filters")):
+                kinds = self._value_kinds(cond)
+                if any(k[0] == "parameter" for k in kinds):
+                    found.append(f"{name}: filtra {cond.get('field')} por parâmetro do pedido")
+                if any(k[0] == "query" and k[1] not in external for k in kinds):
+                    found.append(f"{name}: filtra {cond.get('field')} por valor de uma consulta que não é da base externa")
+                if cond.get("field") in self.EXTERNAL_KEYS:
+                    if not kinds or any(k[0] != "query" for k in kinds):
+                        found.append(f"{name}: a chave {cond.get('field')} só pode vir de uma consulta da base externa")
+                    elif cond.get("operator") == "in":
+                        keyed = True
+            if not keyed:
+                found.append(f"{name}: nenhuma chave (in) vinda de uma consulta da base externa")
+            elif conta not in ancestors(name):
+                found.append(f"{name}: a cadeia de chaves não passa pela conta cortada")
+        return found
+
+    # A conta migrada para o Midaz e a lançada por engano não são lidas da base externa: sem os dois filtros a
+    # conta migrada chegaria pelas duas fontes e a retirada por engano sairia no arquivo.
+    ACCOUNT_NOT_READ = ("excluida_em", "migrada_em")
+
+    def _external_binding_of(self, doc: str) -> dict:
+        return self._external_binding() if doc == "ccs0004" else self._person_binding(doc)
+
+    def _findings_of(self, doc: str, binding: dict) -> list[str]:
+        return self._external_findings(binding) if doc == "ccs0004" else self._person_findings(binding)
+
+    def test_the_external_base_account_reading_is_caught_when_it_stops_skipping_the_migrated_and_the_deleted(self) -> None:
+        """Cada filtro `isNull` de `ext_conta` é parte do contrato: sem um deles a conta repete ou sobra."""
+        def conta(binding: dict) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == "ext_conta")
+
+        def drop(field: str) -> Callable[[dict], None]:
+            def apply(binding: dict) -> None:
+                query = conta(binding)
+                query["filters"] = [c for c in query["filters"] if c.get("field") != field]
+            return apply
+
+        def other_operator(field: str) -> Callable[[dict], None]:
+            def apply(binding: dict) -> None:
+                for c in conta(binding)["filters"]:
+                    if c.get("field") == field:
+                        c.update(operator="eq", values=["2026-01-01"])
+            return apply
+
+        def optional(field: str) -> Callable[[dict], None]:
+            """O filtro dentro de um `anyOf`: a conta passa se qualquer um dos lados valer, e o filtro não corta."""
+            def apply(binding: dict) -> None:
+                query = conta(binding)
+                kept = [c for c in query["filters"] if c.get("field") != field]
+                query["filters"] = kept + [{"anyOf": [{"field": field, "operator": "isNull"},
+                                                      {"field": "id", "operator": "isNull"}]}]
+            return apply
+
+        for doc in self.EXTERNAL_DOCS:
+            self.assertEqual([], self._findings_of(doc, self._external_binding_of(doc)))
+            for field in self.ACCOUNT_NOT_READ:
+                for label, make in (("sem o filtro", drop), ("com outro operador", other_operator),
+                                    ("dentro de um anyOf", optional)):
+                    with self.subTest(doc=doc, field=field, label=label):
+                        binding = self._external_binding_of(doc)
+                        make(field)(binding)
+                        found = self._findings_of(doc, binding)
+                        self.assertTrue(any(field in f and "isNull" in f for f in found), found)
+
+    def test_the_external_base_binding_cuts_the_account_by_the_cnpj_root_and_reads_the_rest_by_its_keys(self) -> None:
+        self.assertEqual([], self._external_findings(self._external_binding()))
+
+    def test_the_external_base_binding_is_caught_without_the_cnpj_root_filter(self) -> None:
+        """Sem o filtro pela raiz do CNPJ a conta de outra instituição, de mesmo número, entra no arquivo."""
+        binding = self._external_binding()
+        conta = next(q for q in binding["queries"] if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "conta")
+        conta["filters"] = [c for c in conta["filters"] if c.get("field") != "instituicao_cnpj_base"]
+        self.assertTrue(any("raiz do CNPJ" in f for f in self._external_findings(binding)))
+
+    def test_the_external_base_binding_is_caught_when_the_root_is_not_from_the_attempt_row(self) -> None:
+        binding = self._external_binding()
+        conta = next(q for q in binding["queries"] if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "conta")
+        for c in conta["filters"]:
+            if c.get("field") == "instituicao_cnpj_base":
+                c["values"] = [{"parameter": "attemptId"}]
+        self.assertTrue(any("raiz do CNPJ" in f for f in self._external_findings(binding)))
+
+        binding = self._external_binding()
+        conta = next(q for q in binding["queries"] if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "conta")
+        for c in conta["filters"]:
+            if c.get("field") == "instituicao_cnpj_base":
+                c["values"] = ["12345678"]
+        self.assertTrue(any("raiz do CNPJ" in f for f in self._external_findings(binding)))
+
+    def test_the_external_base_binding_is_caught_when_a_table_without_institution_is_read_by_the_request(self) -> None:
+        """Pessoa, vínculo e identificação anterior não têm coluna de instituição: só a chave da conta cortada as alcança."""
+        mutations = {
+            "vínculo pelo número da conta do pedido": lambda q: q["filters"].append(
+                {"field": "conta_id", "operator": "in", "values": [{"query": "alvo_externa", "column": "account_glued"}]}),
+            "vínculo por parâmetro": lambda q: q["filters"].append(
+                {"field": "pessoa_id", "operator": "in", "values": [{"parameter": "attemptId"}]}),
+            "vínculo por literal": lambda q: q["filters"].append(
+                {"field": "conta_id", "operator": "in", "values": ["1"]}),
+            "vínculo sem chave": lambda q: q.update(
+                filters=[c for c in q["filters"] if c.get("field") != "conta_id"]),
+            "vínculo sem select": lambda q: q.pop("select"),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label):
+                binding = self._external_binding()
+                vinculo = next(q for q in binding["queries"]
+                               if q.get("dataSource") == self.EXTERNAL_SOURCE and q["table"] == "vinculo")
+                mutate(vinculo)
+                self.assertNotEqual([], self._external_findings(binding))
+
+    def test_the_external_base_binding_is_caught_when_the_previous_identification_is_read_by_the_request_number(self) -> None:
+        binding = self._external_binding()
+        binding["queries"].append({
+            "name": "ext_numero_antigo", "dataSource": self.EXTERNAL_SOURCE, "table": "conta_identificacao_anterior",
+            "filters": [{"field": "numero_conta", "operator": "in",
+                         "values": [{"query": "alvo_externa", "column": "account_glued"}]}],
+            "select": ["conta_id"]})
+        self.assertNotEqual([], self._external_findings(binding))
+
+    # --- CCS0002 e ACCS005 sobre a base externa: a pessoa consultada só é alcançada pela conta da instituição ---
+
+    PERSON_DOCS = ("ccs0002", "accs005")
+    # As colunas que o junte da conta e o da pessoa trazem para a leitura do vínculo, e a coluna de onde vêm.
+    PERSON_JOINED_ROOT = "conta_instituicao"
+    PERSON_JOINED_DOCUMENT = "pessoa_documento"
+
+    def _person_binding(self, doc: str) -> dict:
+        path = self.REPO / self.FAMILY / doc / self.EXTERNAL
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _attempt_row(queries: dict, name: str, table: str) -> bool:
+        """A consulta lê `table` do br-ccs só pelo `attemptId` do pedido."""
+        query = queries.get(name, {})
+        attempt = [c for c in CcsFamily._leaf_conditions(query.get("filters")) if c.get("field") == "attempt_id"]
+        return (query.get("dataSource") == "plugin_ccs" and query.get("table") == table
+                and [CcsFamily._value_kinds(c) for c in attempt] == [[("parameter", "attemptId")]])
+
+    def _root_comes_from_the_header_of_the_attempt(self, queries: dict, kinds: list) -> bool:
+        """A raiz do CNPJ é a do emissor do cabeçalho do pedido da tentativa (`issuer_cnpj_base`).
+
+        O cabeçalho é lido pelo `detail_request_id` da linha da pessoa consultada, que só se acha pelo `attemptId`.
+        """
+        if len(kinds) != 1 or kinds[0][0] != "query" or kinds[0][2] != "issuer_cnpj_base":
+            return False
+        header = queries.get(kinds[0][1], {})
+        by_request = [c for c in self._leaf_conditions(header.get("filters")) if c.get("field") == "detail_request_id"]
+        origin = [self._value_kinds(c) for c in by_request]
+        return (header.get("dataSource") == "plugin_ccs" and header.get("table") == "detail_request_header"
+                and len(origin) == 1 and len(origin[0]) == 1 and origin[0][0][0] == "query"
+                and origin[0][0][2] == "detail_request_id"
+                and self._attempt_row(queries, origin[0][0][1], "detail_request_queried_party"))
+
+    def _person_findings(self, binding: dict) -> list[str]:
+        """O que reprova no CCS0002 e no ACCS005 sobre a base externa: vazio quando cumprem as duas regras.
+
+        (1) A conta lida da base é cortada pela raiz do CNPJ da instituição, que vem do cabeçalho do pedido da
+        tentativa (cortado só pelo `attemptId`), nunca de um valor livre.
+        (2) A pessoa da base externa só é alcançada por um vínculo de conta da instituição: a leitura do vínculo
+        que recebe o documento do pedido leva, na MESMA leitura, o corte pela raiz através do junte da conta, e a
+        tabela `pessoa` nunca é lida pelo documento. As demais leituras vêm só por chaves (`in`) da conta cortada.
+        E toda consulta fixa lista as colunas que lê (`select`).
+        """
+        found: list[str] = []
+        queries = {q["name"]: q for q in binding.get("queries") or []}
+        external = {n: q for n, q in queries.items() if q.get("dataSource") == self.EXTERNAL_SOURCE}
+        if not external:
+            return [f"nenhuma consulta lê a fonte {self.EXTERNAL_SOURCE}"]
+
+        for name, query in external.items():
+            select = query.get("select")
+            if not isinstance(select, list) or not select or "*" in select:
+                found.append(f"{name}: a consulta não lista as colunas que lê")
+
+        contas = [n for n, q in external.items() if q.get("table") == "conta"]
+        if len(contas) != 1:
+            return found + [f"esperava uma só leitura da tabela conta, achei {contas}"]
+        conta = contas[0]
+        found += self._account_state_findings(conta, external[conta])
+
+        # (1) o corte pela raiz, e de onde a raiz vem
+        cut = [c for c in self._leaf_conditions(external[conta].get("filters"))
+               if c.get("field") == "instituicao_cnpj_base"]
+        root = [kind for c in cut if c.get("operator") in ("eq", "in") for kind in self._value_kinds(c)]
+        if len(cut) != 1 or not self._root_comes_from_the_header_of_the_attempt(queries, root):
+            found.append(f"{conta}: a conta não é cortada pela raiz do CNPJ (issuer_cnpj_base) do cabeçalho do pedido")
+
+        # (2) quem recebe o documento do pedido carrega o corte; o resto só por chave da conta cortada
+        entries: list[str] = []
+        for name, query in external.items():
+            if name == conta:
+                continue
+            outsiders = []
+            for cond in self._leaf_conditions(query.get("filters")):
+                kinds = self._value_kinds(cond)
+                if any(k[0] == "parameter" for k in kinds):
+                    found.append(f"{name}: filtra {cond.get('field')} por parâmetro do pedido")
+                if any(k[0] == "query" and k[1] not in external for k in kinds):
+                    outsiders.append((cond.get("field"), kinds))
+            if outsiders:
+                entries.append(name)
+                found += self._entry_findings(name, query, outsiders, queries, root)
+
+        for name, query in external.items():
+            if name == conta or name in entries:
+                continue
+            keyed = False
+            for cond in self._leaf_conditions(query.get("filters")):
+                kinds = self._value_kinds(cond)
+                if cond.get("field") in self.EXTERNAL_KEYS:
+                    if not kinds or any(k[0] != "query" or k[1] not in external for k in kinds):
+                        found.append(f"{name}: a chave {cond.get('field')} só pode vir de uma consulta da base externa")
+                    elif cond.get("operator") == "in":
+                        keyed = True
+            if not keyed:
+                found.append(f"{name}: nenhuma chave (in) vinda de uma consulta da base externa")
+
+        if not entries:
+            found.append("nenhuma leitura da base externa recebe o documento do pedido")
+        keys = [k for c in self._leaf_conditions(external[conta].get("filters")) if c.get("field") == "id"
+                for k in self._value_kinds(c)]
+        if not keys or any(k[0] != "query" or k[1] not in entries for k in keys):
+            found.append(f"{conta}: a conta só pode ser achada pelo id vindo das leituras do vínculo da pessoa")
+
+        def ancestors(name: str, seen: frozenset = frozenset()) -> set[str]:
+            out = set()
+            for cond in self._leaf_conditions(queries[name].get("filters")):
+                for kind in self._value_kinds(cond):
+                    if kind[0] == "query" and kind[1] in external and kind[1] not in seen:
+                        out |= {kind[1]} | ancestors(kind[1], seen | {name})
+            return out
+
+        for name in external:
+            if name not in (conta, *entries) and conta not in ancestors(name):
+                found.append(f"{name}: a cadeia de chaves não passa pela conta cortada")
+        return found
+
+    def _entry_findings(self, name: str, query: dict, outsiders: list, queries: dict, root: list) -> list[str]:
+        """A leitura que recebe valor de fora da base: só o documento da pessoa consultada e a raiz, e só no vínculo."""
+        found = []
+        if query.get("table") != "vinculo":
+            found.append(f"{name}: a tabela {query.get('table')} é lida por valor de fora da base externa; só o vínculo "
+                         f"recebe o documento do pedido")
+        for field, kinds in outsiders:
+            if field == self.PERSON_JOINED_DOCUMENT:
+                ok = (len(kinds) == 1 and kinds[0][2] == "consulted_document"
+                      and self._attempt_row(queries, kinds[0][1], "detail_request_queried_party"))
+            elif field == self.PERSON_JOINED_ROOT:
+                ok = self._root_comes_from_the_header_of_the_attempt(queries, kinds)
+            else:
+                ok = False
+            if not ok:
+                found.append(f"{name}: filtra {field} por valor de uma consulta que não é da base externa")
+        fields = [f for f, _ in outsiders]
+        if self.PERSON_JOINED_DOCUMENT in fields and self.PERSON_JOINED_ROOT not in fields:
+            found.append(f"{name}: a pessoa do pedido é lida sem o corte pela raiz do CNPJ na mesma leitura")
+        joins = {j.get("table"): j for j in query.get("join") or []}
+        for table, brought in (("conta", {self.PERSON_JOINED_ROOT: "instituicao_cnpj_base"}),
+                               ("pessoa", {self.PERSON_JOINED_DOCUMENT: "documento"})):
+            join = joins.get(table, {})
+            columns = join.get("columns") or {}
+            if (join.get("type") != "inner" or join.get("match") != ({"conta_id": "id"} if table == "conta"
+                                                                    else {"pessoa_id": "id"})
+                    or any(columns.get(k) != v for k, v in brought.items())):
+                found.append(f"{name}: o junte inner da tabela {table} não traz {', '.join(brought)}")
+        return found
+
+    def test_the_person_external_bindings_cut_the_account_by_the_root_and_reach_the_person_through_it(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._person_findings(self._person_binding(doc)))
+
+    def test_the_person_external_bindings_are_caught_when_a_rule_is_broken(self) -> None:
+        """Cada quebra reprova: a conta de outra instituição, ou a pessoa de outra, entraria no arquivo."""
+        def query(binding: dict, name: str) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == name)
+
+        def drop(binding: dict, name: str, field: str) -> None:
+            q = query(binding, name)
+            q["filters"] = [c for c in q["filters"] if c.get("field") != field]
+
+        def set_values(binding: dict, name: str, field: str, values: list) -> None:
+            for c in query(binding, name)["filters"]:
+                if c.get("field") == field:
+                    c["values"] = values
+
+        mutations = {
+            "conta sem o corte pela raiz": lambda b: drop(b, "ext_conta", "instituicao_cnpj_base"),
+            "raiz por parâmetro": lambda b: set_values(b, "ext_conta", "instituicao_cnpj_base", [{"parameter": "attemptId"}]),
+            "raiz escrita": lambda b: set_values(b, "ext_conta", "instituicao_cnpj_base", ["12345678"]),
+            "raiz do destinatário": lambda b: set_values(
+                b, "ext_conta", "instituicao_cnpj_base", [{"query": "cabecalho_externa", "column": "destinatario_cnpj_base"}]),
+            "raiz de um cabeçalho que não é o da tentativa": lambda b: drop(b, "alvo_externa", "attempt_id"),
+            "vínculo da pessoa sem o corte da instituição": lambda b: drop(b, "ext_vinculo_titular", "conta_instituicao"),
+            "vínculo da pessoa sem o junte da conta": lambda b: query(b, "ext_vinculo_parte").update(
+                join=[j for j in query(b, "ext_vinculo_parte")["join"] if j["table"] != "conta"]),
+            "vínculo da pessoa com o junte da conta à esquerda": lambda b: next(
+                j for j in query(b, "ext_vinculo_parte")["join"] if j["table"] == "conta").update(type="left"),
+            "pessoa lida pelo documento do pedido": lambda b: b["queries"].append({
+                "name": "ext_pessoa", "dataSource": self.EXTERNAL_SOURCE, "table": "pessoa",
+                "filters": [{"field": "documento", "operator": "in",
+                             "values": [{"query": "alvo_externa", "column": "consulted_document"}]}],
+                "select": ["id", "nome"]}),
+            "identificação anterior pelo documento do pedido": lambda b: b["queries"].append({
+                "name": "ext_antigo", "dataSource": self.EXTERNAL_SOURCE, "table": "conta_identificacao_anterior",
+                "filters": [{"field": "conta_id", "operator": "in",
+                             "values": [{"query": "alvo_externa", "column": "consulted_document"}]}],
+                "select": ["conta_id"]}),
+            "conta achada pelo documento do pedido": lambda b: set_values(
+                b, "ext_conta", "id", [{"query": "alvo_externa", "column": "consulted_document"}]),
+            "titular por parâmetro": lambda b: query(b, "ext_titular")["filters"].append(
+                {"field": "pessoa_id", "operator": "in", "values": [{"parameter": "attemptId"}]}),
+            "partes por literal": lambda b: query(b, "ext_partes")["filters"].append(
+                {"field": "conta_id", "operator": "in", "values": ["1"]}),
+            "partes sem chave": lambda b: drop(b, "ext_partes", "conta_id"),
+            "titular sem select": lambda b: query(b, "ext_titular").pop("select"),
+        }
+        for doc in self.PERSON_DOCS:
+            for label, mutate in mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    binding = self._person_binding(doc)
+                    mutate(binding)
+                    self.assertNotEqual([], self._person_findings(binding))
+
+    def test_the_person_external_bindings_only_differ_by_the_contract(self) -> None:
+        """O ACCS005 é o CCS0002 em arquivo: o mapeamento da base externa é o mesmo, e só o `contract:` muda.
+
+        Não repete a conferência de `tools/gemeos.py` nas consultas e nos conjuntos (os testes do par de gêmeos a
+        fixam): compara só o que `gemeos.py` não lê, como `apiVersion`, `kind` e `contractVersion` do arquivo.
+        """
+        twin, original = (self._person_binding(d) for d in ("accs005", "ccs0002"))
+        self.assertEqual("br.bcb.ccs.accs005", twin.pop("contract"))
+        self.assertEqual("br.bcb.ccs.ccs0002", original.pop("contract"))
+        for read_by_gemeos in ("queries", "datasets"):
+            twin.pop(read_by_gemeos), original.pop(read_by_gemeos)
+        self.assertEqual(original, twin)
+
+    def test_the_person_manuals_state_the_cut_and_what_the_external_base_does_not_do(self) -> None:
+        for doc in self.PERSON_DOCS:
+            manual = (self.REPO / self.FAMILY / doc / "manual.md").read_text(encoding="utf-8")
+            for needle in (self.EXTERNAL, self.EXTERNAL_SOURCE, "instituicao_cnpj_base", "issuer_cnpj_base", "RPT-0297",
+                           "parceiro", "nunca é lida pelo documento"):
+                with self.subTest(doc=doc, needle=needle):
+                    self.assertIn(needle, manual)
+            with self.subTest(doc=doc, what="não diz mais que o mapeamento falta"):
+                self.assertNotIn("não traz o mapeamento de referência", manual)
+
+    # --- uma fonte adicional (`also`) é conferida como o mapeamento do próprio conjunto ---
+
+    def _validate_external_with(self, change: Callable[[dict], object]) -> tuple[int, str]:
+        self.build()
+        self.mutate("ccs0004", change, file=self.EXTERNAL)
+        return _run(self.root)
+
+    def test_an_additional_source_reading_a_column_its_query_does_not_deliver_is_refused(self) -> None:
+        """Um nome de coluna trocado numa fonte adicional renderiza célula vazia num arquivo que parece completo."""
+        def typo(binding: dict) -> None:
+            binding["datasets"]["contas"]["also"][0]["fields"]["agencia"]["column"] = "conta_agenciaXX"
+
+        code, out = self._validate_external_with(typo)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("'conta_agenciaXX', que a consulta 'ext_titular' não entrega", out)
+
+    def test_the_source_label_fonte_has_a_closed_domain_and_the_examples_write_only_its_values(self) -> None:
+        """Os templates decidem por `fonte == "base-externa"`: um rótulo fora de `midaz` e `base-externa` (`legado`, uma
+        grafia errada) ganharia as regras do Midaz em silêncio. O contrato fecha o domínio de todo campo `fonte`, o
+        motor recusa o valor fora dele ao escrever o campo, e os exemplos só escrevem os dois."""
+        domain = ["midaz", "base-externa"]
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            fields = [(d["name"], f) for d in contract["datasets"] for f in d["fields"] if f["name"] == "fonte"]
+            self.assertIn("contas", [name for name, _ in fields], doc)
+            for name, field in fields:
+                with self.subTest(doc=doc, dataset=name):
+                    self.assertEqual(domain, field.get("domain"))
+            for file in self.CCS_BINDINGS[doc]:
+                binding = yaml.safe_load((self.REPO / self.FAMILY / doc / file).read_text(encoding="utf-8"))
+                written = []
+                for entry in binding["datasets"].values():
+                    for source in validate._sources(entry):
+                        spec = (source.get("fields") or {}).get("fonte")
+                        if isinstance(spec, dict) and spec.get("from") == "constant":
+                            written.append(spec.get("value"))
+                with self.subTest(doc=doc, binding=file):
+                    self.assertTrue(written, "o exemplo mapeia `fonte` por constante")
+                    self.assertEqual([], [value for value in written if value not in domain])
+
+    def test_an_additional_source_reading_a_query_that_is_not_declared_is_refused(self) -> None:
+        def unknown(binding: dict) -> None:
+            binding["datasets"]["titulares"]["also"][0]["from"]["query"] = "ext_nao_existe"
+
+        code, out = self._validate_external_with(unknown)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("'ext_nao_existe', que não está declarada em queries", out)
+
+    def test_an_additional_source_mapping_a_field_the_set_does_not_map_is_refused(self) -> None:
+        """O motor recusa (uma fonte adicional não mapeia campo a mais): o exemplo que o cliente copia não pode ensinar o contrário."""
+        def beyond(binding: dict) -> None:
+            binding["datasets"]["titulares"]["also"][0]["fields"]["campoDeMais"] = {"from": "constant", "value": "x"}
+
+        code, out = self._validate_external_with(beyond)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("mapeia 'campoDeMais', que o mapeamento do conjunto não mapeia", out)
+
+    # --- o marcador, a constante e as chaves de uma origem valem também numa fonte adicional ---
+
+    def _validate_accs005_external_with(self, change: Callable[[dict], object]) -> tuple[int, str]:
+        """O ACCS005 é o que tem `whenBlank` dentro de `also`: a mutação quebra a primeira fonte adicional de `contas`."""
+        self.build()
+        self.mutate("accs005", change, file=self.EXTERNAL)
+        return _run(self.root)
+
+    @staticmethod
+    def _also_fields(binding: dict) -> dict:
+        return binding["datasets"]["contas"]["also"][0]["fields"]
+
+    def test_additional_source_fields_with_keys_of_mixed_types_are_reported_and_do_not_crash(self) -> None:
+        """`yaml.safe_load` mantém a chave inteira e a booleana: `sorted()` sobre chaves de tipos mistos estourava."""
+        def mixed(binding: dict) -> None:
+            self._also_fields(binding).update({7: {"from": "constant", "value": "x"}, True: {"from": "constant", "value": "y"},
+                                               "campoDeMais": {"from": "constant", "value": "z"}})
+
+        code, out = self._validate_accs005_external_with(mixed)
+        self.assertNotIn("Traceback", out)
+        self.assertNotEqual(0, code, out)
+        for name in ("7", "True", "campoDeMais"):
+            self.assertIn(f"mapeia '{name}', que o mapeamento do conjunto não mapeia", out)
+
+    def test_a_binding_with_a_yaml_alias_that_refers_to_itself_is_refused_and_does_not_crash(self) -> None:
+        """`whenBlank: &w [*w]` compõe uma lista que contém a si mesma: a caminhada dos `whenBlank` seguia para sempre e
+        o traceback tomava o lugar da mensagem. YAML malformado reprova com mensagem, nunca derruba a ferramenta."""
+        self.build()
+        path = self.root / self.FAMILY / "accs005" / self.EXTERNAL
+        text = path.read_text(encoding="utf-8")
+        marker = 'agencia: {from: query, column: conta_agencia, whenBlank: "-"}'
+        self.assertIn(marker, text)
+        path.write_text(text.replace(marker, "agencia: {from: query, column: conta_agencia, whenBlank: &w [*w]}", 1),
+                        encoding="utf-8")
+        code, out = _run(self.root)
+        self.assertNotIn("Traceback", out)
+        self.assertNotIn("RecursionError", out)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("whenBlank é ", out)
+
+    def test_a_date_marker_written_as_an_instant_is_read_in_the_day_of_the_document_zone(self) -> None:
+        """O motor passa o marcador por writeField, e o civilDay do Reporter troca o instante RFC 3339 de um campo
+        `date` pelo dia do `metadata.timezone` (todo contrato ccs o declara): um instante é um marcador válido."""
+        def instant(text: str) -> Callable[[dict], object]:
+            return lambda b: (self._also_fields(b)["titularInicio"].update({"whenBlank": text}),
+                              b["datasets"]["partes"]["fields"]["inicio"].update({"whenBlank": text}))
+
+        for text in ("2026-01-01T03:00:00Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00-03:00",
+                     "2026-01-01T03:00:00,5Z"):
+            with self.subTest(marker=text):
+                _, out = self._validate_accs005_external_with(instant(text))
+                # O gêmeo (ccs0002) não leva a mutação, e a recusa de "os dois bindings diferem" não é desta conferência.
+                self.assertNotIn("whenBlank", out)
+
+        with self.subTest(marker="uma data que não existe"):
+            code, out = self._validate_accs005_external_with(instant("2026-02-30"))
+            self.assertNotEqual(0, code, out)
+            self.assertIn("contas.also[1].titularInicio.whenBlank escreve '2026-02-30'", out)
+
+        with self.subTest(marker="um instante que o motor não lê"):
+            code, out = self._validate_accs005_external_with(instant("2026-01-01 03:00:00"))
+            self.assertNotEqual(0, code, out)
+            self.assertIn("é date, e o valor não é uma data AAAA-MM-DD que existe", out)
+
+    def test_a_date_marker_written_as_an_instant_is_refused_in_a_contract_with_no_timezone(self) -> None:
+        """Sem `metadata.timezone` o motor não converte (civilDay devolve o texto), e o instante não é um dia."""
+        def no_zone(binding: dict) -> None:
+            self._also_fields(binding)["titularInicio"].update({"whenBlank": "2026-01-01T03:00:00Z"})
+            path = self.root / self.FAMILY / "accs005" / "contract.yaml"
+            contract = yaml.safe_load(path.read_text(encoding="utf-8"))
+            del contract["metadata"]["timezone"]
+            path.write_text(yaml.safe_dump(contract, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+        code, out = self._validate_accs005_external_with(no_zone)
+        self.assertIn("contas.also[1].titularInicio.whenBlank escreve '2026-01-01T03:00:00Z'", out)
+        self.assertNotEqual(0, code, out)
+
+    def test_the_whenblank_of_an_additional_source_is_checked_as_the_one_of_the_set(self) -> None:
+        """O motor lê cada `also` pelo mesmo leitor do conjunto (readFields) e confere o marcador de todas as fontes
+        (refuseBlankMarkersTheFieldRefuses sobre everySource): um marcador ruim ali passava no validador e o motor
+        recusava o documento publicado."""
+        cases = {
+            "vazio": (lambda f: f["agencia"].update({"whenBlank": ""}),
+                      "contas.also[1].agencia.whenBlank está vazio"),
+            "lista": (lambda f: f["agencia"].update({"whenBlank": ["-"]}),
+                      "contas.also[1].agencia.whenBlank é ['-']; é um texto"),
+            "numa constante": (lambda f: f.update({"titularNome": {"from": "constant", "value": "X", "whenBlank": "-"}}),
+                               "contas.also[1].titularNome.whenBlank está num campo que vem de 'constant'"),
+            "ao lado de pendingReason": (lambda f: f["agencia"].update({"pendingReason": "a entidade informa"}),
+                                         "contas.also[1].agencia.whenBlank está ao lado de pendingReason"),
+            "que o tipo do campo recusa": (lambda f: f["titularInicio"].update({"whenBlank": "-"}),
+                                           "contas.also[1].titularInicio.whenBlank escreve '-', que o campo "
+                                           "'contas.titularInicio' recusa: é date"),
+            "que o normalize apaga num obrigatório": (lambda f: f["titularDocumento"].update({"whenBlank": "-"}),
+                                                       "contas.also[1].titularDocumento.whenBlank escreve '-', que o "
+                                                       "campo 'contas.titularDocumento' recusa: o campo é obrigatório"),
+        }
+        for name, (change, expected) in cases.items():
+            with self.subTest(marker=name):
+                code, out = self._validate_accs005_external_with(lambda b: change(self._also_fields(b)))
+                self.assertNotEqual(0, code, out)
+                self.assertNotIn("Traceback", out)
+                self.assertIn(expected, out)
+
+    def test_the_whenblank_of_a_row_class_case_of_an_additional_source_is_checked(self) -> None:
+        """O caminho gêmeo: cada caso de byRowClass de um campo de `also` é lido pelo mesmo leitor."""
+        def case(binding: dict) -> None:
+            self._also_fields(binding)["agencia"] = {"byRowClass": [
+                {"when": {"column": "conta_tipo", "equals": "x"}, "from": "query", "column": "conta_agencia",
+                 "whenBlank": ""}]}
+
+        code, out = self._validate_accs005_external_with(case)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("contas.also[1].agencia.byRowClass[0].whenBlank está vazio", out)
+
+    def test_a_constant_with_no_value_in_an_additional_source_is_refused(self) -> None:
+        """O motor recusa a constante sem valor (requireWhatTheOriginNeeds) em toda fonte, e o `""` é o mesmo vazio."""
+        for name, written in {"sem value": {"from": "constant"}, "nulo": {"from": "constant", "value": None},
+                              "vazio": {"from": "constant", "value": ""}}.items():
+            with self.subTest(constant=name):
+                code, out = self._validate_accs005_external_with(
+                    lambda b: self._also_fields(b).update({"titularNome": dict(written)}))
+                self.assertNotEqual(0, code, out)
+                self.assertIn("contas.also[1].titularNome é uma constante sem valor", out)
+
+    def test_an_origin_key_the_engine_does_not_read_in_an_additional_source_is_refused(self) -> None:
+        """O motor recusa a chave que a origem de um campo não tem, em qualquer fonte (RefuseUnknownKeys)."""
+        code, out = self._validate_accs005_external_with(
+            lambda b: self._also_fields(b)["agencia"].update({"quandoVazio": "-"}))
+        self.assertNotEqual(0, code, out)
+        self.assertIn("contas.also[1].agencia declara 'quandoVazio', que a origem de um campo não tem", out)
+
+    def test_an_additional_source_origin_the_engine_refuses_is_refused_as_the_one_of_the_set(self) -> None:
+        """O motor aplica o bloco inteiro da origem a toda fonte (everySource) e recusa as quatro formas abaixo com
+        RPT-0143 em `contas.also[1].agencia`; a conferência por campo é uma só, e roda nas fontes adicionais."""
+        cases = {
+            "from desconhecido": ({"from": "bogus"}, "contas.also[1].agencia resolve por 'bogus'; use query"),
+            "byRowClass vazio": ({"byRowClass": []}, "contas.also[1].agencia.byRowClass está vazio"),
+            "caso sem when": ({"byRowClass": [{"from": "constant", "value": "x"}]},
+                              "contas.also[1].agencia.byRowClass[0] sem `when`"),
+            "texto simples": ("x", "contas.also[1].agencia é 'x'; a origem de um campo é um mapa"),
+        }
+        for name, (written, expected) in cases.items():
+            with self.subTest(origin=name):
+                code, out = self._validate_accs005_external_with(lambda b: self._also_fields(b).update({"agencia": written}))
+                self.assertNotEqual(0, code, out)
+                self.assertNotIn("Traceback", out)
+                self.assertIn(expected, out)
+
+    def test_the_origins_of_the_published_additional_sources_stay_valid(self) -> None:
+        """O que o catálogo publica em `also` (o `whenBlank: "-"` da agência do ACCS005) passa nas conferências novas."""
+        self.build()
+        code, out = _run(self.root)
+        self.assertEqual(0, code, out)
+
+    def test_an_additional_source_reads_the_computed_and_derived_columns_of_its_own_query(self) -> None:
+        """O motor soma o que a consulta calcula e deriva às colunas dela (ownOutputsOf, addComputedAndDerived), listadas
+        no `select` ou não: mapeá-las numa fonte adicional não é coluna que a consulta não entrega."""
+        def own_outputs(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "ext_titular")
+            query["derive"] = [{"as": "mes_inicio", "from": "data_inicio", "apply": "month"}]
+            query["compute"] = [{"as": "dobro", "case": {"column": "data_inicio", "when": {"x": {"column": "data_fim"}},
+                                                         "otherwise": "refuse"}}]
+            self._also_fields(binding).update({"titularNome": {"from": "query", "column": "mes_inicio"},
+                                               "tipoConta": {"from": "query", "column": "dobro"}})
+
+        code, out = self._validate_accs005_external_with(own_outputs)
+        self.assertNotIn("não entrega", out)
+
+    def test_a_filter_reads_the_computed_column_of_a_query_that_selects_without_listing_it(self) -> None:
+        """O motor entrega o `select` e, ao lado dele, o que a consulta calcula e deriva (ownOutputsOf: o ramo do
+        select soma addComputedAndDerived), e é isso que um filtro `{query, column}` lê antes do junte. A mutação
+        que dizia o contrário para a derivada da própria origem que seleciona saiu: o motor a aceita."""
+        def computed(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "cabecalho_externa")
+            query["compute"] = [{"as": "raiz", "case": {"column": "issuer_cnpj_base",
+                                                       "when": {"x": {"column": "issuer_cnpj_base"}},
+                                                       "otherwise": "refuse"}}]
+            reader = next(q for q in binding["queries"] if q["name"] == "ext_vinculo_titular")
+            reader["filters"][0]["values"] = [{"query": "cabecalho_externa", "column": "raiz"}]
+
+        code, out = self._validate_accs005_external_with(computed)
+        self.assertNotIn("não entrega antes do junte", out)
+
+        def derived(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "cabecalho_externa")
+            query["derive"] = [{"as": "mes_cnpj", "from": "issuer_cnpj_base", "apply": "month"}]
+            reader = next(q for q in binding["queries"] if q["name"] == "ext_vinculo_titular")
+            reader["filters"][0]["values"] = [{"query": "cabecalho_externa", "column": "mes_cnpj"}]
+
+        code, out = self._validate_accs005_external_with(derived)
+        self.assertNotIn("não entrega antes do junte", out)
+
+    def test_an_additional_source_still_refuses_a_column_its_query_does_not_deliver_beside_the_computed_ones(self) -> None:
+        def with_own_and_a_typo(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "ext_titular")
+            query["derive"] = [{"as": "mes_inicio", "from": "data_inicio", "apply": "month"}]
+            self._also_fields(binding).update({"titularNome": {"from": "query", "column": "mes_inicioXX"}})
+
+        code, out = self._validate_accs005_external_with(with_own_and_a_typo)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("'mes_inicioXX', que a consulta 'ext_titular' não entrega", out)
+
+    def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
+        """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
+        manual = (self.REPO / self.FAMILY / "ccs0004" / "manual.md").read_text(encoding="utf-8")
+        for needle in (self.EXTERNAL, self.EXTERNAL_SOURCE, "instituicao_cnpj_base", "RPT-0297", "parceiro"):
+            self.assertIn(needle, manual, f"manual do ccs0004 sem '{needle}'")
+
+    # --- a conta sem titular vigente e o tipo das datas da base externa (os três mapeamentos) ---
+
+    EXTERNAL_DOCS = ("ccs0004", "ccs0002", "accs005")
+    LAST_HOLDER = "ext_titular_encerrado"
+    # As colunas de data que o mapeamento lê, e a tabela de cada uma.
+    EXTERNAL_DATE_COLUMNS = {"conta": ("data_abertura", "data_encerramento"), "vinculo": ("data_inicio", "data_fim")}
+
+    def _holder_findings(self, binding: dict) -> list[str]:
+        """O que reprova na leitura do titular: vazio quando a conta sem titular vigente sai com o último titular.
+
+        O titular vigente (`data_fim` vazio) é lido sempre. A conta que NÃO tem um vem do último titular, lido só
+        pelas contas de `ext_conta` que a leitura anterior não devolveu (`nin`): sem esse corte uma conta com o
+        titular antigo e o atual sairia duas vezes, e sem a leitura a conta encerrada junto com o titular não
+        chegaria a `contas` (o CCS0004 a responderia como inexistente). Cada leitura alimenta `contas` com o
+        mesmo mapeamento, e a pessoa de cada uma é lida.
+        """
+        found: list[str] = []
+        queries = {q["name"]: q for q in binding.get("queries") or []}
+        current, last = queries.get("ext_titular"), queries.get(self.LAST_HOLDER)
+        if current is None or last is None:
+            return [f"falta ext_titular ou {self.LAST_HOLDER}"]
+
+        def conds(query: dict, field: str, operator: str) -> list[dict]:
+            return [c for c in self._leaf_conditions(query.get("filters"))
+                    if c.get("field") == field and c.get("operator") == operator]
+
+        if len(conds(current, "data_fim", "isNull")) != 1:
+            found.append("ext_titular não lê só o titular vigente (data_fim isNull): uma conta com o titular antigo "
+                         "e o atual sairia duas vezes")
+        if conds(last, "data_fim", "isNull"):
+            found.append(f"{self.LAST_HOLDER} lê só o titular vigente, que ext_titular já lê: nenhuma conta sem "
+                         f"titular vigente chegaria a contas")
+        for field, operator, expected in (
+                ("conta_id", "in", [("query", "ext_conta", "id")]),
+                ("conta_id", "nin", [("query", "ext_titular", "conta_id")]),
+                ("tipo_vinculo", "eq", [("literal", "PRIMARY_HOLDER")]),
+                ("excluido_em", "isNull", [])):
+            found_here = conds(last, field, operator)
+            if len(found_here) != 1 or self._value_kinds(found_here[0]) != expected:
+                found.append(f"{self.LAST_HOLDER}: o filtro {field} {operator} {expected} não está como a conta "
+                             f"sem titular vigente exige")
+        for key in ("dataSource", "table", "join", "select"):
+            if last.get(key) != current.get(key):
+                found.append(f"{self.LAST_HOLDER} lê {key} diferente de ext_titular: a conta sairia com outro mapeamento")
+
+        datasets = binding.get("datasets") or {}
+        also = (datasets.get("contas") or {}).get("also") or []
+        if [a.get("from", {}).get("query") for a in also] != ["ext_titular", self.LAST_HOLDER]:
+            found.append(f"contas não lê ext_titular e {self.LAST_HOLDER}, nessa ordem, como fontes adicionais")
+        elif also[0].get("fields") != also[1].get("fields"):
+            found.append(f"contas mapeia {self.LAST_HOLDER} diferente de ext_titular")
+        if "titulares" in datasets:
+            people = queries.get("ext_pessoa_titular") or {}
+            read = [kind for c in conds(people, "id", "in") for kind in self._value_kinds(c)]
+            if sorted(read) != sorted([("query", "ext_titular", "pessoa_id"), ("query", self.LAST_HOLDER, "pessoa_id")]):
+                found.append(f"ext_pessoa_titular não lê a pessoa de ext_titular e a de {self.LAST_HOLDER}")
+        return found
+
+    def test_the_external_base_reads_the_last_holder_of_an_account_with_no_current_one(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_findings(self._external_binding_of(doc)))
+
+    def test_the_external_base_holder_reading_is_caught_when_a_rule_is_broken(self) -> None:
+        """Cada quebra reprova: a conta some de `contas`, ou sai duas vezes, ou sai sem a pessoa dela."""
+        def query(binding: dict, name: str) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == name)
+
+        def drop(binding: dict, name: str, field: str, operator: str) -> None:
+            q = query(binding, name)
+            q["filters"] = [c for c in q["filters"] if not (c.get("field") == field and c.get("operator") == operator)]
+
+        def retarget(binding: dict, column: str) -> None:
+            for c in query(binding, self.LAST_HOLDER)["filters"]:
+                if c.get("operator") == "nin":
+                    c["values"] = [{"query": "ext_titular", "column": column}]
+
+        mutations = {
+            "o titular vigente lido sem o corte da data": lambda b: drop(b, "ext_titular", "data_fim", "isNull"),
+            "o último titular lido sem tirar as contas que têm vigente": lambda b: drop(
+                b, self.LAST_HOLDER, "conta_id", "nin"),
+            "o último titular tirando outra coluna": lambda b: retarget(b, "pessoa_id"),
+            "o último titular só do vigente": lambda b: query(b, self.LAST_HOLDER)["filters"].append(
+                {"field": "data_fim", "operator": "isNull"}),
+            "o último titular de qualquer papel": lambda b: drop(b, self.LAST_HOLDER, "tipo_vinculo", "eq"),
+            "o último titular de contas fora de ext_conta": lambda b: drop(b, self.LAST_HOLDER, "conta_id", "in"),
+            "o último titular sem o junte da pessoa": lambda b: query(b, self.LAST_HOLDER).update(
+                join=query(b, self.LAST_HOLDER)["join"][:1]),
+            "o último titular não alimenta contas": lambda b: b["datasets"]["contas"]["also"].pop(),
+            "o último titular mapeado em outra coluna": lambda b: b["datasets"]["contas"]["also"][1]["fields"][
+                "agencia"].update(column="conta_tipo"),
+            "a leitura do último titular sem existir": lambda b: b["queries"].remove(query(b, self.LAST_HOLDER)),
+        }
+        for doc in self.EXTERNAL_DOCS:
+            for label, mutate in mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    binding = self._external_binding_of(doc)
+                    mutate(binding)
+                    self.assertNotEqual([], self._holder_findings(binding))
+        # só o CCS0004 tem o conjunto `titulares`: a pessoa do último titular tem de ser lida também
+        binding = self._external_binding()
+        query(binding, "ext_pessoa_titular")["filters"][0]["values"].pop()
+        self.assertNotEqual([], self._holder_findings(binding))
+
+    # --- o vínculo de titular ENCERRADO: detectado e recusado, nunca respondido errado ---
+
+    # O conjunto que carrega os vínculos de titular encerrados, a leitura da base externa que o alimenta e a recusa
+    # do template, em cada documento. O conjunto só detecta: não vai ao arquivo.
+    ENDED_HOLDER_SET = {"ccs0002": "titularesEncerrados", "accs005": "titularesEncerrados",
+                        "ccs0004": "titularesAnteriores"}
+    ENDED_HOLDER_READ = {"ccs0002": "ext_titular_encerrado_da_conta", "accs005": "ext_titular_encerrado_da_conta",
+                         "ccs0004": "ext_titular_anterior"}
+    # Nos documentos por pessoa, a leitura que diz em que contas a pessoa só foi titular por um vínculo encerrado: ela
+    # não alimenta o arquivo nem `ext_conta`, só a leitura do histórico (`ENDED_HOLDER_READ`) lê as contas dela.
+    ENDED_HOLDER_DISCOVERY = "ext_vinculo_titular_encerrado"
+    ENDED_HOLDER_REFUSAL = {
+        "ccs0002": "consulted person was the holder through a holder link that ended in the requested period",
+        "accs005": "consulted person was the holder through a holder link that ended in the requested period",
+        "ccs0004": "the account had a holder link that ended in the requested period"}
+    ENDED_HOLDER_ACCOUNT_REFUSAL = "the account had a holder link that ended in the requested period"
+
+    def _ended_holder_findings(self, doc: str, contract: dict, reference: dict, external: dict, template: str) -> list[str]:
+        """O que reprova na detecção do vínculo de titular encerrado: vazio quando o caso é recusado e o Midaz não muda.
+
+        O contrato declara o conjunto (chave pelo id do vínculo). O mapeamento do Midaz o declara vazio
+        (`emptyReason`) e não lê nada da base externa: o arquivo dele sai com os mesmos bytes. O mapeamento da base
+        externa o alimenta por uma fonte adicional (`also`) de uma leitura própria, que só traz `PRIMARY_HOLDER` COM
+        `data_fim`, e que nenhum outro conjunto nem leitura aproveita: a conta que a pessoa só teve por um vínculo
+        encerrado não pode chegar a `contas`, senão passaria a ser respondida sem o histórico que falta. Nos
+        documentos por pessoa a leitura traz os vínculos encerrados de toda conta que a resposta pode trazer (as de
+        `ext_conta` e as da leitura de descoberta, `ext_vinculo_titular_encerrado`, que leva o corte pela raiz do CNPJ e
+        o documento, na mesma leitura, e sem a conta lançada por engano nem a migrada), com o documento do titular e o
+        encerramento da conta; no CCS0004, só as contas que têm titular vigente (as outras são de
+        `ext_titular_encerrado`). O template percorre o conjunto e recusa.
+        """
+        found: list[str] = []
+        name, read, refusal = self.ENDED_HOLDER_SET[doc], self.ENDED_HOLDER_READ[doc], self.ENDED_HOLDER_REFUSAL[doc]
+        discovery = self.ENDED_HOLDER_DISCOVERY
+        declared = {d["name"]: d for d in contract["datasets"]}.get(name)
+        if declared is None:
+            return [f"o contrato não declara o conjunto {name}"]
+        if "vinculoId" not in ((declared.get("consolidation") or {}).get("key") or []):
+            found.append(f"{name} não tem o id do vínculo na chave de consolidação")
+        if any(f.get("required") for f in declared["fields"]):
+            found.append(f"{name} tem campo obrigatório: o mapeamento próprio do conjunto fica sem valor, e uma pendência "
+                         f"obrigatória bloquearia a aprovação")
+        if doc != "ccs0004":
+            fields = {f["name"]: f for f in declared["fields"]}
+            columns = (declared.get("consolidation") or {}).get("columns") or {}
+            if fields.get("documento", {}).get("normalize") != "alphanumeric":
+                found.append(f"{name}.documento não é canônico (normalize: alphanumeric) como o titularDocumento de `contas`")
+            if fields.get("encerramento", {}).get("type") != "date":
+                found.append(f"{name}.encerramento não é a data do encerramento da conta")
+            for column in ("documento", "encerramento", "fonte"):
+                if columns.get(column) != "first":
+                    found.append(f"{name}.{column} não está na consolidação (first)")
+            if "fonte" in ((declared.get("consolidation") or {}).get("key") or []):
+                found.append(f"{name}.fonte está na chave: o vínculo é identificado pelo id dele")
+            if fields.get("fonte", {}).get("domain") != ["midaz", "base-externa"]:
+                found.append(f"{name}.fonte não tem o domínio fechado [midaz, base-externa] de contas.fonte: o vínculo se ligaria à "
+                             f"conta de outra fonte de mesmo id")
+        empty = (reference["datasets"] or {}).get(name)
+        if not isinstance(empty, dict) or set(empty) != {"emptyReason"} or not str(empty.get("emptyReason")).strip():
+            found.append(f"o mapeamento do Midaz não declara {name} vazio (emptyReason): ele não lê nada a mais")
+        if any(q.get("dataSource") == "ccs_base_externa" for q in reference["queries"]):
+            found.append("o mapeamento do Midaz lê a base externa")
+        queries = {q["name"]: q for q in external["queries"]}
+
+        def conds(query: dict, field: str, operator: str) -> list[dict]:
+            return [c for c in self._leaf_conditions(query.get("filters")) if c.get("field") == field and c.get("operator") == operator]
+
+        def check(read_name: str, required: list) -> None:
+            query = queries.get(read_name)
+            if query is None:
+                found.append(f"falta a leitura {read_name} da base externa")
+                return
+            for field, operator, expected in required:
+                here = conds(query, field, operator)
+                if len(here) != 1 or self._value_kinds(here[0]) != expected:
+                    found.append(f"{read_name}: o filtro {field} {operator} {expected} não está como a detecção exige")
+
+        ended = [("tipo_vinculo", "eq", [("literal", "PRIMARY_HOLDER")]), ("data_fim", "notNull", []), ("excluido_em", "isNull", [])]
+        if doc == "ccs0004":
+            check(read, ended + [("conta_id", "in", [("query", "ext_titular", "conta_id")])])
+        else:
+            check(read, ended + [("conta_id", "in", [("query", "ext_conta", "id"), ("query", discovery, "conta_id")])])
+            check(discovery, ended + [("conta_instituicao", "in", [("query", "cabecalho_externa", "issuer_cnpj_base")]),
+                                      ("pessoa_documento", "in", [("query", "alvo_externa", "consulted_document")]),
+                                      ("conta_excluida", "isNull", []), ("conta_migrada", "isNull", [])])
+            if "conta_id" not in ((queries.get(discovery) or {}).get("select") or []):
+                found.append(f"{discovery} não seleciona conta_id: a leitura do histórico não acha as contas dela")
+        if read not in queries:
+            return found
+        also = (external["datasets"].get(name) or {}).get("also") or []
+        if (external["datasets"].get(name) or {}).get("from"):
+            found.append(f"{name} tem leitura própria: a base externa só entra como fonte adicional (sem o corte da instituição)")
+        if [a.get("from", {}).get("query") for a in also] != [read]:
+            found.append(f"{name} não lê {read} como a única fonte adicional")
+        elif not external["datasets"][name].get("fields"):
+            found.append(f"{name} não mapeia os campos do conjunto (a fonte adicional mapeia os mesmos)")
+        elif doc != "ccs0004":
+            mapped = also[0].get("fields") or {}
+            for field, column in (("documento", "pessoa_documento"), ("encerramento", "conta_encerramento")):
+                if (mapped.get(field) or {}).get("column") != column:
+                    found.append(f"{name}.{field} não vem de {column}")
+            if mapped.get("fonte") != {"from": "constant", "value": "base-externa"}:
+                found.append(f"{name}.fonte não é a constante `base-externa` na fonte adicional: {mapped.get('fonte')}")
+            if (external["datasets"][name].get("fields") or {}).get("fonte", {}).get("from") != "manual":
+                found.append(f"{name}.fonte não tem o mapeamento próprio sem valor (`manual`) como os outros campos do conjunto")
+            joins = {c for j in queries[read].get("join") or [] for c in (j.get("columns") or {})}
+            if not {"pessoa_documento", "conta_encerramento"} <= joins:
+                found.append(f"{read} não junta o documento da pessoa e o encerramento da conta")
+        found.extend(self._instrument_comparison_findings(template))
+        guarded_reads = (read, discovery) if doc != "ccs0004" else (read,)
+        may_read = {discovery: {read}}
+        for other in external["queries"]:
+            for guarded in guarded_reads:
+                if other["name"] != guarded and other["name"] not in may_read.get(guarded, set()) and any(
+                        kind[:2] == ("query", guarded) for c in self._leaf_conditions(other.get("filters")) for kind in self._value_kinds(c)):
+                    found.append(f"{other['name']} lê {guarded}: a conta do vínculo encerrado chegaria a `contas`")
+        for other, dataset in external["datasets"].items():
+            sources = [dataset.get("from")] + [a.get("from") for a in dataset.get("also") or []]
+            for guarded in guarded_reads:
+                if not (other == name and guarded == read) and any(isinstance(src, dict) and src.get("query") == guarded for src in sources):
+                    found.append(f"{other} lê {guarded}: o vínculo encerrado iria ao arquivo")
+        guard = [line for line in template.splitlines() if refusal in line]
+        if len(guard) != 1:
+            found.append(f"o template não recusa com '{refusal}' exatamente uma vez")
+        elif "{% fail" not in guard[0] or f"for v in {name}" not in template:
+            found.append(f"o template não recusa a partir do conjunto {name}")
+        elif doc != "ccs0004":
+            if len([line for line in template.splitlines() if self.ENDED_HOLDER_ACCOUNT_REFUSAL in line]) != 1:
+                found.append(f"o template não recusa com '{self.ENDED_HOLDER_ACCOUNT_REFUSAL}' exatamente uma vez")
+            if "under_injunction(cd)|length == 0" not in template.split(f"for v in {name} %}}\n")[1].splitlines()[0]:
+                found.append("o template recusa a pessoa consultada sob liminar, que tem a resposta 01")
+            for needle in ('former_end(v)|cut:"-"|integer >= from', "former_holder_answered(v)|length == 0",
+                           "c.titularDocumento == v.documento", "former_holder_account_printed(v, cd, from, ref)|length != 0",
+                           "v.documento == cd"):
+                if needle not in template:
+                    found.append(f"o template não confere {needle} na recusa do vínculo encerrado")
+        else:
+            if "former_end(v, c)" not in template:
+                found.append("o template não limita o fim do vínculo anterior ao encerramento da conta (former_end)")
+        return found
+
+    def _ended_holder_inputs(self, doc: str) -> tuple:
+        base = self.REPO / self.FAMILY / doc
+        return (self._contract_of(doc), self._reference_of(doc), self._external_binding_of(doc),
+                (base / "template.tpl").read_text(encoding="utf-8"))
+
+    def test_the_ended_holder_links_are_read_only_to_detect_them_and_the_generation_is_refused(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._ended_holder_findings(doc, *self._ended_holder_inputs(doc)))
+
+    def test_the_ended_holder_detection_is_caught_when_a_rule_is_broken(self) -> None:
+        """Cada quebra reprova: a leitura some, lê o que não devia, alimenta `contas`, ou o template deixa de recusar."""
+        def query(binding: dict, name: str) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == name)
+
+        def drop(read: str, field: str, operator: str) -> Callable[[dict], None]:
+            def apply(binding: dict) -> None:
+                q = query(binding, read)
+                q["filters"] = [c for c in q["filters"] if not (c.get("field") == field and c.get("operator") == operator)]
+            return apply
+
+        for doc in self.EXTERNAL_DOCS:
+            name, read, refusal = self.ENDED_HOLDER_SET[doc], self.ENDED_HOLDER_READ[doc], self.ENDED_HOLDER_REFUSAL[doc]
+            account = "conta_id" if doc == "ccs0004" else "id"
+            binding_mutations = {
+                "a leitura dos encerrados removida": lambda b: b["queries"].remove(query(b, read)),
+                "a leitura dos abertos também": drop(read, "data_fim", "notNull"),
+                "a leitura de qualquer papel": drop(read, "tipo_vinculo", "eq"),
+                "a leitura do vínculo lançado por engano": drop(read, "excluido_em", "isNull"),
+                "o conjunto sem a fonte adicional": lambda b: b["datasets"][name].update(also=[]),
+                "o conjunto lendo outra leitura": lambda b: b["datasets"][name]["also"][0]["from"].update(query="ext_conta"),
+                "o conjunto no arquivo (lido pelo mapeamento próprio)": lambda b: b["datasets"][name].update(
+                    **{"from": {"query": read}}),
+            }
+            if doc == "ccs0004":
+                binding_mutations["a leitura das contas sem o corte de titular vigente"] = drop(read, "conta_id", "in")
+            else:
+                discovery = self.ENDED_HOLDER_DISCOVERY
+                binding_mutations.update({
+                    "a descoberta sem o corte pela raiz do CNPJ": drop(discovery, "conta_instituicao", "in"),
+                    "a descoberta sem o documento da pessoa": drop(discovery, "pessoa_documento", "in"),
+                    "a descoberta da conta lançada por engano": drop(discovery, "conta_excluida", "isNull"),
+                    "a descoberta da conta migrada": drop(discovery, "conta_migrada", "isNull"),
+                    "a descoberta sem a conta para ler o histórico": lambda b: query(b, discovery).update(
+                        select=[c for c in query(b, discovery)["select"] if c != "conta_id"]),
+                    "a descoberta alimenta ext_conta": lambda b: query(b, "ext_conta")["filters"][0]["values"].append(
+                        {"query": discovery, "column": "conta_id"}),
+                    "o histórico sem as contas de ext_conta": lambda b: query(b, read)["filters"][0]["values"].pop(0),
+                    "o histórico sem as contas da descoberta": lambda b: query(b, read)["filters"][0]["values"].pop(1),
+                    "o histórico alimenta ext_conta": lambda b: query(b, "ext_conta")["filters"][0]["values"].append(
+                        {"query": read, "column": account}),
+                    "o conjunto sem o documento do titular": lambda b: b["datasets"][name]["also"][0]["fields"].pop("documento"),
+                    "o conjunto sem o encerramento da conta": lambda b: b["datasets"][name]["also"][0]["fields"].pop("encerramento"),
+                    "o conjunto sem a fonte da base externa": lambda b: b["datasets"][name]["also"][0]["fields"].pop("fonte"),
+                    "o conjunto com o rótulo do Midaz na fonte": lambda b: b["datasets"][name]["also"][0]["fields"]["fonte"].update(
+                        value="midaz"),
+                    "o histórico sem o encerramento da conta": lambda b: query(b, read)["join"][0]["columns"].pop("conta_encerramento"),
+                })
+            for label, mutate in binding_mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, reference, external, template = self._ended_holder_inputs(doc)
+                    mutate(external)
+                    self.assertNotEqual([], self._ended_holder_findings(doc, contract, reference, external, template))
+
+            other_mutations = {
+                "o Midaz sem declarar o conjunto vazio": lambda contract, reference: reference["datasets"].pop(name),
+                "o Midaz lendo a base externa": lambda contract, reference: reference["queries"].append(
+                    {"name": "x", "dataSource": "ccs_base_externa", "table": "vinculo"}),
+                "o conjunto com campo obrigatório": lambda contract, reference: next(
+                    d for d in contract["datasets"] if d["name"] == name)["fields"][0].update(required=True),
+            }
+            if doc != "ccs0004":
+                def ended(contract: dict) -> dict:
+                    return next(d for d in contract["datasets"] if d["name"] == name)
+
+                other_mutations.update({
+                    "o conjunto sem o campo fonte": lambda contract, reference: ended(contract).update(
+                        fields=[f for f in ended(contract)["fields"] if f["name"] != "fonte"]),
+                    "a fonte do conjunto sem domínio fechado": lambda contract, reference: next(
+                        f for f in ended(contract)["fields"] if f["name"] == "fonte").pop("domain"),
+                    "a fonte do conjunto na chave": lambda contract, reference: ended(contract)["consolidation"]["key"].append("fonte"),
+                    "a fonte do conjunto sem regra de coluna": lambda contract, reference: ended(contract)["consolidation"][
+                        "columns"].pop("fonte"),
+                })
+            for label, mutate in other_mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, reference, external, template = self._ended_holder_inputs(doc)
+                    mutate(contract, reference)
+                    self.assertNotEqual([], self._ended_holder_findings(doc, contract, reference, external, template))
+
+            contract, reference, external, template = self._ended_holder_inputs(doc)
+            guard = next(line for line in template.splitlines() if refusal in line)
+            template_mutations = {
+                "a recusa removida": template.replace(guard + "\n", ""),
+                "a recusa de outra frase": template.replace(refusal, "outra frase"),
+                "o laço de outro conjunto": template.replace(f"for v in {name}", "for v in contas"),
+            }
+            if doc != "ccs0004":
+                template_mutations["a pessoa sob liminar recusada"] = template.replace(
+                    "under_injunction(cd)|length == 0 and ", "")
+                template_mutations["a recusa da conta da resposta removida"] = template.replace(
+                    self.ENDED_HOLDER_ACCOUNT_REFUSAL, "outra frase")
+                template_mutations["a conta que a resposta não imprime também recusa"] = template.replace(
+                    "former_holder_account_printed(v, cd, from, ref)|length != 0", "true")
+                template_mutations["o vínculo termina no fim gravado, sem o teto do encerramento"] = template.replace(
+                    "former_end(v)|length == 0 or former_end(v)|cut", "v.fim|length == 0 or v.fim|cut")
+                template_mutations["o titular de outra pessoa nunca é o da conta"] = template.replace(
+                    "c.titularDocumento == v.documento", "c.titularDocumento == cd")
+                template_mutations["o vínculo encerrado ligado à conta sem a fonte, no titular respondido"] = template.replace(
+                    "c.fonte == v.fonte and c.instrumentoId == v.instrumentoId and c.titularDocumento", "c.instrumentoId == v.instrumentoId and c.titularDocumento")
+                template_mutations["o vínculo encerrado ligado à conta sem a fonte, na conta impressa"] = template.replace(
+                    "c.fonte == v.fonte and c.instrumentoId == v.instrumentoId %}{{ bdv_in_period", "c.instrumentoId == v.instrumentoId %}{{ bdv_in_period")
+            else:
+                template_mutations["o fim do vínculo anterior sem o teto do encerramento"] = template.replace(
+                    "former_end(v, c)", "v.fim")
+            for label, mutated in template_mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._ended_holder_findings(doc, contract, reference, external, mutated))
+
+    # --- nenhuma ligação entre conjuntos por id do instrumento dispensa a fonte, e a mesma conta nas duas bases recusa ---
+
+    INSTRUMENT_COMPARISON = re.compile(r"\b(\w+)\.instrumentoId\s*==\s*(\w+)\.instrumentoId")
+    SAME_ACCOUNT_REFUSAL = "the same account appears in both account bases"
+    # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id, a agência e o número de
+    # uma conta que ficou com a outra fonte. A agência e o número só dizem que é a mesma conta (a regra de `equal` da
+    # consolidação de `contas`); a ligação da linha à conta é o id e a fonte. A macro devolve o BDV dessa conta no período,
+    # e a recusa só vale quando ele sai.
+    SAME_ACCOUNT_MACRO_HEAD = "{%- macro bdv_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
+    SAME_ACCOUNT_MACRO = (
+        "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
+        "and c.agencia == x.agencia and c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
+    # A parte da própria pessoa consultada que a outra fonte tem para a mesma conta é a linha que faria o BDV da conta sair
+    # (a cópia da outra fonte ainda não o traz): descartada, a resposta diria 02 para quem tem um vínculo no período.
+    CONSULTED_PARTY_MACRO_HEAD = "{%- macro consulted_party_of_the_same_account_in_other_source(x, cd) -%}"
+    CONSULTED_PARTY_MACRO = (
+        "{%- if cd and x.documento == cd %}{% for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
+        "and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}{% endfor %}{% endif -%}")
+    # A recusa só vale quando a linha SAIRIA da resposta: a pessoa consultada fora de liminar, a linha no período pedido (a
+    # parte pelas datas dela; o vínculo encerrado pelas condições da recusa do vínculo encerrado) e o BDV da conta que sai,
+    # ou, na parte, a linha ser da própria pessoa consultada.
+    SAME_ACCOUNT_PARTY_GATES = (
+        "{% if under_injunction(cd)|length == 0 and party_in_period(p, from, ref)|length != 0 "
+        "and (bdv_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 "
+        "or consulted_party_of_the_same_account_in_other_source(p, cd)|length != 0) %}")
+    SAME_ACCOUNT_LINK_GATES = (
+        '{% if under_injunction(cd)|length == 0 and (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) '
+        'and (former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) '
+        "and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}")
+
+    def _detector_span(self, template: str) -> range:
+        """Onde ficam as macros do detector da mesma conta nas duas bases, o único lugar em que a fonte se compara com `!=`."""
+        head = template.find(self.SAME_ACCOUNT_MACRO_HEAD)
+        if head < 0:
+            return range(0)
+        end = template.find("{%- endmacro -%}", head)
+        second = template.find(self.CONSULTED_PARTY_MACRO_HEAD, end)
+        if second >= 0 and template.find("{%- macro ", end + 1) == second:
+            end = template.find("{%- endmacro -%}", second)
+        return range(head, end)
+
+    def _source_operators(self, template: str, position: int) -> str:
+        """Os operadores que valem para a fonte ao lado de uma comparação de id: `==` numa ligação, `==` ou `!=` no detector."""
+        return "==|!=" if position in self._detector_span(template) else "=="
+
+    def _instrument_comparison_findings(self, template: str) -> list[str]:
+        """Toda comparação de `instrumentoId` entre dois conjuntos, qualquer par de variáveis, leva a fonte ao lado.
+
+        O id do instrumento de uma fonte pode ser o mesmo texto que o de outra (o `_id` do alias do Midaz e o `conta.id` da
+        base externa são espaços de ids diferentes), então ligar duas linhas só por ele liga a linha de uma fonte à conta da
+        outra. A fonte vem logo antes, nas duas ordens dos operandos, e a ligação a compara com `==`: só o detector da mesma
+        conta nas duas bases compara com `!=`, de propósito, e uma ligação com a fonte invertida (`c.fonte != v.fonte`) ligaria
+        a linha à conta da outra fonte.
+        """
+        found: list[str] = []
+        for match in self.INSTRUMENT_COMPARISON.finditer(template):
+            left, right = re.escape(match.group(1)), re.escape(match.group(2))
+            operators = self._source_operators(template, match.start())
+            before = template[:match.start()]
+            if not re.search(rf"\b(?:{left}\.fonte\s*(?:{operators})\s*{right}\.fonte|{right}\.fonte\s*(?:{operators})\s*{left}\.fonte)\s+and\s+$", before):
+                found.append(f"template.tpl:{before.count(chr(10)) + 1}: `{match.group(0)}` liga dois conjuntos pelo id do instrumento "
+                             f"sem a fonte ao lado, ou com a fonte comparada com `!=` fora do detector da mesma conta: o id de uma fonte "
+                             f"pode ser o mesmo texto que o da outra")
+        return found
+
+    def test_every_instrument_id_comparison_between_two_sets_carries_the_source(self) -> None:
+        compared = 0
+        for doc in CCS_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._instrument_comparison_findings(template))
+            compared += len(self.INSTRUMENT_COMPARISON.findall(template))
+        self.assertGreater(compared, 0, "nenhuma comparação de instrumentoId achada: a guarda não olha nada")
+
+    def test_an_instrument_id_comparison_without_the_source_is_caught_in_every_spelling(self) -> None:
+        for doc in CCS_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for index, match in enumerate(self.INSTRUMENT_COMPARISON.finditer(template)):
+                left, right = match.group(1), match.group(2)
+                operators = self._source_operators(template, match.start())
+                qualified = re.compile(rf"(?:{left}\.fonte\s*(?:{operators})\s*{right}\.fonte|{right}\.fonte\s*(?:{operators})\s*{left}\.fonte)\s+and\s+$")
+                found = qualified.search(template[:match.start()])
+                self.assertIsNotNone(found, f"{doc}: a comparação {index} não leva a fonte")
+                for label, mutated in (
+                        ("sem a fonte", template[:found.start()] + template[match.start():]),
+                        ("com os operandos trocados e sem a fonte",
+                         template[:found.start()] + f"{right}.instrumentoId == {left}.instrumentoId" + template[match.end():]),
+                        ("com a fonte de outro par de variáveis",
+                         template[:found.start()] + f"zz.fonte == yy.fonte and " + template[match.start():])):
+                    with self.subTest(doc=doc, comparison=index, label=label):
+                        self.assertNotEqual(template, mutated)
+                        self.assertNotEqual([], self._instrument_comparison_findings(mutated))
+
+    def test_a_join_with_the_source_compared_by_not_equal_is_caught_and_the_same_account_detector_is_not(self) -> None:
+        """A ligação por id e fonte invertida (`c.fonte != v.fonte`) liga a linha à conta da outra fonte: a guarda a reprova.
+
+        Só o detector da mesma conta nas duas bases compara a fonte com `!=`, e a guarda não o reprova.
+        """
+        inverted = 0
+        for doc in CCS_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            detector = self._detector_span(template)
+            for index, match in enumerate(self.INSTRUMENT_COMPARISON.finditer(template)):
+                if match.start() in detector:
+                    continue
+                source = re.search(r"(\w+\.fonte)\s*==\s*(\w+\.fonte)\s+and\s+$", template[:match.start()])
+                self.assertIsNotNone(source, f"{doc}: a ligação {index} não leva a fonte com `==`")
+                mutated = template[:source.start()] + f"{source.group(1)} != {source.group(2)} and " + template[match.start():]
+                with self.subTest(doc=doc, join=index):
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._instrument_comparison_findings(mutated))
+                inverted += 1
+            if doc in self.PERSON_DOCS:
+                in_detector = [m for m in self.INSTRUMENT_COMPARISON.finditer(template) if m.start() in detector]
+                self.assertEqual(2, len(in_detector), f"{doc}: o detector da mesma conta tem duas comparações de id (o BDV e a pessoa consultada)")
+                self.assertEqual(2, template.count("c.fonte != x.fonte and c.instrumentoId == x.instrumentoId"))
+            self.assertEqual([], self._instrument_comparison_findings(template), f"{doc}: o detector, com `!=`, não é reprovado")
+        self.assertGreater(inverted, 0, "nenhuma ligação por id e fonte achada: a guarda não olha nada")
+
+    def _same_account_findings(self, template: str) -> list[str]:
+        """A mesma conta nas duas bases recusa só o que sairia da resposta, antes da recusa do vínculo encerrado."""
+        found: list[str] = []
+        if self.SAME_ACCOUNT_MACRO not in template or self.SAME_ACCOUNT_MACRO_HEAD not in template:
+            found.append("o template não tem a macro bdv_of_the_same_account_in_other_source: a fonte diferente, o mesmo id, a mesma agência "
+                         "e o mesmo número, e o BDV da conta no período")
+        if self.CONSULTED_PARTY_MACRO not in template or self.CONSULTED_PARTY_MACRO_HEAD not in template:
+            found.append("o template não tem a macro consulted_party_of_the_same_account_in_other_source: a linha da pessoa consultada, e a "
+                         "mesma conta (a fonte diferente, o mesmo id, a mesma agência e o mesmo número) na outra fonte")
+        for dataset, var, gates in (("partes", "p", self.SAME_ACCOUNT_PARTY_GATES), ("titularesEncerrados", "v", self.SAME_ACCOUNT_LINK_GATES)):
+            loop = f"{{%- for {var} in {dataset} %}}{gates}{{% fail \"{self.SAME_ACCOUNT_REFUSAL}"
+            if loop not in template:
+                found.append(f"o template não recusa a linha de {dataset} que é da mesma conta que ficou com a outra fonte só quando ela sairia "
+                             f"da resposta: fora de liminar, no período pedido e com o BDV da conta")
+        if template.count(self.SAME_ACCOUNT_REFUSAL) != 2:
+            found.append(f"o template não recusa com '{self.SAME_ACCOUNT_REFUSAL}' exatamente duas vezes (partes e vínculos encerrados)")
+        main = template.find("consulted person was the holder through a holder link that ended")
+        if main < 0 or template.rfind(self.SAME_ACCOUNT_REFUSAL) > main:
+            found.append("a recusa da mesma conta nas duas bases vem depois da recusa do vínculo encerrado: a mensagem dela não apareceria")
+        used = template.find("{%- macro former_end(v) -%}")
+        if used < 0 or template.find(self.SAME_ACCOUNT_REFUSAL) < used:
+            found.append("a recusa da mesma conta nas duas bases usa `former_end` antes de a macro existir")
+        return found
+
+    def test_the_same_account_in_both_account_bases_refuses_before_the_ended_holder_refusal(self) -> None:
+        for doc in self.PERSON_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._same_account_findings(template))
+
+    def _move_same_account_loops_after_the_ended_holder_refusal(self, template: str) -> str:
+        lines = template.split("\n")
+        loops = [line for line in lines if self.SAME_ACCOUNT_REFUSAL in line]
+        rest = [line for line in lines if self.SAME_ACCOUNT_REFUSAL not in line]
+        at = next(i for i, line in enumerate(rest) if line.startswith("{%- comment %}O titular sem data de início"))
+        return "\n".join(rest[:at] + loops + rest[at:])
+
+    def test_the_same_account_refusal_is_caught_when_one_of_its_conditions_is_dropped(self) -> None:
+        mutations = {
+            "a fonte diferente removida": lambda t: t.replace("c.fonte != x.fonte and ", "", 1),
+            "a mesma fonte, que recusaria o caminho de uma fonte só": lambda t: t.replace("c.fonte != x.fonte", "c.fonte == x.fonte", 1),
+            "o id removido": lambda t: t.replace("c.instrumentoId == x.instrumentoId and ", "", 1),
+            "a agência removida": lambda t: t.replace(" and c.agencia == x.agencia", "", 1),
+            "o número removido": lambda t: t.replace(" and c.conta == x.conta", "", 1),
+            "a recusa das partes removida": lambda t: t.replace(
+                "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if false and ", 1),
+            "a recusa dos vínculos encerrados removida": lambda t: t.replace(
+                "{%- for v in titularesEncerrados %}{% if under_injunction(cd)|length == 0 and ",
+                "{%- for v in titularesEncerrados %}{% if false and ", 1),
+            "a recusa das partes sob liminar": lambda t: t.replace(
+                "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if ", 1),
+            "a recusa dos vínculos encerrados sob liminar": lambda t: t.replace(
+                "{%- for v in titularesEncerrados %}{% if under_injunction(cd)|length == 0 and ", "{%- for v in titularesEncerrados %}{% if ", 1),
+            "a parte fora do período": lambda t: t.replace(
+                "party_in_period(p, from, ref)|length != 0 and (bdv_of_the_same", "(bdv_of_the_same", 1),
+            "o vínculo encerrado antes do período": lambda t: t.replace(
+                '(former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) and bdv_of_the_same', "bdv_of_the_same", 1),
+            "o vínculo encerrado que começa depois do período": lambda t: t.replace(
+                '(v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) and ', "", 1),
+            "a parte sem o BDV da conta": lambda t: t.replace(
+                " and (bdv_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 "
+                "or consulted_party_of_the_same_account_in_other_source(p, cd)|length != 0) %}", " %}", 1),
+            "a parte sem a linha da pessoa consultada": lambda t: t.replace(
+                " or consulted_party_of_the_same_account_in_other_source(p, cd)|length != 0)", ")", 1),
+            "a linha da pessoa consultada de qualquer pessoa": lambda t: t.replace(
+                "{%- if cd and x.documento == cd %}{% for c in contas %}", "{%- if cd %}{% for c in contas %}", 1),
+            "a linha da pessoa consultada sem a pessoa consultada": lambda t: t.replace(
+                "{%- if cd and x.documento == cd %}", "{%- if x.documento == cd %}", 1),
+            "a linha da pessoa consultada na mesma fonte": lambda t: t.replace(
+                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}",
+                "{% if c.fonte == x.fonte and c.instrumentoId == x.instrumentoId and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}", 1),
+            "a linha da pessoa consultada sem o id": lambda t: t.replace(
+                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}",
+                "{% if c.fonte != x.fonte and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}", 1),
+            "o vínculo encerrado sem o BDV da conta": lambda t: t.replace(
+                " and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}", " %}", 1),
+            "o BDV da conta sem a regra do período": lambda t: t.replace(
+                "c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}", "c.conta == x.conta %}s", 1),
+            "a recusa de outra frase": lambda t: t.replace(self.SAME_ACCOUNT_REFUSAL, "outra frase", 1),
+            "a recusa depois da do vínculo encerrado": lambda t: self._move_same_account_loops_after_the_ended_holder_refusal(t),
+        }
+        for doc in self.PERSON_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for label, mutate in mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    mutated = mutate(template)
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._same_account_findings(mutated))
+
+    # --- a pessoa com dois vínculos na mesma conta, e o titular sem início (só a base externa) ---
+
+    # O que o template dos documentos por pessoa faz com a conta cujo titular a fonte guarda com datas próprias
+    # (`fonte` `base-externa`). Todas as condições levam a fonte (ou o vínculo que falta), e não haver data no
+    # vínculo, porque o `titularInicio` pode vir vazio (a coluna `data_inicio` aceita nulo): o Midaz segue a regra de
+    # hoje, o titular é julgado pelo vínculo de titular, e a pessoa repetida na conta recusa qualquer que seja o período.
+    PERSON_LINK_NEEDLES = (
+        "{%- if cd and hd == cd and (c.fonte != \"base-externa\" or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}",
+        "{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}{{ holder_in_period(c, from, ref) }}"
+        "{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}",
+        "and (c.fonte != \"base-externa\" or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}",
+        'holder_start(c)|length == 0 and not (holder_end(c)|length != 0 and holder_end(c)|cut:"-"|integer < from) '
+        'and (hd == cd or party_cd_in_period(c, cd, from, ref)|length != 0) %}{% fail "holder link without a start date" %}',
+    )
+
+    def _person_link_findings(self, template: str) -> list[str]:
+        return [f"o template não tem: {needle[:70]}..." for needle in self.PERSON_LINK_NEEDLES if template.count(needle) != 1]
+
+    def test_the_person_templates_judge_the_links_of_the_account_base_each_by_its_own_period(self) -> None:
+        for doc in ("ccs0002", "accs005"):
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._person_link_findings(template))
+            for number, needle in enumerate(self.PERSON_LINK_NEEDLES, 1):
+                with self.subTest(doc=doc, mutant=number):
+                    mutated = template.replace(needle, "")
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._person_link_findings(mutated))
+
+    # --- o titular com o período do PRÓPRIO vínculo (os três documentos da família) ---
+
+    # Os campos do titular que a base externa preenche, e a coluna do vínculo de onde cada um vem.
+    HOLDER_DATES = {"titularInicio": "data_inicio", "titularFim": "data_fim"}
+    HOLDER_LINK_READS = ("ext_titular", "ext_titular_encerrado")
+
+    def _contract_of(self, doc: str) -> dict:
+        return yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+
+    def _reference_of(self, doc: str) -> dict:
+        return yaml.safe_load((self.REPO / self.FAMILY / doc / "binding.example.yaml").read_text(encoding="utf-8"))
+
+    def _holder_dates_findings(self, contract: dict, reference: dict, external: dict) -> list[str]:
+        """O que reprova no período do titular: vazio quando o vínculo próprio chega ao template e o Midaz não muda.
+
+        O contrato declara, em `contas`, o início e o fim do vínculo do próprio titular como datas OPCIONAIS e os
+        consolida por `first`: obrigatórias, o Midaz (que não as tem) recusaria a geração. O mapeamento de
+        referência não as lê de consulta nenhuma (o titular do Midaz vale pela vida da conta, e o arquivo sai com
+        os mesmos bytes de antes). O da base externa as lê do vínculo, nas duas leituras do titular (o vigente e o
+        encerrado), e as duas leituras as selecionam.
+        """
+        found: list[str] = []
+        contas = next((d for d in contract.get("datasets") or [] if d.get("name") == "contas"), {})
+        fields = {f.get("name"): f for f in contas.get("fields") or []}
+        columns = (contas.get("consolidation") or {}).get("columns") or {}
+        for name in self.HOLDER_DATES:
+            field = fields.get(name)
+            if field is None or field.get("type") != "date" or field.get("required"):
+                found.append(f"contas.{name} não é uma data opcional do contrato")
+            if columns.get(name) != "first":
+                found.append(f"contas.{name} não está na consolidação (first)")
+
+        def own(binding: dict) -> dict:
+            return ((binding.get("datasets") or {}).get("contas") or {}).get("fields") or {}
+
+        for label, binding in (("o mapeamento de referência", reference), ("o mapeamento da base externa", external)):
+            for name in self.HOLDER_DATES:
+                spec = own(binding).get(name)
+                if not (isinstance(spec, dict) and spec.get("from") == "manual" and "value" not in spec
+                        and spec.get("pendingReason")):
+                    found.append(f"{label} lê contas.{name} de uma fonte do Midaz: o titular do Midaz deixa de valer pela "
+                                 f"vida da conta e o arquivo muda (deve ficar sem valor, como pendência)")
+
+        queries = {q["name"]: q for q in external.get("queries") or []}
+        also = ((external.get("datasets") or {}).get("contas") or {}).get("also") or []
+        if [a.get("from", {}).get("query") for a in also] != list(self.HOLDER_LINK_READS):
+            return found + [f"contas não lê {' e '.join(self.HOLDER_LINK_READS)} como fontes adicionais"]
+        for source in also:
+            query = source["from"]["query"]
+            for name, column in self.HOLDER_DATES.items():
+                if (source.get("fields") or {}).get(name) != {"from": "query", "column": column}:
+                    found.append(f"{query}: contas.{name} não vem de {column}, a coluna do próprio vínculo")
+                if column not in (queries.get(query, {}).get("select") or []):
+                    found.append(f"{query} não seleciona {column}")
+        return found
+
+    def test_the_holder_carries_the_start_and_the_end_of_its_own_link_in_the_three_documents(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                external = self._external_binding_of(doc)
+                self.assertEqual([], self._holder_dates_findings(self._contract_of(doc), self._reference_of(doc), external))
+
+    def test_the_holder_dates_are_caught_when_the_contract_or_the_mappings_drop_the_own_link(self) -> None:
+        """Cada quebra reprova: o titular volta às datas da conta, ou o Midaz deixa de sair como saía."""
+        def field(contract: dict, name: str) -> dict:
+            contas = next(d for d in contract["datasets"] if d["name"] == "contas")
+            return next(f for f in contas["fields"] if f["name"] == name)
+
+        def dataset(contract: dict) -> dict:
+            return next(d for d in contract["datasets"] if d["name"] == "contas")
+
+        def query(binding: dict, name: str) -> dict:
+            return next(q for q in binding["queries"] if q["name"] == name)
+
+        contract_mutations = {
+            "o início obrigatório": lambda c, r, e: field(c, "titularInicio").update(required=True),
+            "o fim como texto": lambda c, r, e: field(c, "titularFim").update(type="string"),
+            "o início fora da consolidação": lambda c, r, e: dataset(c)["consolidation"]["columns"].pop("titularInicio"),
+            "o campo do fim sumiu": lambda c, r, e: dataset(c)["fields"].remove(field(c, "titularFim")),
+        }
+        reference_mutations = {
+            "o Midaz lendo o início de uma consulta": lambda c, r, e: r["datasets"]["contas"]["fields"].update(
+                titularInicio={"from": "query", "column": "banking_details.opening_date"}),
+            "o Midaz com o fim sem motivo": lambda c, r, e: r["datasets"]["contas"]["fields"]["titularFim"].pop(
+                "pendingReason"),
+            "o mapeamento externo sem o início do Midaz": lambda c, r, e: e["datasets"]["contas"]["fields"].pop(
+                "titularInicio"),
+        }
+        external_mutations = {
+            "o início vindo da abertura da conta": lambda c, r, e: e["datasets"]["contas"]["also"][0]["fields"].update(
+                titularInicio={"from": "query", "column": "conta_abertura"}),
+            "o fim vindo do encerramento da conta": lambda c, r, e: e["datasets"]["contas"]["also"][1]["fields"].update(
+                titularFim={"from": "query", "column": "conta_encerramento"}),
+            "o titular encerrado sem o fim do vínculo": lambda c, r, e: e["datasets"]["contas"]["also"][1][
+                "fields"].pop("titularFim"),
+            "o titular vigente sem selecionar o início": lambda c, r, e: query(e, "ext_titular")["select"].remove(
+                "data_inicio"),
+            "o titular encerrado sem selecionar o fim": lambda c, r, e: query(e, "ext_titular_encerrado")[
+                "select"].remove("data_fim"),
+        }
+        mutations = {**contract_mutations, **reference_mutations, **external_mutations}
+        for doc in self.EXTERNAL_DOCS:
+            for label, mutate in mutations.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, reference = self._contract_of(doc), self._reference_of(doc)
+                    external = self._external_binding_of(doc)
+                    mutate(contract, reference, external)
+                    self.assertNotEqual([], self._holder_dates_findings(contract, reference, external))
+
+    # A fonte da conta decide como o titular é julgado nos três documentos: a `base-externa` guarda um vínculo por
+    # linha, com as datas dele (que podem vir vazias), e o Midaz vale pela vida da conta. Decidir por haver data no
+    # vínculo erra a conta da base externa com o início vazio.
+    SOURCE_MARKER_DOCS = ("ccs0002", "accs005")
+
+    def _source_marker_findings(self, doc: str, contract: dict, reference: dict, external: dict) -> list[str]:
+        found: list[str] = []
+        contas = next((d for d in contract.get("datasets") or [] if d.get("name") == "contas"), {})
+        field = next((f for f in contas.get("fields") or [] if f.get("name") == "fonte"), None)
+        if field is None or field.get("type") != "string" or not field.get("required"):
+            found.append("contas.fonte não é um texto obrigatório do contrato")
+        columns = (contas.get("consolidation") or {}).get("columns") or {}
+        if doc in self.SOURCE_MARKER_DOCS and columns.get("fonte") != "first":
+            found.append("contas.fonte não está na consolidação (first)")
+
+        def own(binding: dict) -> dict:
+            return ((binding.get("datasets") or {}).get("contas") or {}).get("fields") or {}
+
+        for label, binding in (("o mapeamento de referência", reference), ("o mapeamento da base externa", external)):
+            if own(binding).get("fonte") != {"from": "constant", "value": "midaz"}:
+                found.append(f"{label} não escreve contas.fonte como a constante midaz")
+        for source in ((external.get("datasets") or {}).get("contas") or {}).get("also") or []:
+            if (source.get("fields") or {}).get("fonte") != {"from": "constant", "value": "base-externa"}:
+                found.append(f"{source.get('from', {}).get('query')}: contas.fonte não é a constante base-externa")
+        return found
+
+    def test_the_account_says_which_source_it_came_from_in_the_three_documents(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._source_marker_findings(
+                    doc, self._contract_of(doc), self._reference_of(doc), self._external_binding_of(doc)))
+
+    def test_the_source_of_the_account_is_caught_when_the_contract_or_the_mappings_drop_it(self) -> None:
+        def contas(contract: dict) -> dict:
+            return next(d for d in contract["datasets"] if d["name"] == "contas")
+
+        mutations = {
+            "o campo sumiu": lambda c, r, e: contas(c)["fields"].remove(
+                next(f for f in contas(c)["fields"] if f["name"] == "fonte")),
+            "o campo opcional": lambda c, r, e: next(
+                f for f in contas(c)["fields"] if f["name"] == "fonte").update(required=False),
+            "fora da consolidação": lambda c, r, e: contas(c)["consolidation"]["columns"].pop("fonte", None),
+            "o Midaz sem a constante": lambda c, r, e: r["datasets"]["contas"]["fields"].pop("fonte"),
+            "o Midaz com outro valor": lambda c, r, e: r["datasets"]["contas"]["fields"].update(
+                fonte={"from": "constant", "value": "base-externa"}),
+            "o titular vigente da base sem a constante": lambda c, r, e: e["datasets"]["contas"]["also"][0]["fields"].pop(
+                "fonte"),
+            "o titular encerrado da base como Midaz": lambda c, r, e: e["datasets"]["contas"]["also"][1]["fields"].update(
+                fonte={"from": "constant", "value": "midaz"}),
+        }
+        for doc in self.EXTERNAL_DOCS:
+            for label, mutate in mutations.items():
+                if doc == "ccs0004" and label == "fora da consolidação":
+                    continue  # a fonte do CCS0004 é chave de `contas`, e não coluna consolidada
+                with self.subTest(doc=doc, label=label):
+                    contract, reference = self._contract_of(doc), self._reference_of(doc)
+                    external = self._external_binding_of(doc)
+                    mutate(contract, reference, external)
+                    self.assertNotEqual([], self._source_marker_findings(doc, contract, reference, external))
+
+    # O que cada template imprime do titular, e a variável da conta nele. O template não se renderiza neste
+    # repositório: a regra se fixa pela estrutura (o titular imprime as datas do vínculo, com a conta como
+    # fallback), e a renderização com dados foi exercitada fora do repositório contra o motor do Reporter.
+    HOLDER_TEMPLATE_PRINTS = {
+        "ccs0004": ("a", ("<DtIniVinc>{{ holder_start(a) }}</DtIniVinc>", "<DtFimVinc>{{ holder_end(a) }}</DtFimVinc>")),
+        "ccs0002": ("c", ("<DtIni>{{ holder_start(c) }}</DtIni>", "<DtFim>{{ holder_end(c) }}</DtFim>",
+                          "<DtIniVinc>{{ holder_start(c) }}</DtIniVinc>", "<DtFimVinc>{{ holder_end(c) }}</DtFimVinc>")),
+        "accs005": ("c", ("<DtIni>{{ holder_start(c) }}</DtIni>", "<DtFim>{{ holder_end(c) }}</DtFim>",
+                          "<DtIniVinc>{{ holder_start(c) }}</DtIniVinc>", "<DtFimVinc>{{ holder_end(c) }}</DtFimVinc>")),
+    }
+
+    # O fim do vínculo do titular: o próprio (`titularFim`) ou o encerramento da conta, o que vier primeiro.
+    HOLDER_END_BODY = (
+        '{{%- if {v}.titularFim and {v}.encerramento and {v}.encerramento|cut:"-"|integer < '
+        '{v}.titularFim|cut:"-"|integer %}}{{{{ {v}.encerramento }}}}{{% elif {v}.titularFim %}}{{{{ {v}.titularFim }}}}'
+        '{{% elif {v}.encerramento %}}{{{{ {v}.encerramento }}}}{{% endif -%}}')
+
+    # A recusa de dado do vínculo do titular que sai no arquivo: sem início (só o CCS0004 o imprime vazio) ou com o
+    # início depois do fim, com data própria no vínculo (`titularInicio` ou `titularFim`). Só a base externa tem essas
+    # datas: o Midaz não alcança nenhuma das duas recusas.
+    _HOLDER_INVERTED = ('{% fail "holder link starts after its end or after the account closing" %}{% endif')
+    HOLDER_GUARDS = {
+        "ccs0004": (
+            '{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 and '
+            'holder_start(a)|length == 0 %}{% fail "holder link without a start date" %}{% endif -%}',
+            '{%- if (a.titularInicio or a.titularFim) and holder_link(a, from, ref)|length != 0 and '
+            'under_injunction(hd)|length == 0 and holder_end(a)|length != 0 and '
+            'holder_start(a)|cut:"-"|integer > holder_end(a)|cut:"-"|integer %}'
+            + _HOLDER_INVERTED + ' -%}'),
+        "ccs0002": (
+            '{%- if (c.titularInicio or c.titularFim) and holder_in_period(c, from, ref)|length != 0 and '
+            'under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and '
+            'holder_start(c)|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}' + _HOLDER_INVERTED + ' %}',),
+    }
+    HOLDER_GUARDS["accs005"] = HOLDER_GUARDS["ccs0002"]
+
+    def _holder_template_findings(self, doc: str, template: str) -> list[str]:
+        """O titular imprime o início e o fim do próprio vínculo, e o corte do período usa os mesmos."""
+        var, prints = self.HOLDER_TEMPLATE_PRINTS[doc]
+        found = []
+        for line in prints:
+            if template.count(line) != 1:
+                found.append(f"o template não imprime {line} (uma vez)")
+        if re.search(r"<DtIni(Vinc)?>\{\{ start_day\(", template):
+            found.append("o titular imprime o início da conta (start_day) em vez do início do vínculo")
+        if re.search(rf"<DtFim(Vinc)?>\{{{{ {var}\.encerramento", template):
+            found.append("o titular imprime o encerramento da conta em vez do fim do vínculo")
+
+        def macro(name: str) -> tuple[str, str]:
+            """O parâmetro da conta e o corpo da macro; a conta se chama `a` num e `c` noutro."""
+            body = re.search(rf"\{{%- macro {name}\((\w+)[^)]*\) -%\}}(.*?)\{{%- endmacro -%\}}", template, re.S)
+            return (body.group(1), body.group(2)) if body else ("", "")
+
+        (start_var, start), (end_var, end) = macro("holder_start"), macro("holder_end")
+        if "titularInicio" not in start or f"start_day({start_var})" not in start:
+            found.append("holder_start não lê titularInicio com a abertura da conta como fallback")
+        if " ".join(end.split()) != self.HOLDER_END_BODY.format(v=end_var):
+            found.append("holder_end não limita o fim do vínculo ao encerramento da conta (o que vier primeiro)")
+        for guard in self.HOLDER_GUARDS[doc]:
+            if template.count(guard) != 1:
+                found.append(f"o template não recusa o vínculo do titular sem início ou invertido: falta {guard[:60]}... (uma vez)")
+        cut = macro("holder_link" if doc == "ccs0004" else "holder_in_period")[1]
+        needles = ("if c.titularInicio %}", "holder_end") if doc == "ccs0004" else ("holder_start", "holder_end")
+        for needle in needles:
+            if needle not in cut:
+                found.append(f"o corte do período do titular não usa {needle}")
+        # o corte pelo fim é o do vínculo, limitado ao encerramento (holder_end): nos dois ramos do CCS0004 (com e
+        # sem início próprio) e na única condição dos gêmeos
+        branches = 2 if doc == "ccs0004" else 1
+        if cut.count("holder_end(c)|length == 0 or holder_end(c)|cut:\"-\"|integer >= from") != branches:
+            found.append("o corte do período do titular não usa o fim do vínculo (holder_end) como esperado")
+        if "c.encerramento" in cut:
+            found.append("o corte do período do titular lê o encerramento da conta em vez de holder_end")
+        # sem `titularInicio` o corte usa o dia de início da conta (a abertura, ou a criação sem abertura): o mesmo que o
+        # `DtIniVinc` imprime. Sem data nenhuma o vínculo conta como do período, e a recusa de dado o barra.
+        if doc == "ccs0004" and ('start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref' not in cut or "c.abertura" in cut):
+            found.append("o corte do período do titular sem titularInicio não usa o dia de início da conta (start_day)")
+        if doc != "ccs0004" and not re.search(r"\{%- comment %\}DR-22 regra 1: [^\n]*\{% endcomment -%\}\n\{%- macro holder_in_period\(", template):
+            found.append("o comentário de holder_in_period perdeu a marca 'DR-22 regra 1' da regra do corte do período")
+        return found
+
+    def test_the_holder_templates_print_the_dates_of_the_own_link_and_cut_the_period_by_them(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+                self.assertEqual([], self._holder_template_findings(doc, template))
+
+    def test_the_holder_templates_are_caught_when_the_holder_goes_back_to_the_dates_of_the_account(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            var, prints = self.HOLDER_TEMPLATE_PRINTS[doc]
+            mutants = {}
+            for line in prints:
+                back = (line.replace("holder_start", "start_day") if "Ini" in line
+                        else line.replace(f"holder_end({var})", f"{var}.encerramento"))
+                mutants[f"{line} volta à conta"] = template.replace(line, back)
+            cap = self.HOLDER_END_BODY.format(v="c")
+            self.assertEqual(1, template.count(cap.split("{% elif c.titularFim %}")[0]))
+            mutants["holder_end sem titularFim"] = template.replace("c.titularFim", "false")
+            mutants["holder_end sem o limite do encerramento"] = template.replace(
+                cap.split("{% elif c.titularFim %}")[0] + "{% elif c.titularFim %}", "{%- if c.titularFim %}")
+            mutants["holder_end com o limite invertido"] = template.replace(
+                'c.encerramento|cut:"-"|integer < c.titularFim', 'c.encerramento|cut:"-"|integer > c.titularFim')
+            mutants["holder_end com a prioridade trocada"] = template.replace(
+                "{{ c.encerramento }}{% elif c.titularFim %}{{ c.titularFim }}",
+                "{{ c.titularFim }}{% elif c.titularFim %}{{ c.encerramento }}")
+            mutants["holder_start sem titularInicio"] = template.replace(
+                f"{{%- if {var}.titularInicio %}}{{{{ {var}.titularInicio }}}}{{% else %}}", "{% if true %}")
+            for number, guard in enumerate(self.HOLDER_GUARDS[doc], 1):
+                self.assertEqual(1, template.count(guard))
+                mutants[f"sem a recusa do vínculo do titular ({number})"] = template.replace(guard, "")
+            # a recusa do vínculo invertido vale também com só o fim próprio (`titularFim`), e compara o início que o
+            # arquivo imprime (holder_start): voltar a exigir `titularInicio` deixa passar o fim antes da abertura da conta
+            inverted = self.HOLDER_GUARDS[doc][-1]
+            mutants["recusa do invertido só com titularInicio"] = template.replace(
+                inverted, inverted.replace(f"({var}.titularInicio or {var}.titularFim)", f"{var}.titularInicio"))
+            mutants["recusa do invertido sem o início que o arquivo imprime"] = template.replace(
+                inverted, inverted.replace(f"holder_start({var})|cut", f"{var}.titularInicio|cut"))
+            if doc != "ccs0004":
+                clause = 'holder_end(c)|cut:"-"|integer >= from'
+                self.assertEqual(1, template.count(clause))
+                mutants["corte pelo encerramento da conta em vez do fim do vínculo"] = template.replace(
+                    clause, 'c.encerramento|cut:"-"|integer >= from')
+            if doc == "ccs0004":
+                mutants["corte sem titularInicio"] = template.replace("{%- if c.titularInicio %}\n", "{%- if false %}\n")
+                mutants["corte do titular sem abertura de volta a só a abertura"] = template.replace(
+                    'start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref',
+                    'not c.abertura or c.aberturaDia|date:"20060102"|integer <= ref')
+                mutants["corte sem titularInicio pelo encerramento da conta"] = template.replace(
+                    '(holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
+                    '{%- comment %}Vínculo do titular que o br-ccs conta',
+                    '(not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
+                    '{%- comment %}Vínculo do titular que o br-ccs conta')
+            else:
+                mutants["comentário sem a marca da regra do período"] = template.replace(
+                    "{%- comment %}DR-22 regra 1: um vínculo", "{%- comment %}Um vínculo")
+                mutants["corte pela conta"] = template.replace("holder_start(c)|length != 0 and holder_start(c)",
+                                                               "start_day(c)|length != 0 and start_day(c)")
+            for label, mutated in mutants.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._holder_template_findings(doc, mutated))
+
+    # A frase dos manuais do CCS0002 e do ACCS005 sobre o corte do período; o `sem fonte` solto o bullet já tinha.
+    PERIOD_CUT_SENTENCE = "Como o período do pedido corta os relacionamentos já encerrados nesta resposta é **sem fonte**"
+
+    def _holder_period_manual_findings(self, doc: str, manual: str) -> list[str]:
+        """O manual diz o período do titular, o que ficou de limite e, no CCS0004, a âncora oficial."""
+        found = []
+        flat = " ".join(manual.split())
+        der = " ".join(self._section(manual, "### `vinculo`").split())
+        for needle in ("`DtFimVinc`", "no encerramento da conta"):
+            if needle not in der:
+                found.append(f"o DER de `vinculo` não diz {needle} do titular")
+        gaps = " ".join(self._section(manual, "### O que o modelo não cobre hoje").split())
+        if "`titularInicio`" not in gaps or "O contrato não tem `titularInicio`" in gaps:
+            found.append("'O que o modelo não cobre hoje' ainda diz que o contrato não tem o início do titular")
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Conta sem titular vigente.*?(?=^- |\Z)", limits, re.S | re.M)
+        text = " ".join(bullet.group(0).split()) if bullet else ""
+        for needle in ("do próprio vínculo", "`data_fim`", "Dois ou mais titulares encerrados", "recusam a geração",
+                       "repetem a chave de `contas`", "uma linha por vínculo"):
+            if needle not in text:
+                found.append(f"o limite 'Conta sem titular vigente' não diz '{needle}'")
+        if "não o `data_fim` do vínculo" in text:
+            found.append("o limite ainda diz que o período do titular segue o da conta")
+        if doc == "ccs0004":
+            for needle in ("todos os relacionamentos ativos ou encerrados no período pesquisado devem ser informados",
+                           "Vol_III_v513.txt:6042-6043", "`Vol_III_v513.txt:6065-6066`"):
+                if needle not in flat:
+                    found.append(f"o manual do CCS0004 não cita '{needle}'")
+        else:
+            if self.PERIOD_CUT_SENTENCE not in text:
+                found.append("o limite 'Conta sem titular vigente' não diz que o corte do período nesta resposta é sem fonte")
+            pessoa = " ".join(self._section(manual, "### O que o mapeamento não faz").split())
+            if "Esta é a leitura da pessoa **consultada**" not in pessoa:
+                found.append("o limite do vínculo de titular encerrado não separa a pessoa consultada do titular da conta")
+        return found
+
+    def test_the_manuals_state_the_own_period_of_the_holder_and_the_limit_left(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_period_manual_findings(doc, self._manual(doc)))
+
+    def test_the_manuals_are_caught_when_the_own_period_of_the_holder_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            def swap(old: str, new: str) -> str:
+                """Troca o texto mesmo quando o manual o quebra em linhas."""
+                return re.sub(r"\s+".join(re.escape(word) for word in old.split()), new, manual)
+
+            drops = {
+                "o limite dos dois titulares encerrados": swap("repetem a chave de `contas`", "repetem a chave"),
+                "o período do próprio vínculo": swap("do próprio vínculo", "da conta"),
+                "o fim da conta no DER": swap("no encerramento da conta", "numa data"),
+                "a troca de titular": swap("O titular carrega o início e o fim do próprio vínculo (`titularInicio`",
+                                           "O contrato não tem `titularInicio`"),
+            }
+            if doc == "ccs0004":
+                drops["a âncora oficial"] = swap("Vol_III_v513.txt:6042-6043", "Vol_III")
+            else:
+                drops["a leitura da pessoa consultada"] = swap(
+                    "Esta é a leitura da pessoa **consultada**", "Esta é a leitura")
+                drops["o corte do período sem fonte"] = swap(self.PERIOD_CUT_SENTENCE, "Como o período do pedido corta "
+                                                             "os relacionamentos já encerrados nesta resposta é conhecido")
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_period_manual_findings(doc, mutated))
+
+    def _holder_combinations_findings(self, doc: str, manual: str, contract: dict) -> list[str]:
+        """O manual diz o que cada combinação de `titularInicio` e `titularFim` faz, e o limite do titular anterior."""
+        found = []
+        heading = "### Datas e agência" if doc == "ccs0004" else "### O vínculo do titular no arquivo"
+        text = " ".join(self._section(manual, heading).split())
+        for needle in ("| nenhum (o Midaz) |", "| só `titularInicio` |", "| só `titularFim` |", "| os dois |",
+                       "o `titularFim`, ou o encerramento da conta se ele vier antes", "o que vier primeiro",
+                       "e **sem fonte** (o catálogo não diz o que o encerramento da conta faz com o vínculo da pessoa)",
+                       "sem o limite do encerramento" if doc == "ccs0004" else "não leva o limite do encerramento",
+                       "`holder link starts after its end or after the account closing`", "`inicio-do-titular-sem-abertura`",
+                       *(("`holder link without a start date`",) if doc == "ccs0004" else ())):
+            if needle not in text:
+                found.append(f"'{heading}' não diz '{needle}'")
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Não informa o titular anterior.*?(?=^- |\Z)", limits, re.S | re.M)
+        limit = " ".join(bullet.group(0).split()) if bullet else ""
+        for needle in ("`titular-anterior-nao-informado`", "uma linha por vínculo", "`PRIMARY_HOLDER`", "Midaz"):
+            if needle not in limit:
+                found.append(f"o limite do titular anterior não diz '{needle}'")
+        if "Vol_III_v513.txt:6042-6043" not in limit or (doc != "ccs0004" and "sem fonte" not in limit):
+            found.append("o limite do titular anterior não cita a âncora oficial (CCS0004) nem diz 'sem fonte' (CCS0002 e ACCS005)")
+        gaps = {gap["id"]: " ".join(gap["description"].split()) for gap in contract.get("knownGaps") or []}
+        gap = gaps.get("titular-anterior-nao-informado", "")
+        if not gap or "uma linha de `contas` por instrumento" not in gap:
+            found.append("o contrato não registra o limite do titular anterior em knownGaps")
+        if doc == "ccs0004":
+            if "`ext_titular_anterior`" not in gap:
+                found.append("o limite do titular anterior não diz a leitura do titular anterior (`ext_titular_anterior`)")
+        elif "`ext_vinculo_titular`" not in gap or "ex-titular" not in gap or "`ext_vinculo_titular_encerrado`" not in gap:
+            found.append("o limite do titular anterior não cobre a pessoa consultada que é ex-titular de vínculo encerrado")
+        for needle in ("RECUSA a geração", "Vol_III_v513.txt:6042-6043", "resolucao-bcb-179-2022-ccs.txt:37",
+                       "pré-requisito para adotar a base externa", "`emptyReason`"):
+            if needle not in gap:
+                found.append(f"o limite do titular anterior, no contrato, não diz '{needle}'")
+        for needle in ("**detecta o caso e recusa a geração**", "resolucao-bcb-179-2022-ccs.txt:37",
+                       "pré-requisito para adotar a base externa") if doc == "ccs0004" else (
+                "**o template recusa a geração**", "resolucao-bcb-179-2022-ccs.txt:37", "pré-requisito para adotar a base externa"):
+            if needle not in " ".join(limits.split()):
+                found.append(f"o manual, em 'O que o mapeamento não faz', não diz '{needle}'")
+        for gap_id in ("parte-sem-limite-do-encerramento", "inicio-do-titular-sem-abertura"):
+            if not gaps.get(gap_id):
+                found.append(f"o contrato não registra '{gap_id}' em knownGaps")
+        party = re.search(r"^- \*\*Não limita o vínculo de uma parte ao encerramento da conta.*?(?=^- |\Z)", limits, re.S | re.M)
+        party_text = " ".join(party.group(0).split()) if party else ""
+        for needle in ("`parte-sem-limite-do-encerramento`", "**sem fonte**"):
+            if needle not in party_text:
+                found.append(f"o limite da parte sem o limite do encerramento não diz '{needle}'")
+        if doc != "ccs0004":
+            for needle in ("o Grupo Vinculado deve conter apenas o titular", "Vol_III_v513.txt:5921-5922", "sem o Grupo Vinculado"):
+                if needle not in party_text:
+                    found.append(f"o limite da parte sem o limite do encerramento não diz '{needle}'")
+            if "`titular-anterior-nao-informado`" not in " ".join(limits.split()) or "situação 02" not in " ".join(limits.split()):
+                found.append("o manual não diz que o ex-titular consultado sai com a situação 02")
+        if doc == "ccs0004":
+            holder = " ".join(re.search(r"^- \*\*Conta sem titular vigente.*?(?=^- |\Z)", limits, re.S | re.M).group(0).split())
+            if "**não há recusa**" not in holder or "só com as partes, sem o titular" not in holder:
+                found.append("o limite da conta sem titular vigente promete uma recusa que o template só faz sem outra pessoa no período")
+            if "11 de 11" in manual or "Os dois cenários de recusa" in manual:
+                found.append("o manual repete a contagem dos cenários, que a tabela já não tem")
+            if "os últimos seis" in manual or "nos cenários acima" in manual:
+                found.append("o manual aponta os cenários da base externa por posição, e a tabela mistura os do Midaz")
+            for needle in ("começam por \"Base externa\"", "nenhuma outra pessoa no período"):
+                if needle not in " ".join(manual.split()):
+                    found.append(f"o manual não diz '{needle}'")
+        return found
+
+    def test_the_manuals_state_the_four_date_combinations_and_the_limit_of_the_previous_holder(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_combinations_findings(doc, self._manual(doc), self._contract_of(doc)))
+
+    def test_the_manuals_are_caught_when_a_date_combination_or_the_previous_holder_limit_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            contract = self._contract_of(doc)
+
+            def swap(old: str, new: str) -> str:
+                """Troca o texto mesmo quando o manual o quebra em linhas."""
+                return re.sub(r"\s+".join(re.escape(word) for word in old.split()), lambda _: new, manual)
+
+            drops = {
+                "a linha de só o fim": swap("| só `titularFim` |", "| outra |"),
+                "o que vier primeiro": swap("o que vier primeiro", "o que o cliente quiser"),
+                "o fim depois do encerramento sem fonte": swap("e **sem fonte** (o catálogo não diz o que o encerramento da conta faz com o vínculo da pessoa)",
+                                                       "e certo"),
+                "o limite do titular anterior": manual.replace("- **Não informa o titular anterior", "- **Outro limite"),
+                "o registro do limite": swap("`titular-anterior-nao-informado`", "`outro-limite`"),
+                "a recusa do vínculo invertido": swap("`holder link starts after its end or after the account closing`",
+                                                      "`recusa`"),
+                "o limite da parte": manual.replace("- **Não limita o vínculo de uma parte ao encerramento da conta.**",
+                                                    "- **Outro limite.**"),
+            }
+            if doc == "ccs0004":
+                drops["a recusa prometida"] = swap("**não há recusa**", "a geração recusa")
+                drops["a contagem dos cenários"] = swap("conferindo o XML contra o `CCS0004.xsd` v5.13:", "conferindo o XML contra o `CCS0004.xsd` v5.13 (11 de 11 válidos):")
+                drops["a posição dos cenários"] = swap("(as linhas da tabela abaixo que começam por", "(os últimos seis, que começam por")
+                drops["a âncora do limite"] = swap("(`Vol_III_v513.txt:6042-6043`). A base externa lê só", "(`Vol_III`). A base externa lê só")
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, mutated, contract))
+            for gap_id in ("titular-anterior-nao-informado", "parte-sem-limite-do-encerramento", "inicio-do-titular-sem-abertura"):
+                gaps = [gap for gap in contract["knownGaps"] if gap["id"] != gap_id]
+                with self.subTest(doc=doc, label=f"o contrato sem {gap_id}"):
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": gaps}))
+            seen, unseen = ("`ext_titular_anterior`", "`outra_leitura`") if doc == "ccs0004" else ("ex-titular", "antigo titular")
+            narrow = [{**gap, "description": gap["description"].replace(seen, unseen)}
+                      if gap["id"] == "titular-anterior-nao-informado" else gap for gap in contract["knownGaps"]]
+            with self.subTest(doc=doc, label="o limite do titular anterior sem a leitura que o detecta"):
+                self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": narrow}))
+            for label, needle in (("a recusa", "RECUSA a geração"), ("a âncora da Resolução", "resolucao-bcb-179-2022-ccs.txt:37"),
+                                  ("o pré-requisito", "pré-requisito para adotar a base externa")):
+                dropped = [{**gap, "description": gap["description"].replace(needle, "-")}
+                           if gap["id"] == "titular-anterior-nao-informado" else gap for gap in contract["knownGaps"]]
+                with self.subTest(doc=doc, label=f"o contrato sem {label}"):
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, manual, {**contract, "knownGaps": dropped}))
+            for label, old_text, new_text in (
+                    ("a recusa no manual", "**detecta o caso e recusa a geração**" if doc == "ccs0004" else "**o template recusa a geração**", "a geração"),
+                    ("a Resolução no manual", "resolucao-bcb-179-2022-ccs.txt:37", "resolucao"),
+                    ("o pré-requisito no manual", "pré-requisito para adotar a base externa", "melhoria")):
+                with self.subTest(doc=doc, label=label):
+                    mutated = re.sub(r"\s+".join(re.escape(w) for w in old_text.split()), lambda _: new_text, manual)
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_combinations_findings(doc, mutated, contract))
+
+    def test_the_ccs_templates_stay_utf8_without_bom_and_with_no_carriage_return(self) -> None:
+        """Os três templates da família não têm `\\r` nem BOM: editar em modo texto os alteraria sem erro."""
+        for doc in self.EXTERNAL_DOCS:
+            data = (self.REPO / self.FAMILY / doc / "template.tpl").read_bytes()
+            with self.subTest(doc=doc):
+                self.assertEqual(0, data.count(b"\r"))
+                self.assertFalse(data.startswith(b"\xef\xbb\xbf"))
+                data.decode("utf-8")
+
+    # O papel da parte em TpVinc: PRIMARY_HOLDER numa parte é o cotitular (2, Co-Titular no Dicionário de Domínios);
+    # o titular do instrumento não passa por aqui, porque sai com 1 pelo próprio documento (`titularDocumento`).
+    TP_VINC_BODY = ('{%- if p.papel == "PRIMARY_HOLDER" %}2{% elif p.papel == "RESPONSIBLE_PARTY" or '
+                    'p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}')
+    # O que o template imprime com o código 1 (o titular), uma vez cada.
+    HOLDER_ONE_PRINTS = {
+        "ccs0004": ("<TpVincBDV>1</TpVincBDV>",),
+        "ccs0002": ("<TpVincBDV>1</TpVincBDV>", "<TpVinc>1</TpVinc>"),
+        "accs005": ("<TpVincBDV>1</TpVincBDV>", "<TpVinc>1</TpVinc>"),
+    }
+    # A condição que tira o titular da lista de partes impressas: sem ela o titular sairia também como cotitular.
+    PARTY_PRINT_GUARD = {
+        "ccs0004": '{%- if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
+        "ccs0002": '{%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+        "accs005": '{%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
+    }
+
+    def _tp_vinc_findings(self, doc: str, template: str) -> list[str]:
+        """O papel PRIMARY_HOLDER de uma parte sai com TpVinc 2; o titular, com 1, e fora da lista de partes."""
+        found = []
+        body = re.search(r"\{%- macro tp_vinc\(p\) -%\}\n(.*?)\n\{%- endmacro -%\}", template, re.S)
+        if body is None or body.group(1) != self.TP_VINC_BODY:
+            found.append("tp_vinc não traduz PRIMARY_HOLDER em 2 (cotitular) e os outros dois papéis em 3")
+        for line in self.HOLDER_ONE_PRINTS[doc]:
+            if template.count(line) != 1:
+                found.append(f"o titular não sai com o código 1 fixo: falta {line} (uma vez)")
+        if template.count(self.PARTY_PRINT_GUARD[doc]) != 1:
+            found.append("a lista de partes impressas não tira o titular (pd != hd): ele sairia também como cotitular")
+        if doc == "ccs0004" and ('{%- if pd != hd or (a.fonte == "base-externa" and holder_link(a, from, ref)|length == 0) %}s{% endif -%}'
+                                 not in template):
+            found.append("other_person não tira o titular da lista de partes, nem o devolve quando o vínculo de titular está fora do período")
+        return found
+
+    def test_the_templates_send_the_co_holder_as_tp_vinc_2_and_the_holder_as_1(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+                self.assertEqual([], self._tp_vinc_findings(doc, template))
+
+    def test_the_templates_are_caught_when_the_co_holder_goes_back_to_1_or_the_holder_leaves_1(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            mutants = {
+                "o cotitular volta a 1": template.replace(
+                    '{%- if p.papel == "PRIMARY_HOLDER" %}2{%', '{%- if p.papel == "PRIMARY_HOLDER" %}1{%'),
+                "o cotitular sai com 3": template.replace(
+                    '{%- if p.papel == "PRIMARY_HOLDER" %}2{%', '{%- if p.papel == "PRIMARY_HOLDER" %}3{%'),
+                "o representante sai com 2": template.replace(
+                    'p.papel == "LEGAL_REPRESENTATIVE" %}3{%', 'p.papel == "LEGAL_REPRESENTATIVE" %}2{%'),
+                "o titular do BDV sai com 2": template.replace("<TpVincBDV>1</TpVincBDV>", "<TpVincBDV>2</TpVincBDV>"),
+                "o titular vinculado sai com 2": template.replace("<TpVinc>1</TpVinc>", "<TpVinc>2</TpVinc>"),
+                "o titular volta à lista de partes": template.replace(
+                    self.PARTY_PRINT_GUARD[doc], self.PARTY_PRINT_GUARD[doc].replace("pd != hd and ", "").replace(
+                        "other_person(a, pd, hd, from, ref)|length != 0 and ", "")),
+
+            }
+            if doc == "ccs0004":
+                mutants["o titular sai da lista só pelo documento, sem o vínculo da parte no período"] = template.replace(
+                    'pd != hd or (a.fonte == "base-externa" and holder_link(a, from, ref)|length == 0)', "pd != hd")
+            for label, mutated in mutants.items():
+                if doc == "ccs0004" and label == "o titular vinculado sai com 2":
+                    continue  # o CCS0004 não tem o grupo vinculado: só o TpVincBDV
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._tp_vinc_findings(doc, mutated))
+
+    # A âncora oficial do código: o Dicionário de Domínios do BCB, e os três valores lidos nele.
+    TPVINC_ANCHOR = ("`Dom20260508.xls`", "`Dicionário_de_Domínios`", "9361-9363", "`TpVinc`", "Titular",
+                     "Co-Titular", "Outros (procurador, responsável ou representante)")
+
+    def _cotitular_manual_findings(self, doc: str, manual: str) -> list[str]:
+        """O manual diz a diferença aprovada para o arquivo de hoje, com a âncora, e o que a base externa não faz."""
+        found = []
+        today = {"ccs0004": "ccs0004.tpl", "ccs0002": "ccs0002.tpl", "accs005": "accs005.tpl"}[doc]
+        diffs = " ".join(self._section(manual, f"## Diferenças para o `{today}` do br-ccs de hoje").split())
+        if not diffs:
+            found.append(f"o manual não tem a seção 'Diferenças para o `{today}` do br-ccs de hoje'")
+        for needle in ("**Diferença aprovada: o cotitular sai com o código 2.**", "**Hoje**", "**Neste documento**",
+                       "**Âncora oficial**", "`PRIMARY_HOLDER`", "o titular do instrumento", *self.TPVINC_ANCHOR):
+            if needle not in diffs:
+                found.append(f"a diferença do cotitular não traz {needle}")
+        limits = " ".join(self._section(manual, "### O que o mapeamento não faz").split())
+        bullet = re.search(r"- \*\*O cotitular não chega pela base externa\.\*\*.*?(?= - \*\*|\Z)", limits)
+        text = bullet.group(0) if bullet else ""
+        for needle in ("`ext_partes`", "`PRIMARY_HOLDER`", "papel de parte sem mapa", "Midaz"):
+            if needle not in text:
+                found.append(f"o limite 'O cotitular não chega pela base externa' não diz {needle}")
+        role = re.search(r"- \*\*Não traduz o papel do vínculo\.\*\*.*?(?= - \*\*|\Z)", limits)
+        if role is None or "cotitular" not in role.group(0):
+            found.append("o limite 'Não traduz o papel do vínculo' não diz que o PRIMARY_HOLDER de uma parte sai como cotitular")
+        return found
+
+    def _cotitular_contract_findings(self, doc: str, contract: dict) -> list[str]:
+        """O contrato descreve o papel com o código novo e não deixa o titular anterior sair como titular."""
+        found = []
+        parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+        role = " ".join(next(f for f in parts["fields"] if f["name"] == "papel")["description"].split())
+        code = "TpVincBDV" if doc == "ccs0004" else "TpVinc"
+        if f"PRIMARY_HOLDER é cotitular ({code} 2)" not in role or f"({code} 1)" in role:
+            found.append(f"a descrição de `papel` não diz que PRIMARY_HOLDER é cotitular ({code} 2)")
+        gap = next(g for g in contract["knownGaps"] if g["id"] == "titular-anterior-nao-informado")
+        if f"sai como cotitular ({code} 2)" not in " ".join(gap["description"].split()):
+            found.append(f"o limite do titular anterior não diz que ele sai como cotitular ({code} 2)")
+        return found
+
+    def test_the_manuals_and_contracts_state_the_co_holder_code_and_its_official_anchor(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._cotitular_manual_findings(doc, self._manual(doc)))
+                self.assertEqual([], self._cotitular_contract_findings(doc, self._contract_of(doc)))
+
+    def test_the_manuals_and_contracts_are_caught_when_the_co_holder_text_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual, contract = self._manual(doc), self._contract_of(doc)
+
+            def swap(old: str, new: str) -> str:
+                return re.sub(r"\s+".join(re.escape(word) for word in old.split()), lambda _: new, manual)
+
+            drops = {
+                "o título da diferença aprovada": swap("**Diferença aprovada: o cotitular sai com o código 2.**",
+                                                        "**Outra diferença.**"),
+                "a linha do dicionário": swap("9361-9363", "9361"),
+                "o código do cotitular no dicionário": swap("Co-Titular", "Titular 2"),
+                "o arquivo do dicionário": swap("`Dom20260508.xls`", "`dominios.xls`"),
+                "o limite da base externa": swap("- **O cotitular não chega pela base externa.**", "- **Outro limite.**"),
+                "a leitura das partes": swap("`ext_partes`", "`ext_x`"),
+                "o papel sem tradução": swap("- **Não traduz o papel do vínculo.**", "- **Outro papel.**"),
+            }
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._cotitular_manual_findings(doc, mutated))
+            code = "TpVincBDV" if doc == "ccs0004" else "TpVinc"
+            for gap in contract["knownGaps"]:
+                if gap["id"] == "titular-anterior-nao-informado":
+                    gap["description"] = gap["description"].replace("cotitular", "titular")
+            with self.subTest(doc=doc, label="o contrato sem o código do cotitular"):
+                self.assertNotEqual([], self._cotitular_contract_findings(doc, contract))
+            contract = self._contract_of(doc)
+            parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+            next(f for f in parts["fields"] if f["name"] == "papel")["description"] = (
+                f"PRIMARY_HOLDER é cotitular ({code} 1)")
+            with self.subTest(doc=doc, label="o contrato com o cotitular em 1"):
+                self.assertNotEqual([], self._cotitular_contract_findings(doc, contract))
+
+    def _manual(self, doc: str) -> str:
+        return (self.REPO / self.FAMILY / doc / "manual.md").read_text(encoding="utf-8")
+
+    @staticmethod
+    def _section(manual: str, heading: str) -> str:
+        """O texto de um título até o próximo do mesmo nível ou de nível acima; vazio se o título não existe."""
+        level = len(heading) - len(heading.lstrip("#"))
+        found = re.search(rf"^{re.escape(heading)}\n(.*?)(?=^#{{1,{level}}} |\Z)", manual, re.S | re.M)
+        return found.group(1) if found else ""
+
+    def _holder_manual_findings(self, manual: str) -> list[str]:
+        """O manual diz a regra de dados do titular, o que a leitura faz sem titular vigente e o limite."""
+        found = []
+        der = self._section(manual, "### `vinculo`")
+        if "fica aberto até a troca do titular" not in der:
+            found.append("o DER de `vinculo` não diz que o vínculo do titular fica aberto até a troca do titular")
+        reads = self._section(manual, "### O que ele lê")
+        if self.LAST_HOLDER not in reads or "sem titular vigente" not in reads:
+            found.append(f"'O que ele lê' não diz que {self.LAST_HOLDER} lê a conta sem titular vigente")
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Conta sem titular vigente.*?(?=^- |\Z)", limits, re.S | re.M)
+        if bullet is None:
+            found.append("'O que o mapeamento não faz' não tem o limite 'Conta sem titular vigente'")
+        elif "sem fonte" not in bullet.group(0):
+            found.append("o limite da conta sem titular vigente afirma o que a situação da conta significa sem a fonte "
+                         "oficial: diga 'sem fonte' ou cite o trecho")
+        return found
+
+    def test_the_external_base_manuals_state_the_holder_rule_and_the_account_with_no_current_holder(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._holder_manual_findings(self._manual(doc)))
+
+    def test_the_external_base_manuals_are_caught_when_the_holder_rule_is_dropped(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            drops = {
+                "a regra do vínculo do titular": manual.replace("fica aberto até a troca do titular", "fica como o cliente quiser"),
+                "a leitura do último titular": manual.replace(self.LAST_HOLDER, "ext_outra"),
+                "o limite da conta sem titular vigente": manual.replace("- **Conta sem titular vigente", "- **Outro limite"),
+            }
+            for label, mutated in drops.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._holder_manual_findings(mutated))
+
+    def _root_limit_findings(self, manual: str) -> list[str]:
+        """O manual diz que a consulta por pessoa só traz as contas da raiz do participante.
+
+        O CCS0004 corta pela raiz do participante nomeado (`cnpj_base_part`); o CCS0002 e o ACCS005 cortam pela
+        do participante da instituição (`issuer_cnpj_base`), o mesmo termo do mapeamento: "emissor do pedido"
+        se leria como o remetente do pedido. Numa base de várias raízes a pessoa com conta em outra raiz sai
+        sem ela, e nada no arquivo avisa. O limite diz isso e não afirma o que o BACEN pede.
+        """
+        limits = self._section(manual, "### O que o mapeamento não faz")
+        bullet = re.search(r"^- \*\*Só as contas da raiz do participante.*?(?=^- |\Z)", limits, re.S | re.M)
+        if bullet is None:
+            return ["'O que o mapeamento não faz' não tem o limite 'Só as contas da raiz do participante'"]
+        text = bullet.group(0)
+        found = [f"o limite da raiz do participante não cita {needle}" for needle in
+                 ("issuer_cnpj_base", "cnpj_base_part", "outra raiz", "nada avisa") if needle not in text]
+        if "emissor do pedido" in manual:
+            found.append("o manual chama a raiz do participante de 'emissor do pedido'")
+        return found
+
+    def test_the_person_manuals_say_that_only_the_accounts_of_the_participant_root_are_read(self) -> None:
+        for doc in self.PERSON_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._root_limit_findings(self._manual(doc)))
+
+    def test_the_person_manuals_are_caught_when_the_participant_root_limit_is_dropped(self) -> None:
+        for doc in self.PERSON_DOCS:
+            manual = self._manual(doc)
+            mutated = {
+                "o limite some": manual.replace("- **Só as contas da raiz do participante", "- **Outro limite"),
+                "o termo volta a ser o emissor do pedido": manual.replace(
+                    "raiz do CNPJ do participante (`issuer_cnpj_base`)", "raiz do CNPJ do emissor do pedido (`issuer_cnpj_base`)"),
+            }
+            for label, text in mutated.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, text)
+                    self.assertNotEqual([], self._root_limit_findings(text))
+
+    def _date_findings(self, manual: str) -> list[str]:
+        """O DER fixa DATE nas quatro colunas de data, e a tabela 'Colunas que o mapeamento lê' diz o tipo.
+
+        O motor entrega um `TIMESTAMP` como texto `AAAA-MM-DDThh:mm:ss`, sem zona, e o template compara os dias
+        como texto: o `abertura` do contrato (padrão AAAA-MM-DD, com zona se houver hora) recusa a geração, e o
+        `|integer` da data de encerramento vira 0. Só um `DATE` chega como o dia.
+        """
+        found = []
+        reads = self._section(manual, "## Modelo de dados da Base externa padrão do CCS (DER)")
+        for table, columns in self.EXTERNAL_DATE_COLUMNS.items():
+            row = re.search(rf"^\| `{table}` \|(.*)$", reads, re.M)
+            der = self._section(manual, f"### `{table}`")
+            for column in columns:
+                if row is None or f"`{column}` (`DATE`)" not in row.group(1):
+                    found.append(f"'Colunas que o mapeamento lê' não diz que {table}.{column} é DATE")
+                described = re.search(rf"^\| `{column}` \|(.*)$", der, re.M)
+                if described is None or "`DATE`" not in described.group(1):
+                    found.append(f"o DER de `{table}` não fixa {column} como DATE")
+        if "TIMESTAMP" not in reads:
+            found.append("o DER não diz o que um TIMESTAMP faz nessas colunas")
+        return found
+
+    def test_the_external_base_manuals_fix_the_type_of_the_dates_it_reads(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._date_findings(self._manual(doc)))
+
+    def test_the_external_base_manuals_are_caught_when_a_date_has_no_type(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            manual = self._manual(doc)
+            for table, columns in self.EXTERNAL_DATE_COLUMNS.items():
+                for column in columns:
+                    drops = {
+                        "o tipo na tabela de colunas": manual.replace(f"`{column}` (`DATE`)", f"`{column}`"),
+                        "o tipo no DER": re.sub(rf"^(\| `{column}` \|[^\n]*?)`DATE`", r"\1data", manual, flags=re.M),
+                    }
+                    for label, mutated in drops.items():
+                        with self.subTest(doc=doc, column=column, label=label):
+                            self.assertNotEqual(manual, mutated)
+                            self.assertNotEqual([], self._date_findings(mutated))
+        manual = self._manual("ccs0004")
+        self.assertNotEqual([], self._date_findings(manual.replace("TIMESTAMP", "tipo de data")))
+
+    # --- a seção de diferenças para o arquivo de hoje, com um identificador estável por diferença ---
+    # O template de hoje do br-ccs, lido em `origin/develop@07a3e457` e calculado com
+    # `git show origin/develop:reporter-templates/<doc>.tpl | sha256sum` (e `wc -l`): o sha256 inteiro e o
+    # número de linhas. A seção de cada manual cita as duas coisas, e as linhas que ela cita têm de existir.
+    TODAY_COMMIT = "07a3e457"
+    TODAY_TEMPLATE = {
+        "ccs0002": ("de3c9944164c191160f53cb5c8a350b5c867ee922d730e225d480d110ec3fde1", 217),
+        "accs005": ("c914614716e408c5d35e6c8d67aa44eccc840be010bcfc41eb3ff0f2ce65ee47", 241),
+        "ccs0004": ("3ddbf22bcce750aec483c32c381fa258579f00fb6c312a853d3822ee661f002a", 159),
+        "accs001": ("7571373b29bb76930d670d0438867fe462b41a5483b251aa50a7d21b40913381", 566),
+    }
+    # Cada diferença leva `(id: `slug`)` na linha do título (`**Diferença ...**`) ou no começo do item da lista
+    # (`- (id: `slug`) ...`); uma ferramenta cita a diferença por esse slug. O mesmo slug vale nos manuais dos
+    # gêmeos (CCS0002 e ACCS005) quando a diferença é a mesma.
+    DIFF_ID = re.compile(r"\(id: `([a-z0-9]+(?:-[a-z0-9]+)*)`\)")
+    UNAPPROVED_HEADING = "### Diferenças ainda não aprovadas"
+    TWIN_DIFFS = {
+        "cotitular-codigo-2", "contas-candidatas-sem-filtro-de-periodo", "dados-dos-conjuntos-do-contrato",
+        "vinculo-do-titular-base-externa", "titular-encerrado-recusado-base-externa", "dia-utc-dos-instantes",
+        "ordem-das-contas-e-partes", "titular-sem-nome", "parte-sem-documento-ou-inicio", "documentos-normalizados",
+    }
+    # (as diferenças aprovadas ou de mecânica, as ainda não aprovadas). O produto aprovou em 2026-12-21 a negativa
+    # (situação 02 e situação 01) e a quebra de linha final da negativa, e em 2026-12-22 a ordem das contas e das partes
+    # pelos ids do instrumento e da parte e os documentos normalizados pelo contrato: nenhum documento da família tem
+    # diferença sem aprovação.
+    TODAY_DIFF_IDS = {
+        "ccs0002": (TWIN_DIFFS | {"negativa-sem-relacionamento", "negativa-sob-liminar",
+                                  "quebra-de-linha-final-da-negativa"},
+                    set()),
+        "accs005": (TWIN_DIFFS | {"numremessaarq-obrigatorio", "negativa-sem-relacionamento", "negativa-sob-liminar"},
+                    set()),
+        "ccs0004": (
+            {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
+             "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo",
+             "titular-encerrado-recusado-base-externa",
+             "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa",
+             "parte-sem-documento-ou-inicio", "documentos-normalizados"},
+            set()),
+        "accs001": (
+            {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
+             "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
+             "mecanica-sem-efeito-na-saida", "ordem-dos-periodos-por-id-do-instrumento",
+             "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento"},
+            set()),
+    }
+
+    def _today_diff_findings(self, doc: str, manual: str) -> list[str]:
+        """A seção diz o template de hoje (commit e sha256), dá um identificador único a cada diferença e põe à
+        parte as que o produto ainda não aprovou; as linhas que ela cita existem nos dois templates."""
+        today = f"{doc}.tpl"
+        sha, today_lines = self.TODAY_TEMPLATE[doc]
+        approved, unapproved = self.TODAY_DIFF_IDS[doc]
+        section = self._section(manual, f"## Diferenças para o `{today}` do br-ccs de hoje")
+        if not section:
+            return [f"o manual não tem a seção 'Diferenças para o `{today}` do br-ccs de hoje'"]
+        found = []
+        flat = " ".join(section.split())
+        ref = re.search(rf"Referência: `reporter-templates/{re.escape(today)}` do br-ccs "
+                        rf"\(`origin/develop@{self.TODAY_COMMIT}`, sha256 `([0-9a-f]+)`\)", flat)
+        if ref is None:
+            found.append(f"a referência não diz `reporter-templates/{today}`, `origin/develop@{self.TODAY_COMMIT}` e o sha256")
+        elif ref.group(1) != sha:
+            found.append(f"o sha256 da referência ({ref.group(1)}) não é o do template de hoje ({sha})")
+        ids = []
+        for line in section.splitlines():
+            marks = self.DIFF_ID.findall(line)
+            titled = line.startswith("**Diferença") or line.startswith("- (id: ")
+            if titled and len(marks) != 1:
+                found.append(f"a diferença não traz exatamente um identificador: {line[:70]}")
+            if marks and not titled:
+                found.append(f"o identificador está fora do título ou do começo do item: {line[:70]}")
+            ids += marks
+        for dup in sorted({i for i in ids if ids.count(i) > 1}):
+            found.append(f"o identificador `{dup}` se repete")
+        held = set(self.DIFF_ID.findall(self._section(manual, self.UNAPPROVED_HEADING)))
+        if unapproved and not self._section(manual, self.UNAPPROVED_HEADING):
+            found.append(f"o manual não tem a subseção '{self.UNAPPROVED_HEADING}'")
+        if not unapproved and self.UNAPPROVED_HEADING in manual:
+            found.append(f"o manual tem a subseção '{self.UNAPPROVED_HEADING}' e nenhuma diferença está sem aprovação")
+        if held != unapproved:
+            found.append(f"as diferenças ainda não aprovadas são {sorted(held)}, e deviam ser {sorted(unapproved)}")
+        if set(ids) - held != approved:
+            found.append(f"as diferenças aprovadas ou de mecânica são {sorted(set(ids) - held)}, e deviam ser {sorted(approved)}")
+        outside = section.replace(self._section(manual, self.UNAPPROVED_HEADING), "")
+        if "ainda não aprovada**" in outside:
+            found.append("uma diferença ainda não aprovada está fora da subseção própria")
+        template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8").splitlines()
+        current = None
+        for code in re.findall(r"`([^`]*)`", section):
+            cited = re.fullmatch(r"(?:([\w-]+)\.tpl)?:(\d+)(?:-(\d+))?", code)
+            if cited is None:
+                if re.search(r"\.[a-z]{2,4}(:|$)", code):
+                    current = None  # outro arquivo (manual, XSD, planilha): o `:N` solto que vem depois não é de um template
+                continue
+            if cited.group(1):
+                current = "today" if cited.group(1) == doc else "catalog" if cited.group(1) == "template" else None
+            if current is None:
+                continue
+            first, top = int(cited.group(2)), int(cited.group(3) or cited.group(2))
+            limit = today_lines if current == "today" else len(template)
+            if first < 1 or top > limit or first > top:
+                found.append(f"a linha citada `{code}` não existe no template {'de hoje' if current == 'today' else 'do catálogo'}")
+            elif current == "catalog" and not template[first - 1].strip():
+                found.append(f"a linha citada `{code}` do template do catálogo está em branco")
+        return found
+
+    @staticmethod
+    def _in_section(manual: str, doc: str, change: Callable[[str], str]) -> str:
+        """O manual com `change` aplicado só ao texto da seção de diferenças (e do que vem depois dela)."""
+        start = manual.index(f"## Diferenças para o `{doc}.tpl` do br-ccs de hoje")
+        return manual[:start] + change(manual[start:])
+
+    def test_every_manual_lists_its_differences_for_todays_file_with_a_stable_id_each(self) -> None:
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._today_diff_findings(doc, self._manual(doc)))
+
+    NORMALIZED_APPROVED_ON = "aprovado pelo produto em 2026-12-22"
+
+    def _normalized_documents_findings(self, doc: str, manual: str) -> list[str]:
+        """O produto aprovou em 2026-12-22 a diferença `documentos-normalizados`: o título diz que é aprovada, o bloco
+        traz a aprovação com a data, e a lacuna declarada (a pessoa consultada × o titular gravado em outra forma não
+        é exercitada pela prova) e a âncora oficial seguem no texto."""
+        mark = "(id: `documentos-normalizados`)"
+        at = manual.find(mark)
+        if at < 0:
+            return ["o manual não traz a diferença `documentos-normalizados`"]
+        found = []
+        title = manual[manual.rfind("\n", 0, at) + 1:at + len(mark)]
+        if not title.startswith("**Diferença aprovada:"):
+            found.append(f"a diferença não é titulada como aprovada: {title[:60]}")
+        rest = manual[at:]
+        end = [i for i in (rest.find("\n**Diferença", 1), rest.find("\n**Sem diferença", 1), rest.find("\n## ", 1)) if i > 0]
+        block = " ".join(rest[:min(end)].split())
+        if self.NORMALIZED_APPROVED_ON not in block:
+            found.append(f"o bloco não diz '{self.NORMALIZED_APPROVED_ON}'")
+        if "ainda não aprovada" in block:
+            found.append("o bloco ainda diz que a diferença não está aprovada")
+        if "**Âncora oficial**" not in block or "**sem fonte**" not in block:
+            found.append("o bloco perdeu a âncora oficial e o que ela não diz (sem fonte)")
+        if doc != "ccs0004" and "a prova não a exercita" not in block:
+            found.append("o bloco perdeu a lacuna: a pessoa consultada × titular gravado em outra forma não é exercitada")
+        return found
+
+    def test_the_normalized_documents_difference_is_approved_by_the_product_in_the_three_person_manuals(self) -> None:
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            with self.subTest(doc=doc):
+                manual = self._manual(doc)
+                self.assertEqual([], self._normalized_documents_findings(doc, manual))
+                self.assertNotIn(self.UNAPPROVED_HEADING, manual)
+                self.assertNotIn("as **ainda não aprovadas** ficam à parte", " ".join(manual.split()))
+                self.assertNotIn("ainda não aprovada**", manual)
+                bad = manual.replace("**Diferença aprovada: os documentos", "**Diferença ainda não aprovada: os documentos", 1)
+                self.assertNotEqual([], self._normalized_documents_findings(doc, bad))
+                bad = manual.replace(self.NORMALIZED_APPROVED_ON, "aprovado pelo produto", 1)
+                self.assertNotEqual([], self._normalized_documents_findings(doc, bad))
+
+    # Cada âncora `arquivo:linha` que o manual cita no catálogo, e o que a linha (ou o trecho) tem de conter. `@campo`
+    # é a âncora de um `normalize` no contrato: a linha é o `normalize: alphanumeric` do campo `campo`.
+    CITED_LINES = {
+        "ccs0002": {
+            "binding.example.yaml:81": "consulted_document",
+            "contract.yaml:122": "@documentoConsultado", "contract.yaml:198": "@documento",
+            "contract.yaml:284": "@titularDocumento", "contract.yaml:415": "@documento",
+            "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
+            "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
+            "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
+            "template.tpl:91": "hd == cd", "template.tpl:112-117": "titularesEncerrados",
+            "template.tpl:123-137": "As recusas de dado", "template.tpl:126": "bdv_in_period",
+            "template.tpl:128": "without the holder", "template.tpl:131": "linked person without a document",
+            "template.tpl:154-159": "SitInfDettPessoa", "template.tpl:157": "SitInfDettPessoa",
+            "template.tpl:160": "for c in contas", "template.tpl:164-166": "<SitInfDettPessoa>01<",
+            "template.tpl:169": "digits(c.cnpjParticipante)",
+            "template.tpl:176": "CtPgto", "template.tpl:178": "CtCli",
+            "template.tpl:183": "<TpVincBDV>1<", "template.tpl:184": "c.titularNome", "template.tpl:189": "for p in partes",
+            "template.tpl:190": "set pd", "template.tpl:191": "pd != hd", "template.tpl:193": "under_injunction(pd)",
+            "template.tpl:198": "tp_vinc(p)", "template.tpl:200": "NomPessoaVincd", "template.tpl:212": "party_tp",
+            "template.tpl:213": "party_name", "template.tpl:220": "under_injunction(hd)", "template.tpl:224": "<TpVinc>1<",
+            "template.tpl:226": "NomPessoaVincd", "template.tpl:244": "</DOC>",
+        },
+        "accs005": {
+            "binding.example.yaml:81": "consulted_document",
+            "contract.yaml:117": "@documentoConsultado", "contract.yaml:192": "@documento",
+            "contract.yaml:278": "@titularDocumento", "contract.yaml:409": "@documento",
+            "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
+            "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
+            "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
+            "template.tpl:79": "hd == cd", "template.tpl:103-108": "titularesEncerrados",
+            "template.tpl:114-128": "As recusas de dado", "template.tpl:117": "bdv_in_period",
+            "template.tpl:119": "without the holder", "template.tpl:122": "linked person without a document",
+            "template.tpl:144-149": "SitInfDettPessoa", "template.tpl:147": "SitInfDettPessoa",
+            "template.tpl:150": "for c in contas", "template.tpl:154-156": "<SitInfDettPessoa>01<",
+            "template.tpl:159": "digits(c.cnpjParticipante)",
+            "template.tpl:166": "CtPgto", "template.tpl:168": "CtCli",
+            "template.tpl:173": "<TpVincBDV>1<", "template.tpl:174": "c.titularNome", "template.tpl:181": "for p in partes",
+            "template.tpl:182": "set pd", "template.tpl:183": "pd != hd", "template.tpl:185": "under_injunction(pd)",
+            "template.tpl:190": "tp_vinc(p)", "template.tpl:192": "NomPessoaVincd", "template.tpl:207": "party_tp",
+            "template.tpl:208": "party_name", "template.tpl:216": "under_injunction(hd)", "template.tpl:220": "<TpVinc>1<",
+            "template.tpl:222": "NomPessoaVincd",
+        },
+        "ccs0004": {
+            "contract.yaml:174": "@documento", "contract.yaml:218": "@titularDocumento",
+            "contract.yaml:299": "@documento", "contract.yaml:334": "@documento",
+            "template.tpl:23-37": "set ag", "template.tpl:37-41": "macro in_branch", "template.tpl:37": "set ag",
+            "template.tpl:51": 'aberturaDia|date:"2006-01-02"', "template.tpl:78": "under_injunction(c.titularDocumento)",
+            "template.tpl:81": "t.documento", "template.tpl:91-93": "PRIMARY_HOLDER", "template.tpl:102": "pd != hd",
+            "template.tpl:116": "documentoParticipante", "template.tpl:121": "under_injunction(hd)",
+            "template.tpl:125": "holder_name(a)", "template.tpl:126": "<TpVincBDV>1<", "template.tpl:133": "instrumentoId", "template.tpl:134": "set pd",
+            "template.tpl:135": "under_injunction(pd)", "template.tpl:139": "p.nome", "template.tpl:140": "tp_vinc(p)",
+            "template.tpl:154-157": "former_holder_in_period", "template.tpl:158-163": "n_branch(ag)",
+            "template.tpl:176-181": "sit == 2 or sit == 4", "template.tpl:183": "in_branch(a, ag)",
+            "template.tpl:188": "</DOC>",
+        },
+        "accs001": {
+            "template.tpl:1": "output-encoding=utf-16be", "template.tpl:38-40": "newer-key",
+            "template.tpl:51-53": "alias_rows", "template.tpl:53": 'aberturaDia|date:"2006-01-02"',
+            "template.tpl:54-60": "for v in vinculos", "template.tpl:59": "tag_of(v.documento)",
+            "template.tpl:107": "macro seen_start", "template.tpl:210": "seen_start(",
+            "template.tpl:180-181": "ultimaRemessaAceita", "template.tpl:193": "cabecalho.destinatario",
+            "template.tpl:194": "ACCS001", "template.tpl:195": "NumRemessaArq", "template.tpl:202": "macro emit_person",
+            "template.tpl:208": "for ph in phases", "template.tpl:216": 'op("E"', "template.tpl:221": 'op("I", "N"',
+            "template.tpl:224": 'op("A"', "template.tpl:225": 'op("E"', "template.tpl:251": 'op("A"',
+            "template.tpl:256": 'op("A"', "template.tpl:262": "for t in titulares", "template.tpl:265": "hk",
+            "template.tpl:267": "NATURAL_PERSON", "template.tpl:270-273": "for d in people",
+            "template.tpl:271": "for d in people", "template.tpl:272": "qpt",
+        },
+    }
+    CITED_ANCHOR = re.compile(
+        r"`(template\.tpl|contract\.yaml|binding\.example\.yaml):(\d+(?:-\d+)?)`((?:(?:, | e )`:\d+(?:-\d+)?`)*)")
+
+    def _cited_anchors(self, doc: str) -> set[str]:
+        """As âncoras do catálogo que o manual cita com o nome do arquivo (e as que vêm encadeadas, `:N`, `:N`)."""
+        found = set()
+        for match in self.CITED_ANCHOR.finditer(self._manual(doc)):
+            for rng in [match.group(2)] + re.findall(r":(\d+(?:-\d+)?)", match.group(3)):
+                found.add(f"{match.group(1)}:{rng}")
+        return found
+
+    def _cited_line_findings(self, doc: str, cited: set[str], needles: dict[str, str]) -> list[str]:
+        found = [f"a âncora `{c}` não está na tabela do teste" for c in sorted(cited - needles.keys())]
+        found += [f"a tabela do teste cita `{c}` e o manual não" for c in sorted(needles.keys() - cited)]
+        for anchor in sorted(cited & needles.keys()):
+            name, rng = anchor.split(":")
+            first, last = (int(n) for n in (rng.split("-") + [rng])[:2])
+            lines = (self.REPO / self.FAMILY / doc / name).read_text(encoding="utf-8").splitlines()
+            needle = needles[anchor]
+            if last > len(lines):
+                found.append(f"`{anchor}` passa do fim do arquivo ({len(lines)} linhas)")
+            elif needle.startswith("@"):
+                field = next((m.group(1) for i in range(first - 1, -1, -1)
+                              if (m := re.match(r"\s*- name: (\w+)\s*$", lines[i]))), None)
+                if "normalize: alphanumeric" not in lines[first - 1] or field != needle[1:]:
+                    found.append(f"`{anchor}` devia ser o `normalize` de `{needle[1:]}`, e é `{lines[first - 1].strip()}` de `{field}`")
+            elif not any(needle in lines[i] for i in range(first - 1, last)):
+                found.append(f"`{anchor}` devia ter `{needle}`, e tem `{lines[first - 1].strip()[:60]}`")
+        return found
+
+    def test_every_template_and_contract_line_a_manual_cites_holds_what_the_sentence_says(self) -> None:
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._cited_line_findings(doc, self._cited_anchors(doc), self.CITED_LINES[doc]))
+
+    def test_a_cited_line_that_moved_or_a_new_anchor_without_a_check_is_caught(self) -> None:
+        doc = "ccs0002"
+        cited = self._cited_anchors(doc)
+        moved = dict(self.CITED_LINES[doc], **{"template.tpl:189": "for c in contas"})
+        self.assertTrue(any("template.tpl:189" in f for f in self._cited_line_findings(doc, cited, moved)))
+        self.assertTrue(any("não está na tabela" in f
+                            for f in self._cited_line_findings(doc, cited | {"template.tpl:1"}, self.CITED_LINES[doc])))
+        self.assertTrue(any("não o manual" in f or "e o manual não" in f
+                            for f in self._cited_line_findings(doc, cited - {"template.tpl:244"}, self.CITED_LINES[doc])))
+
+    def test_the_differences_section_is_caught_when_it_loses_its_reference_ids_or_unapproved_part(self) -> None:
+        for doc in CCS_DOCS:
+            manual = self._manual(doc)
+            sha = self.TODAY_TEMPLATE[doc][0]
+            first_id = next(iter(self.DIFF_ID.finditer(manual)))
+            mutants = {
+                "a seção some": manual.replace(f"## Diferenças para o `{doc}.tpl` do br-ccs de hoje", "## Outra seção"),
+                "o sha256 da referência muda": manual.replace(sha, sha[:-1] + ("0" if sha[-1] != "0" else "1")),
+                "o commit da referência some": manual.replace(f"origin/develop@{self.TODAY_COMMIT}", "origin/develop"),
+                "um identificador some": manual.replace(first_id.group(0), "", 1),
+                "um identificador se repete": manual.replace(
+                    first_id.group(0), first_id.group(0) + " " + first_id.group(0), 1),
+                **({"a subseção das não aprovadas some": manual.replace(self.UNAPPROVED_HEADING, "### Outras")}
+                   if self.TODAY_DIFF_IDS[doc][1] else
+                   {"uma subseção de não aprovadas aparece sem diferença não aprovada": manual.replace(
+                       "## Dia UTC dos instantes", self.UNAPPROVED_HEADING + "\n\n## Dia UTC dos instantes", 1)}),
+                "uma linha citada não existe": self._in_section(manual, doc, lambda t: t.replace("`template.tpl:", "`template.tpl:9", 1)),
+            }
+            for label, mutated in mutants.items():
+                with self.subTest(doc=doc, label=label):
+                    self.assertNotEqual(manual, mutated)
+                    self.assertNotEqual([], self._today_diff_findings(doc, mutated))
+
+    # --- a pessoa vinculada sem documento só recusa a geração quando iria para o arquivo ---
+    # O produto decidiu em 2026-12-21: o documento da parte deixa de ser exigência do contrato; o template recusa só a
+    # parte que ele imprime (no período, como vinculada do titular consultado), e a parte sem data de início segue
+    # recusando, porque sem a data não se sabe se ela está no período.
+
+    UNDOCUMENTED_REFUSAL = "linked person without a document in the requested period"
+    APPROVED_ON = "aprovado pelo produto em 2026-12-21"
+
+    def _party_document_findings(self, doc: str, contract: dict, bindings: dict[str, dict], template: str,
+                                 manual: str) -> list[str]:
+        found = []
+        parts = next(d for d in contract["datasets"] if d["name"] == "partes")
+        declared = {f["name"]: f for f in parts["fields"]}
+        if declared["documento"].get("required") is not False:
+            found.append("partes.documento é obrigatório no contrato: a parte sem documento fora do período travaria a geração")
+        if declared["inicio"].get("required") is not True:
+            found.append("partes.inicio não é obrigatório: a parte sem início deixaria de recusar")
+        if doc in self.PERSON_DOCS:
+            for file, binding in bindings.items():
+                if any("whenBlank" in source for field, source in self._field_sources(binding["datasets"]["partes"])
+                       if field == "documento"):
+                    found.append(f"{file}: um marcador fixo no documento juntaria duas partes sem documento numa só")
+            if "documento" in parts["consolidation"]["key"] or "documento" in parts["grain"]:
+                found.append("o documento da parte é chave de `partes`: duas partes sem documento se juntariam ou travariam a geração")
+            if parts["consolidation"]["key"] != ["instrumentoId", "parteId"]:
+                found.append("a parte se identifica pelo id do instrumento e pelo id dela")
+            refusal = [line for line in template.splitlines() if self.UNDOCUMENTED_REFUSAL in line]
+            if len(refusal) != 1:
+                found.append("o template não recusa a parte sem documento que ele imprime")
+            else:
+                for needle in ("as_holder(c, hd, cd, from, ref)|length != 0", "party_in_period(p, from, ref)|length != 0", "under_injunction(cd)|length == 0",
+                               "p.documento|length == 0"):
+                    if needle not in refusal[0]:
+                        found.append(f"a recusa da parte sem documento não confere `{needle}`")
+        flat = " ".join(manual.split())
+        approved = flat[:flat.index("### Diferenças ainda não aprovadas")] if "### Diferenças ainda não aprovadas" in flat else flat
+        ids = ["parte-sem-documento-ou-inicio"] + (["titular-sem-nome"] if doc in self.PERSON_DOCS else [])
+        for diff_id in ids:
+            at = approved.find(f"(id: `{diff_id}`)")
+            if at < 0:
+                found.append(f"o manual não traz a diferença `{diff_id}` entre as aprovadas")
+                continue
+            rest = approved[at:]
+            nxt = rest.find("**Diferença", 1)
+            block = rest[: nxt if nxt > 0 else len(rest)]
+            if self.APPROVED_ON not in block:
+                found.append(f"a diferença `{diff_id}` não diz '{self.APPROVED_ON}'")
+        return found
+
+    def _party_document_files(self, doc: str) -> tuple[dict, dict[str, dict], str, str]:
+        base = self.REPO / self.FAMILY / doc
+        names = self.PERSON_BINDINGS if doc in self.PERSON_DOCS else ()
+        return (yaml.safe_load((base / "contract.yaml").read_text(encoding="utf-8")),
+                {name: yaml.safe_load((base / name).read_text(encoding="utf-8")) for name in names},
+                (base / "template.tpl").read_text(encoding="utf-8"), self._manual(doc))
+
+    def test_a_linked_person_without_a_document_refuses_only_when_the_file_would_print_it(self) -> None:
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._party_document_findings(doc, *self._party_document_files(doc)))
+
+    def test_the_party_document_rule_is_caught_when_one_of_its_pieces_is_undone(self) -> None:
+        def document_required(c, b, t, m):
+            next(f for d in c["datasets"] if d["name"] == "partes" for f in d["fields"]
+                 if f["name"] == "documento")["required"] = True
+            return t, m
+
+        def start_optional(c, b, t, m):
+            next(f for d in c["datasets"] if d["name"] == "partes" for f in d["fields"]
+                 if f["name"] == "inicio")["required"] = False
+            return t, m
+
+        def document_in_the_key(c, b, t, m):
+            parts = next(d for d in c["datasets"] if d["name"] == "partes")
+            for part in (parts["grain"], parts["consolidation"]["key"]):
+                part.append("documento")
+            return t, m
+
+        def marker_on_document(c, b, t, m):
+            b["binding.example.yaml"]["datasets"]["partes"]["fields"]["documento"]["whenBlank"] = "-"
+            return t, m
+
+        def no_refusal(c, b, t, m):
+            return re.sub(r"\{% if as_holder\(c, hd, cd, from, ref\)\|length != 0 and under_injunction\(cd\)\|length == 0 %\}\{% for p in partes %\}"
+                          r"[^\n]*?" + re.escape(self.UNDOCUMENTED_REFUSAL) + r"[^\n]*?\{% endfor %\}\{% endif %\}", "", t), m
+
+        def refuse_whatever_the_period(c, b, t, m):
+            return t.replace("p.documento|length == 0 and party_in_period(p, from, ref)|length != 0",
+                             "p.documento|length == 0"), m
+
+        def unapproved(c, b, t, m):
+            return t, m.replace(self.APPROVED_ON, "ainda sem aprovação")
+
+        common = {"documento obrigatório de volta": document_required, "início opcional": start_optional,
+                  "manual sem a aprovação": unapproved}
+        twins = {"documento da parte de volta na chave": document_in_the_key, "marcador fixo no documento": marker_on_document,
+                 "recusa da parte sem documento removida": no_refusal,
+                 "recusa da parte sem documento fora do período": refuse_whatever_the_period}
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            for label, mutate in {**common, **(twins if doc in self.PERSON_DOCS else {})}.items():
+                with self.subTest(doc=doc, label=label):
+                    contract, bindings, template, manual = self._party_document_files(doc)
+                    before = (copy.deepcopy(contract), copy.deepcopy(bindings), template, manual)
+                    mutated = mutate(contract, bindings, template, manual)
+                    self.assertNotEqual(before, (contract, bindings, *mutated), f"{label}: a troca não aconteceu")
+                    self.assertNotEqual([], self._party_document_findings(doc, contract, bindings, *mutated),
+                                        f"{label} deveria reprovar")
+
+    def test_the_release_package_keeps_the_documents_and_leaves_the_xsd_out(self) -> None:
+        """O pacote publica os quatro documentos e nenhum `schema/`: o XSD é fonte de curadoria."""
+        import release
+
+        self.build()
+        with mock.patch.object(release, "ROOT", self.root):
+            files = release.collect()
+
+        for doc in CCS_DOCS:
+            self.assertIn(f"{self.FAMILY.as_posix()}/{doc}/template.tpl", files)
+        self.assertEqual([], sorted(p for p in files if "/schema/" in p or p.endswith(".xsd")))
 
 
 if __name__ == "__main__":

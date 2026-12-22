@@ -1,0 +1,488 @@
+# Contrato do CCS0004 — o participante informa as pessoas vinculadas a uma conta (resposta ao CCS0003).
+#
+# QUEM CURA: a Lerian. Fonte normativa: CCS0004.xsd do catálogo de mensagens v5.13 do BCB (DOC/BCMSG/
+# SISMSG, sequência e as observações 1-4 da anotação do DOC) e CCS0003 obs. 1-2. O domínio de SitCt é o
+# do BCB: 1 Ativa, 2 Inexistente, 3 Encerrada, 4 Sob Liminar.
+#
+# COMO É USADO. O br-ccs grava a linha de consulta da tentativa (attempt) na base dele, captura o retrato
+# de liminares da mesma tentativa, carimba NumCtrlIF e o NUOp da resposta e gera este documento com o
+# attemptId. Uma geração entrega duas coisas:
+#   - o arquivo: a mensagem CCS0004 da agência e conta consultadas, com SitCt 1, 2, 3 ou 4;
+#   - as linhas (GET /v1/regulatory/reports/{id}/rows): TODAS as contas candidatas da conta consultada,
+#     em qualquer agência e sem filtro de período, com titulares e partes. O br-ccs decide a resposta
+#     sobre elas (agência canônica, DR-33, a regra c4, liminar) e só envia o arquivo quando a decisão dele
+#     e o SitCt do arquivo coincidem.
+#
+# O QUE O TEMPLATE DECIDE, e só para a agência consultada (agência canônica: sem espaços e, se numérica,
+# sem zeros à esquerda; instrumento sem agência nunca casa, DR-33):
+#   - nenhum instrumento na agência, ou toda abertura informada posterior à data de referência: SitCt 2;
+#   - todo vínculo do período (titular e partes) sob liminar no retrato da tentativa: SitCt 4;
+#   - senão, encerrada até a data de referência: SitCt 3; aberta: SitCt 1, com as pessoas do período.
+# A data de referência é a data fim do pedido, ou a data de movimento da tentativa quando o pedido não
+# traz período (CCS0003 obs. 1: "data corrente"; CCS0004 obs. 3). O período é [data início, referência];
+# sem período, [referência, referência]. A pessoa sob liminar é omitida (CCS0004 não tem situação por
+# pessoa, DR-11).
+#
+# O VÍNCULO DO TITULAR. Sem datas próprias do titular (o cadastro do Midaz), ele vale pela vida da conta: da
+# abertura ao encerramento. A fonte que guarda o vínculo do titular com datas suas (a base externa) as traz em
+# `titularInicio` e `titularFim`, e elas valem no lugar das datas da conta, com o mesmo corte de período das
+# partes. O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro, e
+# início e fim valem cada um por si (só um informado vale como a data da conta na outra ponta): sem fonte.
+# Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4 (`Vol_III_v513.txt:6042-6043`):
+# "No caso de requisição para período passado, todos os relacionamentos ativos ou encerrados no período
+# pesquisado devem ser informados"; o grupo Pessoa tem `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1]
+# (`Vol_III_v513.txt:6065-6066`).
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentContract
+
+metadata:
+  id: br.bcb.ccs.ccs0004
+  country: BR
+  regulator: BCB
+  document: CCS0004
+  family: ccs
+  title: CCS0004 — Pessoas vinculadas a conta
+  summary: >-
+    Resposta do participante a um pedido de detalhamento por conta do CCS (CCS0003): a situação da conta
+    na data de referência e as pessoas vinculadas a ela no período, com as contas candidatas nas linhas
+    para o br-ccs decidir antes de enviar.
+  version: 0.2.0
+  status: draft
+  output: xml
+  # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
+  # cumprimento de uma regra. O template de hoje formata o `created_at` do Mongo (criação do instrumento) com
+  # `|date`, que escreve o dia UTC, e este documento sai igual, byte a byte. O `|date` escreve o dia do fuso
+  # do processo do worker do Reporter, UTC quando o pod não define TZ, que é o padrão: confira esse fuso antes
+  # de comparar byte a byte. Nenhum texto oficial lido diz em qual fuso se conta o dia de um instante (a
+  # Resolução BCB 179/2022 define a data-base como a data em que ocorrer o evento, sem fuso): o fuso é sem
+  # fonte. O resto do fluxo de envio (grade de submissão, data de movimento, numeração de remessa) usa o dia
+  # de Brasília (America/Sao_Paulo), e este documento fica com dois fusos. Efeito: o evento entre 21h e 24h de
+  # Brasília (00:00 a 03:00 UTC) sai com o dia seguinte. Trocar para America/Sao_Paulo muda o arquivo desses
+  # eventos (major) e reprova os testes de dia de tools/test_validate.py. Os instantes do CRM (`criadoEm`, `encerramento` e as datas das partes) são lidos sem
+  # `civilDate`, que recusaria o que não cai na meia-noite UTC: o dia é o UTC, o mesmo que o `|date` de hoje
+  # escreve. As datas do br-ccs (SQL DATE) chegam como dia, a abertura é texto, e nenhum campo usa `instantSequence`.
+  timezone: UTC
+  appliesTo:
+    institutionTypes: [IP, SCD, SCFI]
+  periodicity: eventual
+  sourceOfTruth:
+    layoutManual: https://www.bcb.gov.br/estabilidadefinanceira/ccs
+
+parameters:
+  - name: attemptId
+    type: string
+    required: true
+    pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    description: >-
+      Id da tentativa de despacho do pedido de detalhamento no br-ccs (UUID em minúsculas). O br-ccs grava a
+      linha de consulta, o retrato de liminares e o cabeçalho da resposta antes de gerar; o documento não
+      recebe agência, conta nem documento por parâmetro.
+
+filing:
+  period: [attemptId]
+  approve: newest
+
+datasets:
+  - name: alvo
+    description: A linha de consulta da tentativa, como o br-ccs a gravou (detail_scope_lookup).
+    grain: singleton
+    fields:
+      - name: attemptId
+        type: string
+        required: true
+        description: Id da tentativa; o br-ccs confere que é o que pediu.
+      - name: detailRequestId
+        type: string
+        required: true
+        description: Id do pedido de detalhamento; liga a tentativa ao cabeçalho.
+      - name: tipo
+        type: string
+        required: true
+        domain: ["by_account"]
+        description: O CCS0004 só responde pedido por conta; outro tipo recusa a geração.
+      - name: agencia
+        type: string
+        required: true
+        pattern: '^[0-9]{1,4}$'
+        description: AgIF do CCS0003, como o br-ccs gravou. O template compara pela agência canônica.
+      - name: cnpjBasePart
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: >-
+          CNPJBasePart das respostas sem conta (SitCt 2 e 4): o participante que o CCS0003 nomeou ou, num pedido
+          que não nomeia nenhum, o emissor (partOf do br-ccs).
+      - name: dataInicio
+        type: date
+        required: false
+        description: Data início do pedido (DtIni do CCS0003); ausente quando o pedido não traz período.
+      - name: dataFim
+        type: date
+        required: false
+        description: Data fim do pedido (DtFim); ausente quando o pedido não traz período.
+      - name: dataMovimento
+        type: date
+        required: true
+        description: >-
+          Dia de Brasília em que a tentativa foi resolvida. É o DtMovto da resposta e a "data corrente" do
+          pedido sem período (CCS0003 obs. 1).
+
+  - name: cabecalho
+    description: O cabeçalho da resposta, por pedido (detail_request_header).
+    grain: singleton
+    fields:
+      - name: numCtrlIF
+        type: string
+        required: true
+        pattern: '^.{1,20}$'
+        description: NumCtrlIF do pedido (DR-19); o CCS0004R1/CCS0004E voltam por ele.
+      - name: nuop
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}[0-9]{15}$'
+        description: NUOp da resposta, cunhado pelo br-ccs (O-19); nunca o NUOp do BCB.
+      - name: emissor
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: CNPJ base do emissor (IdentdEmissor e CNPJBaseEntRespons).
+      - name: destinatario
+        type: string
+        required: true
+        pattern: '^[0-9A-Z]{8}$'
+        description: IdentdDestinatario (o BCB, 00038166).
+      - name: numCtrlCCSOr
+        type: string
+        required: true
+        pattern: '^.{20}$'
+        description: NumCtrlCCSOr, o controle do CCS0003 respondido.
+
+  - name: liminares
+    description: >-
+      O retrato de liminares BLOCK da tentativa (detail_injunction_document). Uma linha sem documento quando a
+      captura rodou e nada bloqueia; nenhuma linha quando a captura não rodou, e o template recusa. Só o
+      br-ccs fornece este conjunto: uma segunda base com a mesma linha a soma uma vez (combine).
+    consolidation:
+      key: [documentoHash]
+      whenKeyRepeats: combine
+      columns: {documento: first}
+    fields:
+      - name: documento
+        type: string
+        required: false
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ bloqueado (ou vazio). O retrato o traz canônico, e o `normalize` o deixa na mesma forma do documento de
+          quem é conferido (`documentos-normalizados`).
+      - name: documentoHash
+        type: string
+        required: false
+        description: HMAC do documento; presente sem documento legível é um BLOCK que o template recusa.
+
+  - name: contas
+    description: >-
+      Os instrumentos da conta consultada em qualquer das grafias (AccountLookupKeys: colada e com o dígito
+      separado), de TODAS as agências e sem filtro de período. Uma linha por instrumento e fonte.
+    grain: [fonte, instrumentoId]
+    consolidation:
+      key: [fonte, instrumentoId]
+      whenKeyRepeats: refuse
+      columns: {contaId: first, titularId: first, titularDocumento: first, titularInicio: first, titularFim: first,
+                agencia: first, abertura: first, encerramento: first, criadoEm: first, tipoConta: first,
+                documentoParticipante: first}
+    fields:
+      - name: fonte
+        type: string
+        required: true
+        domain: ["midaz", "base-externa"]
+        description: >-
+          De que base veio o instrumento: `midaz` ou `base-externa`, e nenhum outro texto (um rótulo fora desses dois
+          recusa a geração, em vez de ganhar as regras do Midaz em silêncio). O template decide por ela e ela separa ids
+          de bases diferentes.
+      - name: instrumentoId
+        type: string
+        required: true
+        description: Id do instrumento na fonte (alias _id no CRM do Midaz).
+      - name: contaId
+        type: string
+        required: false
+        description: Id da conta no ledger (account_id), quando a fonte tem um.
+      - name: titularId
+        type: string
+        required: true
+        description: Id do titular do instrumento na fonte.
+      - name: titularDocumento
+        type: string
+        required: true
+        normalize: alphanumeric
+        description: >-
+          Documento do titular gravado no instrumento, decifrado e como gravado; chega canônico (`normalize: alphanumeric`:
+          letras em maiúsculas, só letras e dígitos), na forma do retrato de liminares (`documentos-normalizados`).
+      - name: titularInicio
+        type: date
+        required: false
+        description: >-
+          Início do vínculo do PRÓPRIO titular com o instrumento (DtIniVinc), para a fonte que guarda esse vínculo
+          com datas suas (a base externa: `vinculo.data_inicio`). Ausente, o titular vale pela vida da conta, como
+          no cadastro do Midaz: começa na abertura (ou na criação do instrumento, sem abertura). Presente, o corte
+          do período e o DtIniVinc são os desta data.
+      - name: titularFim
+        type: date
+        required: false
+        description: >-
+          Fim do vínculo do próprio titular (DtFimVinc). Ausente, o vínculo termina onde a conta termina: no
+          encerramento, se houver, e fica aberto se não houver (o Midaz, e o vínculo aberto da base externa).
+          Presente e depois do encerramento da conta, sai o encerramento: o fim do vínculo do titular é o que vier
+          primeiro (sem fonte oficial para esta regra; descreve o comportamento do template). Só sai no arquivo
+          quando é até a data de referência, como o fim de uma parte.
+      - name: agencia
+        type: string
+        required: false
+        description: Agência como gravada. O template e o br-ccs comparam pela forma canônica (DR-30, DR-33).
+      - name: abertura
+        type: string
+        required: false
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.,][0-9]+)?(Z|[+-]([01][0-9]|2[0-4]):([0-5][0-9]|60)))?$'
+        description: >-
+          Abertura como gravada: AAAA-MM-DD ou RFC 3339 (texto livre no Midaz). Vale o dia escrito, sem
+          conversão de fuso.
+      - name: aberturaDia
+        type: string
+        length: 10
+        required: false
+        prefixOf: abertura
+        description: >-
+          Os 10 primeiros caracteres da abertura, o dia escrito (AAAA-MM-DD), cortados pelo motor: nenhum mapeamento o
+          preenche. O `|date` do template lê este corte, porque uma abertura escrita com fração de segundo que termina
+          em zero (`2026-12-08T00:00:00.000Z`, a forma do `toISOString` do JavaScript) chega ao template cercada pelo
+          motor, e o `|date` não lê o texto cercado. O padrão da abertura confere a hora e o fuso que o corte deixa de fora.
+      - name: encerramento
+        type: date
+        required: false
+        description: Dia UTC do encerramento (`closing_date` do Midaz, instante RFC 3339, lido no fuso UTC do documento). Ausente é conta aberta.
+      - name: criadoEm
+        type: date
+        required: false
+        description: >-
+          Dia UTC da criação do instrumento (`created_at` do Midaz, instante RFC 3339, lido no fuso UTC do
+          documento). Só é DtIniVinc do titular quando a abertura não foi informada, como o template de hoje.
+      - name: tipoConta
+        type: string
+        required: false
+        description: Tipo regulatório da conta (DEPOSIT, SAVINGS, INVESTMENT, OTHER_FINANCIAL_INVESTMENTS, NON_RESIDENT, PAYMENT) → TpBDV.
+      - name: documentoParticipante
+        type: string
+        required: false
+        description: CNPJ do participante da conta; os 8 primeiros dígitos são o CNPJBasePart de SitCt 1 e 3.
+
+  - name: titulares
+    description: O cadastro dos titulares dos instrumentos acima.
+    grain: [fonte, titularId]
+    consolidation:
+      key: [fonte, titularId]
+      whenKeyRepeats: refuse
+      columns: {documento: first, nome: first}
+    fields:
+      - name: fonte
+        type: string
+        required: true
+        domain: ["midaz", "base-externa"]
+        description: A base do titular, a mesma do instrumento.
+      - name: titularId
+        type: string
+        required: true
+        description: Id do titular na fonte.
+      - name: documento
+        type: string
+        required: false
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ do titular, decifrado e como gravado; chega canônico (`normalize: alphanumeric`), na forma do retrato de
+          liminares (`documentos-normalizados`).
+      - name: nome
+        type: string
+        required: false
+        description: Nome do titular (NomPessoa).
+
+  - name: partes
+    description: >-
+      Todas as partes relacionadas de todos os instrumentos acima, sem filtro de papel, documento ou período.
+      Conjunto plano: casa com o instrumento por fonte e instrumentoId.
+    grain: [fonte, instrumentoId, parteId]
+    consolidation:
+      key: [fonte, instrumentoId, parteId]
+      whenKeyRepeats: refuse
+      columns: {documento: first, nome: first, papel: first, inicio: first, fim: first}
+    fields:
+      - name: fonte
+        type: string
+        required: true
+        domain: ["midaz", "base-externa"]
+        description: A base do instrumento.
+      - name: instrumentoId
+        type: string
+        required: true
+        description: O instrumento da parte.
+      - name: parteId
+        type: string
+        required: true
+        description: Id da parte na fonte (related_parties._id).
+      - name: documento
+        type: string
+        required: false
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ da parte, decifrado e como gravado; chega canônico (`normalize: alphanumeric`), na forma do retrato de
+          liminares (`documentos-normalizados`). Opcional: a parte sem documento é uma linha como as outras (a
+          chave é o id dela), e o template recusa a geração só quando a imprimiria, no período
+          (`bound person document is neither a CPF nor a CNPJ`).
+      - name: nome
+        type: string
+        required: false
+        description: Nome da parte (NomPessoa).
+      - name: papel
+        type: string
+        required: false
+        description: >-
+          Papel como gravado: PRIMARY_HOLDER é cotitular (TpVincBDV 2), porque o titular do instrumento sai
+          com 1 pelo próprio documento; RESPONSIBLE_PARTY e LEGAL_REPRESENTATIVE são representante (3). Outro papel
+          de parte listada recusa a geração.
+      - name: inicio
+        type: date
+        required: true
+        description: >-
+          Início do vínculo (DtIniVinc); o dia UTC do instante. Obrigatório: sem a data não se sabe se a parte está no
+          período, e a geração recusa (RPT-0138), ainda que a parte esteja fora dele.
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo, o dia UTC do instante; ausente é vínculo aberto.
+
+  - name: titularesAnteriores
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com fim) de uma conta que TEM titular vigente, isto é, os
+      titulares anteriores de uma conta que trocou de titular, que o mapeamento da base externa lê só para DETECTAR um
+      pedido que o catálogo ainda não responde. Não vão ao arquivo: o template recusa a geração quando um deles cai
+      no período pedido, numa conta da agência consultada. A observação 4 do CCS0004 pede, para período passado,
+      "todos os relacionamentos ativos ou encerrados no período pesquisado", e `contas` guarda um titular por
+      instrumento e fonte: sem isso a resposta sairia sem o titular da época. A conta sem titular vigente e com um
+      só titular encerrado não está aqui: `contas` o traz (e é respondida); com dois ou mais a chave de `contas` se
+      repete e a geração recusa. Uma linha por vínculo, ligada ao instrumento por `fonte` e `instrumentoId`. O
+      cadastro do Midaz não guarda o vínculo do titular com data de fim: o binding de referência declara o conjunto
+      vazio (`emptyReason`) e não lê nada a mais. O histórico completo de titulares, para responder em vez de
+      recusar, ainda não existe.
+    grain: [fonte, instrumentoId, vinculoId]
+    consolidation:
+      key: [fonte, instrumentoId, vinculoId]
+      whenKeyRepeats: refuse
+      columns: {inicio: first, fim: first}
+    fields:
+      - name: fonte
+        type: string
+        required: false
+        domain: ["midaz", "base-externa"]
+        description: A base do vínculo, a mesma do instrumento em `contas`.
+      - name: instrumentoId
+        type: string
+        required: false
+        description: O instrumento (a conta) do vínculo, o mesmo de `contas`.
+      - name: vinculoId
+        type: string
+        required: false
+        description: Id do vínculo na base externa (`vinculo.id`). Não vai ao arquivo.
+      - name: inicio
+        type: date
+        required: false
+        description: Início do vínculo (`vinculo.data_inicio`). Ausente, o vínculo conta como aberto no início.
+      - name: fim
+        type: date
+        required: false
+        description: Fim do vínculo (`vinculo.data_fim`); o mapeamento só lê vínculos com fim.
+
+knownGaps:
+  - id: uma-organizacao-por-geracao
+    description: >-
+      O Reporter lê o plugin_crm de UMA organização por geração (a do escopo da instituição). Um pedido sem
+      CNPJBasePart num conglomerado com várias organizações-membro não é coberto por uma geração só.
+  - id: busca-cifrada-envelope
+    description: >-
+      Organização do CRM em modo envelope recusa filtro por campo cifrado (banking_details.account): a consulta
+      pela conta não roda nela.
+  - id: mais-de-um-instrumento-na-agencia
+    description: >-
+      Mais de um instrumento da conta na agência consultada só é respondido quando a resposta não lista pessoas
+      (SitCt 2 ou 4); para SitCt 1 ou 3 o template recusa, como o ccs0004.tpl do br-ccs recusa hoje
+      (plugin_crm.aliases|length != 1). O XSD admite várias Grupo_CCS0004_Conta, mas CNPJBasePart é um só.
+  - id: titular-anterior-nao-informado
+    description: >-
+      Quem foi titular e deixou de ser, tendo a conta um sucessor, não sai: o contrato guarda um titular por
+      instrumento e fonte (`contas`), e a base externa entrega o vigente (ou, sem vigente, o encerrado). Com a base
+      externa ao lado do Midaz (`binding.base-externa.example.yaml`), o catálogo DETECTA o caso e RECUSA a geração, em
+      vez de responder sem o titular da época (o produto aprovou a recusa em 2026-12-21). A observação 4 do CCS0004
+      (`Vol_III_v513.txt:6042-6043`) pede, para período passado, "todos os relacionamentos ativos ou encerrados no
+      período pesquisado", e a conta que trocou de titular só traz o vigente: o pedido de um período em que o titular
+      anterior tinha o vínculo sairia `SitCt` 1 sem ele, ou `SitCt` 3 se a conta já estivesse encerrada na referência (ou
+      recusaria, se não houvesse mais ninguém). Uma leitura à
+      parte (`ext_titular_anterior`, conjunto `titularesAnteriores`) traz os vínculos de titular encerrados das contas
+      que têm titular vigente, só para detectar, e o template recusa a geração quando um deles cai no período pedido, com o fim do vínculo ou o encerramento da conta, o que vier primeiro, numa conta da agência consultada (`the account had a holder link that ended in the requested period, which this answer does not carry`). A recusa não tem isenção de liminar e vem antes da decisão do `SitCt`: o conjunto
+      `titularesAnteriores` não traz o documento do titular anterior (`ext_titular_anterior` lê só id, conta, início
+      e fim), então o template não sabe se ele está sob liminar. Com o titular anterior sob liminar, que seria
+      omitido do arquivo, o catálogo recusa onde a resposta do template seria `SitCt` 4 (todo vínculo do período sob
+      liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo livre e a conta
+      segue aberta), na precedência do `SitCt` do template (`template.tpl:158-163`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
+      com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). A leitura
+      do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O mapeamento ganhou `fonte`, com
+      `from: constant` e `value: midaz`, campo obrigatório: um mapeamento copiado de um exemplo anterior é recusado até
+      mapear `fonte`. O que continua sem resposta
+      é o histórico completo de titulares (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao
+      instrumento por `fonte` e `instrumentoId`, e um template que deixe de contar uma linha de `contas` por
+      instrumento): sem ele o catálogo não responde com o titular da época, e ele é pré-requisito para adotar a base
+      externa. No cadastro do Midaz o instrumento tem um titular só, que vale pela vida da conta; o anterior sai só
+      se o cliente o guarda como parte relacionada de papel PRIMARY_HOLDER, com as datas dele, e então sai como
+      cotitular (TpVincBDV 2), não como titular. Textos oficiais lidos: a observação 4 acima e a Resolução BCB
+      179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações
+      de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus
+      clientes" (`resolucao-bcb-179-2022-ccs.txt:37`). Nos documentos por pessoa (CCS0002 e ACCS005), a pessoa
+      consultada que foi titular só por um vínculo encerrado também é detectada e recusada, no contrato de cada um.
+  - id: parte-sem-limite-do-encerramento
+    description: >-
+      O fim do vínculo do titular é o do próprio vínculo ou o encerramento da conta, o que vier primeiro; o
+      fim de uma parte (representante, responsável) não é limitado pelo encerramento. Numa conta encerrada, a
+      parte de vínculo aberto, ou que termina depois do encerramento, sai sem `DtFimVinc` (ou com o fim dela),
+      e num período inteiramente depois do encerramento sai só a parte, sem o titular. O Midaz sempre saiu
+      assim. Sem fonte oficial: o catálogo não diz o que o encerramento da conta faz com o vínculo de uma
+      parte.
+  - id: inicio-do-titular-sem-abertura
+    description: >-
+      Sem abertura informada (e sem `titularInicio`), os três documentos cortam o período do titular pela
+      criação do instrumento (do cadastro), e o CCS0004 imprime essa mesma data como `DtIniVinc`: o titular de
+      uma conta sem abertura criada depois da referência não entra no período, como no arquivo de hoje do
+      br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), os três documentos recusam a geração (`holder link without a start date`): o CCS0004 conta o vínculo como do período, e o CCS0002 e o ACCS005 o recusam na conta que a resposta traz, enquanto o vínculo não terminou antes do período. No CCS0004 o corte pela criação só escolhe quem o arquivo
+      imprime: o que decide a resposta (`SitCt` 2, 4 ou a divergência c4) conta o titular sem abertura e sem
+      `titularInicio` desde sempre, como o br-ccs de hoje; a conta sem abertura, criada depois da referência e sem
+      parte no período, responde `SitCt` 4 com o titular sob liminar e recusa com ele livre. No Midaz a criação sempre vem, e o arquivo sai como sempre
+      saiu. Sem fonte oficial para o que o regulador espera sem nenhuma data de início.
+  - id: parte-sem-documento-ou-inicio
+    description: >-
+      O documento da parte não é exigência do contrato: a parte sem documento é uma linha como as outras, e o template
+      recusa a geração só quando a imprimiria, isto é, quando o vínculo cruza o período e a pessoa não está sob
+      liminar (`bound person document is neither a CPF nor a CNPJ`, a mesma recusa do arquivo de hoje). Fora do
+      período, o documento vazio não trava a geração. O início do vínculo segue obrigatório: sem a data não se sabe se a
+      parte está no período, e a geração recusa (`partes.inicio`, RPT-0138), ainda que a parte esteja fora dele. O
+      arquivo de hoje deixa a parte sem início fora do período e segue; a diferença foi aprovada pelo produto em
+      2026-12-21. O que o regulador espera de uma pessoa vinculada sem documento ou sem data de início: sem fonte
+      (`CNPJ_CPFPessoa` e `DtIniVinc` são `[1..1]`).
+  - id: valores-fora-do-xsd
+    description: >-
+      O template imprime dois valores como o cadastro os traz, e o arquivo sai fora do schema do CCS0004 sem que a
+      geração recuse. O arquivo de hoje do br-ccs imprime os mesmos valores: não é diferença para ele, é um limite do
+      modelo. O CCS0004 não leva número de conta. (1) Base do participante, na resposta de `SitCt` 1 ou 3: `CNPJBasePart`
+      vem de `documentoParticipante`, campo opcional (`required: false`); o template tira `.`, `/`, `-` e espaço e imprime
+      as 8 primeiras posições (`template.tpl:116`). Sem o campo o elemento sai vazio, e um valor com menos de 8 posições
+      ou com caractere fora de `[0-9A-Z]` sai como veio. O tipo `CNPJBase` exige exatamente 8 posições `[0-9A-Z]{8}`
+      (`CCS0004.xsd:448-450`). (2) Nomes: `NomPessoa` sai sem limite de tamanho (`template.tpl:125` e `:139`), e o
+      cadastro aceita nome maior do que o schema (o limite exato: sem fonte neste repositório). O tipo `Nome` vai de 1 a
+      80 caracteres (`CCS0004.xsd:506-507`). O que o regulador faz com um arquivo fora do schema: sem fonte. O tratamento
+      não está definido e depende de decisão de produto: recusar ou não um nome maior que o schema e um participante sem
+      documento.

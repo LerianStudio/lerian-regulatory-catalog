@@ -1,0 +1,28 @@
+[
+  {
+    "name": "a conta sem agencia sai com a agencia vazia (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{%- if branch(c)|length != 0 %}\n",
+    "new": "{%- if true %}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 18,
+      "field": 1
+    }
+  },
+  {
+    "name": "a conta sem agencia sai com a agencia vazia (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{%- if branch(c)|length != 0 %}\n",
+    "new": "{%- if true %}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 17,
+      "field": 1
+    }
+  }
+]

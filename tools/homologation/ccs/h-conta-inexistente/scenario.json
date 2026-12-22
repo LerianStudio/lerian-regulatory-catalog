@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/ccs0004": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A consulta pede a agencia 0003, onde a conta 12345-6 nao existe (so a 0001 a tem): SitCt 2, conta inexistente, com o grupo reduzido ao SitCt.",
+  "documents": [
+    "br/bcb/ccs/ccs0004"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

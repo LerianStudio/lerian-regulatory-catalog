@@ -159,7 +159,8 @@ PLANO_BINDING = {
         "saldos": {"from": {"query": "saldos_por_rubrica"},
                    "fields": {"codigo": {"from": "query", "column": "rota"},
                               "valor": {"from": "query", "column": "valor"},
-                              "naturezaRegistrada": {"from": "query", "column": "natureza"}}},
+                              # O marcador do vazio: uma linha sem natureza na base é escrita com ele.
+                              "naturezaRegistrada": {"from": "query", "column": "natureza", "whenBlank": "-"}}},
     },
     "manualOverrides": [],
 }

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "fuso de Sao Paulo no lugar do UTC move o fim da parte (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "contract.yaml",
+    "old": "  timezone: UTC",
+    "new": "  timezone: America/Sao_Paulo",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 32,
+      "field": 1
+    }
+  }
+]

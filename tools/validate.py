@@ -24,6 +24,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
@@ -676,6 +677,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     if not isinstance(binding, dict):
         fail(f"{doc_dir.relative_to(ROOT)}: {label} não é um mapa YAML na raiz")
         return
+    _when_blank_as_written(example, binding)
     if not isinstance(binding, dict):
         fail(f"{doc_dir.relative_to(ROOT)}: binding.example não é um mapeamento")
         return
@@ -694,6 +696,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
             f"'{binding.get('contract')}', não para este contrato"
         )
 
+    _check_contract_version(doc_dir, contract, binding, label)
+
     multiple = multiple_parameters(contract)
 
     check_binding_queries(doc_dir, binding)
@@ -701,6 +705,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     _check_unexecuted_constructs(doc_dir, binding)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
+    _check_additional_source_fields(doc_dir, binding)
+    _check_additional_source_origins(doc_dir, contract, binding)
     _check_span_edges(doc_dir, contract, binding)
     _check_filter_values(doc_dir, contract, binding)
     _check_row_calendar(doc_dir, contract, binding)
@@ -731,6 +737,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     }
     contract_row_sets = {ds["name"]: ds.get("rowSet") for ds in datasets_of(contract)}
     generatable = binding.get("generatable", True)
+    zone = _document_zone(contract)
 
     # Um override só LIMPA a pendência se trouxer VALOR. Aceitar
     # `manualOverrides: [{field: x}]` sem valor reabria exatamente o furo que a regra
@@ -891,111 +898,20 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                     warn(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
                 continue
 
-            valid = {"query", "constant", "parameter", "manual", "rowSet"}
-
-            if not isinstance(spec, dict):
-                fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é {spec!r}; a origem de um campo é um "
-                     f"mapa com `from` (ou `byRowClass`)")
-                continue
-
-            # byRowClass: um campo cuja origem depende da CLASSE da linha (no 4111, o
-            # saldoDia vem da consulta para estoque e é manual para fluxo). Cada caso
-            # é uma origem própria, e todo caso precisa declarar `when` e um `from`
-            # válido — assim nenhuma linha fica sem origem em silêncio, que é
-            # justamente como um regulatório sai a que faltam contas obrigatórias.
-            cases = spec.get("byRowClass")
-            if isinstance(cases, list):
-                if not cases:
-                    fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass está vazio")
-                for i, case in enumerate(cases):
-                    if not isinstance(case, dict):
-                        fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] é {case!r}; "
-                             f"um caso é um mapa com `when` e `from`")
-                        continue
-                    if not case.get("when"):
-                        fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] sem `when`")
-                    if not (isinstance(case.get("from"), str) and case.get("from") in valid):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                            f"resolve por {case.get('from')!r}; use {', '.join(sorted(valid))}"
-                        )
-                    if case.get("from") == "parameter":
-                        _check_field_parameter(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}]",
-                                               case.get("parameter"), multiple)
-                    # A MESMA precondição do caminho direto: `rowSet` só significa
-                    # algo se o conjunto declarar rowSet no contrato. Aplicá-la num
-                    # caminho e não no outro é o furo de sempre — a origem existe em
-                    # dois lugares, a conferência tem de existir nos dois.
-                    if case.get("from") == "rowSet" and not contract_row_sets.get(dataset):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                            f"resolve por rowSet, mas o contrato não declara rowSet no "
-                            f"conjunto '{dataset}'"
-                        )
-
-                    if "values" in case:
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                            f"escreve `values`; uma lista preenche as linhas de um conjunto, e um "
-                            f"caso de classe responde uma linha de conjunto fechado"
-                        )
-
-                    if case.get("from") == "manual" and case.get("value") is None:
-                        if not pending_reason(case):
-                            fail(
-                                f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                                f"é manual sem valor e sem `pendingReason`{_reason_shape(case)}"
-                            )
-                        if field in required_by_dataset.get(dataset, set()):
-                            pending.add(f"{dataset}.{field}")
-                continue
-
-            how = spec.get("from")
-            # rowSet: o valor da linha vem do conjunto fechado que o catálogo
-            # declara (contas.yaml), não da consulta — é a origem própria de um
-            # documento cujo conjunto de linhas é do catálogo e não do cliente.
-            if not (isinstance(how, str) and how in valid):
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} resolve por "
-                    f"{how!r}; use query, constant, parameter, manual, rowSet ou byRowClass"
-                )
-
-            # Mesma conferência do caso de classe acima: a origem existe nos dois caminhos.
-            if how == "parameter":
-                _check_field_parameter(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}",
-                                       spec.get("parameter"), multiple)
-
-            # `rowSet` só significa algo se o CONJUNTO declarar rowSet no contrato:
-            # aceitar o nome da origem sem conferir a precondição deixa o campo
-            # apontando para um conjunto de linhas que não existe.
-            if how == "rowSet" and not contract_row_sets.get(dataset):
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} resolve por rowSet, "
-                    f"mas o contrato não declara rowSet no conjunto '{dataset}'"
-                )
-
-            if "values" in spec:
+            declared_field = next((f for f in fields_of(by_name.get(dataset, {}))
+                                   if isinstance(f, dict) and f.get("name") == field), None)
+            origin = _check_field_origin(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", dataset, field, spec,
+                                         declared_field, zone, multiple, bool(contract_row_sets.get(dataset)))
+            if origin.listed:
                 # Uma LISTA: uma linha por valor, num conjunto pendurado num singleton.
                 # Pendente, ela é do cliente preencher UMA vez no mapeamento (o
                 # rascunho sai com a pendência até lá) — ver o campo manual abaixo.
                 lists.setdefault(dataset, []).append(field)
                 _check_list(doc_dir, contract, dataset, field, spec, entry)
-                continue
-
-            # Um campo `manual` sem valor e com `pendingReason` é o que o CLIENTE
-            # preenche uma vez no mapeamento — o que a fonte não tem (o ambiente de
-            # destino, a situação no CRS). Não bloqueia: o motor gera o rascunho com a
-            # pendência, e uma pendência obrigatória impede aprovar e baixar até o
-            # cliente preencher. O que bloqueia é o `manual` dentro de `byRowClass`
-            # (acima): ele não é um valor que o cliente digita uma vez, e o motor nem o
-            # leva ao recomeçar da referência.
-            if how == "manual" and spec.get("value") is None:
-                if not pending_reason(spec):
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é manual sem "
-                        f"valor e sem `pendingReason`{_reason_shape(spec)}"
-                    )
-                if field in required_by_dataset.get(dataset, set()):
+            if field in required_by_dataset.get(dataset, set()):
+                if origin.manual_case:
+                    pending.add(f"{dataset}.{field}")
+                if origin.manual_direct:
                     client_fills.add(f"{dataset}.{field}")
 
     for dataset, names in sorted(lists.items()):
@@ -1004,6 +920,286 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                  f"nada diz qual valor de uma vai com qual da outra")
 
     _verdict_on_pending(doc_dir, generatable, declared_incomplete, overrides, pending, client_fills)
+
+
+# O que uma origem de valor pode carregar (sourceKeys do motor, load-datasets.go). O campo ainda
+# aceita `byRowClass`, e o caso de classe `when`; o motor recusa qualquer outra chave, e aceitá-la
+# aqui era um binding que passava no CI e parava na instalação.
+SOURCE_KEYS = {"from", "column", "query", "value", "values", "parameter", "pendingReason", "civilDate",
+               "whenBlank"}
+
+
+def _check_source_keys(where: str, spec: dict, extra: str) -> None:
+    """Uma origem só carrega as chaves que o motor lê (readField e readRowClasses: RefuseUnknownKeys)."""
+    allowed = SOURCE_KEYS | {extra}
+    for key in sorted((str(k) for k in spec if k not in allowed), key=str):
+        fail(f"{where} declara '{key}', que a origem de um campo não tem; ela declara {', '.join(sorted(allowed))}")
+
+
+def _check_when_blank(where: str, spec: dict, declared: dict | None = None, target: str = "",
+                      zone: str | None = None) -> None:
+    """O `whenBlank` de uma origem, com as regras que o motor aplica ao carregar o binding.
+
+    Espelha readWhenBlank e requireWhatABlankMarkerNeeds: o marcador é o texto escrito no lugar do
+    valor que a consulta deixa vazio, então escrito ele tem de ser um texto que diga algo (o motor
+    apara), só vale num valor lido de consulta, e não ao lado de `pendingReason`, que diz que o
+    vazio abre uma lacuna para a pessoa preencher. Um nulo (`whenBlank:` sem valor) o motor lê
+    como não escrito. É o mesmo leitor do campo e do caso de byRowClass.
+
+    O marcador é escrito na linha como foi digitado, então o campo do contrato o confere como confere
+    qualquer valor escrito no mapeamento (refuseBlankMarkersTheFieldRefuses e Populator.CheckMarker): o
+    motor o recusa ao salvar o mapeamento, e não na primeira geração que encontra um vazio.
+
+    Um marcador escrito como número ou booleano (`whenBlank: 0`) o motor lê pelo texto escrito, e é esse
+    texto que se confere (ver _when_blank_as_written).
+
+    `zone` é o `metadata.timezone` do contrato: num campo `date` o motor troca um instante RFC 3339 pelo dia dele
+    nesse fuso antes de julgar o texto (Populator.civilDay, em writeField), e o marcador é julgado depois da troca.
+    """
+    marker = spec.get("whenBlank")
+    if marker is None:
+        return
+
+    if isinstance(marker, (dict, list)):
+        fail(f"{where}.whenBlank é {marker!r}; é um texto")
+        return
+    if str(marker).strip() == "":
+        fail(f"{where}.whenBlank está vazio, então não escreve nada no lugar do vazio e não avisa; "
+             f"escreva o texto que o representa")
+        return
+
+    how = spec.get("from")
+    if isinstance(how, str) and how != "query":
+        fail(f"{where}.whenBlank está num campo que vem de {how!r}; só um valor lido de consulta pode vir vazio "
+             f"para uma linha")
+    reason = spec.get("pendingReason")
+    if reason is not None and not isinstance(reason, (dict, list)) and str(reason) != "":
+        fail(f"{where}.whenBlank está ao lado de pendingReason; um vazio não abre uma lacuna para a pessoa e é "
+             f"escrito como valor ao mesmo tempo, fique com um")
+
+    # O texto escrito no YAML: _when_blank_as_written troca o número ou o booleano que o YAML leu (`true`,
+    # `0`, `0.50`) pelo texto como foi digitado, que é o que o motor lê. Sem o nó (um alias), o escalar lido.
+    text = marker if isinstance(marker, str) else _scalar_text(marker)
+    if text is not None and declared is not None:
+        # Como Populator.CheckMarker: o marcador passa pelo `normalize` e pelas conferências do campo, e num
+        # campo obrigatório não pode sobrar nada (um "-" sob `normalize: digits` deixaria a posição vazia).
+        # O dígito verificador e o declarante ficam para o motor, como nos valores do mapeamento.
+        judged = _civil_day(declared, text, zone)
+        refusal = _constant_refusal(declared, judged, normalized=True)
+        if refusal is not None:
+            fail(f"{where}.whenBlank escreve '{text}', que o campo '{target}' recusa: {refusal}")
+        elif declared.get("required") is True and _normalized_text(declared, judged) == "":
+            fail(f"{where}.whenBlank escreve '{text}', que o campo '{target}' recusa: o campo é obrigatório e o "
+                 f"marcador não deixa nada depois do normalize; um marcador do vazio tem de deixar um valor que "
+                 f"o arquivo leve, ou a posição sai vazia")
+
+
+class _FieldOrigin(NamedTuple):
+    """O que a conferência da origem de um campo deixa para quem a chamou decidir.
+
+    `listed`: a origem é uma lista (`values`), que o conjunto confere à parte. `manual_case`: algum caso de
+    byRowClass é manual sem valor. `manual_direct`: a origem é manual sem valor, e é o cliente quem o preenche.
+    """
+
+    listed: bool = False
+    manual_case: bool = False
+    manual_direct: bool = False
+
+
+def _check_field_origin(at: str, dataset: str, field: str, spec: object, declared_field: dict | None,
+                        zone: str | None, multiple: set[str], dataset_has_row_set: bool) -> _FieldOrigin:
+    """A origem de UM campo do mapeamento, como o motor a lê (readField, readRowClasses, readFieldSource).
+
+    O motor lê toda fonte de um conjunto, a própria e cada `also`, pelo mesmo leitor (everySource); aqui a conferência
+    é uma só e roda uma vez por fonte, com `at` dizendo de qual (`conjunto.campo` ou `conjunto.also[1].campo`).
+    O que depende só do mapeamento do conjunto (o campo que o motor gera ou deriva, o obrigatório sem origem, a
+    lista, a pendência que bloqueia a aprovação) fica com quem chama.
+    """
+    valid = {"query", "constant", "parameter", "manual", "rowSet"}
+    target = f"{dataset}.{field}"
+
+    if not isinstance(spec, dict):
+        fail(f"{at} é {spec!r}; a origem de um campo é um mapa com `from` (ou `byRowClass`)")
+        return _FieldOrigin()
+
+    # byRowClass: um campo cuja origem depende da CLASSE da linha (no 4111, o
+    # saldoDia vem da consulta para estoque e é manual para fluxo). Cada caso
+    # é uma origem própria, e todo caso precisa declarar `when` e um `from`
+    # válido — assim nenhuma linha fica sem origem em silêncio, que é
+    # justamente como um regulatório sai a que faltam contas obrigatórias.
+    cases = spec.get("byRowClass")
+    _check_source_keys(at, spec, "byRowClass")
+    if isinstance(cases, list):
+        manual_case = False
+        if not cases:
+            fail(f"{at}.byRowClass está vazio")
+        for i, case in enumerate(cases):
+            where = f"{at}.byRowClass[{i}]"
+            if not isinstance(case, dict):
+                fail(f"{where} é {case!r}; um caso é um mapa com `when` e `from`")
+                continue
+            _check_source_keys(where, case, "when")
+            _check_when_blank(where, case, declared_field, target, zone)
+            if "values" not in case:
+                _check_constant_has_value(where, case)
+            if not case.get("when"):
+                fail(f"{where} sem `when`")
+            if not (isinstance(case.get("from"), str) and case.get("from") in valid):
+                fail(f"{where} resolve por {case.get('from')!r}; use {', '.join(sorted(valid))}")
+            if case.get("from") == "parameter":
+                _check_field_parameter(where, case.get("parameter"), multiple)
+            # A MESMA precondição do caminho direto: `rowSet` só significa
+            # algo se o conjunto declarar rowSet no contrato. Aplicá-la num
+            # caminho e não no outro é o furo de sempre — a origem existe em
+            # dois lugares, a conferência tem de existir nos dois.
+            if case.get("from") == "rowSet" and not dataset_has_row_set:
+                fail(f"{where} resolve por rowSet, mas o contrato não declara rowSet no conjunto '{dataset}'")
+            if "values" in case:
+                fail(f"{where} escreve `values`; uma lista preenche as linhas de um conjunto, e um "
+                     f"caso de classe responde uma linha de conjunto fechado")
+            if case.get("from") == "manual" and case.get("value") is None:
+                if not pending_reason(case):
+                    fail(f"{where} é manual sem valor e sem `pendingReason`{_reason_shape(case)}")
+                manual_case = True
+        return _FieldOrigin(manual_case=manual_case)
+
+    how = spec.get("from")
+    # rowSet: o valor da linha vem do conjunto fechado que o catálogo
+    # declara (contas.yaml), não da consulta — é a origem própria de um
+    # documento cujo conjunto de linhas é do catálogo e não do cliente.
+    if not (isinstance(how, str) and how in valid):
+        fail(f"{at} resolve por {how!r}; use query, constant, parameter, manual, rowSet ou byRowClass")
+
+    _check_when_blank(at, spec, declared_field, target, zone)
+
+    # Mesma conferência do caso de classe acima: a origem existe nos dois caminhos.
+    if how == "parameter":
+        _check_field_parameter(at, spec.get("parameter"), multiple)
+
+    # `rowSet` só significa algo se o CONJUNTO declarar rowSet no contrato:
+    # aceitar o nome da origem sem conferir a precondição deixa o campo
+    # apontando para um conjunto de linhas que não existe.
+    if how == "rowSet" and not dataset_has_row_set:
+        fail(f"{at} resolve por rowSet, mas o contrato não declara rowSet no conjunto '{dataset}'")
+
+    if "values" in spec:
+        return _FieldOrigin(listed=True)
+
+    _check_constant_has_value(at, spec)
+
+    # Um campo `manual` sem valor e com `pendingReason` é o que o CLIENTE
+    # preenche uma vez no mapeamento — o que a fonte não tem (o ambiente de
+    # destino, a situação no CRS). Não bloqueia: o motor gera o rascunho com a
+    # pendência, e uma pendência obrigatória impede aprovar e baixar até o
+    # cliente preencher. O que bloqueia é o `manual` dentro de `byRowClass`
+    # (acima): ele não é um valor que o cliente digita uma vez, e o motor nem o
+    # leva ao recomeçar da referência.
+    if how == "manual" and spec.get("value") is None:
+        if not pending_reason(spec):
+            fail(f"{at} é manual sem valor e sem `pendingReason`{_reason_shape(spec)}")
+        return _FieldOrigin(manual_direct=True)
+
+    return _FieldOrigin()
+
+
+def _check_constant_has_value(where: str, spec: dict) -> None:
+    """Uma constante tem valor: sem ele não escreve nada e não avisa (requireWhatTheOriginNeeds).
+
+    O motor lê `value` como texto, e o ausente, o nulo e o `""` são o mesmo vazio dele; um texto só
+    de espaços ele aceita, e aqui também. A lista de valores (`values`) tem a conferência própria.
+    """
+    if spec.get("from") != "constant":
+        return
+    value = spec.get("value")
+    if value is None or value == "":
+        fail(f"{where} é uma constante sem valor, então não escreveria nada e não avisaria")
+
+
+# Um instante RFC 3339 como o time.Parse(time.RFC3339) do Go o lê: a fração de segundo é opcional (com ponto ou vírgula), e o fuso é Z ou +hh:mm.
+RFC3339_INSTANT = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])([.,][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})")
+
+
+def _document_zone(contract: dict) -> str | None:
+    """O `metadata.timezone` do contrato, ou None quando ele não declara um."""
+    metadata = contract.get("metadata")
+    zone = metadata.get("timezone") if isinstance(metadata, dict) else None
+    return zone if isinstance(zone, str) and zone else None
+
+
+def _civil_day(field: dict, text: str, zone: str | None) -> str:
+    """O texto que o motor julga num campo `date`: o dia do fuso do documento quando o valor é um instante.
+
+    Espelha Populator.civilDay: só um campo `date` de um contrato com fuso troca um instante RFC 3339 pelo dia
+    dele naquele fuso; todo outro texto (um dia, um texto qualquer, o instante sem fuso) segue como veio, para a
+    conferência do tipo julgar. Sem o banco de fusos da máquina (zoneinfo) vale o dia escrito no instante.
+    """
+    if field.get("type") != "date" or zone is None:
+        return text
+    found = RFC3339_INSTANT.fullmatch(text)
+    if found is None:
+        return text
+    day, hour, minute, second, fraction, offset = found.groups()
+    micro = ((fraction or ".")[1:] + "000000")[:6]
+    try:
+        instant = datetime.datetime.fromisoformat(
+            f"{day}T{hour}:{minute}:{second}.{micro}{'+00:00' if offset == 'Z' else offset}")
+    except ValueError:
+        return text
+    try:
+        import zoneinfo
+
+        return instant.astimezone(zoneinfo.ZoneInfo(zone)).date().isoformat()
+    except (ImportError, KeyError, ValueError, OSError):
+        return day
+
+
+def _check_additional_source_origins(doc_dir: Path, contract: dict, binding: dict) -> None:
+    """A origem de cada campo de uma fonte adicional (`also`) é conferida como a do mapeamento do conjunto.
+
+    O motor lê cada `also` pelo mesmo leitor do conjunto (readFields, readFieldSource) e confere o marcador de todas
+    as fontes (refuseBlankMarkersTheFieldRefuses, sobre everySource). A conferência por campo é a mesma
+    (_check_field_origin) e roda uma vez por fonte; o que só vale para o mapeamento do próprio conjunto fica em
+    _check_binding_file. Conferida só no mapeamento do conjunto, uma origem ruim numa fonte adicional passava no
+    validador e o motor recusava o documento publicado.
+    """
+    declared = {d["name"]: {f["name"]: f for f in fields_of(d) if isinstance(f, dict) and isinstance(f.get("name"), str)}
+                for d in datasets_of(contract) if isinstance(d, dict) and isinstance(d.get("name"), str)}
+    row_sets = {d["name"]: d.get("rowSet") for d in datasets_of(contract)
+                if isinstance(d, dict) and isinstance(d.get("name"), str)}
+    zone = _document_zone(contract)
+    multiple = multiple_parameters(contract)
+    datasets = binding.get("datasets")
+    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
+        for position, source in enumerate(_sources(entry)):
+            if position == 0:
+                continue  # o mapeamento do próprio conjunto é conferido em _check_binding_file
+            fields = source.get("fields")
+            for field, spec in (fields.items() if isinstance(fields, dict) else ()):
+                declared_field = declared.get(str(name), {}).get(field) if isinstance(field, str) else None
+                _check_field_origin(f"{doc_dir.relative_to(ROOT)}: {name}.also[{position}].{field}", str(name), str(field),
+                                    spec, declared_field, zone, multiple, bool(row_sets.get(str(name))))
+
+
+def _check_contract_version(doc_dir: Path, contract: dict, binding: dict, label: str) -> None:
+    """O binding de referência diz a versão do contrato que ele mapeia, e é a que o contrato publica.
+
+    O motor lê `contractVersion` como texto opcional e só o guarda no plano. O exemplo do catálogo é o
+    que o cliente copia: numa versão que o contrato já deixou ele ensina um mapeamento que ninguém
+    conferiu contra o contrato de hoje. Quem sobe a versão do contrato sobe a do binding.
+    """
+    where = f"{doc_dir.relative_to(ROOT)}: {label}"
+    written = binding.get("contractVersion")
+    version = contract.get("metadata", {}).get("version") if isinstance(contract.get("metadata"), dict) else None
+
+    if written is None:
+        fail(f"{where} não declara contractVersion; diga contra que versão do contrato o exemplo foi escrito "
+             f"({version})")
+    elif isinstance(written, (dict, list)):
+        fail(f"{where}: contractVersion é {written!r}; é a versão do contrato, escrita como texto")
+    elif str(written) != str(version):
+        fail(f"{where}: contractVersion '{written}' difere da versão do contrato '{version}'; o binding de "
+             f"referência acompanha a versão do contrato que ele mapeia")
 
 
 def _check_empty_set(doc_dir: Path, dataset: str, entry: dict, declared: dict) -> None:
@@ -1669,6 +1865,15 @@ def _check_computes(doc_dir: Path, qname: str, query: dict) -> None:
 def _check_case_answer(where: str, name: str, which: str, answer: object) -> None:
     if not isinstance(answer, dict) or len(answer) != 1 or not set(answer) <= {"column", "negate", "constant"}:
         fail(f"{where}: {which} de '{name}' responde com exatamente um de column, negate ou constant")
+        return
+
+    # O motor lê a resposta como texto e recusa a vazia (readCaseResult): a coluna, o negate ou a
+    # constante em branco escreveria nada num valor que o case existe para decidir.
+    (written,) = answer.values()
+    if isinstance(written, (dict, list)):
+        fail(f"{where}: {which} de '{name}' responde com {written!r}; a resposta é um texto")
+    elif written is None or written == "":
+        fail(f"{where}: {which} de '{name}' responde com um valor vazio; diga a coluna ou o valor")
 
 
 def _check_source_version(doc_dir: Path, qname: str, query: dict) -> None:
@@ -3459,12 +3664,13 @@ def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
     ainda não existe ali, e o `in` sairia vazio. Por isso não é produced_columns,
     que soma as parceiras.
 
-    Como o motor (ownOutputs): segue a cadeia de `from` até a consulta que seleciona
-    (`select`) ou agrega, somando as derivadas do caminho. Agregada: groupBy e medidas;
-    com `select`: as colunas selecionadas. Colunas de `compute` não entram por conta
-    própria: o motor só as entrega se o `select` as nomeia. Sem `select` nem agregação
-    na cadeia o esquema é o da tabela, que este repositório não conhece; forma
-    malformada também: None, "não confira" (a forma é recusada onde é conferida).
+    Como o motor (ownOutputsOf): segue a cadeia de `from` até a consulta que seleciona
+    (`select`) ou agrega, somando o que cada consulta do caminho calcula (`compute`) e
+    deriva (`derive`). Agregada: groupBy e medidas; com `select`: as colunas selecionadas
+    e, ao lado delas, as calculadas e derivadas da própria consulta que seleciona, listadas
+    ou não. Sem `select` nem agregação na cadeia o esquema é o da tabela, que este
+    repositório não conhece; forma malformada também: None, "não confira" (a forma é
+    recusada onde é conferida).
     """
     derived: set[str] = set()
     seen: set[str] = set()
@@ -3492,13 +3698,18 @@ def own_columns(query: dict, queries: dict[str, dict]) -> set[str] | None:
                 return None
             return {g for g in group if isinstance(g, str)} | measures | running | names | derived
 
-        # O `select` fecha o que a consulta entrega antes das derivadas dela: as que
-        # contam são as das consultas de cima, que compõem sobre esta (resolveSelected).
+        # O `select` fecha o que a consulta lista, e o motor entrega ao lado dele o que ela calcula e
+        # deriva (o ramo do select soma addComputedAndDerived); as consultas de cima, que compõem sobre
+        # esta, somam as delas (resolveSelected).
+        computed = _as_names(cursor.get("compute"))
+        if computed is None:
+            return None
+
         select = cursor.get("select")
         if isinstance(select, list) and select:
-            return {c for c in select if isinstance(c, str)} | derived
+            return {c for c in select if isinstance(c, str)} | derived | names | computed
 
-        derived |= names
+        derived |= names | computed
 
         base = cursor.get("from")
         if not isinstance(base, str) or base not in queries:
@@ -3692,87 +3903,152 @@ def check_column_survival(doc_dir: Path, binding: dict) -> None:
                 )
 
     datasets = binding.get("datasets")
-    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
-        if not isinstance(entry, dict):
+    for set_name, set_entry in (datasets if isinstance(datasets, dict) else {}).items():
+        if not isinstance(set_entry, dict):
             continue
 
-        raw_from = entry.get("from")
-        if not isinstance(raw_from, dict):
-            continue
-
-        own = raw_from.get("query")
-        if not isinstance(own, str) or own not in queries:
-            continue
-
-        # CADA ORIGEM É CONFERIDA CONTRA A CONSULTA QUE ELA LÊ. Uma origem pode
-        # nomear outra consulta (`query:`), e é o que o 4111 faz: a janela pertence à
-        # consulta, e as duas classes de conta acumulam em janelas diferentes.
-        # Conferir tudo contra a consulta do conjunto reprovaria a coluna que a outra
-        # entrega — recusando binding válido, que é pior que não conferir.
-        #
-        # Só as colunas que uma CONSULTA deve entregar entram aqui. Um campo
-        # resolvido por `rowSet` vem do conjunto fechado do catálogo, e conferi-lo
-        # contra a consulta acusaria falso positivo.
-        used: set[tuple[str, str]] = set()
-
-        def _read(spec: dict) -> None:
-            if spec.get("from") != "query" or not spec.get("column"):
-                return
-
-            named = spec.get("query")
-            if named is not None and (not isinstance(named, str) or not named.strip()):
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' nomeia uma consulta "
-                    f"que não é um nome: {named!r}"
-                )
-                return
-
-            if named is not None and named not in queries:
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' lê a consulta "
-                    f"'{named}', que não está declarada em queries"
-                )
-                return
-
-            used.add((str(spec["column"]), str(named or own)))
-
-        fields = entry.get("fields")
-        for f in (fields if isinstance(fields, dict) else {}).values():
-            if not isinstance(f, dict):
+        # O PRÓPRIO MAPEAMENTO E CADA FONTE ADICIONAL (`also`) são conferidos do mesmo jeito, cada um
+        # contra a consulta que ele lê: uma coluna trocada numa fonte adicional renderiza célula vazia
+        # num arquivo que parece completo, como no mapeamento do conjunto.
+        for position, entry in enumerate(_sources(set_entry)):
+            name = set_name if position == 0 else f"{set_name}.also[{position}]"
+            raw_from = entry.get("from")
+            if not isinstance(raw_from, dict):
                 continue
 
-            _read(f)
-
-            cases = f.get("byRowClass")
-            for case in cases if isinstance(cases, list) else []:
-                if isinstance(case, dict):
-                    _read(case)
-
-        # parentMatch e a chave da linha são casados contra a consulta do CONJUNTO:
-        # é ela que entrega as linhas a casar.
-        # A chave da linha estava NO COMENTÁRIO e não no código, então
-        # `rowKey: {codigo: colunaInexistente}` passava — e o motor depois não casa
-        # resultado nenhum com as linhas do conjunto fechado.
-        #
-        # As duas são lidas por `_paired`, que recusa a forma errada em vez de
-        # estourar em `.values()`: YAML entrega qualquer forma, e uma ferramenta que
-        # quebra com entrada malformada é pior que uma que reprova.
-        used |= _paired(doc_dir, name, "parentMatch", entry.get("parentMatch"), own)
-        used |= _paired(doc_dir, name, "rowKey", entry.get("rowKey"), own)
-
-        delivered: dict[str, set] = {}
-        for column, by in sorted(used):
-            if by not in delivered:
-                produced = produced_columns(queries[by], queries)
-                delivered[by] = produced if produced is not None else None
-
-            if delivered[by] is None or column in delivered[by]:
+            own = raw_from.get("query")
+            if position > 0 and isinstance(own, str) and own not in queries:
+                fail(
+                    f"{doc_dir.relative_to(ROOT)}: o `also[{position}]` do conjunto '{set_name}' lê a "
+                    f"consulta '{own}', que não está declarada em queries"
+                )
                 continue
 
+            if not isinstance(own, str) or own not in queries:
+                continue
+
+            _check_source_columns(doc_dir, name, entry, own, queries, listed=position > 0)
+
+
+def _check_source_columns(
+    doc_dir: Path, name: str, entry: dict, own: str, queries: dict[str, dict], listed: bool = False,
+) -> None:
+    """As colunas que UMA fonte de um conjunto (o mapeamento dele, ou um `also`) lê, cada uma contra a
+    consulta que a origem nomeia (a da própria fonte quando não nomeia nenhuma).
+
+    `listed`: a fonte é um `also`, e uma consulta de tabela crua que lista as colunas (`select`) entrega só
+    elas e as do junte de tabela. O mapeamento do próprio conjunto não é conferido assim: os documentos
+    publicados mapeiam colunas calculadas e do esquema da tabela sem listá-las, e o motor as aceita."""
+
+    # CADA ORIGEM É CONFERIDA CONTRA A CONSULTA QUE ELA LÊ. Uma origem pode
+    # nomear outra consulta (`query:`), e é o que o 4111 faz: a janela pertence à
+    # consulta, e as duas classes de conta acumulam em janelas diferentes.
+    # Conferir tudo contra a consulta do conjunto reprovaria a coluna que a outra
+    # entrega — recusando binding válido, que é pior que não conferir.
+    #
+    # Só as colunas que uma CONSULTA deve entregar entram aqui. Um campo
+    # resolvido por `rowSet` vem do conjunto fechado do catálogo, e conferi-lo
+    # contra a consulta acusaria falso positivo.
+    used: set[tuple[str, str]] = set()
+
+    def _read(spec: dict) -> None:
+        if spec.get("from") != "query" or not spec.get("column"):
+            return
+
+        named = spec.get("query")
+        if named is not None and (not isinstance(named, str) or not named.strip()):
             fail(
-                f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' mapeia a coluna "
-                f"'{column}', que a consulta '{by}' não entrega"
+                f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' nomeia uma consulta "
+                f"que não é um nome: {named!r}"
             )
+            return
+
+        if named is not None and named not in queries:
+            fail(
+                f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' lê a consulta "
+                f"'{named}', que não está declarada em queries"
+            )
+            return
+
+        used.add((str(spec["column"]), str(named or own)))
+
+    fields = entry.get("fields")
+    for f in (fields if isinstance(fields, dict) else {}).values():
+        if not isinstance(f, dict):
+            continue
+
+        _read(f)
+
+        cases = f.get("byRowClass")
+        for case in cases if isinstance(cases, list) else []:
+            if isinstance(case, dict):
+                _read(case)
+
+    # parentMatch e a chave da linha são casados contra a consulta do CONJUNTO:
+    # é ela que entrega as linhas a casar.
+    # A chave da linha estava NO COMENTÁRIO e não no código, então
+    # `rowKey: {codigo: colunaInexistente}` passava — e o motor depois não casa
+    # resultado nenhum com as linhas do conjunto fechado.
+    #
+    # As duas são lidas por `_paired`, que recusa a forma errada em vez de
+    # estourar em `.values()`: YAML entrega qualquer forma, e uma ferramenta que
+    # quebra com entrada malformada é pior que uma que reprova.
+    used |= _paired(doc_dir, name, "parentMatch", entry.get("parentMatch"), own)
+    used |= _paired(doc_dir, name, "rowKey", entry.get("rowKey"), own)
+
+    delivered: dict[str, set] = {}
+    for column, by in sorted(used):
+        if by not in delivered:
+            produced = produced_columns(queries[by], queries)
+            delivered[by] = produced if produced is not None or not listed else _selected_columns(by, queries)
+
+        if delivered[by] is None or column in delivered[by]:
+            continue
+
+        fail(
+            f"{doc_dir.relative_to(ROOT)}: conjunto '{name}' mapeia a coluna "
+            f"'{column}', que a consulta '{by}' não entrega"
+        )
+
+
+def _selected_columns(name: str, queries: dict[str, dict]) -> set[str] | None:
+    """O que uma consulta de tabela crua entrega quando ela LISTA as colunas (`select`): as listadas e as que
+    um junte de tabela traz (`join[].columns`, o nome que a linha leva). None quando não lista nenhuma: o
+    esquema da tabela não é conhecido aqui.
+
+    O que a consulta calcula (`compute`) e deriva (`derive`) chega ao leitor sem constar do `select`, também o da
+    cadeia de `from` até o `select` (ownOutputsOf: o `select` entrega o que lista, o que o junte de tabela traz e
+    `addComputedAndDerived`). Só a cadeia que agrega não os soma: ela entrega o groupBy, as medidas e os totais.
+    """
+    readable = _readable_columns(name, queries)
+    if readable is None:
+        return None
+    for join in queries[name].get("join") or []:
+        brought = join.get("columns") if isinstance(join, dict) else None
+        if isinstance(brought, dict):
+            readable = readable | {str(alias) for alias in brought}
+    return readable
+
+
+def _check_additional_source_fields(doc_dir: Path, binding: dict) -> None:
+    """Cada fonte adicional (`also`) não mapeia campo que o mapeamento do próprio conjunto não mapeia.
+
+    Espelha `noFieldBeyond` do motor: um campo que só a fonte adicional preenche teria o valor de uma base e
+    nada com que uni-lo. O exemplo é o que o cliente copia, então um campo a mais reprova aqui e não só na
+    instalação. A conferência é só dessa direção: um campo que a fonte adicional deixa de mapear não reprova
+    aqui.
+    """
+    datasets = binding.get("datasets")
+    for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
+        sources = _sources(entry)
+        primary = sources[0].get("fields") if sources else None
+        primary_names = set(primary) if isinstance(primary, dict) else set()
+        for position, source in enumerate(sources[1:], start=1):
+            fields = source.get("fields")
+            # `yaml.safe_load` mantém a chave inteira e a booleana: ordenar pelo texto, e não pelo tipo misto.
+            for field in sorted((set(fields) - primary_names if isinstance(fields, dict) else ()), key=str):
+                fail(f"{doc_dir.relative_to(ROOT)}: o `also[{position}]` do conjunto '{name}' mapeia '{field}', "
+                     f"que o mapeamento do conjunto não mapeia; uma fonte adicional não mapeia campo a mais")
 
 
 def _paired(doc_dir: Path, name: str, what: str, value: object, own: str) -> set:
@@ -5887,6 +6163,47 @@ MIN_SPAN, MAX_SPAN = 1, 12
 WHOLE_NUMBER = re.compile(r"[+-]?[0-9]+")
 
 
+def _when_blank_as_written(path: Path, binding: dict) -> None:
+    """Troca cada `whenBlank` escalar do binding pelo texto como foi escrito.
+
+    O motor lê o marcador com Mapping.OptionalString: qualquer escalar não nulo vale, pelo TEXTO do nó
+    (`true` é "true", `0` é "0", `0000000000` é "0000000000"). yaml.safe_load o lê como booleano ou número,
+    e o `str()` desse valor não é o que o motor escreve na linha. Um nulo, uma lista ou um mapa ficam como o
+    dicionário os leu: _check_when_blank os trata (nulo é "não escrito"; lista e mapa, recusa).
+    """
+    try:
+        root = yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, yaml.YAMLError):
+        return  # load() já reprovou
+
+    # Um alias (`a: &x [*x]`) compõe um nó que contém a si mesmo, e o mesmo nó lido por dois caminhos vira o mesmo
+    # objeto: cada nó se caminha uma vez, pelo id.
+    seen: set[int] = set()
+
+    def walk(node: object, value: object) -> None:
+        if isinstance(node, (yaml.MappingNode, yaml.SequenceNode)):
+            if id(node) in seen:
+                return
+            seen.add(id(node))
+        if isinstance(node, yaml.MappingNode) and isinstance(value, dict):
+            last: dict[str, object] = {}
+            for key, child in node.value:
+                if isinstance(key, yaml.ScalarNode):
+                    last[key.value] = child
+            for key, child in last.items():
+                if key not in value:
+                    continue
+                if key == "whenBlank" and isinstance(child, yaml.ScalarNode) and child.tag != YAML_NULL:
+                    value[key] = child.value
+                else:
+                    walk(child, value[key])
+        elif isinstance(node, yaml.SequenceNode) and isinstance(value, list) and len(node.value) == len(value):
+            for child, item in zip(node.value, value):
+                walk(child, item)
+
+    walk(root, binding)
+
+
 def _span_as_written(path: Path, contract: dict) -> None:
     """Troca o `span` de cada parâmetro pelo texto do escalar como escrito.
 
@@ -7002,14 +7319,38 @@ def _check_set_values(at: str, doc_dir: Path, target: str, ds: dict, written: ob
                 fail(f"{at}.{name} escreve '{text}', que o campo '{target}.{name}' recusa: {refusal}")
 
 
-def _constant_refusal(field: dict, text: str) -> str | None:
+def _normalized_text(field: dict, text: str) -> str:
+    """O texto que o motor escreve depois do `normalize` do campo (normalize, em populate.go).
+
+    `digits` fica só com 0-9; `alphanumeric` com 0-9 e A-Z, e passa a-z para maiúscula. O resto (espaço,
+    hífen, ponto, letra acentuada) cai. Um campo sem esses dois valores fica com o texto como veio.
+    """
+    mode = field.get("normalize")
+    if mode not in ("digits", "alphanumeric"):
+        return text
+    kept = []
+    for char in text:
+        if "0" <= char <= "9":
+            kept.append(char)
+        elif mode == "alphanumeric" and "a" <= char <= "z":
+            kept.append(char.upper())
+        elif mode == "alphanumeric" and "A" <= char <= "Z":
+            kept.append(char)
+    return "".join(kept)
+
+
+def _constant_refusal(field: dict, text: str, normalized: bool = False) -> str | None:
     """Por que um campo recusa um valor que o contrato escreve, ou None (espelha Contract.checkConstant).
 
     Como o motor ao popular a linha: o tipo, o formato de um número, e então o domain,
     o pattern, o format.pattern e o length sobre o texto escrito. Um campo com
-    `normalize` fica para o motor, como o dígito verificador e o declarante.
+    `normalize` fica para o motor, como o dígito verificador e o declarante, a menos que
+    quem chama peça `normalized`: aí o valor passa pelo `normalize` antes das conferências,
+    como em Populator.writeField (o marcador de `whenBlank`, que o motor confere assim).
     """
-    if field.get("normalize") is not None:
+    if normalized:
+        text = _normalized_text(field, text)
+    elif field.get("normalize") is not None:
         return None
 
     ftype = field.get("type")

@@ -1,0 +1,26 @@
+[
+  {
+    "_id": "b1",
+    "banking_details.account": "",
+    "banking_details.branch": "0001",
+    "deleted_at": null,
+    "related_parties._id": "b1-p00",
+    "related_parties.document": "12345678901",
+    "related_parties.end_date": null,
+    "related_parties.name": "Maria Silva",
+    "related_parties.role": "PRIMARY_HOLDER",
+    "related_parties.start_date": "2020-01-02T00:00:00Z"
+  },
+  {
+    "_id": "b2",
+    "banking_details.account": "",
+    "banking_details.branch": "0002",
+    "deleted_at": null,
+    "related_parties._id": "b2-p00",
+    "related_parties.document": "12345678901",
+    "related_parties.end_date": null,
+    "related_parties.name": "Maria Silva",
+    "related_parties.role": "PRIMARY_HOLDER",
+    "related_parties.start_date": "2020-01-02T00:00:00Z"
+  }
+]

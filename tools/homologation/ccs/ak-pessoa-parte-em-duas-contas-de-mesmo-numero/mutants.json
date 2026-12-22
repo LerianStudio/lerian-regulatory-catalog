@@ -1,0 +1,28 @@
+[
+  {
+    "name": "o vinculo da pessoa consultada se mistura entre contas de mesmo numero (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{% if party_of(p, c, cd, from, ref)|length != 0 %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}",
+    "new": "{% if p.conta == c.conta and cd and p.documento == cd %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 20,
+      "field": 1
+    }
+  },
+  {
+    "name": "o vinculo da pessoa consultada se mistura entre contas de mesmo numero (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{% if party_of(p, c, cd, from, ref)|length != 0 %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}",
+    "new": "{% if p.conta == c.conta and cd and p.documento == cd %}{{ tp_vinc(p) }}{% endif %}{% endfor -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 19,
+      "field": 1
+    }
+  }
+]

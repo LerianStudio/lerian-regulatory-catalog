@@ -1,0 +1,15 @@
+[
+  {
+    "name": "a pessoa da conta da agencia 0002 some do arquivo (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "template.tpl",
+    "old": "{%- for v in vinculos %}{% if v.documento and v.documento != v.titularDocumento %}",
+    "new": "{%- for v in vinculos %}{% if v.documento and v.documento != v.titularDocumento and v.agencia != \"0002\" %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 23,
+      "field": 1
+    }
+  }
+]

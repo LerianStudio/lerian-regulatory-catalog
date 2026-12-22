@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/ccs0004": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A conta (agencia 0001, 12345-6, aberta em 2026-01-10) foi encerrada em 2026-03-05 as 03:00 UTC, que e a meia-noite de Brasilia e nao a meia-noite UTC, e o vinculo do cotitular Joao vai de 2026-03-02 as 03:00 UTC a 2026-03-09 as 01:00 UTC: as datas saem no dia UTC e a geracao nao recusa.",
+  "documents": [
+    "br/bcb/ccs/ccs0004"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

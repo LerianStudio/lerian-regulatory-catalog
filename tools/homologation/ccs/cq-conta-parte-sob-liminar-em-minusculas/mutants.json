@@ -1,0 +1,15 @@
+[
+  {
+    "name": "o documento da parte nao e canonico e a parte sob liminar gravada em minusculas e listada (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "contract.yaml",
+    "old": "        normalize: alphanumeric\n        description: >-\n          CPF/CNPJ da parte, decifrado e como gravado; chega canônico",
+    "new": "        description: >-\n          CPF/CNPJ da parte, decifrado e como gravado; chega canônico",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 25,
+      "field": 1
+    }
+  }
+]

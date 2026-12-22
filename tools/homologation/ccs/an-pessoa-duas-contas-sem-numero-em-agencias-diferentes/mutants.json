@@ -1,0 +1,28 @@
+[
+  {
+    "name": "a agencia da conta nao chega ao arquivo (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "template.tpl",
+    "old": "{%- if c.agencia != \"-\" %}{{ c.agencia }}{% endif -%}",
+    "new": "{%- if false %}{{ c.agencia }}{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 18,
+      "field": 1
+    }
+  },
+  {
+    "name": "a agencia da conta nao chega ao arquivo (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "template.tpl",
+    "old": "{%- if c.agencia != \"-\" %}{{ c.agencia }}{% endif -%}",
+    "new": "{%- if false %}{{ c.agencia }}{% endif -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 17,
+      "field": 1
+    }
+  }
+]

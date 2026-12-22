@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Maria abriu em 2026-12-08 duas contas com o mesmo numero (10001-1) em duas agencias (0001 e 0002), a primeira com cotitular (Joao) e a segunda com procurador (Pedro): a agencia na chave da conta as mantem separadas, e as tres pessoas entram no arquivo.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

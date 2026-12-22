@@ -1,0 +1,15 @@
+[
+  {
+    "name": "conta sob liminar sai como inexistente (ccs0004)",
+    "document": "br/bcb/ccs/ccs0004",
+    "file": "template.tpl",
+    "old": "{% set sit = 4 -%}",
+    "new": "{% set sit = 2 -%}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0004",
+      "line": 16,
+      "field": 1
+    }
+  }
+]

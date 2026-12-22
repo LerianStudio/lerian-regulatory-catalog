@@ -1,0 +1,28 @@
+[
+  {
+    "name": "o documento da parte nao e canonico e a parte sob liminar gravada em minusculas sai com nome e documento (ccs0002)",
+    "document": "br/bcb/ccs/ccs0002",
+    "file": "contract.yaml",
+    "old": "        normalize: alphanumeric\n        description: >-\n          CPF/CNPJ da parte, decifrado, como gravado; chega canônico",
+    "new": "        description: >-\n          CPF/CNPJ da parte, decifrado, como gravado; chega canônico",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/ccs0002",
+      "line": 24,
+      "field": 1
+    }
+  },
+  {
+    "name": "o documento da parte nao e canonico e a parte sob liminar gravada em minusculas sai com nome e documento (accs005)",
+    "document": "br/bcb/ccs/accs005",
+    "file": "contract.yaml",
+    "old": "        normalize: alphanumeric\n        description: >-\n          CPF/CNPJ da parte, decifrado, como gravado; chega canônico",
+    "new": "        description: >-\n          CPF/CNPJ da parte, decifrado, como gravado; chega canônico",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs005",
+      "line": 24,
+      "field": 1
+    }
+  }
+]
