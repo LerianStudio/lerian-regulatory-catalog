@@ -289,7 +289,9 @@ poder aceitá-la.
 template a escreve com `|date:"2006-01-02"` (`template.tpl:54`), o filtro que o template de hoje usa: um
 texto que não é data (`2026-02-30`, `hoje`) recusa com "the input is not a date", e a abertura vazia vale a criação
 da conta, como hoje. O br-ccs de hoje recusa antes, ao ler o cadastro (o cliente do CRM só aceita um dia ou um
-instante RFC 3339), e a prova byte a byte confere os dois caminhos.
+instante RFC 3339), e a prova byte a byte confere os dois caminhos. O instante **sem fuso** (`2026-12-08T10:00:00`)
+o `|date` do Reporter lê, e o cliente do CRM recusa: o contrato recusa o que não é um dia nem um instante com fuso
+(`pattern` de `abertura`), então a geração recusa nos dois, e a prova o confere.
 
 ## Dia UTC dos instantes (exceção temporária)
 

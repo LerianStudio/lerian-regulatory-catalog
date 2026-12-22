@@ -8217,6 +8217,24 @@ class CcsFamily(unittest.TestCase):
                 self.assertNotIn('c.abertura|slice', template,
                                  "os 10 primeiros caracteres deixam uma abertura que não é data ir ao arquivo")
 
+    def test_the_opening_pattern_refuses_an_instant_without_a_zone_like_the_br_ccs_client(self) -> None:
+        """O `|date` do Reporter lê o instante sem fuso, e o cliente do CRM do br-ccs de hoje recusa: o contrato recusa."""
+        def openings(node: object) -> list[dict]:
+            if isinstance(node, dict):
+                found = [node] if node.get("name") == "abertura" and "type" in node else []
+                return found + [x for v in node.values() for x in openings(v)]
+            return [x for v in node for x in openings(v)] if isinstance(node, list) else []
+
+        for doc in ("ccs0004", "ccs0002", "accs005"):
+            with self.subTest(doc=doc):
+                contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+                (field,) = openings(contract)
+                pattern = re.compile(field["pattern"])
+                for ok in ("2026-12-08", "2026-12-08T10:00:00Z", "2026-12-08T22:00:00-03:00", "2026-12-08T01:00:00.123+03:00"):
+                    self.assertTrue(pattern.fullmatch(ok), ok)
+                for refused in ("2026-12-08T10:00:00", "2026-12-08T10:00:00.5", "hoje", "2026-12-08 10:00:00"):
+                    self.assertIsNone(pattern.fullmatch(refused), refused)
+
     def test_person_documents_state_the_reporter_version_that_has_the_blank_marker(self) -> None:
         for doc in self.PERSON_DOCS:
             with self.subTest(doc=doc):

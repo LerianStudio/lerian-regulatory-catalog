@@ -104,6 +104,10 @@ Recusas (a geração falha, não sai arquivo):
   Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4: "No caso de requisição para período passado, todos os relacionamentos
   ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`); o grupo
   Pessoa tem `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1] (`Vol_III_v513.txt:6065-6066`).
+- **Abertura**: texto livre no Midaz, lida como o dia escrito. Um texto que não é data recusa a geração (`|date`), e
+  também um instante sem fuso (`2026-12-08T10:00:00`): o `|date` do Reporter o lê, mas o cliente do CRM do br-ccs de hoje
+  só aceita um dia ou um instante RFC 3339 e recusa o cadastro, então o contrato recusa o que não tem fuso (`pattern` de
+  `abertura`) e a geração recusa nos dois.
 - **Pessoa sob liminar** é omitida do arquivo (o CCS0004 não tem situação por pessoa).
 - **Agência**: comparada pela forma canônica, sem espaços e como número (`0001` é `1`). Instrumento
   sem agência, ou com agência não numérica, nunca casa: a AgIF do BCB é numérica.
