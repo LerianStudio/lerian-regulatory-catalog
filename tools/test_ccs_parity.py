@@ -5,13 +5,15 @@
 """A prova byte a byte da família CCS: o arquivo do catálogo contra o arquivo de hoje do br-ccs.
 
 A ferramenta (`tools/ccs_parity/`) renderiza cada cenário dos dois lados, com os mesmos dados, e compara os
-bytes. Este teste não decide se a prova fechou (ela só fecha quando o produto aprovar cada diferença ainda não
-aprovada, e a ferramenta sai com código diferente de zero até lá). Ele confere que a ferramenta funciona:
+bytes. Nenhuma diferença da família está sem aprovação do produto, e a prova fecha: sem cenário que dependa de
+diferença não aprovada, sem falha, sem controle que deixe de falhar, e a ferramenta sai com 0. Este teste confere isso
+e que a ferramenta funciona:
 
   1. compila, passa no `go vet` e nos testes da lógica de julgamento;
   2. roda todos os cenários dos quatro documentos, sem nenhuma falha (diferença não declarada, declarada que não
-     ocorre, id fora do manual) e com todos os controles falhando como devem (fuso, mutante nos dois templates,
-     id inexistente, diferença que não ocorre, ponte contra os goldens do br-ccs);
+     ocorre, id fora do manual), sem nenhum que dependa de diferença não aprovada, com todos os controles falhando
+     como devem (fuso, mutante nos dois templates, id inexistente, diferença que não ocorre, ponte contra os goldens
+     do br-ccs) e com o código de saída 0;
   3. confere que o lado do catálogo reproduz o `expected` que o repositório entrega para os cenários que o têm, e
      que um `expected` que ele não reproduz (uma cópia com um byte trocado) faz a execução falhar por esse motivo.
 
@@ -71,8 +73,9 @@ class CcsParityTool(unittest.TestCase):
         self.assertGreater(scenarios, 0)
         self.assertEqual(failures, 0, f"cenários com falha:\n{out[-6000:]}")
         self.assertEqual(controls, 0, f"controles que não falharam como deviam:\n{out[-6000:]}")
-        # A prova só fecha sem diferença pendente; enquanto houver, a ferramenta sai com 1, e só por isso.
-        self.assertEqual(proc.returncode, 1 if pending else 0, out[-3000:])
+        # A prova fecha: nenhuma diferença está sem aprovação nos manuais, e a ferramenta sai com 0.
+        self.assertEqual(pending, 0, f"cenários que dependem de diferença não aprovada:\n{out[-6000:]}")
+        self.assertEqual(proc.returncode, 0, out[-3000:])
         self.assertIn("IGUAL", out)
 
         # Todo cenário que o repositório entrega com `expected` é reproduzido pelo lado do catálogo (coluna "sim"),
