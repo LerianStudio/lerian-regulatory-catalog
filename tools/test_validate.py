@@ -8107,6 +8107,7 @@ class CcsFamily(unittest.TestCase):
             self.assertNotIn(needle, flat, f"o contrato não fala mais de '{needle}'")
         # O que ainda vale: o piso do motor (whenBlank), a parte repetida e a ordem por id.
         for gap in ("motor-sem-marcador-de-vazio", "parte-repetida-no-instrumento", "ordem-dos-periodos-por-id-do-instrumento",
+                    "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento",
                     "chave-da-conta-como-escrita"):
             self.assertIn(gap, gaps)
         self.assertIn("RPT-0138", gaps["parte-repetida-no-instrumento"])
@@ -8143,9 +8144,13 @@ class CcsFamily(unittest.TestCase):
                      "combinar com alerta", self.TEMPORARY_HEADING):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, manual)
-        # A diferença que sobra da chave nova está entre as ainda não aprovadas, com a ordem dos períodos.
+        # As diferenças que sobram da chave nova estão entre as ainda não aprovadas: a ordem das operações de uma
+        # pessoa (os instrumentos fora da ordem dos ids, a conta antes das partes, as partes do instrumento) e a
+        # parte repetida no mesmo instrumento.
         unapproved = self._section(manual, self.UNAPPROVED_HEADING)
-        self.assertIn("(id: `ordem-dos-periodos-por-id-do-instrumento`)", unapproved)
+        for gap_id in ("ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
+                       "ordem-das-partes-no-instrumento", "parte-repetida-no-instrumento"):
+            self.assertIn(f"(id: `{gap_id}`)", unapproved)
         self.assertIn("Aprovação**: nenhuma", " ".join(unapproved.split()))
 
     # --- CCS0002 e ACCS005: a agência na chave da conta e da parte, o marcador só na agência, e a abertura ---
@@ -10250,7 +10255,8 @@ class CcsFamily(unittest.TestCase):
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
              "mecanica-sem-efeito-na-saida"},
-            {"ordem-dos-periodos-por-id-do-instrumento"}),
+            {"ordem-dos-periodos-por-id-do-instrumento", "contas-antes-das-partes-na-ordem-da-pessoa",
+             "ordem-das-partes-no-instrumento", "parte-repetida-no-instrumento"}),
     }
     # As diferenças que o produto aprovou como TEMPORÁRIAS (2026-12-21) ficam na subseção própria, entre as aprovadas
     # e as ainda não aprovadas; a ferramenta da prova byte a byte as lê como aprovadas, com o estado próprio.
