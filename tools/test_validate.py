@@ -6165,6 +6165,34 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "binding-fonte-adicional-origem-desconhecida",
+        "o motor lê toda fonte pelo mesmo leitor: um `from` que não é uma origem recusa numa fonte adicional como no conjunto",
+        lambda b: _plano_also(b)["codigo"].update({"from": "bogus"}),
+        "saldos.also[1].codigo resolve por 'bogus'; use query, constant, parameter, manual, rowSet ou byRowClass",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-classe-vazia",
+        "um byRowClass vazio numa fonte adicional não declara de onde vem o valor: o motor o recusa como no conjunto",
+        lambda b: _plano_also(b).update({"codigo": {"byRowClass": []}}),
+        "saldos.also[1].codigo.byRowClass está vazio",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-caso-de-classe-sem-quando",
+        "um caso de byRowClass sem `when` de uma fonte adicional casaria toda linha com todo caso",
+        lambda b: _plano_also(b).update({"codigo": {"byRowClass": [{"from": "constant", "value": "x"}]}}),
+        "saldos.also[1].codigo.byRowClass[0] sem `when`",
+        engine=True,
+    ),
+    Mutation(
+        "binding-fonte-adicional-origem-em-texto-simples",
+        "a origem de um campo é um mapa em toda fonte: um texto simples numa fonte adicional não diz de onde vem o valor",
+        lambda b: _plano_also(b).update({"codigo": "x"}),
+        "saldos.also[1].codigo é 'x'; a origem de um campo é um mapa",
+        engine=True,
+    ),
+    Mutation(
         "binding-campo-chave-desconhecida",
         "uma chave que o motor não lê é uma regra que o autor crê aplicada",
         lambda b: _saldos_codigo(b).update({"quandoVazio": "-"}),
@@ -9566,6 +9594,23 @@ class CcsFamily(unittest.TestCase):
             lambda b: self._also_fields(b)["agencia"].update({"quandoVazio": "-"}))
         self.assertNotEqual(0, code, out)
         self.assertIn("contas.also[1].agencia declara 'quandoVazio', que a origem de um campo não tem", out)
+
+    def test_an_additional_source_origin_the_engine_refuses_is_refused_as_the_one_of_the_set(self) -> None:
+        """O motor aplica o bloco inteiro da origem a toda fonte (everySource) e recusa as quatro formas abaixo com
+        RPT-0143 em `contas.also[1].agencia`; a conferência por campo é uma só, e roda nas fontes adicionais."""
+        cases = {
+            "from desconhecido": ({"from": "bogus"}, "contas.also[1].agencia resolve por 'bogus'; use query"),
+            "byRowClass vazio": ({"byRowClass": []}, "contas.also[1].agencia.byRowClass está vazio"),
+            "caso sem when": ({"byRowClass": [{"from": "constant", "value": "x"}]},
+                              "contas.also[1].agencia.byRowClass[0] sem `when`"),
+            "texto simples": ("x", "contas.also[1].agencia é 'x'; a origem de um campo é um mapa"),
+        }
+        for name, (written, expected) in cases.items():
+            with self.subTest(origin=name):
+                code, out = self._validate_accs005_external_with(lambda b: self._also_fields(b).update({"agencia": written}))
+                self.assertNotEqual(0, code, out)
+                self.assertNotIn("Traceback", out)
+                self.assertIn(expected, out)
 
     def test_the_origins_of_the_published_additional_sources_stay_valid(self) -> None:
         """O que o catálogo publica em `also` (o `whenBlank: "-"` da agência do ACCS005) passa nas conferências novas."""

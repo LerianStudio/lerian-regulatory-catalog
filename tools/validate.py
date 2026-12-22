@@ -24,6 +24,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
@@ -897,124 +898,20 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                     warn(f"{doc_dir.relative_to(ROOT)}: {label} não resolve o condicional {dataset}.{field} — confirme que a condição nunca vale neste binding")
                 continue
 
-            valid = {"query", "constant", "parameter", "manual", "rowSet"}
             declared_field = next((f for f in fields_of(by_name.get(dataset, {}))
                                    if isinstance(f, dict) and f.get("name") == field), None)
-
-            if not isinstance(spec, dict):
-                fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é {spec!r}; a origem de um campo é um "
-                     f"mapa com `from` (ou `byRowClass`)")
-                continue
-
-            # byRowClass: um campo cuja origem depende da CLASSE da linha (no 4111, o
-            # saldoDia vem da consulta para estoque e é manual para fluxo). Cada caso
-            # é uma origem própria, e todo caso precisa declarar `when` e um `from`
-            # válido — assim nenhuma linha fica sem origem em silêncio, que é
-            # justamente como um regulatório sai a que faltam contas obrigatórias.
-            cases = spec.get("byRowClass")
-            _check_source_keys(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec, "byRowClass")
-            if isinstance(cases, list):
-                if not cases:
-                    fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass está vazio")
-                for i, case in enumerate(cases):
-                    if not isinstance(case, dict):
-                        fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] é {case!r}; "
-                             f"um caso é um mapa com `when` e `from`")
-                        continue
-                    case_where = f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}]"
-                    _check_source_keys(case_where, case, "when")
-                    _check_when_blank(case_where, case, declared_field, f"{dataset}.{field}", zone)
-                    if "values" not in case:
-                        _check_constant_has_value(case_where, case)
-                    if not case.get("when"):
-                        fail(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] sem `when`")
-                    if not (isinstance(case.get("from"), str) and case.get("from") in valid):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                            f"resolve por {case.get('from')!r}; use {', '.join(sorted(valid))}"
-                        )
-                    if case.get("from") == "parameter":
-                        _check_field_parameter(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}]",
-                                               case.get("parameter"), multiple)
-                    # A MESMA precondição do caminho direto: `rowSet` só significa
-                    # algo se o conjunto declarar rowSet no contrato. Aplicá-la num
-                    # caminho e não no outro é o furo de sempre — a origem existe em
-                    # dois lugares, a conferência tem de existir nos dois.
-                    if case.get("from") == "rowSet" and not contract_row_sets.get(dataset):
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                            f"resolve por rowSet, mas o contrato não declara rowSet no "
-                            f"conjunto '{dataset}'"
-                        )
-
-                    if "values" in case:
-                        fail(
-                            f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                            f"escreve `values`; uma lista preenche as linhas de um conjunto, e um "
-                            f"caso de classe responde uma linha de conjunto fechado"
-                        )
-
-                    if case.get("from") == "manual" and case.get("value") is None:
-                        if not pending_reason(case):
-                            fail(
-                                f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}] "
-                                f"é manual sem valor e sem `pendingReason`{_reason_shape(case)}"
-                            )
-                        if field in required_by_dataset.get(dataset, set()):
-                            pending.add(f"{dataset}.{field}")
-                continue
-
-            how = spec.get("from")
-            # rowSet: o valor da linha vem do conjunto fechado que o catálogo
-            # declara (contas.yaml), não da consulta — é a origem própria de um
-            # documento cujo conjunto de linhas é do catálogo e não do cliente.
-            if not (isinstance(how, str) and how in valid):
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} resolve por "
-                    f"{how!r}; use query, constant, parameter, manual, rowSet ou byRowClass"
-                )
-
-            _check_when_blank(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec, declared_field,
-                              f"{dataset}.{field}", zone)
-
-            # Mesma conferência do caso de classe acima: a origem existe nos dois caminhos.
-            if how == "parameter":
-                _check_field_parameter(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}",
-                                       spec.get("parameter"), multiple)
-
-            # `rowSet` só significa algo se o CONJUNTO declarar rowSet no contrato:
-            # aceitar o nome da origem sem conferir a precondição deixa o campo
-            # apontando para um conjunto de linhas que não existe.
-            if how == "rowSet" and not contract_row_sets.get(dataset):
-                fail(
-                    f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} resolve por rowSet, "
-                    f"mas o contrato não declara rowSet no conjunto '{dataset}'"
-                )
-
-            if "values" in spec:
+            origin = _check_field_origin(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", dataset, field, spec,
+                                         declared_field, zone, multiple, bool(contract_row_sets.get(dataset)))
+            if origin.listed:
                 # Uma LISTA: uma linha por valor, num conjunto pendurado num singleton.
                 # Pendente, ela é do cliente preencher UMA vez no mapeamento (o
                 # rascunho sai com a pendência até lá) — ver o campo manual abaixo.
                 lists.setdefault(dataset, []).append(field)
                 _check_list(doc_dir, contract, dataset, field, spec, entry)
-                continue
-
-            _check_constant_has_value(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec)
-
-            # Um campo `manual` sem valor e com `pendingReason` é o que o CLIENTE
-            # preenche uma vez no mapeamento — o que a fonte não tem (o ambiente de
-            # destino, a situação no CRS). Não bloqueia: o motor gera o rascunho com a
-            # pendência, e uma pendência obrigatória impede aprovar e baixar até o
-            # cliente preencher. O que bloqueia é o `manual` dentro de `byRowClass`
-            # (acima): ele não é um valor que o cliente digita uma vez, e o motor nem o
-            # leva ao recomeçar da referência.
-            if how == "manual" and spec.get("value") is None:
-                if not pending_reason(spec):
-                    fail(
-                        f"{doc_dir.relative_to(ROOT)}: {dataset}.{field} é manual sem "
-                        f"valor e sem `pendingReason`{_reason_shape(spec)}"
-                    )
-                if field in required_by_dataset.get(dataset, set()):
+            if field in required_by_dataset.get(dataset, set()):
+                if origin.manual_case:
+                    pending.add(f"{dataset}.{field}")
+                if origin.manual_direct:
                     client_fills.add(f"{dataset}.{field}")
 
     for dataset, names in sorted(lists.items()):
@@ -1097,6 +994,114 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
                  f"o arquivo leve, ou a posição sai vazia")
 
 
+class _FieldOrigin(NamedTuple):
+    """O que a conferência da origem de um campo deixa para quem a chamou decidir.
+
+    `listed`: a origem é uma lista (`values`), que o conjunto confere à parte. `manual_case`: algum caso de
+    byRowClass é manual sem valor. `manual_direct`: a origem é manual sem valor, e é o cliente quem o preenche.
+    """
+
+    listed: bool = False
+    manual_case: bool = False
+    manual_direct: bool = False
+
+
+def _check_field_origin(at: str, dataset: str, field: str, spec: object, declared_field: dict | None,
+                        zone: str | None, multiple: set[str], dataset_has_row_set: bool) -> _FieldOrigin:
+    """A origem de UM campo do mapeamento, como o motor a lê (readField, readRowClasses, readFieldSource).
+
+    O motor lê toda fonte de um conjunto, a própria e cada `also`, pelo mesmo leitor (everySource); aqui a conferência
+    é uma só e roda uma vez por fonte, com `at` dizendo de qual (`conjunto.campo` ou `conjunto.also[1].campo`).
+    O que depende só do mapeamento do conjunto (o campo que o motor gera ou deriva, o obrigatório sem origem, a
+    lista, a pendência que bloqueia a aprovação) fica com quem chama.
+    """
+    valid = {"query", "constant", "parameter", "manual", "rowSet"}
+    target = f"{dataset}.{field}"
+
+    if not isinstance(spec, dict):
+        fail(f"{at} é {spec!r}; a origem de um campo é um mapa com `from` (ou `byRowClass`)")
+        return _FieldOrigin()
+
+    # byRowClass: um campo cuja origem depende da CLASSE da linha (no 4111, o
+    # saldoDia vem da consulta para estoque e é manual para fluxo). Cada caso
+    # é uma origem própria, e todo caso precisa declarar `when` e um `from`
+    # válido — assim nenhuma linha fica sem origem em silêncio, que é
+    # justamente como um regulatório sai a que faltam contas obrigatórias.
+    cases = spec.get("byRowClass")
+    _check_source_keys(at, spec, "byRowClass")
+    if isinstance(cases, list):
+        manual_case = False
+        if not cases:
+            fail(f"{at}.byRowClass está vazio")
+        for i, case in enumerate(cases):
+            where = f"{at}.byRowClass[{i}]"
+            if not isinstance(case, dict):
+                fail(f"{where} é {case!r}; um caso é um mapa com `when` e `from`")
+                continue
+            _check_source_keys(where, case, "when")
+            _check_when_blank(where, case, declared_field, target, zone)
+            if "values" not in case:
+                _check_constant_has_value(where, case)
+            if not case.get("when"):
+                fail(f"{where} sem `when`")
+            if not (isinstance(case.get("from"), str) and case.get("from") in valid):
+                fail(f"{where} resolve por {case.get('from')!r}; use {', '.join(sorted(valid))}")
+            if case.get("from") == "parameter":
+                _check_field_parameter(where, case.get("parameter"), multiple)
+            # A MESMA precondição do caminho direto: `rowSet` só significa
+            # algo se o conjunto declarar rowSet no contrato. Aplicá-la num
+            # caminho e não no outro é o furo de sempre — a origem existe em
+            # dois lugares, a conferência tem de existir nos dois.
+            if case.get("from") == "rowSet" and not dataset_has_row_set:
+                fail(f"{where} resolve por rowSet, mas o contrato não declara rowSet no conjunto '{dataset}'")
+            if "values" in case:
+                fail(f"{where} escreve `values`; uma lista preenche as linhas de um conjunto, e um "
+                     f"caso de classe responde uma linha de conjunto fechado")
+            if case.get("from") == "manual" and case.get("value") is None:
+                if not pending_reason(case):
+                    fail(f"{where} é manual sem valor e sem `pendingReason`{_reason_shape(case)}")
+                manual_case = True
+        return _FieldOrigin(manual_case=manual_case)
+
+    how = spec.get("from")
+    # rowSet: o valor da linha vem do conjunto fechado que o catálogo
+    # declara (contas.yaml), não da consulta — é a origem própria de um
+    # documento cujo conjunto de linhas é do catálogo e não do cliente.
+    if not (isinstance(how, str) and how in valid):
+        fail(f"{at} resolve por {how!r}; use query, constant, parameter, manual, rowSet ou byRowClass")
+
+    _check_when_blank(at, spec, declared_field, target, zone)
+
+    # Mesma conferência do caso de classe acima: a origem existe nos dois caminhos.
+    if how == "parameter":
+        _check_field_parameter(at, spec.get("parameter"), multiple)
+
+    # `rowSet` só significa algo se o CONJUNTO declarar rowSet no contrato:
+    # aceitar o nome da origem sem conferir a precondição deixa o campo
+    # apontando para um conjunto de linhas que não existe.
+    if how == "rowSet" and not dataset_has_row_set:
+        fail(f"{at} resolve por rowSet, mas o contrato não declara rowSet no conjunto '{dataset}'")
+
+    if "values" in spec:
+        return _FieldOrigin(listed=True)
+
+    _check_constant_has_value(at, spec)
+
+    # Um campo `manual` sem valor e com `pendingReason` é o que o CLIENTE
+    # preenche uma vez no mapeamento — o que a fonte não tem (o ambiente de
+    # destino, a situação no CRS). Não bloqueia: o motor gera o rascunho com a
+    # pendência, e uma pendência obrigatória impede aprovar e baixar até o
+    # cliente preencher. O que bloqueia é o `manual` dentro de `byRowClass`
+    # (acima): ele não é um valor que o cliente digita uma vez, e o motor nem o
+    # leva ao recomeçar da referência.
+    if how == "manual" and spec.get("value") is None:
+        if not pending_reason(spec):
+            fail(f"{at} é manual sem valor e sem `pendingReason`{_reason_shape(spec)}")
+        return _FieldOrigin(manual_direct=True)
+
+    return _FieldOrigin()
+
+
 def _check_constant_has_value(where: str, spec: dict) -> None:
     """Uma constante tem valor: sem ele não escreve nada e não avisa (requireWhatTheOriginNeeds).
 
@@ -1153,13 +1158,17 @@ def _check_additional_source_origins(doc_dir: Path, contract: dict, binding: dic
     """A origem de cada campo de uma fonte adicional (`also`) é conferida como a do mapeamento do conjunto.
 
     O motor lê cada `also` pelo mesmo leitor do conjunto (readFields, readFieldSource) e confere o marcador de todas
-    as fontes (refuseBlankMarkersTheFieldRefuses, sobre everySource): a chave que a origem não tem, o `whenBlank` e
-    a constante sem valor. Conferidos só no mapeamento do conjunto, um marcador ruim ou uma constante vazia numa
-    fonte adicional passava no validador e o motor recusava o documento publicado.
+    as fontes (refuseBlankMarkersTheFieldRefuses, sobre everySource). A conferência por campo é a mesma
+    (_check_field_origin) e roda uma vez por fonte; o que só vale para o mapeamento do próprio conjunto fica em
+    _check_binding_file. Conferida só no mapeamento do conjunto, uma origem ruim numa fonte adicional passava no
+    validador e o motor recusava o documento publicado.
     """
     declared = {d["name"]: {f["name"]: f for f in fields_of(d) if isinstance(f, dict) and isinstance(f.get("name"), str)}
                 for d in datasets_of(contract) if isinstance(d, dict) and isinstance(d.get("name"), str)}
+    row_sets = {d["name"]: d.get("rowSet") for d in datasets_of(contract)
+                if isinstance(d, dict) and isinstance(d.get("name"), str)}
     zone = _document_zone(contract)
+    multiple = multiple_parameters(contract)
     datasets = binding.get("datasets")
     for name, entry in (datasets if isinstance(datasets, dict) else {}).items():
         for position, source in enumerate(_sources(entry)):
@@ -1167,26 +1176,9 @@ def _check_additional_source_origins(doc_dir: Path, contract: dict, binding: dic
                 continue  # o mapeamento do próprio conjunto é conferido em _check_binding_file
             fields = source.get("fields")
             for field, spec in (fields.items() if isinstance(fields, dict) else ()):
-                if not isinstance(spec, dict):
-                    continue
-                at = f"{doc_dir.relative_to(ROOT)}: {name}.also[{position}].{field}"
                 declared_field = declared.get(str(name), {}).get(field) if isinstance(field, str) else None
-                target = f"{name}.{field}"
-                _check_source_keys(at, spec, "byRowClass")
-                cases = spec.get("byRowClass")
-                if isinstance(cases, list):
-                    for index, case in enumerate(cases):
-                        if not isinstance(case, dict):
-                            continue
-                        where = f"{at}.byRowClass[{index}]"
-                        _check_source_keys(where, case, "when")
-                        _check_when_blank(where, case, declared_field, target, zone)
-                        if "values" not in case:
-                            _check_constant_has_value(where, case)
-                    continue
-                _check_when_blank(at, spec, declared_field, target, zone)
-                if "values" not in spec:
-                    _check_constant_has_value(at, spec)
+                _check_field_origin(f"{doc_dir.relative_to(ROOT)}: {name}.also[{position}].{field}", str(name), str(field),
+                                    spec, declared_field, zone, multiple, bool(row_sets.get(str(name))))
 
 
 def _check_contract_version(doc_dir: Path, contract: dict, binding: dict, label: str) -> None:
