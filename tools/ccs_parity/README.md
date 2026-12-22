@@ -218,13 +218,13 @@ catálogo (`externa_test.go`):
 | `fm-conta-sem-titular-vigente-ex-titular-hoje-representante`, `fn-...-com-os-dois-vinculos-no-periodo` | ccs0004 | o ex-titular sem sucessor que é hoje representante: listado pelo vínculo de parte do período (antes: recusa, `would list no person`); com os dois vínculos no período, uma vez, como titular |
 | `fs-ex-titular-hoje-representante-com-inicio-do-titular-vazio`, `ft-representante-com-vinculo-antigo-e-vigente-titular-com-inicio-vazio` | ccs0002, accs005 | os casos `ex` e `fk` com o início do vínculo de titular vazio na base externa (a abertura da conta vale por ele): a mesma resposta do início preenchido, porque quem decide como o titular é julgado é a fonte da conta, e não haver data no vínculo (antes: `SitInfDettPessoa` 02 e recusa `listed more than once`) |
 | `fu-conta-sem-titular-vigente-ex-titular-hoje-representante-com-inicio-do-titular-vazio`, `fv-...-e-outro-representante-com-inicio-do-titular-vazio` | ccs0004 | o caso `fm` com o início do vínculo de titular vazio, sem e com outro representante: `SitCt` 1 com a pessoa como representante (antes: recusa `would list no person`, ou a pessoa fora da lista) |
-| `fr-midaz-representante-com-vinculo-antigo-e-vigente` | ccs0002, accs005 | só o Midaz: a pessoa repetida na conta recusa qualquer que seja o período, como hoje (o mapeamento do Midaz não muda). Não é cenário da prova: é a fixture de `TestAPersonListedTwiceInAnInstrumentOfTheMidazIsStillRefusedWhateverThePeriod` (`run.sh test`), e o `-only` não a seleciona |
+| `fr-midaz-representante-com-vinculo-antigo-e-vigente` | ccs0002, accs005 | só o Midaz: a pessoa repetida na conta recusa qualquer que seja o período, como hoje (a leitura do Midaz não muda). Não é cenário da prova: é a fixture de `TestAPersonListedTwiceInAnInstrumentOfTheMidazIsStillRefusedWhateverThePeriod` (`run.sh test`), e o `-only` não a seleciona |
 | `el-conta-trocou-de-titular-pedido-do-periodo-antigo` | ccs0004 | recusa: o titular anterior tinha o vínculo no período pedido (antes: `SitCt` 1 sem ele) |
 | `eo-conta-trocou-de-titular-o-vigente-comeca-depois-da-referencia-com-representante` | ccs0004 | recusa (antes: `SitCt` 1 só com o representante) |
 | `em-conta-trocou-de-titular-pedido-do-periodo-atual` | ccs0004 | o vínculo anterior terminou antes do período: `SitCt` 1 com o titular vigente, como antes |
 | `en-conta-sem-titular-vigente-pedido-do-periodo-antigo` | ccs0004 | um só titular encerrado, sem sucessor: respondida pelo titular encerrado, não recusa |
 
-O mapeamento do Midaz não muda: declara os dois conjuntos vazios (`emptyReason`) e a prova byte a byte acima segue igual.
+A leitura do Midaz não muda: o mapeamento declara os dois conjuntos vazios (`emptyReason`) e a prova byte a byte acima segue igual. O mapeamento ganhou `fonte: {from: constant, value: midaz}`, campo obrigatório: um mapeamento copiado de um exemplo anterior é recusado até mapear `fonte`.
 
 ## A abertura que não é data
 

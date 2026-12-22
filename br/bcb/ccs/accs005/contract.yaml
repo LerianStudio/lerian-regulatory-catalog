@@ -486,8 +486,9 @@ knownGaps:
       (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`; observação 4 do ACCS005, `leiautes-arquivos-mensagens-ccs-v1.2.5.txt:588-590`) e nenhuma informação da pessoa sai, com ou sem a conta do vínculo encerrado. O
       que muda com a conta é a contagem de grupos: o arquivo leva um grupo 01 por BDV do período, então sem essa conta
       há um grupo 01 a menos (a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem BDV).
-      A observação não diz quantos grupos 01 enviar: sem fonte. O mapeamento do Midaz não muda: o conjunto fica vazio
-      (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta é o histórico completo de titulares
+      A observação não diz quantos grupos 01 enviar: sem fonte. A leitura do Midaz não muda: o conjunto fica vazio
+      (`emptyReason`) e ele não lê nada a mais. O mapeamento ganhou `fonte`, com `from: constant` e `value: midaz`, campo
+      obrigatório: um mapeamento copiado de um exemplo anterior é recusado até mapear `fonte`. O que continua sem resposta é o histórico completo de titulares
       (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao instrumento por `fonte` e
       `instrumentoId`, e um template que deixe de contar uma linha de `contas` por instrumento): sem ele o catálogo
       não responde com o titular da época, e ele é pré-requisito para adotar a base externa. No cadastro do Midaz o

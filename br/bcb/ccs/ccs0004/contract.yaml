@@ -431,8 +431,10 @@ knownGaps:
       omitido do arquivo, o catálogo recusa onde a resposta do template seria `SitCt` 4 (todo vínculo do período sob
       liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo livre e a conta
       segue aberta), na precedência do `SitCt` do template (`template.tpl:158-163`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
-      com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). O mapeamento
-      do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta
+      com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). A leitura
+      do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O mapeamento ganhou `fonte`, com
+      `from: constant` e `value: midaz`, campo obrigatório: um mapeamento copiado de um exemplo anterior é recusado até
+      mapear `fonte`. O que continua sem resposta
       é o histórico completo de titulares (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao
       instrumento por `fonte` e `instrumentoId`, e um template que deixe de contar uma linha de `contas` por
       instrumento): sem ele o catálogo não responde com o titular da época, e ele é pré-requisito para adotar a base
