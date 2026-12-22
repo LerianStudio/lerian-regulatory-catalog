@@ -394,15 +394,17 @@ knownGaps:
       vez de responder sem o titular da época (o produto aprovou a recusa em 2026-12-21). A observação 4 do CCS0004
       (`Vol_III_v513.txt:6042-6043`) pede, para período passado, "todos os relacionamentos ativos ou encerrados no
       período pesquisado", e a conta que trocou de titular só traz o vigente: o pedido de um período em que o titular
-      anterior tinha o vínculo sairia `SitCt` 1 sem ele (ou recusaria, se não houvesse mais ninguém). Uma leitura à
+      anterior tinha o vínculo sairia `SitCt` 1 sem ele, ou `SitCt` 3 se a conta já estivesse encerrada na referência (ou
+      recusaria, se não houvesse mais ninguém). Uma leitura à
       parte (`ext_titular_anterior`, conjunto `titularesAnteriores`) traz os vínculos de titular encerrados das contas
       que têm titular vigente, só para detectar, e o template recusa a geração quando um deles cai no período pedido,
       numa conta da agência consultada (`the account had a holder link that ended in the requested period, which
       this answer does not carry`). A recusa não tem isenção de liminar e vem antes da decisão do `SitCt`: o conjunto
       `titularesAnteriores` não traz o documento do titular anterior (`ext_titular_anterior` lê só id, conta, início
       e fim), então o template não sabe se ele está sob liminar. Com o titular anterior sob liminar, que seria
-      omitido do arquivo, o catálogo recusa onde a resposta certa seria `SitCt` 4 (todo vínculo do período sob
-      liminar) ou `SitCt` 1 sem ele (há outro vínculo livre). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
+      omitido do arquivo, o catálogo recusa onde a resposta do template seria `SitCt` 4 (todo vínculo do período sob
+      liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo livre e a conta
+      segue aberta), na precedência do `SitCt` do template (`template.tpl:152-157`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
       com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). O mapeamento
       do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta
       é o histórico completo de titulares (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao
