@@ -6926,7 +6926,7 @@ def check_warn_when(doc_dir: Path, contract: dict) -> list[dict]:
 
         _unknown_keys(f"{where}.{kind}", block, FILING_REACH_KEYS)
         reach = _check_filing_reach(f"{where}.{kind}", block, params)
-        reach["warning"] = True  # marca estruturada: _check_named_documents deixa o aviso olhar o próprio documento
+        reach["_warning"] = True  # marca estruturada: _check_named_documents deixa o aviso olhar o próprio documento
         reaches.append(reach)
 
     return reaches
@@ -6973,7 +6973,7 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
                 continue  # já reprovado como em branco
             # Um AVISO pode olhar as entregas do próprio documento (já existe uma deste período);
             # um parâmetro derivado não: ele leria a entrega que está nascendo.
-            if document == doc_id and not reach.get("warning"):
+            if document == doc_id and not reach.get("_warning"):
                 fail(f"{where}.document é o próprio documento ('{doc_id}'); o alcance lê as entregas de OUTRO "
                      "documento do mesmo declarante")
                 continue

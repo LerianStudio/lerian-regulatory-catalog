@@ -6458,8 +6458,6 @@ _NOT_CONTRACT_KEYS = {
     "byPrefix", "sha256",
     # a grafia antiga do parâmetro múltiplo: lida só para ser recusada, nomeando `multiple`
     "list",
-    # a marca interna de um alcance de entregas que é de um aviso (`warnWhen`): é do validador, não do contrato
-    "warning",
     # o calendário de dias úteis que o contrato anuncia (metadata.sourceOfTruth.calendar)
     "covers", "until",
     # tools/release-guard-exemptions.yaml — as isenções da guarda de versão (ReleasedVersions)
