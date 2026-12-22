@@ -43,6 +43,54 @@ func TestExportKeepsTheBindingEditsAPersonWrote(t *testing.T) {
 	}
 }
 
+// A scenario exported again has the queries its generation reads now and no other: the Reporter's homologation test
+// rejects a query file that nothing reads, so one left from an earlier export would fail a scenario that was exported
+// without error.
+func TestExportRemovesTheQueryFilesTheGenerationNoLongerReads(t *testing.T) {
+	registerTags(t)
+
+	dir := t.TempDir()
+	c := settings{catalog: catalogRoot(t), export: dir, only: "h-conta-inexistente"}
+
+	if err := exportHomologation(c); err != nil {
+		t.Fatal(err)
+	}
+
+	queries := filepath.Join(dir, "h-conta-inexistente", "queries")
+
+	kept, err := filepath.Glob(filepath.Join(queries, "*", "*.json"))
+	if err != nil || len(kept) == 0 {
+		t.Fatalf("the export writes the rows of each query it reads: %v, %v", kept, err)
+	}
+
+	stale := filepath.Join(filepath.Dir(kept[0]), "consulta-que-ninguem-le.json")
+	note := filepath.Join(filepath.Dir(kept[0]), "nota.txt")
+
+	for _, path := range []string{stale, note} {
+		if err := os.WriteFile(path, []byte("[]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := exportHomologation(c); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the export kept the rows of a query the generation does not read: %v", err)
+	}
+
+	if _, err := os.Stat(note); err != nil {
+		t.Errorf("the export removed a file that is not a query file: %v", err)
+	}
+
+	for _, path := range kept {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("the export removed the rows of a query the generation reads: %v", err)
+		}
+	}
+}
+
 // An -only that names no scenario proves nothing: it selects none, and a run that compares zero pairs, or an export
 // that writes nothing, must not end as a success.
 func TestAnOnlyThatSelectsNoScenarioIsRefused(t *testing.T) {
