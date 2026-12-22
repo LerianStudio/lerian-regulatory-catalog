@@ -807,11 +807,14 @@ cadoc6209-c/<cenario>/
 - **O gabarito é escrito à mão**, a partir das linhas e do manual do BCB
   (`br/bcb/cadoc-6209/schema/6209-manual-v2.0.8.pdf`), campo a campo, nunca copiado da
   saída do motor. Os arquivos são ISO-8859-1. Cada registro vem depois de CR LF, e nada
-  vem depois do último registro. Um arquivo sem registro é só o cabeçalho, com a
-  quantidade `00000000`.
-- **Valor decimal vai como texto JSON** (`"1.005"`), nunca como número. O harness lê
-  número JSON como float64, como o worker; `1.005` em float64 arredonda para `1.00`, e
-  o texto arredonda para `1.01`. Quantidade vai como número.
+  vem depois do último registro. Um arquivo de dados sem registro é só o cabeçalho, com a
+  quantidade `00000000`. O `DATABASE.TXT` é sempre só o cabeçalho, sem quantidade: a
+  data-base `AAAAMM` ocupa as posições 25 a 30 (M p.24).
+- **Valor decimal vai como texto JSON** (`"1.005"`) nesta família. O motor também lê um
+  número JSON como decimal, sem passar por float64: uma sonda com `1.005` como número
+  deu o mesmo `1,01` do texto. O texto fica porque diz, sem dúvida, os dígitos que a
+  extração entrega (com os zeros à direita), seja qual for o leitor de JSON. Quantidade
+  vai como número.
 - **`refused`** (`{"br/bcb/cadoc-6209": ["texto", ...]}`): a geração tem de recusar, e a
   recusa tem de trazer cada texto (o código, o campo, o conjunto, a regra ou a frase do
   template). Documento recusado não tem `expected/`.
@@ -827,7 +830,7 @@ cadoc6209-c/<cenario>/
 
 | Cenário | Resultado | O que prova |
 |---|---|---|
-| `c01-trimestre-cheio` | gera | trimestre cheio, os oito arquivos com registro; líder na primeira linha e nome cortado em 50 (M p.6); lido + declarado na mesma chave numa linha, chave só declarada com linha própria; produto 07 com valor zero (M p.18); USUREMOT internet PF 1 e mobile PF 42, sem os cotitulares do CRM no campo (M p.8, nota 2) |
+| `c01-trimestre-cheio` | gera | trimestre cheio, os sete arquivos de dados com registro (o `DATABASE.TXT` só tem o cabeçalho); líder na primeira linha e nome cortado em 50 (M p.6); lido + declarado na mesma chave numa linha, chave só declarada com linha própria; produto 07 com valor zero (M p.18); USUREMOT internet PF 1 e mobile PF 42, sem os cotitulares do CRM no campo (M p.8, nota 2) |
 | `c02-sem-movimento` | gera | sem movimento e fora de conglomerado: só o cabeçalho, com 00000000, em seis arquivos (notas 1 das p.6, 8, 9, 11, 20) |
 | `c04-trimestre-trocado` | recusa: dados de outro trimestre | conferidoEm diferente do trimestre da geração, com declarado (M p.26, item 11) |
 | `c05-trimestre-trocado-tudo-vazio` | recusa: dados de outro trimestre | o mesmo, com todos os declarados vazios |
@@ -839,9 +842,9 @@ cadoc6209-c/<cenario>/
 | `c11-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade`, linha 1, 13 caracteres | quantidade de 13 dígitos; o campo tem 12 (M p.15) |
 | `c12-valor-16-digitos` | recusa: `RPT-0138` em `valor`, linha 1, 17 caracteres | valor acima de 15 posições (M p.15) |
 | `c13-soma-passa-do-campo` | recusa: a soma passa do campo | cada linha cabe, a soma do lido com o declarado não (M p.15) |
-| `c14-soma-no-limite` | gera | a soma exatamente no limite de cada largura (M p.7-8, p.10, p.12, p.15, p.20) |
-| `c15-devolucao-maior-que-a-tarifa` | recusa: `RPT-0138` em `valor` de `intrabancarias` | 09 negativa: o campo não tem sinal (FAQ 6.5.6, M p.34; M p.20) |
-| `c16-centavo-fracionado` | gera | 1,005 dá 1,01 e 2,675 dá 2,68 (aritmética decimal) |
+| `c14-soma-no-limite` | gera | a soma do lido com o declarado no limite do TRANSOPA, do OPEINTRA e do USUREMOT; ESTATCRT e ESTATATM, uma linha só no limite da largura (M p.7-8, p.10, p.12, p.15, p.20). Um dígito a mais só se prova no TRANSOPA (c11, c12, c13) |
+| `c15-devolucao-maior-que-a-tarifa` | recusa: `RPT-0138` em `valor` de `intrabancarias` | 09 negativa: o campo não tem sinal (FAQ 6.5.6, M p.34; M p.20); a saída declara a 09 e tira do lido a 09 que o mapeamento lê |
+| `c16-centavo-fracionado` | gera | 1,005 dá 1,01 e 2,675 dá 2,68 (aritmética decimal; campo com duas casas, M p.15) |
 | `c17-cartao-saque-bandeira-01` | recusa: `cartoes-saque-bandeira-00` | função S só com bandeira 00 (M p.10) |
 | `c18-cartao-emoney-bandeira-00` | recusa: `cartoes-emoney-tem-bandeira` | função E nunca com 00 (M p.10-11) |
 | `c19-cartao-repetido` | recusa: `cartoes-uma-linha-por-bandeira` | chave repetida (M p.26, item 7) |
@@ -862,7 +865,7 @@ cadoc6209-c/<cenario>/
 | `c27-telefone-51` | recusa: `RPT-0138` em `telefone`, 51 | telefone acima de 50 recusa, com o nome do campo |
 | `c28-nome-e-cargo-cortados` | gera | nome e cargo cortados em 50 caracteres, com letra acentuada antes do corte (M p.23) |
 | `c29-conglomerado-sem-lider` | recusa: líder fora de participantes | a líder vai na primeira linha (M p.6; M p.25, item 4) |
-| `c30-participante-repetido` | recusa: `participantes-ispb-unico` | cada instituição uma vez (M p.6, nota 2) |
+| `c30-participante-repetido` | recusa: `participantes-ispb-unico` | cada instituição uma vez: regra do contrato; o BCB critica chave repetida (M p.26, item 7) |
 | `c31-nome-com-travessao` | recusa: fora do ISO-8859-1 | a recusa diz arquivo, linha e coluna (M p.25, item 2) |
 | `c32-declarada-repetida` | recusa: `RPT-0138` nos campos `canal, produto, acessoAtm` | chave repetida no declarado (M p.26, item 7) |
 | `c32b-intrabancaria-declarada-repetida` | recusa: `RPT-0138` no campo `operacao` | operação repetida no declarado |
@@ -871,16 +874,16 @@ cadoc6209-c/<cenario>/
 | `c33c-home-pj-lido` | recusa: `usuarios-home-so-pf` | home de PJ no lido |
 | `c33d-office-pf` | recusa: `usuarios-declarados-office-so-pj` | office banking só PJ (M p.8; p.9, nota 6) |
 | `c33e-office-pf-lido` | recusa: `usuarios-office-so-pj` | office de PF no lido |
-| `c34-cnpj-alfanumerico-sem-ispb` | gera | sem ISPB, o cabeçalho leva os 8 primeiros caracteres do CNPJ alfanumérico (M p.6); a líder pela raiz |
+| `c34-cnpj-alfanumerico-sem-ispb` | gera | sem ISPB, o cabeçalho leva os 8 primeiros caracteres do CNPJ alfanumérico (M p.6); a líder pela raiz; o código do participante é ISPB no manual, e os 8 caracteres do CNPJ ali são decisão do catálogo |
 | `c35-usuario-zero-declarado` | gera | canal com zero uso escreve o registro, com zeros (M p.8, nota 1) |
-| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606) com canal 99, sem aviso (M p.17; M p.26, seção 4.1) |
+| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99, sem aviso: a tabela com o 99 vale desde 01/04/2027 (M p.17), e usá-lo no 2T2026 é leitura nossa (M p.26, seção 4.1) |
 | `c37-canal-vazio-numa-linha` | recusa: `RPT-0138` em `canal`, linha 2 | canal obrigatório (M p.14) |
 | `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
-| `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição |
-| `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 (M p.6; p.8, nota 2) |
+| `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição: regra do motor (conferência do declarante), não do manual |
+| `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 do CRM (regra do catálogo) (M p.6) |
 | `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (95 lidas, 55 declaradas, cabeçalho 110; produtos 05 e 07 com valor zero) e as 1.944 de ESTATATM (M p.11-19) |
 | `c43-texto-com-cara-de-numero` | gera | texto com cara de número sai como foi escrito (M p.6, p.23) |
-| `c45-rotativo-declarado` | gera | o rotativo do exemplo do manual, declarado: OPEINTRA 10 com 24 e 3.860,00 (M p.35-36) |
+| `c45-rotativo-declarado` | gera | o rotativo declarado, com números do cenário: OPEINTRA 10 com 24 e 3.860,00 (M p.35); o exemplo impresso do manual se contradiz e o motor não o calcula |
 | `c46-banco-completo` | gera | cartões por bandeira e caixas de cada função, só declarados (M p.9-13) |
 | `c46b-caixa-repetido` | recusa: `caixas-uma-linha-por-chave` | chave repetida no ESTATATM |
 | `c47-cotitulares-dentro-do-teto` | gera | cotitulares declarados até o teto do CRM entram no campo: internet PF 4, mobile PF 2 (M p.8, nota 2) |
@@ -949,7 +952,7 @@ gabarito por outro caminho. Monte o zip na pasta do gabarito e rode da raiz do c
     cd -
     python3 tools/bcb6209_conferencia.py /tmp/<cenario>.zip --trimestre 2027-03 --identificador 12345678 --lider NÃO
 
-Saída 0: sem erro. Saída 1: com erro. Saída 2: o conferidor não leu o zip. Todo gabarito
+Saída 0: sem erro. Saída 1: com erro. Saída 2: o conferidor não leu o zip, ou a chamada está errada (argumento ausente ou inválido), ou a pasta de `--esperado` não existe ou lhe falta um dos oito TXT. Todo gabarito
 desta família dá `0 erro(s)`. Os avisos são esperados: a data de geração do cabeçalho
 (15/04/2027) não é a de hoje, e o TRANSOPA ou o USUREMOT sem registro dá um aviso.
 

@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. A instituição da geração tem um CNPJ, e as linhas trazem outro: recusa. O arquivo é de uma instituição só (M p.6).",
+  "description": "Sintético. A instituição da geração tem um CNPJ, e as linhas trazem outro: recusa. É regra do motor (a conferência do declarante contra a instituição da geração), não regra do manual: o arquivo sai de uma instituição só.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],

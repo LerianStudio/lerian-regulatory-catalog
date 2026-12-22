@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Instituição sem ISPB e com CNPJ alfanumérico, escrito com pontuação: o cabeçalho dos oito arquivos leva os 8 primeiros caracteres do CNPJ, com as letras (M p.6). No conglomerado, a líder sem ISPB entra em participantes com a mesma raiz do cabeçalho e vai na primeira linha.",
+  "description": "Sintético. Instituição sem ISPB e com CNPJ alfanumérico, escrito com pontuação: o cabeçalho dos oito arquivos leva os 8 primeiros caracteres do CNPJ, com as letras (M p.6, cabeçalho). No conglomerado, a líder sem ISPB entra em participantes com a mesma raiz do cabeçalho e vai na primeira linha. O manual dá o código do participante como ISPB, 9(008) (M p.6); escrever ali os 8 primeiros caracteres do CNPJ quando não há ISPB é decisão do catálogo.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
