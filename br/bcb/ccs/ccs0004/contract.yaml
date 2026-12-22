@@ -368,9 +368,10 @@ knownGaps:
       parte.
   - id: inicio-do-titular-sem-abertura
     description: >-
-      Sem abertura informada (e sem `titularInicio`), o CCS0004 corta o período do titular desde sempre e
-      imprime a criação do instrumento como `DtIniVinc`; sem criação também, recusa (`holder link without a
-      start date`). O CCS0002 e o ACCS005 cortam pela criação do cadastro nesse caso, e sem ela o titular não
-      entra no período. Os três documentos podem então divergir sobre o mesmo instrumento. No Midaz a criação
-      sempre vem, e o arquivo sai como sempre saiu. Sem fonte oficial para qual comportamento o regulador
-      espera.
+      Sem abertura informada (e sem `titularInicio`), os três documentos cortam o período do titular pela
+      criação do instrumento (do cadastro), e o CCS0004 imprime essa mesma data como `DtIniVinc`: o titular de
+      uma conta sem abertura criada depois da referência não entra no período, como no arquivo de hoje do
+      br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), o CCS0002 e o ACCS005
+      deixam o titular fora do período e a resposta sai sem ele; o CCS0004 conta o vínculo como do período e
+      recusa (`holder link without a start date`). No Midaz a criação sempre vem, e o arquivo sai como sempre
+      saiu. Sem fonte oficial para o que o regulador espera sem nenhuma data de início.

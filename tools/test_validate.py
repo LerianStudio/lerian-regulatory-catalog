@@ -9663,7 +9663,7 @@ class CcsFamily(unittest.TestCase):
             {"cotitular-codigo-2", "sitct-2-e-4-pelo-template", "agencia-escolhida-no-template",
              "dados-dos-conjuntos-do-contrato", "conta-consultada-e-agencia-do-alvo", "datas-dia-civil",
              "dia-utc-dos-instantes", "ordem-das-partes", "quebra-de-linha-final-da-negativa"},
-            {"titular-sem-abertura-criacao-depois-da-referencia", "parte-sem-documento-ou-inicio"}),
+            {"parte-sem-documento-ou-inicio"}),
         "accs001": (
             {"conta-sem-registro-de-titular", "documentos-normalizados", "datas-dia-civil", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",

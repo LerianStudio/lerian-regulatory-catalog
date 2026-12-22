@@ -65,7 +65,7 @@ Recusas (a geração falha, não sai arquivo):
   de intervalo fechado.
 - **Vínculo do titular**: `titularInicio` e `titularFim` são opcionais e valem cada um por si; o que não vem
   vale como a data da conta. O corte de período do titular usa o início e o fim da tabela, como o das partes
-  usa os delas (com a exceção do início sem abertura, logo abaixo):
+  usa os delas:
 
   | Informado | Início do vínculo | Fim do vínculo |
   |---|---|---|
@@ -80,24 +80,23 @@ Recusas (a geração falha, não sai arquivo):
   saiu. **Vínculo de parte**: do início ao fim do vínculo, sem o limite do encerramento: a parte de vínculo
   aberto, ou que termina depois do encerramento, sai sem `DtFimVinc` (ou com o fim dela, se a referência o
   alcança) numa conta encerrada, como o Midaz sempre saiu (**sem fonte** para a regra).
-  `DtFimVinc` só sai quando o fim é até a referência. **Sem abertura** informada (e sem `titularInicio`),
-  o corte de período do titular não tem limite inferior: o início vale desde sempre, e o titular entra em
-  qualquer período que o vínculo não tenha deixado para trás (o fim, se houver, não é anterior ao começo do
-  período), mesmo que a criação do instrumento seja posterior à referência; o `DtIniVinc`
-  sai com a criação do instrumento, que não é a data que cortou o período. O CCS0002 e o ACCS005 cortam pela
-  criação do cadastro nesse caso (sem ela, o titular não entra), então os três documentos podem divergir
-  sobre o mesmo instrumento: o contrato registra a divergência em `inicio-do-titular-sem-abertura`
-  (`knownGaps`), e é **sem fonte** qual deles o regulador espera. **Recusa de dado**: o vínculo do titular
-  que sai no arquivo precisa de uma data de início e de um intervalo possível. Sem nenhuma data de início
-  (sem `titularInicio`, sem abertura e sem criação do instrumento: a base externa sem `data_abertura`), o
-  `DtIniVinc` sairia vazio, e o `CCS0004.xsd` o exige (`Vol_III_v513.txt:6065`, [1..1]); com `titularInicio`
-  depois do fim do vínculo, ou depois do encerramento da conta, o início sairia depois do fim (inclusive
-  quando só há `titularInicio` e a conta encerrou antes dele). Nos dois casos a geração recusa
+  `DtFimVinc` só sai quando o fim é até a referência. **Sem abertura** informada (e sem `titularInicio`), o
+  início do titular é a criação do instrumento, e é ela que corta o período, a mesma data que o `DtIniVinc`
+  imprime: o titular de uma conta sem abertura criada depois da referência não entra no período, e a resposta
+  sai só com as partes dele, como no arquivo de hoje do br-ccs e como no CCS0002 e no ACCS005.
+  **Recusa de dado**: o vínculo do titular que sai no arquivo precisa de uma data de início e de um intervalo
+  possível. Sem nenhuma data de início (sem `titularInicio`, sem abertura e sem criação do instrumento: a base
+  externa sem `data_abertura`), o corte não tem data para deixar o titular fora do período, o vínculo conta como
+  do período, e o `DtIniVinc` sairia vazio, que o `CCS0004.xsd` exige (`Vol_III_v513.txt:6065`, [1..1]); com
+  `titularInicio` depois do fim do vínculo, ou depois do encerramento da conta, o início sairia depois do fim
+  (inclusive quando só há `titularInicio` e a conta encerrou antes dele). Nos dois casos a geração recusa
   (`holder link without a start date`; `holder link starts after its end or after the account closing`). A
   recusa só vale para o titular que sai no arquivo: fora do período, ou sob liminar, o vínculo não é
-  impresso e não recusa. O que o regulador espera de um vínculo assim é **sem fonte**. O Midaz não chega a
-  nenhum dos dois casos: não tem `titularInicio`, e a criação do instrumento (`created_at`) vem com ele. Âncora: Catálogo de Serviços do SFN v5.13, Vol. III,
-  evento CCS0004, observação 4: "No caso de requisição para período passado, todos os relacionamentos
+  impresso e não recusa. O que o regulador espera de um vínculo assim é **sem fonte**. Só o primeiro caso
+  separa este documento dos gêmeos: o CCS0002 e o ACCS005 deixam sem início o titular fora do período, e a
+  resposta sai sem ele; o contrato registra isso em `inicio-do-titular-sem-abertura` (`knownGaps`). O Midaz não
+  chega a nenhum dos dois casos: não tem `titularInicio`, e a criação do instrumento (`created_at`) vem com ele.
+  Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4: "No caso de requisição para período passado, todos os relacionamentos
   ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`); o grupo
   Pessoa tem `<DtIniVinc>` [1..1] e `<DtFimVinc>` [0..1] (`Vol_III_v513.txt:6065-6066`).
 - **Pessoa sob liminar** é omitida do arquivo (o CCS0004 não tem situação por pessoa).
@@ -388,7 +387,8 @@ linhas de cada cenário e conferindo o XML contra o `CCS0004.xsd` v5.13: todos o
 validam, e os de recusa não geram arquivo. Os cenários da base externa (as linhas da tabela abaixo que começam
 por "Base externa") foram exercitados do mesmo modo contra o motor do Reporter, sem nenhuma base real: os que
 geram arquivo validam no `CCS0004.xsd`, e os de recusa não geram. O caminho do Midaz (as demais linhas da
-tabela) sai com os mesmos bytes de antes da mudança. Esses cenários são a referência do comportamento
+tabela) sai com os mesmos bytes de antes da mudança, salvo a conta sem abertura criada depois da referência,
+que passou a sair como o arquivo de hoje do br-ccs, sem o titular. Esses cenários são a referência do comportamento
 descrito acima:
 
 | Cenário | Resultado |
@@ -396,6 +396,7 @@ descrito acima:
 | Ativa | `SitCt` 1, titular e partes do período |
 | Ativa sem período (data corrente) | `SitCt` 1; referência = data de movimento; vínculo que terminou na véspera sai, o que termina na referência sai com `DtFimVinc` |
 | Ativa sem abertura informada, agência `" 1 "` | `SitCt` 1; `DtIniVinc` é o dia UTC da criação do instrumento |
+| Ativa sem abertura informada, criada depois da referência, com um representante no período | `SitCt` 1 só com o representante: o titular não entra no período, como no arquivo de hoje |
 | Ativa com liminar parcial | `SitCt` 1; o cotitular bloqueado é omitido |
 | Inexistente, outra agência | `SitCt` 2 |
 | Inexistente, conta sem instrumento | `SitCt` 2 |
@@ -433,8 +434,8 @@ aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
 - **Neste documento**: o titular do instrumento é a pessoa de `titulares.documento` e sai com o código 1. Uma parte com
   papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com `TpVincBDV` 2.
   `RESPONSIBLE_PARTY` e `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio
-  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:78-80` (a
-  tradução do papel), `template.tpl:121` (o laço), `template.tpl:112` e `template.tpl:126` (o código impresso).
+  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:84-86` (a
+  tradução do papel), `template.tpl:124` (o laço), `template.tpl:115` e `template.tpl:129` (o código impresso).
 - **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
   linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
   (procurador, responsável ou representante)". O `TpVincBDV` é desse tipo no `CCS0004.xsd` (`:296`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
@@ -444,27 +445,27 @@ Outras diferenças, aprovadas ou de mecânica:
 
 - (id: `sitct-2-e-4-pelo-template`) Diferença aprovada: `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes
   de gerar, e o template recusa o 2 e nunca vê o 4 (`ccs0004.tpl:51`, `ccs0004.tpl:98`; no catálogo,
-  `template.tpl:136-137` e `template.tpl:154-159`).
+  `template.tpl:139-140` e `template.tpl:157-162`).
 - (id: `agencia-escolhida-no-template`) Diferença aprovada: a agência é escolhida no template, e as linhas guardam
   todas as agências. Hoje o cliente do CRM escolhe a agência antes de gerar (`ccs0004.tpl:53`; no catálogo,
-  `template.tpl:33-37` e `template.tpl:136`).
+  `template.tpl:35-39` e `template.tpl:139`).
 - (id: `dados-dos-conjuntos-do-contrato`) Diferença de mecânica: os dados vêm dos conjuntos do contrato: partes em
   conjunto plano, ligadas ao instrumento por `fonte` e `instrumentoId`, e uma `fonte` que prepara várias bases
-  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:19-33` e `template.tpl:62`).
+  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:21-35` e `template.tpl:68`).
 - (id: `conta-consultada-e-agencia-do-alvo`) Diferença de mecânica: "Conta consultada não capturada" virou o campo
   `agencia` obrigatório do alvo; "nenhum instrumento" e "aberta depois do período" viraram `SitCt` 2
-  (`ccs0004.tpl:50`; no catálogo, `template.tpl:33`).
+  (`ccs0004.tpl:50`; no catálogo, `template.tpl:35`).
 - (id: `datas-dia-civil`) Diferença de mecânica: a data de encerramento e as datas das partes são dias civis; a
-  abertura continua texto, como o template de hoje lê (`ccs0004.tpl:38-40`; no catálogo, `template.tpl:25-29`).
+  abertura continua texto, como o template de hoje lê (`ccs0004.tpl:38-40`; no catálogo, `template.tpl:27-31`).
 - (id: `dia-utc-dos-instantes`) Diferença de mecânica, sem mudança no arquivo: a criação do instrumento (`created_at` do
   Midaz) chega como instante e vale o **dia UTC**, o mesmo que o `|date` do template de hoje escreve; ver a seção
-  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:82`).
+  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:50`).
 
 **Diferença aprovada: a ordem das pessoas segue a chave do conjunto.** (id: `ordem-das-partes`)
 
 - **Hoje**: depois do titular, as pessoas saem na ordem do array `related_parties` do cadastro (`ccs0004.tpl:140`).
 - **Neste documento**: `partes` chega consolidada e ordenada pela chave `[fonte, instrumentoId, parteId]`, e o
-  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:119`; `binding.example.yaml`, `contract.yaml`).
+  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:122`; `binding.example.yaml`, `contract.yaml`).
   Com os mesmos dados, o XML tem as mesmas pessoas em outra ordem sempre que o array não está na ordem do `_id`
   (conferido: duas partes gravadas com o `_id` maior primeiro). Os dois arquivos validam no `CCS0004.xsd`, que não
   fixa a ordem entre repetições do mesmo grupo.
@@ -476,7 +477,7 @@ Outras diferenças, aprovadas ou de mecânica:
 - **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
   escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:166`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:169`), e nenhum passo do
   Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
   (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
   manual do CCS0002 lista para a resposta negativa por pessoa.
@@ -485,22 +486,9 @@ Outras diferenças, aprovadas ou de mecânica:
 
 ### Diferenças ainda não aprovadas
 
-As diferenças abaixo existem nos dois templates e não constam da lista aprovada pelo produto. Este manual não as
-declara aprovadas: cada uma pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
+A diferença abaixo existe nos dois templates e não consta da lista aprovada pelo produto. Este manual não a
+declara aprovada: ela pede uma decisão (aprovar, ou mudar o template ou o contrato) antes de a prova byte a byte
 poder aceitá-la.
-
-**Diferença ainda não aprovada: o titular de uma conta sem abertura, criada depois da referência, sai com o início depois dela.** (id: `titular-sem-abertura-criacao-depois-da-referencia`)
-
-- **Hoje**: sem abertura, o início do titular é a criação do cadastro, e o corte do período usa essa data: o titular
-  de uma conta criada depois da referência não entra no período e a resposta sai sem ele
-  (`ccs0004.tpl:74-76`, `ccs0004.tpl:81-83`, `ccs0004.tpl:127`).
-- **Neste documento**: sem `titularInicio`, o corte do titular olha só a abertura: sem abertura ele está sempre no
-  período (`template.tpl:50`), e o `DtIniVinc` sai com a criação do instrumento (`template.tpl:81-86`,
-  `template.tpl:113`), mesmo depois da referência. Conferido: conta sem abertura, criada em 2025-06-01, período de
-  2024: hoje a resposta sai sem o titular; neste documento sai com o titular e `DtIniVinc` 2025-06-01. É a lacuna
-  `inicio-do-titular-sem-abertura` do contrato.
-- **Âncora oficial**: `DtIniVinc` é `[1..1]` (`Vol_III_v513.txt:6065`). Qual comportamento o regulador espera para um
-  titular que começa depois da data de referência: **sem fonte**.
 
 **Diferença ainda não aprovada: a parte sem documento ou sem início recusa a geração.** (id: `parte-sem-documento-ou-inicio`)
 

@@ -444,8 +444,8 @@ como o Midaz sempre saiu (**sem fonte** para a regra).
 sai no arquivo: fora do período, ou sob liminar, o vínculo não é impresso e não recusa. O que o regulador
 espera de um vínculo assim é **sem fonte**. O `titularInicio` só existe no mapeamento da base externa: o
 arquivo do Midaz não chega a esse caso. **Sem início** (sem `titularInicio`, sem abertura e sem criação do
-cadastro), o titular não entra no período e a resposta sai sem ele; o CCS0004 corta por outra data nesse
-caso e recusa (`inicio-do-titular-sem-abertura`, em `knownGaps`).
+cadastro), o titular não entra no período e a resposta sai sem ele; o CCS0004 conta o vínculo como do
+período nesse caso e recusa (`inicio-do-titular-sem-abertura`, em `knownGaps`).
 
 ### `conta_identificacao_anterior`
 
