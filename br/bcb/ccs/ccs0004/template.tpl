@@ -49,7 +49,7 @@ a criação só escolhe quem o arquivo imprime.
 {%- endmacro -%}
 {%- comment %}Dia de início da conta: a abertura ou, sem abertura, a criação do instrumento (dia UTC). É a data que o `DtIniVinc` imprime e a que corta o período do titular que não traz `titularInicio`.{% endcomment -%}
 {%- macro start_day(a) -%}
-{%- if a.abertura %}{{ a.abertura|date:"2006-01-02" }}{% else %}{{ a.criadoEm }}{% endif -%}
+{%- if a.abertura %}{{ a.aberturaDia|date:"2006-01-02" }}{% else %}{{ a.criadoEm }}{% endif -%}
 {%- endmacro -%}
 {%- comment %}Vínculo do titular, intervalo fechado. O início é o próprio (`titularInicio`) ou, sem ele, o dia de início da conta (`start_day`: a abertura ou, sem abertura, a criação do instrumento), o mesmo que o `DtIniVinc` imprime. O fim é `holder_end`: o do vínculo ou o encerramento da conta, o que vier primeiro. Cada data se trata por si: só uma informada vale como a da conta na outra. Sem início (base externa sem abertura, sem criação e sem `titularInicio`: o vínculo conta como do período e a recusa de dado o barra) ou com `titularInicio` depois do fim, a recusa de dado em `conta` (o `titularInicio` só existe no mapeamento da base externa).{% endcomment -%}
 {%- macro holder_link(c, from, ref) -%}
@@ -61,14 +61,14 @@ a criação só escolhe quem o arquivo imprime.
 {%- macro holder_counted(c, from, ref) -%}
 {%- if c.titularInicio %}
 {%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
-{%- elif (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
+{%- elif (not c.abertura or c.aberturaDia|date:"20060102"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_link(p, from, ref) -%}
 {%- if p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro n_branch(ag) -%}{% for c in contas %}{{ in_branch(c, ag) }}{% endfor %}{%- endmacro -%}
 {%- macro stated_open(ag) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.abertura %}s{% endif %}{% endfor %}{%- endmacro -%}
-{%- macro late_open(ag, ref) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.abertura and c.abertura|date:"20060102"|integer > ref %}s{% endif %}{% endfor %}{%- endmacro -%}
+{%- macro late_open(ag, ref) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.abertura and c.aberturaDia|date:"20060102"|integer > ref %}s{% endif %}{% endfor %}{%- endmacro -%}
 {%- macro closed_by(ag, ref) -%}{% for c in contas %}{% if in_branch(c, ag)|length and c.encerramento and c.encerramento|cut:"-"|integer <= ref %}s{% endif %}{% endfor %}{%- endmacro -%}
 {%- comment %}Nenhum `set x = macro(...)`: a conferência estrita do layout curado não toma esse nome como introduzido (RPT-0141). As contagens vão inline e o que depende do instrumento entra como parâmetro de macro.{% endcomment -%}
 {%- comment %}Um "s" por vínculo do período (titular de cada instrumento da agência e todas as partes dele, como os Links do br-ccs) e outro por vínculo bloqueado.{% endcomment -%}

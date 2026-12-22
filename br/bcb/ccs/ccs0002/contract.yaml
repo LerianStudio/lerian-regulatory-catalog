@@ -268,12 +268,22 @@ datasets:
       - name: abertura
         type: string
         required: false
-        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2}))?$'
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-4]):([0-5][0-9]|60)))?$'
         description: >-
           Data de abertura como gravada: texto livre no Midaz (AAAA-MM-DD ou RFC 3339). O template a escreve
           com `|date:"2006-01-02"`, como o de hoje, e sai o dia escrito; ausente, usa `criacao`. Um instante sem fuso
           (`2026-12-08T10:00:00`) recusa a geração: o `|date` do Reporter o lê, e o cliente do CRM do br-ccs de hoje
           recusa o cadastro, como recusa um texto que não é data.
+      - name: aberturaDia
+        type: string
+        length: 10
+        required: false
+        prefixOf: abertura
+        description: >-
+          Os 10 primeiros caracteres da abertura, o dia escrito (AAAA-MM-DD), cortados pelo motor: nenhum mapeamento o
+          preenche. O `|date` do template lê este corte, porque uma abertura escrita com fração de segundo que termina
+          em zero (`2026-12-08T00:00:00.000Z`, a forma do `toISOString` do JavaScript) chega ao template cercada pelo
+          motor, e o `|date` não lê o texto cercado. O padrão da abertura confere a hora e o fuso que o corte deixa de fora.
       - name: criacao
         type: date
         required: false
