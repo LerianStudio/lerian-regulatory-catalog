@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Trimestre cheio, 1T2027, os oito arquivos com registro. O cabeçalho leva o ISPB da instituição (M p.6). O CONGLOME põe a líder na primeira linha, mesmo quando ela vem depois nas linhas, e corta o nome em 50 (M p.6). O lido e o declarado da mesma chave somam numa linha só; a chave só declarada ganha linha própria e entra na quantidade do cabeçalho (TRANSOPA 03/04/04: 2 lidas e 5 declaradas dão 7 e 1.500,25; OPEINTRA 10: 2 e 30 dão 32 e 4.000,10). O produto 07 com valor zero passa (M p.18). O USUREMOT soma a quantidade lida e a declarada; os cotitulares do CRM (usuarios.cotitulares) não entram no campo: internet PF 1 e mobile PF 2 + 40 = 42 (M p.8, nota 2). A linha D de CONTATOS leva o cargo Diretor de SPB (M p.23). Registros separados por CR LF, nada depois do último, ISO-8859-1 (M p.5, p.28).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

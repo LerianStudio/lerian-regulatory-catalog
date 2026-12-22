@@ -1,0 +1,18 @@
+[
+  {
+    "canal": "03",
+    "produto": "04",
+    "acessoAtm": "04",
+    "quantidade": 5,
+    "valor": "500.25",
+    "origem": "boletos pagos no sistema de cobrança anterior"
+  },
+  {
+    "canal": "01",
+    "produto": "05",
+    "acessoAtm": "04",
+    "quantidade": 5000,
+    "valor": "0.00",
+    "origem": "consultas de saldo no log do aplicativo"
+  }
+]

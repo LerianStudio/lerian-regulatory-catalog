@@ -1,0 +1,17 @@
+[
+  {
+    "operacao": "09",
+    "quantidade": 100,
+    "valor": "240.00"
+  },
+  {
+    "operacao": "10",
+    "quantidade": 2,
+    "valor": "1000.00"
+  },
+  {
+    "operacao": "03",
+    "quantidade": 7,
+    "valor": "70.07"
+  }
+]

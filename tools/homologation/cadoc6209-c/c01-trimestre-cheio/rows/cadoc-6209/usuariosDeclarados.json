@@ -1,0 +1,14 @@
+[
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PF",
+    "quantidade": 40,
+    "origem": "clientes que só consultam, log do aplicativo"
+  },
+  {
+    "canalRemoto": "office",
+    "pessoa": "PJ",
+    "quantidade": 6,
+    "origem": "contas PJ no office banking"
+  }
+]
