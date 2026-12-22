@@ -323,6 +323,24 @@ func (r result) failures() []string {
 
 func ids(v verdict) string {
 	out := append([]string{}, v.IDs...)
+	temporaryListed := false
+
+	if v.State == stateTemporary {
+		// IDs hold every approved id, the temporary ones among them: list the final ones, and the temporary ones
+		// once, in their own group. With only temporary ones they are the line itself.
+		out = out[:0]
+
+		for _, id := range v.IDs {
+			if !slices.Contains(v.Temporary, id) {
+				out = append(out, id)
+			}
+		}
+
+		if len(out) == 0 {
+			out = append(out, v.IDs...)
+			temporaryListed = true
+		}
+	}
 
 	if v.State == statePending {
 		// A temporary difference is in Approved too: it is listed once, with the temporary ones.
@@ -339,7 +357,7 @@ func ids(v verdict) string {
 		}
 	}
 
-	if len(v.Temporary) > 0 && !(v.State == stateTemporary && len(v.Temporary) == len(v.IDs)) {
+	if len(v.Temporary) > 0 && !temporaryListed {
 		out = append(out, "(temporárias: "+strings.Join(v.Temporary, ", ")+")")
 	}
 
