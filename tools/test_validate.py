@@ -9128,6 +9128,10 @@ class CcsFamily(unittest.TestCase):
             found.append("o corte do período do titular não usa o fim do vínculo (holder_end) como esperado")
         if "c.encerramento" in cut:
             found.append("o corte do período do titular lê o encerramento da conta em vez de holder_end")
+        # sem `titularInicio` o corte usa o dia de início da conta (a abertura, ou a criação sem abertura): o mesmo que o
+        # `DtIniVinc` imprime. Sem data nenhuma o vínculo conta como do período, e a recusa de dado o barra.
+        if doc == "ccs0004" and ('start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref' not in cut or "c.abertura" in cut):
+            found.append("o corte do período do titular sem titularInicio não usa o dia de início da conta (start_day)")
         if doc != "ccs0004" and not re.search(r"\{%- comment %\}DR-22 regra 1: [^\n]*\{% endcomment -%\}\n\{%- macro holder_in_period\(", template):
             found.append("o comentário de holder_in_period perdeu a marca 'DR-22 regra 1' da regra do corte do período")
         return found
@@ -9169,6 +9173,9 @@ class CcsFamily(unittest.TestCase):
                     clause, 'c.encerramento|cut:"-"|integer >= from')
             if doc == "ccs0004":
                 mutants["corte sem titularInicio"] = template.replace("{%- if c.titularInicio %}\n", "{%- if false %}\n")
+                mutants["corte do titular sem abertura de volta a só a abertura"] = template.replace(
+                    'start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref',
+                    'not c.abertura or c.abertura|date:"20060102"|integer <= ref')
                 mutants["corte sem titularInicio pelo encerramento da conta"] = template.replace(
                     '(holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
                     '{%- macro party_link',
