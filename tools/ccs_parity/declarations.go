@@ -194,10 +194,6 @@ func declare(scs []scenario) []scenario {
 		twoPeriodsSwapped("ordem-dos-periodos-por-id-do-instrumento", docMaria, period("2026-12-08", ""), period("2026-12-04", "2026-12-06")))
 	set("fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro", "accs001",
 		twoPeriodsSwapped("contas-antes-das-partes-na-ordem-da-pessoa", docJoao, period("2026-12-04", "2026-12-06"), period("2026-12-08", "")))
-	set("fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", "accs001",
-		twoPeriodsSwapped("ordem-das-partes-no-instrumento", docJoao, period("2026-12-07", "2026-12-08"), period("2026-12-02", "2026-12-03")))
-	set("fk-arquivo-parte-repetida-no-mesmo-instrumento", "accs001",
-		declared{ID: "parte-repetida-no-instrumento", Side: "novo", Message: "arrived more than once"})
 
 	// The person linked to an account without a document, without the start of the bond, and the holder without a
 	// name. The catalog refuses what would reach the file with a clear message, and refuses a party with no start

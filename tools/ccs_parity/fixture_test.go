@@ -6,6 +6,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,40 @@ func TestWithPartyIdsListsThePartiesOutOfTheOrderOfTheirIds(t *testing.T) {
 	got := partyIds(st["plugin_crm.aliases"][0])
 	if want := []string{"c1-p00", "c1-p02", "c1-p01"}; !slices.Equal(got, want) {
 		t.Errorf("party ids = %v, want %v", got, want)
+	}
+}
+
+func instrumentScenario(t *testing.T, name string) scenario {
+	t.Helper()
+
+	for _, sc := range instruments() {
+		if sc.name == name {
+			return sc
+		}
+	}
+
+	t.Fatalf("no scenario %s", name)
+
+	return scenario{}
+}
+
+// A related party the CRM keeps without an id does not reach the file as a guess: the field is required, so the
+// generation is refused with the name of the field, and the same scenario with every id renders.
+func TestAPartyWithoutAnIdRefusesTheGeneration(t *testing.T) {
+	registerTags(t)
+
+	sc := instrumentScenario(t, "fk-arquivo-parte-repetida-no-mesmo-instrumento")
+	if _, err := renderCatalog(catalogRoot(t), sc, "accs001"); err != nil {
+		t.Fatalf("with every id the generation must render: %v", err)
+	}
+
+	for _, a := range sc.st["plugin_crm.aliases"] {
+		parties := a["_related_parties"].([]row)
+		parties[len(parties)-1]["_id"] = nil
+	}
+
+	_, err := renderCatalog(catalogRoot(t), sc, "accs001")
+	if err == nil || !strings.Contains(err.Error(), "parteId") {
+		t.Errorf("a party without an id must refuse the generation naming parteId, got %v", err)
 	}
 }

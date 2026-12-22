@@ -7902,6 +7902,22 @@ class CcsFamily(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "more than once"):
             self.fold_contas(consolidation, [era_d1, dict(era_d1)])
 
+        # A mesma pessoa, com o mesmo papel e início, ligada duas vezes ao MESMO instrumento: duas partes, com dois ids
+        # (o Midaz grava um por parte), duas linhas. O template as escreve uma vez, como o de hoje (a prova byte a byte,
+        # `fk-`, `fw-`, `fx-` e `fy-`). A mesma parte lida duas vezes (o mesmo id) continua recusada.
+        first, second = {**era_d1, "parteId": "p1"}, {**era_d1, "parteId": "p2"}
+        self.assertEqual(["p1", "p2"], [r["parteId"] for r in self.fold_contas(consolidation, [second, first])],
+                         "a parte repetida são duas linhas, na ordem dos ids")
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            self.fold_contas(consolidation, [first, dict(first)])
+
+        # As partes de um instrumento saem na ordem dos ids, e não na do documento, do início e do papel: com o id da
+        # parte antes deles na chave, a lista do cadastro (a ordem dos ids) é a ordem do arquivo.
+        late = {**era_d1, "parteId": "p1", "documento": "33333333333", "inicio": "2026-12-07"}
+        early = {**era_d1, "parteId": "p2", "documento": "33333333333", "inicio": "2026-12-02"}
+        self.assertEqual(["2026-12-07", "2026-12-02"],
+                         [r["inicio"] for r in self.fold_contas(consolidation, [early, late])])
+
     # --- ACCS001: a identidade da conta é o id do instrumento; a agência e o número levam o marcador do vazio ---
 
     # O marcador do vazio na agência e no número da conta. É o texto que o motor escreve no lugar do valor em branco
@@ -7910,7 +7926,7 @@ class CcsFamily(unittest.TestCase):
     # primeira parte da chave e os distingue, como o arquivo de hoje do br-ccs, que lê um instrumento por vez.
     ACCS001_MARKER = "-"
     ACCS001_ACCOUNT_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento"]
-    ACCS001_BOND_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel"]
+    ACCS001_BOND_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento", "parteId", "documento", "inicio", "papel"]
 
     def _accs001_files(self) -> tuple[dict, dict, str]:
         base = self.REPO / self.FAMILY / "accs001"
@@ -7952,8 +7968,26 @@ class CcsFamily(unittest.TestCase):
             for column in ("_id", "banking_details.branch", "banking_details.account"):
                 if column not in query["select"]:
                     found.append(f"a consulta {name} não lê {column}")
-        if re.search(r"\.(agencia|conta|instrumentoId)\b", template):
-            found.append("o template lê a agência, o número da conta ou o id do instrumento: o marcador poderia chegar ao arquivo")
+        # O id da parte: o `_id` da parte relacionada, lido pela consulta de vínculos, obrigatório e na chave depois do titular
+        # (a mesma parte listada duas vezes são duas linhas, e as partes de um instrumento saem na ordem dos ids).
+        bonds = sets["vinculos"]
+        declared = {f["name"]: f for f in bonds["fields"]}
+        if "parteId" not in declared:
+            found.append("vinculos não declara o campo parteId")
+        elif declared["parteId"].get("required") is not True:
+            found.append("vinculos.parteId é chave e é obrigatório")
+        if "parteId" in bonds["consolidation"].get("columns", {}):
+            found.append("vinculos.parteId é chave e não pode ser coluna dobrada")
+        mapped_party = binding["datasets"]["vinculos"]["fields"].get("parteId")
+        if mapped_party != {"from": "query", "column": "related_parties._id"}:
+            found.append(f"vinculos.parteId do binding não lê o `_id` da parte relacionada: {mapped_party}")
+        vinculos_query = next(q for q in binding["queries"] if q["name"] == "vinculos")
+        if "related_parties._id" not in vinculos_query["select"]:
+            found.append("a consulta vinculos não lê related_parties._id")
+        if "related_parties._id" in next(q for q in binding["queries"] if q["name"] == "contas")["select"]:
+            found.append("a consulta contas lê related_parties._id: só os vínculos têm parte")
+        if re.search(r"\.(agencia|conta|instrumentoId|parteId)\b", template):
+            found.append("o template lê a agência, o número da conta, o id do instrumento ou o da parte: o marcador ou o id poderia chegar ao arquivo")
         return found
 
     def test_accs001_keys_carry_the_instrument_id_and_the_blank_agency_and_number_get_a_marker_that_never_reaches_the_file(self) -> None:
@@ -8015,7 +8049,29 @@ class CcsFamily(unittest.TestCase):
             next(d for d in c["datasets"] if d["name"] == "contas")["consolidation"]["columns"]["agencia"] = "first"
             return t
 
+        def party_id_from_another_column(c: dict, b: dict, t: str) -> str:
+            b["datasets"]["vinculos"]["fields"]["parteId"]["column"] = "related_parties.document"
+            return t
+
+        def party_id_optional(c: dict, b: dict, t: str) -> str:
+            next(f for d in c["datasets"] if d["name"] == "vinculos" for f in d["fields"] if f["name"] == "parteId")["required"] = False
+            return t
+
+        def party_id_before_the_holder(c: dict, b: dict, t: str) -> str:
+            dataset = next(d for d in c["datasets"] if d["name"] == "vinculos")
+            for part in (dataset["grain"], dataset["consolidation"]["key"]):
+                part.remove("parteId")
+                part.insert(part.index("titularDocumento"), "parteId")
+            return t
+
         mutants = {
+            "id da parte fora da chave de vínculos": drop_key("vinculos", "parteId"),
+            "`_id` da parte fora do select de vínculos": drop_select("vinculos", "related_parties._id"),
+            "id da parte sem mapeamento": lambda c, b, t: (b["datasets"]["vinculos"]["fields"].pop("parteId"), t)[1],
+            "id da parte lido de outra coluna": party_id_from_another_column,
+            "id da parte opcional": party_id_optional,
+            "id da parte antes do titular": party_id_before_the_holder,
+            "template que imprime o id da parte": leak("parteId"),
             "id fora da chave de contas": drop_key("contas", "instrumentoId"),
             "id fora da chave de vínculos": drop_key("vinculos", "instrumentoId"),
             "id no fim da chave de contas": id_not_first("contas"),
@@ -8262,12 +8318,13 @@ class CcsFamily(unittest.TestCase):
         for needle in ("aprovado pelo produto em 2026-12-21 como temporário", "não habilitar este documento para um cliente",
                        "usar outra coluna quando vazia", "combinar com alerta"):
             self.assertNotIn(needle, flat, f"o contrato não fala mais de '{needle}'")
-        # O que ainda vale: o piso do motor (whenBlank), a parte repetida e a ordem por id.
-        for gap in ("motor-sem-marcador-de-vazio", "parte-repetida-no-instrumento", "ordem-dos-periodos-por-id-do-instrumento",
+        # O que ainda vale: o piso do motor (whenBlank) e a ordem por id. A parte repetida no mesmo instrumento deixou de
+        # ser diferença: o id da parte, na chave, a distingue, e o arquivo sai com a pessoa uma vez, como o de hoje.
+        for gap in ("motor-sem-marcador-de-vazio", "ordem-dos-periodos-por-id-do-instrumento",
                     "contas-antes-das-partes-na-ordem-da-pessoa", "ordem-das-partes-no-instrumento",
                     "chave-da-conta-como-escrita"):
             self.assertIn(gap, gaps)
-        self.assertIn("RPT-0138", gaps["parte-repetida-no-instrumento"])
+        self.assertNotIn("parte-repetida-no-instrumento", gaps, "a parte repetida sai como hoje: a lacuna não vale mais")
         self.assertIn("na agência e no número da conta", gaps["motor-sem-marcador-de-vazio"])
         # a fonte adicional: id estável por instrumento e uma conta numa base só
         self.assertIn("id estável por instrumento", gaps["chave-da-conta-como-escrita"])
