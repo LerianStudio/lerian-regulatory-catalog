@@ -110,6 +110,7 @@ func allScenarios() []scenario {
 
 	out = append(out, archives()...)
 	out = append(out, extras()...)
+	out = append(out, dates()...)
 
 	return declare(out)
 }
