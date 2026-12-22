@@ -178,6 +178,18 @@ class EngineParity(unittest.TestCase):
             code, out = self._conform({test_validate.SEMESTRAL: data[test_validate.SEMESTRAL]}, ["zz.fixture.semestral"])
             self.assertEqual(code, 0, f"o motor recusou a pendência em {label}:\n{out[-4000:]}")
 
+    def test_count_measures_and_a_quarter_load_in_the_engine(self) -> None:
+        """`count`, `countDistinct` e `quarter`, o motor também lê: cada forma sozinha, num só documento."""
+        for builder, path, doc_id in (
+            (test_validate.count_and_quarter, test_validate.PLANO, "zz.fixture.plano"),
+            (test_validate.quarter_at_the_end, test_validate.PLANO, "zz.fixture.plano"),
+            (test_validate.count_distinct_on_its_narrowed_column, test_validate.SPLIT, "zz.fixture.split"),
+        ):
+            with self.subTest(builder=builder.__name__):
+                data = builder(fixtures.bundle())
+                code, out = self._conform({path: data[path]}, [doc_id])
+                self.assertEqual(code, 0, out[-4000:])
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

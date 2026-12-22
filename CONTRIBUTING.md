@@ -433,6 +433,45 @@ anterior. `opening` lê o saldo de antes do período, que um filtro escreve como
 start, of: semester}`, pareando toda coluna da partição. Só numa composição (`from` outra
 consulta), nunca numa consulta lida de tabela.
 
+## Contar linhas e valores diferentes (`count`, `countDistinct`)
+
+Duas funções de medida além de `sum` e `only`, num `aggregate` de uma leitura de tabela ou de uma composição:
+
+```yaml
+aggregate:
+  groupBy: [mes, rota]
+  measures:
+    - {as: linhas, fn: count, of: id}                    # linhas com `of` não nulo
+    - {as: transacoes, fn: countDistinct, of: transacao}  # valores diferentes e não nulos
+```
+
+- `of` é obrigatório nas duas. `count` conta as linhas em que `of` não é nulo; `countDistinct`, os
+  valores não nulos diferentes, comparados como o PostgreSQL os compara (um UUID na forma canônica
+  minúscula, um texto como está, com a caixa, um número normalizado). Sobre nenhuma linha, as duas dão zero.
+- Numa leitura estreitada (`narrowBy`), o `countDistinct` pede a coluna estreitada no `groupBy`. Sem ela
+  as partes são dobradas de novo, e um valor visto em duas partes contaria duas vezes: agrupe a consulta
+  pela coluna, ou conte os valores diferentes numa composição sobre a leitura. O `count` dobra como soma
+  das partes e não pede nada.
+- Um total acumulado (`running`) carrega só uma medida `sum`: sobre uma contagem ele é recusado.
+- Numa leitura do MongoDB ou do CRM o Reporter não executa a contagem, e a prontidão bloqueia a geração.
+  O validador não conhece a loja e não vê isso.
+
+## O trimestre (`of: quarter`)
+
+Um período de um parâmetro `month` pode ser aberto no trimestre:
+
+```yaml
+filters:
+  - {field: criado_em, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+  - {field: criado_em, operator: lt,  values: [{parameter: dataBase, at: end}]}
+```
+
+- O início do trimestre é `at: start` com `of: quarter`: com `dataBase` `2027-03`, 01/01/2027 à 00:00 do
+  fuso do documento.
+- O fim é `at: end`, sem `of`, quando o parâmetro já é o último mês do trimestre (`closed` com
+  `allowedMonths` de 03, 06, 09 e 12). `of: quarter` ao lado de `at: end` também é aceito.
+- Um total acumulado (`running`) não abre num trimestre: `span.of` continua `semester` ou `year`.
+
 ## O dia útil de cada linha, duas colunas e a exclusão por outra leitura
 
 Três pedaços do vocabulário do motor que um mapeamento de referência usa juntos, e que o

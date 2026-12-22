@@ -135,6 +135,34 @@ def having(bundle: dict) -> list:
     ]}])
 
 
+def count_and_quarter(bundle: dict) -> dict:
+    """PLANO `saldos_por_rubrica` com as medidas `count` e `countDistinct` e um início de trimestre.
+
+    O motor as lê; o teste do validador e o do motor chamam este mesmo construtor.
+    """
+    saldos = query(bundle[PLANO]["binding"], "saldos_por_rubrica")
+    saldos["aggregate"]["measures"].extend([
+        {"as": "linhas", "fn": "count", "of": "montante"},
+        {"as": "rotas", "fn": "countDistinct", "of": "rota"},
+    ])
+    saldos["filters"].append({"field": "criado_em", "operator": "gte",
+                              "values": [{"parameter": "dataBase", "at": "start", "of": "quarter"}]})
+    return bundle
+
+
+def quarter_at_the_end(bundle: dict) -> dict:
+    """PLANO `saldos_por_rubrica`: o fim do período com `of: quarter` ao lado de `at: end`."""
+    query(bundle[PLANO]["binding"], "saldos_por_rubrica")["filters"][1]["values"][0]["of"] = "quarter"
+    return bundle
+
+
+def count_distinct_on_its_narrowed_column(bundle: dict) -> dict:
+    """SPLIT `movimentos`: um `countDistinct` numa leitura estreitada por `documento`, que está no `groupBy`."""
+    query(bundle[SPLIT]["binding"], "movimentos")["aggregate"]["measures"].append(
+        {"as": "contas_distintas", "fn": "countDistinct", "of": "conta"})
+    return bundle
+
+
 def civil_leaf(bundle: dict) -> dict:
     """A folha de SPLIT marcada `civilDate` (a abertura em `contas_sem_titular`)."""
     leaf = query(bundle[SPLIT]["binding"], "contas_sem_titular")["filters"][1]
@@ -3417,9 +3445,9 @@ MUTATIONS: list[Mutation] = [
     # ------------------------------- a gramática de binding das Fases 1–2 (doc-split)
     Mutation(
         "periodo-de-granularidade-desconhecida",
-        "um período é dia, mês, semestre ou ano; outra palavra não corta nada",
+        "um período é dia, mês, trimestre, semestre ou ano; outra palavra não corta nada",
         lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "week"}),
-        "um período é day, month, semester ou year",
+        "um período é day, month, quarter, semester ou year",
         engine=True,
     ),
     Mutation(
@@ -3436,6 +3464,26 @@ MUTATIONS: list[Mutation] = [
         "a medida 'tipo' tem fn 'avg'",
         engine=False,
         catalog_only=CATALOG_ONLY_AT_GENERATION,
+    ),
+    Mutation(
+        "contagem-distinta-dobrada-de-novo",
+        "uma contagem distinta não se refaz das partes: um valor visto em duas contaria duas vezes",
+        lambda b: (
+            query(b[SPLIT]["binding"], "movimentos").update(
+                {"narrowBy": {"column": "conta", "query": "contas", "as": "numero"}}),
+            query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"].append(
+                {"as": "contas_distintas", "fn": "countDistinct", "of": "conta"}),
+        ),
+        "se divide por 'conta', que os grupos dela não trazem, então as partes são dobradas de novo",
+        engine=True,
+    ),
+    Mutation(
+        "contagem-sem-coluna",
+        "uma contagem sem of não diz sobre que coluna contar",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["aggregate"]["measures"].append(
+            {"as": "linhas", "fn": "count"}),
+        "tem of None",
+        engine=True,
     ),
     Mutation(
         "medida-com-chave-desconhecida",
@@ -3655,6 +3703,25 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
             {"of": "month"}),
         "abre o período com 'month'",
+        engine=True,
+    ),
+    Mutation(
+        "corrido-de-periodo-trimestral",
+        "um total corrido anda desde o início de um semestre ou de um ano, não de um trimestre",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
+            {"of": "quarter"}),
+        "abre o período com 'quarter'",
+        engine=True,
+    ),
+    Mutation(
+        "corrido-sobre-contagem",
+        "um total corrido soma uma medida sum; sobre uma contagem ele não diria o que o motor soma",
+        lambda b: (
+            query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["measures"].append(
+                {"as": "n", "fn": "count", "of": "creditos"}),
+            query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"of": "n"}),
+        ),
+        "que não é uma medida 'sum' desta agregação",
         engine=True,
     ),
     Mutation(
@@ -6788,6 +6855,18 @@ class ValidatorSuite(unittest.TestCase):
         query(data[SPLIT]["binding"], "movimentos")["filters"][1]["values"][0].update({"of": "semester"})
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"of: semester no end deveria validar:\n{out}")
+
+    def test_count_measures_and_a_quarter_are_valid(self) -> None:
+        """`count`, `countDistinct` e o início de um trimestre; o fim com `of: quarter` ao lado de `at: end`."""
+        for builder in (count_and_quarter, quarter_at_the_end):
+            with self.subTest(builder=builder.__name__):
+                code, out = _run(self._write(builder(fixtures.bundle())))
+                self.assertEqual(code, 0, out)
+
+    def test_count_distinct_on_a_read_grouped_by_its_narrowed_column_is_valid(self) -> None:
+        """Estreitada por `documento`, que está no `groupBy`, a leitura não dobra de novo: o `countDistinct` vale."""
+        code, out = _run(self._write(count_distinct_on_its_narrowed_column(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
 
     def test_a_partitioned_split_binding_without_narrowing_is_valid(self) -> None:
         """Só a partição, sem estreitar nada: toda outra leitura é feita inteira, uma vez."""

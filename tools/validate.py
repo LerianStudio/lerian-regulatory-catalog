@@ -1752,8 +1752,8 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}"
                  + (", ou 'lt' para o que vem antes dele" if at == "start" else ""))
         # espelha periodbound.Granularities
-        if reference.get("of") not in (None, "day", "month", "semester", "year"):
-            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, semester ou year")
+        if reference.get("of") not in (None, "day", "month", "quarter", "semester", "year"):
+            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, quarter, semester ou year")
         if reference.get("calendar") not in (None, "business"):
             fail(f"{where}: calendar é {reference.get('calendar')!r}; o calendário publicado é business")
 
@@ -2605,8 +2605,9 @@ def _as_names(items: object) -> set[str] | None:
 
 
 MEASURE_KEYS = {"as", "fn", "of"}
-# As funções que o motor calcula numa medida (dataset.Measure.validate).
-MEASURE_FNS = ("sum", "only")
+# As funções que o motor calcula numa medida (dataset.IsMeasureFn): soma, o valor único,
+# a contagem das linhas com `of` não nulo e a dos valores diferentes e não nulos.
+MEASURE_FNS = ("sum", "only", "count", "countDistinct")
 DERIVE_REQUIRED = ("as", "from", "apply")
 DERIVE_KEYS = set(DERIVE_REQUIRED) | {"civilDate"}
 # As transformações que o motor EXECUTA numa derivada (binding.DeriveApplyMonth e
@@ -3300,6 +3301,17 @@ def _check_narrow_by(doc_dir: Path, contract: dict, binding: dict, partitioned: 
         if reason:
             fail(f"{at}.column nomeia '{narrow['column']}', {reason}; o estreitamento é empurrado à tabela como "
                  "um `in`, então nomeia uma coluna da tabela")
+            continue
+        # espelha refusesRefoldedCountDistinct: a leitura estreitada por uma coluna que os grupos dela
+        # não trazem é dobrada de novo, e uma contagem distinta não se refaz das partes
+        aggregate = query.get("aggregate")
+        if isinstance(aggregate, dict) and isinstance(aggregate.get("groupBy"), list) \
+                and narrow["column"] not in aggregate["groupBy"] and isinstance(aggregate.get("measures"), list) \
+                and any(isinstance(m, dict) and m.get("fn") == "countDistinct" for m in aggregate["measures"]):
+            fail(f"{at}.column: a consulta '{qname}' se divide por '{narrow['column']}', que os grupos dela não "
+                 "trazem, então as partes são dobradas de novo; um countDistinct não se refaz das partes (um valor "
+                 "visto em duas contaria duas vezes). Agrupe a consulta pela coluna, ou conte os valores "
+                 "diferentes numa composição sobre a leitura")
             continue
         produced = _readable_columns(narrow["query"], queries)
         if produced is not None and narrow["as"] not in produced:
