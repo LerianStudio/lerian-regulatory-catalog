@@ -242,3 +242,17 @@ func TestTheOnlyEndedHolderOfAnAccountWithNoSuccessorIsStillAnswered(t *testing.
 		t.Errorf("want SitCt 1 with Maria and the end of her link\n%s", out)
 	}
 }
+
+// A party with no document is part of the key the union unifies the rows by, and the key has no marker: the union
+// refuses the party whatever its period, with the message the manual of the document states
+// (`parte-sem-documento-na-chave`). Pinned so a change of the key shows up as a change of this test.
+func TestAPartyWithNoDocumentRefusesTheUnionOfTheTwoSourcesWhateverItsPeriod(t *testing.T) {
+	for _, name := range []string{"eq-parte-sem-documento-fora-do-periodo-na-base-externa", "er-duas-partes-sem-documento-uma-no-periodo-na-base-externa"} {
+		for doc := range bdvTag {
+			out, err := renderExternalOrRefusal(t, name, doc)
+			if err == nil || !strings.Contains(err.Error(), "returned a row with no 'documento'") {
+				t.Errorf("%s %s: the union must refuse the party with no document (a row with no 'documento'), got err=%v and the file\n%s", name, doc, err, out)
+			}
+		}
+	}
+}

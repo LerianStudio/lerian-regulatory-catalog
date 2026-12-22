@@ -16,8 +16,8 @@ const externalBinding = "binding.base-externa.example.yaml"
 // binding joins in from `conta` and `pessoa` already beside it, as the source answers
 // the read.
 func externalLink(id, account, person, kind string, start, end any, branch any, number string, accountType string, opening any) row {
-	docs := map[string]string{"p-maria": docMaria, "p-joao": docJoao, "p-pedro": docPedro}
-	names := map[string]string{"p-maria": "Maria Silva", "p-joao": "Joao Souza", "p-pedro": "Pedro Lima"}
+	docs := map[string]string{"p-maria": docMaria, "p-joao": docJoao, "p-pedro": docPedro, "p-sem-documento": "", "p-sem-documento-2": ""}
+	names := map[string]string{"p-maria": "Maria Silva", "p-joao": "Joao Souza", "p-pedro": "Pedro Lima", "p-sem-documento": "Sem Documento Um", "p-sem-documento-2": "Sem Documento Dois"}
 
 	return row{"id": id, "conta_id": account, "pessoa_id": person, "tipo_vinculo": kind, "data_inicio": start, "data_fim": end,
 		"excluido_em": nil, "conta_instituicao": partBase, "conta_excluida": nil, "conta_migrada": nil,
@@ -145,6 +145,22 @@ func externalScenarios() []scenario {
 			docMaria, nil, []row{externalAccount("e1")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2026-02-01", "2026-06-30", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", "2026-07-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}), docMaria),
+
+		// The people of the account base can have no document (`pessoa.documento` is empty for the holder of a special
+		// account). The document is part of the key of the parties and has no marker, so the union refuses the party.
+		externalScenario("eq-parte-sem-documento-fora-do-periodo-na-base-externa",
+			"Sintetico. Maria e a titular da conta 99999-9 da base externa, com um procurador no periodo (Pedro) e uma responsavel sem documento cujo vinculo terminou em 2025-12-31, antes do periodo: a responsavel nao sai do arquivo, mas a uniao das duas fontes exige o documento na chave e recusa a geracao.",
+			docMaria, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v3", "e1", "p-sem-documento", "RESPONSIBLE_PARTY", "2020-02-01", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("er-duas-partes-sem-documento-uma-no-periodo-na-base-externa",
+			"Sintetico. A conta de Maria na base externa tem duas responsaveis sem documento com o mesmo papel e o mesmo inicio, uma encerrada antes do periodo e outra aberta: a uniao das duas fontes recusa a geracao.",
+			docMaria, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-sem-documento", "RESPONSIBLE_PARTY", "2020-02-01", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v3", "e1", "p-sem-documento-2", "RESPONSIBLE_PARTY", "2020-02-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
 	}
 }
 
@@ -154,6 +170,8 @@ func externalPeople() table {
 		{"id": "p-maria", "documento": docMaria, "nome": "Maria Silva"},
 		{"id": "p-joao", "documento": docJoao, "nome": "Joao Souza"},
 		{"id": "p-pedro", "documento": docPedro, "nome": "Pedro Lima"},
+		{"id": "p-sem-documento", "documento": "", "nome": "Sem Documento Um"},
+		{"id": "p-sem-documento-2", "documento": "", "nome": "Sem Documento Dois"},
 	}
 }
 
