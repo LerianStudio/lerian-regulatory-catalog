@@ -1,10 +1,16 @@
-# Mapeamento PROVISÓRIO do Cadoc 6209.
+# Mapeamento de referência do Cadoc 6209: o que sai do razão do Midaz (TRANSOPA e, mais adiante
+# neste arquivo, OPEINTRA e USUREMOT).
 #
-# Este arquivo existe para o documento carregar inteiro (contrato, template e mapeamento)
-# enquanto o mapeamento de referência contra o Midaz é escrito. Ele não lê o razão: os três
-# conjuntos que a base responde (operacoes, intrabancarias, usuarios) estão declarados
-# vazios, e o que a instituição escreve à mão fica como pendência, com o texto final.
-# Não gere com ele: o arquivo sairia sem nenhuma operação lida da base.
+# A classificação fica na metadata das rotas do Midaz, que a instituição preenche uma vez por rota:
+#   rota de transação (transactionroute): cadoc6209Produto (01, 02, 03, 04, 06, 09, 10 ou fora)
+#                                         cadoc6209Operacao (01 a 08, 10 ou fora)
+#                                         cadoc6209Emprestimo (bruto, liquido ou fora)
+#   rota de operação (operationroute):    cadoc6209Papel (principal, retencao, tarifa ou fora)
+# Os valores levam sempre o zero à esquerda: "01", nunca "1".
+# Um lançamento do trimestre numa rota sem a sua chave, ou sem rota, RECUSA a geração.
+#
+# O Pix conta no 09 só do lado pagador (M p.18: "da instituição pagadora (debitada)"). Por isso a
+# rota de um Pix recebido é "fora".
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
@@ -19,6 +25,240 @@ queries:
     filters:
       - {field: deleted_at, operator: isNull}
 
+  # ---------------------------------------------------------------- classificação
+  - name: rotas_classificadas
+    description: O produto, a operação intrabancária e o tipo de empréstimo de cada rota de transação.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select: [entity_id, metadata.cadoc6209Produto, metadata.cadoc6209Operacao, metadata.cadoc6209Emprestimo]
+  # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de chave.
+  - name: pernas_classificadas
+    description: O papel de cada rota de operação que uma perna do trimestre usa.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: entity_id, operator: in, values: [{query: lancamentos, column: route_id}]}
+
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction                                  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}      # nunca {estornadaPor: id}: 38 s contra 6 s
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, type, direction]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+
+  # Guarda: um lançamento do trimestre sem rota de operação para a geração. A consulta guarda só
+  # as pernas sem rota (fora a conta externa, cuja perna de ponte entre ledgers não tem rota num
+  # ledger que não valida rotas; a outra perna da mesma transação é sempre conferida, e a conta
+  # externa fora de um grupo é conferida na guarda seguinte). Todo lançamento que ela guarda é da
+  # transação aprovada, e o cálculo "semRota" não aceita essa situação: a geração recusa e a
+  # mensagem nomeia esta consulta.
+  - name: lancamentos_sem_rota
+    description: Os lançamentos do trimestre sem rota de operação. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: semRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasSemRota, fn: count, of: id}
+
+  # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
+  # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
+  # ledger que não valida rotas.
+  - name: pernas_externas_sem_rota
+    description: As pernas da conta externa sem rota, fora de um grupo de transações entre ledgers. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, grupo: group_id}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: externaSemRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasExternasSemRota, fn: count, of: id}
+
+  # ---------------------------------------------------------------- a tabela de classificação
+  - name: papel_da_perna
+    from: pernas_classificadas
+    compute:
+      - as: rotaOperacao
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: papel
+        case:
+          column: metadata.cadoc6209Papel
+          when: {principal: {constant: principal}, retencao: {constant: retencao}, tarifa: {constant: tarifa}, fora: {constant: fora}}
+          otherwise: refuse
+    aggregate:
+      groupBy: [rotaOperacao, papel]
+      measures:
+        - {as: rotasComPapel, fn: count, of: rotaOperacao}
+  - name: lancamentos_classificados
+    from: lancamentos
+    join:
+      - query: rotas_classificadas
+        match: {rotaTransacao: entity_id}
+      - query: papel_da_perna
+        match: {route_id: rotaOperacao}
+      - query: lancamentos_sem_rota
+        match: {mes: mes}
+  - name: partes_da_rota
+    from: lancamentos_classificados
+    compute:
+      - as: produtoDaRota
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: operacaoDaRota
+        case:
+          column: metadata.cadoc6209Operacao
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "05": {constant: "05"}
+            "06": {constant: "06"}
+            "07": {constant: "07"}
+            "08": {constant: "08"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: emprestimoDaRota
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {constant: bruto}
+            liquido: {constant: liquido}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: seCredito
+        case: {column: direction, when: {credit: {constant: principal}, debit: {constant: fora}}, otherwise: refuse}
+      # O companheiro OVERDRAFT completa o valor da perna e não é outra transação.
+      - as: transacoesDaPerna
+        case: {column: type, when: {DEBIT: {column: transacoes}, CREDIT: {column: transacoes}, OVERDRAFT: {constant: "0"}}, otherwise: refuse}
+      - as: linhasDaPerna
+        case: {column: type, when: {DEBIT: {column: linhas}, CREDIT: {column: linhas}, OVERDRAFT: {constant: "0"}}, otherwise: refuse}
+
+  - name: partes
+    from: partes_da_rota
+    compute:
+      - as: parte
+        case:
+          column: papel
+          when:
+            principal: {column: seCredito}
+            retencao: {constant: fora}
+            tarifa: {constant: fora}
+            fora: {constant: fora}
+          otherwise: refuse
+
+  # ---------------------------------------------------------------- TRANSOPA
+  - name: partes_por_produto
+    from: partes
+    compute:
+      - as: produto
+        case: {column: parte, when: {principal: {column: produtoDaRota}, fora: {constant: fora}}, otherwise: refuse}
+      - as: transacoesDoProduto
+        case: {column: parte, when: {principal: {column: transacoesDaPerna}, fora: {column: transacoesDaPerna}}, otherwise: refuse}
+      - as: valorDoProduto
+        case: {column: parte, when: {principal: {column: valor}, fora: {column: valor}}, otherwise: refuse}
+  - name: operacoes_por_perna
+    from: partes_por_produto
+    compute:
+      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      - as: quantidadeDoProduto
+        case: {column: produto, when: {"03": {column: linhasDaPerna}}, otherwise: {column: transacoesDoProduto}}
+  - name: operacoes_por_mes
+    from: operacoes_por_perna
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [produto, mes]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeDoProduto}
+        - {as: valor, fn: sum, of: valorDoProduto}
+  - name: operacoes_trimestre
+    from: operacoes_por_mes
+    aggregate:
+      groupBy: [produto]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidade}
+        - {as: valor, fn: sum, of: valor}
+
 datasets:
   institution:
     from: {query: declarante}
@@ -32,7 +272,17 @@ datasets:
         pendingReason: "Escreva o trimestre (AAAA-MM) dos dados preenchidos à mão, depois de conferir todos eles"
 
   operacoes:
-    emptyReason: "mapeamento provisório: a leitura do razão ainda não foi escrita"
+    from: {query: operacoes_trimestre}
+    fields:
+      produto: {from: query, column: produto}
+      quantidade: {from: query, column: quantidade}
+      valor: {from: query, column: valor}
+      canal:
+        from: manual
+        pendingReason: "O Midaz não guarda o canal. Diga de onde ele sai: a coluna `sub_type` ou `scheme` da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Valor fixo só para instituição com um canal só"
+      acessoAtm:
+        from: manual
+        pendingReason: "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Se o canal 06 tem mais de um tipo de acesso, declare essas operações em `operacoesDeclaradas`"
   operacoesDeclaradas:
     rows: []
     pendingReason: "Escreva as consultas de saldo e extrato (05), as outras operações não financeiras (07) e o que a base não guarda; declare o TRANSOPA de outra empresa do conglomerado só se nenhuma fonte adicional o lê; ou declare que não há"
@@ -47,7 +297,7 @@ datasets:
     emptyReason: "mapeamento provisório: a leitura do razão ainda não foi escrita"
   usuariosDeclarados:
     rows: []
-    pendingReason: "Escreva os usuários que a base não mostra: quem só consulta ou só recebe alerta por SMS, e todo usuário de home e office banking; declare outra empresa do conglomerado só no que nenhuma fonte adicional lê; os tomadores sem uso no canal de toda empresa, da lista do CL.0, entram aqui, salvo se quem aprova adotar a leitura literal (`manual.md`); em `cotitulares`, escreva os cotitulares que usaram o canal (por conta usada no canal, os titulares que movimentaram essa conta no canal, menos um, que o padrão já contou), só de contas que `usuarios` contou na mesma chave; o cotitular de conta que só existe aqui (só consulta, SMS, home, office, outra empresa) vai em `quantidade`, com `origem`; ou declare que não há"
+    pendingReason: "Escreva os usuários que a base não mostra: quem só consulta ou só recebe alerta por SMS, e todo usuário de home e office banking; declare outra empresa do conglomerado só no que nenhuma fonte adicional lê; os tomadores sem uso no canal de toda empresa, da lista dos tomadores sem uso que a implantação entrega, entram aqui, salvo se quem aprova adotar a leitura literal (`manual.md`); em `cotitulares`, escreva os cotitulares que usaram o canal (por conta usada no canal, os titulares que movimentaram essa conta no canal, menos um, que o padrão já contou), só de contas que `usuarios` contou na mesma chave; o cotitular de conta que só existe aqui (só consulta, SMS, home, office, outra empresa) vai em `quantidade`, com `origem`; ou declare que não há"
 
   cartoes:
     rows: []
