@@ -389,6 +389,22 @@ func TestAHolderLinkWithNoStartDateIsRefusedByAccountToo(t *testing.T) {
 	}
 }
 
+// midazRepeatedParty is the Midaz alone: Pedro is a representative of the instrument of Maria twice, by a link that ended
+// before the period and by a current one.
+func midazRepeatedParty() scenario {
+	old := party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2020-01-01T00:00:00Z", "2024-12-31T00:00:00Z")
+	old["_id"] = "p-pedro-antigo"
+
+	current := party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2026-03-01T00:00:00Z", nil)
+	current["_id"] = "p-pedro-vigente"
+
+	s := crm(personPlugin(docPedro, noBlock), baseHolders,
+		alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), old, current))
+
+	return scenario{name: "fr-midaz-representante-com-vinculo-antigo-e-vigente", desc: "Sintetico. So o Midaz.", docs: []string{"ccs0002", "accs005"},
+		system: map[string]string{"attemptId": attempt}, st: s}
+}
+
 // The Midaz keeps a row per party too, and the file of today refuses the person listed twice whatever the period: the
 // mapping of the Midaz does not change (only an account whose holder the source keeps with its own dates counts the
 // links of the period).
