@@ -124,6 +124,9 @@ VARIANTES = {
     # a devolução de Pix do JD e da Lerian (formas que vêm só da documentação do Midaz)
     "pix-jd-fora": {"blocos": ["canal-coluna", "devolucao-pix-jd"], "respostas": RESPOSTAS, "lacunas": []},
     "pix-lerian-fora": {"blocos": ["canal-coluna", "devolucao-pix-lerian"], "respostas": RESPOSTAS, "lacunas": []},
+    # a devolução de Pix pela reversão do Midaz (forma (3), valor `conta`) e o canal declarado do 03 de um TED de empréstimo
+    "pix-revert-conta": {"blocos": ["canal-coluna", "devolucao-pix-revert-conta"], "respostas": RESPOSTAS, "lacunas": []},
+    "canal-do-03-99": {"blocos": ["canal-coluna", "canal-do-03"], "respostas": RESPOSTAS, "lacunas": []},
 }
 
 
@@ -1202,6 +1205,126 @@ class DevolucaoDePix(unittest.TestCase):
         self.assertEqual(([], []), (saida, recusas))
         saida, recusas = avaliar(lerian, cadeias["pix-lerian-fora"], [{"produto": "09"}])
         self.assertEqual(([], ["09"]), (recusas, [x["produto"] for x in saida]))
+
+
+class OpcoesDoMapeamento(unittest.TestCase):
+    """A devolução de Pix pela reversão do Midaz e o canal do 03 de um TED que libera empréstimo."""
+
+    def variante(self, nome):
+        v = VARIANTES[nome]
+        return yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+
+    def test_devolucao_pix_revert_conta(self):
+        nome = "devolucao-pix-revert-conta"
+        texto = gerador.bloco(nome)
+        self.assertTrue(texto.startswith("# bloco %s\n" % nome))
+        self.assertEqual("canal-coluna", gerador.BLOCOS[nome]["base"])
+        self.assertFalse(gerador.BLOCOS[nome]["canal"])
+        self.assertIn("O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre "
+                      "lançamentos", texto)
+        q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
+        leitura = q["devolucoes_pix_revertidas"]
+        self.assertEqual("operation", leitura["table"])
+        filtros = leitura["filters"]
+        # lê só a reversão (`estornaDe` preenchido), pela rota da TRANSAÇÃO, nunca pela rota da operação
+        self.assertIn({"field": "estornaDe", "operator": "notNull"}, filtros)
+        self.assertNotIn({"field": "estornaDe", "operator": "isNull"}, filtros)
+        rotas = [f for f in filtros if f["field"] == "rotaTransacao"]
+        self.assertEqual(1, len(rotas))
+        self.assertEqual("in", rotas[0]["operator"])
+        self.assertEqual(gerador.ROTAS_DE_PIX_RECEBIDO_DE_EXEMPLO, rotas[0]["values"])
+        self.assertEqual([], [f for f in filtros if f["field"] == "route_id" and f["operator"] == "in"])
+        # os outros filtros do `lancamentos` ficam
+        base = {x["name"]: x for x in yaml.safe_load(gerador.bloco("canal-coluna"))["queries"]}["lancamentos"]
+        for f in base["filters"]:
+            if f["field"] != "estornaDe":
+                self.assertIn(f, filtros)
+        # nenhuma tabela de UUIDs num `case`
+        for consulta in q.values():
+            for item in consulta.get("compute") or []:
+                for chave in (item["case"].get("when") or {}):
+                    self.assertNotRegex(str(chave), gerador._UUID.pattern)
+        # a união é a abertura: a cadeia da reversão abre com o 08 e `operacoes_com_liberacoes` abre com ela
+        uniao = q["devolucoes_pix_por_mes"]["aggregate"]
+        self.assertEqual(["canal", "produto", "mes"], uniao["groupBy"])
+        for correndo in uniao["running"]:
+            self.assertEqual("liberacoes_trimestre", correndo["opening"]["query"])
+            self.assertEqual({"canal": "canal", "produto": "produto"}, correndo["opening"]["match"])
+        self.assertEqual({"field": "mes", "operator": "eq", "values": [{"parameter": "dataBase"}]},
+                         q["aberturas_do_trimestre"]["filters"][0])
+        correndo = q["operacoes_com_liberacoes"]["aggregate"]["running"]
+        self.assertEqual(2, len(correndo))
+        for c in correndo:
+            self.assertEqual("aberturas_do_trimestre", c["opening"]["query"])
+            self.assertEqual({"canal": "canal", "produto": "produto"}, c["opening"]["match"])
+        self.assertEqual("mes", q["operacoes_com_liberacoes"]["aggregate"]["groupBy"][-1])
+        # a leitura é limitada pelos filtros dela: o `case` do canal fica atrás do mesmo filtro de produto da cadeia
+        self.assertEqual("09", q["devolucoes_pix_do_09"]["compute"][0]["case"]["otherwise"]["constant"])
+        self.assertIn({"field": "produto", "operator": "nin", "values": ["fora"]}, q["devolucoes_pix_por_mes"]["filters"])
+        # a variante montada tem a abertura nova e nenhuma outra consulta leva o nome da antiga a mais
+        mapa = {x["name"]: x for x in self.variante("pix-revert-conta")["queries"]}
+        self.assertIn("devolucoes_pix_revertidas", mapa)
+        self.assertEqual(["devolucoes_pix_revertidas", "devolucoes_pix_do_09", "devolucoes_pix_por_mes",
+                          "aberturas_do_trimestre"], [n for n in mapa if n.startswith(("devolucoes_pix", "aberturas"))])
+
+    def test_canal_do_03_so_no_03(self):
+        mapa = self.variante("canal-do-03-99")
+        q = {x["name"]: x for x in mapa["queries"]}
+        texto = gerador.bloco("canal-do-03")
+        self.assertTrue(texto.startswith("# bloco canal-do-03\n"))
+        self.assertEqual("canal-coluna", gerador.BLOCOS["canal-do-03"]["base"])
+        self.assertFalse(gerador.BLOCOS["canal-do-03"]["canal"])
+        self.assertIn("O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre "
+                      "lançamentos", texto)
+        # a chave do empréstimo só se lê nas linhas do 03; o resto do produto leva `naoTed`, o produto que não está
+        # na lista recusa
+        limite = [c for c in q["operacoes_com_canal"]["compute"] if c["as"] == "emprestimoDo03"][0]["case"]
+        self.assertEqual("produto", limite["column"])
+        self.assertEqual("refuse", limite["otherwise"])
+        self.assertEqual({"column": "emprestimoDaRota"}, limite["when"]["03"])
+        self.assertEqual({"constant": "naoTed"}, limite["when"]["09"])
+        self.assertEqual({"01", "02", "03", "04", "06", "09", "10", "fora"}, set(limite["when"]))
+        declarado = q["operacoes_com_canal_do_03"]["compute"][0]["case"]
+        self.assertEqual("emprestimoDo03", declarado["column"])
+        self.assertEqual("refuse", declarado["otherwise"])
+        self.assertEqual({"constant": "99"}, declarado["when"]["bruto"])
+        self.assertEqual({"constant": "99"}, declarado["when"]["liquido"])
+        self.assertEqual({"column": "canalDoContrato"}, declarado["when"]["fora"])
+        self.assertEqual({"column": "canalDoContrato"}, declarado["when"]["naoTed"])
+        self.assertEqual("operacoes_com_canal_do_03", q["operacoes_por_mes"]["from"])
+        self.assertEqual(["canal", "produto", "mes"], q["operacoes_por_mes"]["aggregate"]["groupBy"])
+        self.assertNotIn("compute", q["operacoes_por_mes"])
+        cadeia = ["operacoes_com_canal", "operacoes_com_canal_do_03"]
+        # linhas de amostra: (produto, chave do empréstimo, canal cru da transação) -> canal
+        for produto, chave, esperado in (("03", "bruto", "99"), ("03", "liquido", "99"), ("03", "fora", "03"),
+                                         ("09", "bruto", "03"), ("01", "liquido", "03"), ("10", "bruto", "03")):
+            linha = {"produto": produto, "emprestimoDaRota": chave, "canalBruto": "internet"}
+            saida, recusas = avaliar(mapa, cadeia, [linha])
+            self.assertEqual([], recusas, str(linha))
+            self.assertEqual([esperado], [x["canal"] for x in saida], str(linha))
+        # o produto `fora` sai no filtro de produto da cadeia; sem o filtro, a chave dele é `naoTed` e nada recusa
+        saida, recusas = avaliar(mapa, cadeia, [{"produto": "fora", "emprestimoDaRota": "bruto", "canalBruto": "x"}])
+        self.assertEqual(([], []), (saida, recusas))
+        sem_filtro = yaml.safe_load(yaml.safe_dump(mapa))
+        for consulta in sem_filtro["queries"]:
+            if consulta["name"] == "operacoes_com_canal":
+                del consulta["filters"]
+                consulta["compute"] = [c for c in consulta["compute"] if c["as"] == "emprestimoDo03"]
+        saida, recusas = avaliar(sem_filtro, ["operacoes_com_canal"],
+                                 [{"produto": "fora", "emprestimoDaRota": "bruto"}])
+        self.assertEqual([], recusas)
+        self.assertEqual(["naoTed"], [x["emprestimoDo03"] for x in saida])
+        # o canal cru que o bloco não lista recusa, o do 03 também
+        for linha in ({"produto": "03", "emprestimoDaRota": "bruto", "canalBruto": "xyz"},
+                      {"produto": "02", "emprestimoDaRota": "fora"}):
+            saida, recusas = avaliar(mapa, cadeia, [linha])
+            self.assertEqual([], saida, str(linha))
+            self.assertEqual([("operacoes_com_canal", "canalDoContrato")], recusas, str(linha))
+        # a chave do empréstimo que o `case` não lista recusa; o 08 não muda (outra cadeia)
+        saida, recusas = avaliar(mapa, cadeia, [{"produto": "03", "emprestimoDaRota": "qq", "canalBruto": "app"}])
+        self.assertEqual(([], [("operacoes_com_canal_do_03", "canal")]), (saida, recusas))
+        self.assertEqual({"app": {"constant": "01"}, "internet": {"constant": "03"}},
+                         [c for c in q["liberacoes_trimestre"]["compute"] if c["as"] == "canal"][0]["case"]["when"])
 
 
 class Manual(unittest.TestCase):

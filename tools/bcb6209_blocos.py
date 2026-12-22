@@ -46,9 +46,12 @@ sua de um jeito:
     Pix JD       por `flow` e `direction` (documentação)     -
     Pix Lerian   por `refund_id` (documentação); a chave     -
                  de quem enviou a devolução está em aberto
+    (3) reversão do Midaz de um Pix recebido: nenhum trilho da Lerian a usa; o bloco serve a quem a use
 
 A forma (1) é metadado de rota: a instituição separa as rotas e classifica pela rota, sem bloco. A forma (2) é o bloco
-`devolucao-pix-<trilho>`: lê a marca só nas linhas do produto 09. As formas do Pix JD e do Pix Lerian vêm da
+`devolucao-pix-<trilho>`: lê a marca só nas linhas do produto 09. A forma (3) é a reversão do Midaz de um Pix recebido
+(`devolucao-pix-revert-conta`; o valor `fora` é a própria referência): nenhum trilho de Pix da Lerian a usa, e o bloco
+existe para um trilho que a use. As formas do Pix JD e do Pix Lerian vêm da
 documentação do Midaz e se conferem sobre lançamentos reais antes do uso.
 
 Um conjunto de bloco que só traz `fields:` troca campo a campo; um que só traz `also:` acrescenta fontes adicionais ao
@@ -1341,6 +1344,168 @@ def _devolucao_pix_lerian():
 
 registrar("devolucao-pix-jd", lambda pares: _devolucao_pix_jd(), base="canal-coluna")
 registrar("devolucao-pix-lerian", lambda pares: _devolucao_pix_lerian(), base="canal-coluna")
+
+
+# ---------------------------------------------------------------- devolução de Pix pela reversão do Midaz (forma (3))
+
+# Ids de rota de TRANSAÇÃO do Pix recebido (UUIDs inventados: a instituição escreve os das rotas dela).
+ROTAS_DE_PIX_RECEBIDO_DE_EXEMPLO = ["00000000-0000-4000-8000-00000000c001", "00000000-0000-4000-8000-00000000c002"]
+
+
+def _devolucao_pix_revert_conta(pares, rotas):
+    """A forma (3), valor `conta`: a devolução de um Pix recebido é uma reversão do Midaz (`estornaDe` preenchido).
+    A referência já deixa a reversão e a transação desfeita fora (é o valor `fora`); esta cadeia lê as reversões das
+    rotas de transação do Pix recebido e as soma ao 09 pela abertura de um `running` (a única união do motor: ele não
+    une linhas de duas consultas). A leitura parte do texto de `lancamentos` do bloco da base e muda só o que é dela."""
+    base = consultas_do_texto(bloco("canal-coluna", pares))
+    saida = OrderedDict()
+    _, corpo = _comentarios_e_corpo(base["lancamentos"])
+    leitura = _renomear("\n".join(corpo), "lancamentos", "devolucoes_pix_revertidas")
+    leitura = _trocar(leitura, "description: Os lançamentos do trimestre, somados por rota.",
+                      "description: As reversões do Midaz das transações de Pix recebido, por mês e canal cru.")
+    leitura = _trocar(leitura, "      - {field: estornaDe, operator: isNull}\n",
+                      "      - {field: estornaDe, operator: notNull}\n"
+                      "      - {field: rotaTransacao, operator: in, values: [%s]}\n"
+                      "      - {field: direction, operator: eq, values: [credit]}\n" % ", ".join(rotas))
+    leitura = _trocar(leitura, "    aggregate:\n"
+                               "      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]\n"
+                               "      measures:\n"
+                               "        - {as: transacoes, fn: countDistinct, of: transaction_id}\n"
+                               "        - {as: linhas, fn: count, of: id}\n"
+                               "        - {as: valor, fn: sum, of: amount}",
+                      "    aggregate:\n"
+                      "      groupBy: [mes, canalBruto]\n"
+                      "      measures:\n"
+                      "        - {as: quantidade, fn: countDistinct, of: transaction_id}\n"
+                      "        - {as: valor, fn: sum, of: amount}")
+    saida["devolucoes_pix_revertidas"] = (
+        "  # A devolução de Pix pela reversão do Midaz. Troque os ids de `rotaTransacao` pelos das rotas de TRANSAÇÃO\n"
+        "  # do Pix recebido da instituição (a coluna que a junção da transação traz, nunca o `route_id` da operação).\n"
+        "  # O filtro supõe que a reversão leva a rota da transação que ela desfaz. Lê a perna de crédito de cada\n"
+        "  # reversão: uma transação, uma linha. Os demais filtros são os de `lancamentos`.\n" + leitura)
+    saida["devolucoes_pix_do_09"] = (
+        "  # Dá o produto 09 a toda reversão lida: a leitura já guarda só as reversões do Pix recebido.\n"
+        "  - name: devolucoes_pix_do_09\n"
+        "    description: As reversões lidas, no produto 09.\n"
+        "    from: devolucoes_pix_revertidas\n"
+        "    compute:\n"
+        "      - as: produto\n"
+        "        case: {column: canalBruto, when: {\"-\": {constant: \"09\"}}, otherwise: {constant: \"09\"}}\n")
+    saida["devolucoes_pix_por_mes"] = (
+        "  # A reversão tem o canal da própria transação, pelo mesmo `case` do canal da cadeia: troque os valores da\n"
+        "  # instituição pelos códigos do canal. O filtro de produto é o da cadeia do canal. O total corrente abre com o\n"
+        "  # 08 do trimestre (a abertura é a única união do motor), e o mês fica por último no `groupBy`.\n"
+        "  - name: devolucoes_pix_por_mes\n"
+        "    description: As reversões por mês, com o 08 do trimestre na abertura.\n"
+        "    from: devolucoes_pix_do_09\n"
+        "    compute:\n" + _caso("canal", "canalBruto", pares) +
+        "    filters:\n"
+        "      - {field: produto, operator: nin, values: [fora]}\n"
+        "    aggregate:\n"
+        "      groupBy: [canal, produto, mes]\n"
+        "      measures:\n"
+        "        - {as: quantidadeDoMes, fn: sum, of: quantidade}\n"
+        "        - {as: valorDoMes, fn: sum, of: valor}\n"
+        "      running:\n"
+        "        - {as: quantidadeAcumulada, of: quantidadeDoMes, along: mes, span: {parameter: dataBase, of: semester}, "
+        "opening: {query: liberacoes_trimestre, match: {canal: canal, produto: produto}, column: quantidade}}\n"
+        "        - {as: valorAcumulado, of: valorDoMes, along: mes, span: {parameter: dataBase, of: semester}, "
+        "opening: {query: liberacoes_trimestre, match: {canal: canal, produto: produto}, column: valor}}\n")
+    saida["aberturas_do_trimestre"] = (
+        "  # O 08 e o 09 das reversões do trimestre, numa consulta só: é ela que abre `operacoes_com_liberacoes`.\n"
+        "  - name: aberturas_do_trimestre\n"
+        "    description: A abertura do total corrente, com o 08 das liberações e o 09 das reversões do trimestre.\n"
+        "    from: devolucoes_pix_por_mes\n"
+        "    filters:\n"
+        "      - {field: mes, operator: eq, values: [{parameter: dataBase}]}\n"
+        "    aggregate:\n"
+        "      groupBy: [canal, produto]\n"
+        "      measures:\n"
+        "        - {as: quantidade, fn: sum, of: quantidadeAcumulada}\n"
+        "        - {as: valor, fn: sum, of: valorAcumulado}\n")
+    texto = base["operacoes_com_liberacoes"]
+    if texto.count("opening: {query: liberacoes_trimestre, ") != 2:
+        raise ValueError("a referência mudou: esperava duas aberturas de `liberacoes_trimestre`")
+    texto = texto.replace("opening: {query: liberacoes_trimestre, ", "opening: {query: aberturas_do_trimestre, ")
+    saida["operacoes_com_liberacoes"] = _cabeca(texto, (
+        "  # A abertura vem de `aberturas_do_trimestre`: o 08 das liberações e o 09 das reversões do Midaz.\n"))
+    return _texto_do_canal_so_consultas(saida, (
+        "# Devolução de Pix enviada pela instituição, valor `conta`, na forma (3): a devolução é uma reversão do Midaz\n"
+        "# de um Pix recebido, e conta no 09. O valor `fora` é a própria referência: a reversão e a transação desfeita\n"
+        "# saem do 09, e este bloco não é preciso. Este bloco lê as reversões das rotas de transação do Pix recebido (a\n"
+        "# lista de ids que a instituição escreve) e as soma ao 09 pela abertura do total corrente. Nenhum trilho de Pix\n"
+        "# da Lerian grava a devolução desse jeito: o bloco serve a um trilho que a grava. O TED não é Pix: as devoluções\n"
+        "# dele não entram nesta opção. Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro).\n"
+        "# O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre lançamentos.\n"))
+
+
+registrar("devolucao-pix-revert-conta",
+          lambda pares: _devolucao_pix_revert_conta(pares, ROTAS_DE_PIX_RECEBIDO_DE_EXEMPLO), base="canal-coluna")
+
+
+# ---------------------------------------------------------------- canal declarado do 03 de um TED de empréstimo
+
+CODIGO_DECLARADO_DO_03 = "99"
+
+
+def _canal_do_03(codigo):
+    """O canal do 03 da TED que libera empréstimo: o padrão é o canal do contrato; a opção é um canal declarado. O
+    `case` do canal da base fica como está, sob outro nome (`canalDoContrato`), e uma composição depois dele responde
+    o código declarado só nas linhas do 03 de uma rota `bruto` ou `liquido`. O `case` que lê a chave do empréstimo
+    fica atrás de um `case` em `produto`: só o 03 a lê, e todo outro produto leva `naoTed`."""
+    base = consultas_do_texto(bloco("canal-coluna"))
+    texto = base["operacoes_por_mes"]
+    cabeca, aggregate = texto.split("    aggregate:\n", 1)
+    saida = OrderedDict()
+    leitura = _renomear(cabeca, "operacoes_por_mes", "operacoes_com_canal")
+    leitura = _trocar(leitura, "      - as: canal\n", "      - as: canalDoContrato\n")
+    quando = "".join('            "%s": {constant: naoTed}\n' % p for p in _produtos_antes_da_marca() + ["09"]
+                     ).replace('"fora"', "fora").replace('"03": {constant: naoTed}', '"03": {column: emprestimoDaRota}')
+    leitura = _com_calculo(
+        leitura,
+        "      - as: emprestimoDo03\n"
+        "        case:\n"
+        "          column: produto\n"
+        "          when:\n%s"
+        "          otherwise: refuse\n" % quando,
+        "    filters:",
+        "      # A chave do empréstimo da rota só se lê no produto 03. Todo outro produto leva `naoTed`: o 09 de um\n"
+        "      # empréstimo liberado por Pix fica no canal do contrato, e o produto que a lista não traz recusa.\n")
+    saida["operacoes_com_canal"] = (
+        "  # O canal do contrato, como em `canal-coluna`, e a chave do empréstimo limitada ao produto 03. O filtro de\n"
+        "  # produto vem antes do `case` do canal: o `case` só age nas linhas que o filtro mantém.\n" + leitura)
+    saida["operacoes_com_canal_do_03"] = (
+        "  # O canal declarado do 03 de um TED que libera empréstimo. Troque `%(c)s` pelo código que a instituição\n"
+        "  # declara. As linhas do 03 de uma rota `bruto` ou `liquido` levam o código declarado; toda outra linha leva\n"
+        "  # o canal do contrato. A chave que o `case` não lista recusa a geração.\n"
+        "  - name: operacoes_com_canal_do_03\n"
+        "    description: O canal de cada linha, com o código declarado no 03 de um TED que libera empréstimo.\n"
+        "    from: operacoes_com_canal\n"
+        "    compute:\n"
+        "      - as: canal\n"
+        "        case:\n"
+        "          column: emprestimoDo03\n"
+        "          when:\n"
+        "            bruto: {constant: \"%(c)s\"}\n"
+        "            liquido: {constant: \"%(c)s\"}\n"
+        "            fora: {column: canalDoContrato}\n"
+        "            naoTed: {column: canalDoContrato}\n"
+        "          otherwise: refuse\n" % {"c": codigo})
+    saida["operacoes_por_mes"] = (
+        "  - name: operacoes_por_mes\n"
+        "    from: operacoes_com_canal_do_03\n"
+        "    aggregate:\n" + aggregate)
+    return _texto_do_canal_so_consultas(saida, (
+        "# Canal do 03 da TED que libera empréstimo: o padrão é o canal do contrato, o mesmo do 08; esta opção declara\n"
+        "# um canal (por exemplo `%s`) só para o 03 de uma rota de empréstimo `bruto` ou `liquido`. O canal de toda outra\n"
+        "# linha segue o contrato, e o 08 também. É a nossa leitura da regra. Este bloco parte do bloco `canal-coluna`\n"
+        "# (monte os dois, o canal primeiro): o `case` do canal passa a `canalDoContrato` e o canal final sai da\n"
+        "# composição de baixo.\n"
+        "# O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre lançamentos.\n"
+        % codigo))
+
+
+registrar("canal-do-03", lambda pares: _canal_do_03(CODIGO_DECLARADO_DO_03), base="canal-coluna")
 
 
 # ---------------------------------------------------------------- respostas
