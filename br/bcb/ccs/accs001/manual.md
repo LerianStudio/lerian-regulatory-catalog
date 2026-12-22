@@ -210,9 +210,12 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
   template escreve as operações de uma pessoa na ordem das linhas de `contas`: com o id primeiro, os instrumentos saem na
   ordem dos ids, que é a da criação (`_id` é um UUID v7), e não na ordem de texto da agência e do número. É a ordem em
   que o arquivo de hoje os lê quando o CRM os entrega na ordem dos ids. Em dado válido o arquivo sai como o de hoje, e o
-  que a chave muda nele é só a ordem das operações de uma pessoa, nos casos de
+  que muda nele é só a ordem das operações de uma pessoa, nos casos de
   `ordem-dos-periodos-por-id-do-instrumento`, `contas-antes-das-partes-na-ordem-da-pessoa` e
-  `ordem-das-partes-no-instrumento`, descritos abaixo. Com o id na chave, duas linhas só repetem a chave se a
+  `ordem-das-partes-no-instrumento`, descritos abaixo. Dois vêm da chave
+  (`ordem-dos-periodos-por-id-do-instrumento` e `ordem-das-partes-no-instrumento`); o terceiro,
+  `contas-antes-das-partes-na-ordem-da-pessoa`, vem da estrutura do template, que escreve todas as linhas de `contas`
+  antes de todas as de `vinculos`. Com o id na chave, duas linhas só repetem a chave se a
   mesma linha de instrumento (em `vinculos`, a mesma parte, com o mesmo papel e início) vier duas vezes: o contrato não
   declara mais preferência entre linhas de uma fonte (`withinSource`), e a geração é recusada pela conferência do grão
   (RPT-0138), como em qualquer conjunto (lacuna `parte-repetida-no-instrumento`).
@@ -260,8 +263,8 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
 - **Hoje**: as linhas de uma pessoa são ordenadas pela posição do instrumento e, dentro dele, a conta (`accs001.tpl:52`) vem
   antes das partes (`:58`, `:63`): conta e partes intercaladas, instrumento a instrumento.
 - **Neste documento**: o template escreve primeiro as linhas de `contas` da pessoa e depois as de `vinculos`
-  (`template.tpl:53`, `:59`). Quem é parte de um instrumento mais antigo e titular de um mais novo, com períodos que não se
-  tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Medido na prova byte a byte
+  (`template.tpl:53`, `:59`). Quem é parte de um instrumento mais antigo e titular de um mais novo, os dois do mesmo
+  participante, com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Medido na prova byte a byte
   (`fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro`).
 - **Âncora oficial**: sem fonte, como acima.
 - **Aprovação**: nenhuma. Depende de decisão do produto.
@@ -274,7 +277,7 @@ Outras diferenças, aprovadas ou de mecânica, sem regra do BCB por trás:
   início e o papel. A mesma pessoa ligada duas vezes ao mesmo instrumento, em períodos que não se tocam, com a parte de
   início mais tardio listada antes da de início mais cedo, tem as duas operações em ordem trocada. Medido na prova byte a
   byte (`fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento`). O Midaz grava um id em cada parte relacionada
-  (`instrument.go:72-74`, `midaz origin/develop@f57fb2d1b`), que daria a ordem do cadastro das partes, e o contrato ainda não
+  (`components/ledger/internal/crm/adapters/mongodb/instrument/instrument.go:72-74`, `midaz origin/develop@f57fb2d1b`), que daria a ordem do cadastro das partes, e o contrato ainda não
   o lê.
 - **Âncora oficial**: sem fonte, como acima.
 - **Aprovação**: nenhuma. Depende de decisão do produto.

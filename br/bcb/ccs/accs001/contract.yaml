@@ -517,8 +517,8 @@ knownGaps:
       Para uma pessoa, o template escreve primeiro as operações dos instrumentos de que ela é titular (`contas`) e
       depois as dos instrumentos de que ela é parte (`vinculos`) (`template.tpl:53`, `:59`). O template de hoje as
       intercala pela ordem dos instrumentos: a conta de um instrumento e depois as partes dele, instrumento a
-      instrumento (`accs001.tpl:52`, `:63`). A pessoa que é parte de um instrumento mais antigo e titular de um mais novo,
-      com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Ainda
+      instrumento (`accs001.tpl:52`, `:63`). A pessoa que é parte de um instrumento mais antigo e titular de um mais novo, os dois do
+      mesmo participante, com períodos que não se tocam, tem as duas operações em ordem trocada, mesmo com os ids na ordem de leitura. Ainda
       não aprovada pelo produto (ver o manual).
   - id: ordem-das-partes-no-instrumento
     description: >-
