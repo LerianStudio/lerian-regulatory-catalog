@@ -9501,12 +9501,16 @@ class CcsFamily(unittest.TestCase):
     # do template, em cada documento. O conjunto só detecta: não vai ao arquivo.
     ENDED_HOLDER_SET = {"ccs0002": "titularesEncerrados", "accs005": "titularesEncerrados",
                         "ccs0004": "titularesAnteriores"}
-    ENDED_HOLDER_READ = {"ccs0002": "ext_vinculo_titular_encerrado", "accs005": "ext_vinculo_titular_encerrado",
+    ENDED_HOLDER_READ = {"ccs0002": "ext_titular_encerrado_da_conta", "accs005": "ext_titular_encerrado_da_conta",
                          "ccs0004": "ext_titular_anterior"}
+    # Nos documentos por pessoa, a leitura que diz em que contas a pessoa só foi titular por um vínculo encerrado: ela
+    # não alimenta o arquivo nem `ext_conta`, só a leitura do histórico (`ENDED_HOLDER_READ`) lê as contas dela.
+    ENDED_HOLDER_DISCOVERY = "ext_vinculo_titular_encerrado"
     ENDED_HOLDER_REFUSAL = {
         "ccs0002": "consulted person was the holder through a holder link that ended in the requested period",
         "accs005": "consulted person was the holder through a holder link that ended in the requested period",
         "ccs0004": "the account had a holder link that ended in the requested period"}
+    ENDED_HOLDER_ACCOUNT_REFUSAL = "the account had a holder link that ended in the requested period"
 
     def _ended_holder_findings(self, doc: str, contract: dict, reference: dict, external: dict, template: str) -> list[str]:
         """O que reprova na detecção do vínculo de titular encerrado: vazio quando o caso é recusado e o Midaz não muda.
@@ -9516,12 +9520,15 @@ class CcsFamily(unittest.TestCase):
         externa o alimenta por uma fonte adicional (`also`) de uma leitura própria, que só traz `PRIMARY_HOLDER` COM
         `data_fim`, e que nenhum outro conjunto nem leitura aproveita: a conta que a pessoa só teve por um vínculo
         encerrado não pode chegar a `contas`, senão passaria a ser respondida sem o histórico que falta. Nos
-        documentos por pessoa a leitura leva o corte pela raiz do CNPJ e o documento, na mesma leitura, e sem a conta
-        lançada por engano nem a migrada; no CCS0004, só as contas que têm titular vigente (as outras são de
+        documentos por pessoa a leitura traz os vínculos encerrados de toda conta que a resposta pode trazer (as de
+        `ext_conta` e as da leitura de descoberta, `ext_vinculo_titular_encerrado`, que leva o corte pela raiz do CNPJ e
+        o documento, na mesma leitura, e sem a conta lançada por engano nem a migrada), com o documento do titular e o
+        encerramento da conta; no CCS0004, só as contas que têm titular vigente (as outras são de
         `ext_titular_encerrado`). O template percorre o conjunto e recusa.
         """
         found: list[str] = []
         name, read, refusal = self.ENDED_HOLDER_SET[doc], self.ENDED_HOLDER_READ[doc], self.ENDED_HOLDER_REFUSAL[doc]
+        discovery = self.ENDED_HOLDER_DISCOVERY
         declared = {d["name"]: d for d in contract["datasets"]}.get(name)
         if declared is None:
             return [f"o contrato não declara o conjunto {name}"]
@@ -9530,31 +9537,48 @@ class CcsFamily(unittest.TestCase):
         if any(f.get("required") for f in declared["fields"]):
             found.append(f"{name} tem campo obrigatório: o mapeamento próprio do conjunto fica sem valor, e uma pendência "
                          f"obrigatória bloquearia a aprovação")
+        if doc != "ccs0004":
+            fields = {f["name"]: f for f in declared["fields"]}
+            columns = (declared.get("consolidation") or {}).get("columns") or {}
+            if fields.get("documento", {}).get("normalize") != "alphanumeric":
+                found.append(f"{name}.documento não é canônico (normalize: alphanumeric) como o titularDocumento de `contas`")
+            if fields.get("encerramento", {}).get("type") != "date":
+                found.append(f"{name}.encerramento não é a data do encerramento da conta")
+            for column in ("documento", "encerramento"):
+                if columns.get(column) != "first":
+                    found.append(f"{name}.{column} não está na consolidação (first)")
         empty = (reference["datasets"] or {}).get(name)
         if not isinstance(empty, dict) or set(empty) != {"emptyReason"} or not str(empty.get("emptyReason")).strip():
             found.append(f"o mapeamento do Midaz não declara {name} vazio (emptyReason): ele não lê nada a mais")
         if any(q.get("dataSource") == "ccs_base_externa" for q in reference["queries"]):
             found.append("o mapeamento do Midaz lê a base externa")
         queries = {q["name"]: q for q in external["queries"]}
-        query = queries.get(read)
-        if query is None:
-            return found + [f"falta a leitura {read} da base externa"]
 
-        def conds(field: str, operator: str) -> list[dict]:
+        def conds(query: dict, field: str, operator: str) -> list[dict]:
             return [c for c in self._leaf_conditions(query.get("filters")) if c.get("field") == field and c.get("operator") == operator]
 
-        required = [("tipo_vinculo", "eq", [("literal", "PRIMARY_HOLDER")]), ("data_fim", "notNull", []),
-                    ("excluido_em", "isNull", [])]
+        def check(read_name: str, required: list) -> None:
+            query = queries.get(read_name)
+            if query is None:
+                found.append(f"falta a leitura {read_name} da base externa")
+                return
+            for field, operator, expected in required:
+                here = conds(query, field, operator)
+                if len(here) != 1 or self._value_kinds(here[0]) != expected:
+                    found.append(f"{read_name}: o filtro {field} {operator} {expected} não está como a detecção exige")
+
+        ended = [("tipo_vinculo", "eq", [("literal", "PRIMARY_HOLDER")]), ("data_fim", "notNull", []), ("excluido_em", "isNull", [])]
         if doc == "ccs0004":
-            required.append(("conta_id", "in", [("query", "ext_titular", "conta_id")]))
+            check(read, ended + [("conta_id", "in", [("query", "ext_titular", "conta_id")])])
         else:
-            required += [("conta_instituicao", "in", [("query", "cabecalho_externa", "issuer_cnpj_base")]),
-                         ("pessoa_documento", "in", [("query", "alvo_externa", "consulted_document")]),
-                         ("conta_excluida", "isNull", []), ("conta_migrada", "isNull", [])]
-        for field, operator, expected in required:
-            here = conds(field, operator)
-            if len(here) != 1 or self._value_kinds(here[0]) != expected:
-                found.append(f"{read}: o filtro {field} {operator} {expected} não está como a detecção exige")
+            check(read, ended + [("conta_id", "in", [("query", "ext_conta", "id"), ("query", discovery, "conta_id")])])
+            check(discovery, ended + [("conta_instituicao", "in", [("query", "cabecalho_externa", "issuer_cnpj_base")]),
+                                      ("pessoa_documento", "in", [("query", "alvo_externa", "consulted_document")]),
+                                      ("conta_excluida", "isNull", []), ("conta_migrada", "isNull", [])])
+            if "conta_id" not in ((queries.get(discovery) or {}).get("select") or []):
+                found.append(f"{discovery} não seleciona conta_id: a leitura do histórico não acha as contas dela")
+        if read not in queries:
+            return found
         also = (external["datasets"].get(name) or {}).get("also") or []
         if (external["datasets"].get(name) or {}).get("from"):
             found.append(f"{name} tem leitura própria: a base externa só entra como fonte adicional (sem o corte da instituição)")
@@ -9562,21 +9586,44 @@ class CcsFamily(unittest.TestCase):
             found.append(f"{name} não lê {read} como a única fonte adicional")
         elif not external["datasets"][name].get("fields"):
             found.append(f"{name} não mapeia os campos do conjunto (a fonte adicional mapeia os mesmos)")
+        elif doc != "ccs0004":
+            mapped = also[0].get("fields") or {}
+            for field, column in (("documento", "pessoa_documento"), ("encerramento", "conta_encerramento")):
+                if (mapped.get(field) or {}).get("column") != column:
+                    found.append(f"{name}.{field} não vem de {column}")
+            joins = {c for j in queries[read].get("join") or [] for c in (j.get("columns") or {})}
+            if not {"pessoa_documento", "conta_encerramento"} <= joins:
+                found.append(f"{read} não junta o documento da pessoa e o encerramento da conta")
+        guarded_reads = (read, discovery) if doc != "ccs0004" else (read,)
+        may_read = {discovery: {read}}
         for other in external["queries"]:
-            if other["name"] != read and any(kind[:2] == ("query", read) for c in self._leaf_conditions(other.get("filters"))
-                                             for kind in self._value_kinds(c)):
-                found.append(f"{other['name']} lê {read}: a conta do vínculo encerrado chegaria a `contas`")
+            for guarded in guarded_reads:
+                if other["name"] != guarded and other["name"] not in may_read.get(guarded, set()) and any(
+                        kind[:2] == ("query", guarded) for c in self._leaf_conditions(other.get("filters")) for kind in self._value_kinds(c)):
+                    found.append(f"{other['name']} lê {guarded}: a conta do vínculo encerrado chegaria a `contas`")
         for other, dataset in external["datasets"].items():
             sources = [dataset.get("from")] + [a.get("from") for a in dataset.get("also") or []]
-            if other != name and any(isinstance(src, dict) and src.get("query") == read for src in sources):
-                found.append(f"{other} lê {read}: o vínculo encerrado iria ao arquivo")
+            for guarded in guarded_reads:
+                if not (other == name and guarded == read) and any(isinstance(src, dict) and src.get("query") == guarded for src in sources):
+                    found.append(f"{other} lê {guarded}: o vínculo encerrado iria ao arquivo")
         guard = [line for line in template.splitlines() if refusal in line]
         if len(guard) != 1:
             found.append(f"o template não recusa com '{refusal}' exatamente uma vez")
         elif "{% fail" not in guard[0] or f"for v in {name}" not in template:
             found.append(f"o template não recusa a partir do conjunto {name}")
-        elif doc != "ccs0004" and "under_injunction(cd)|length == 0" not in template.split(refusal)[0].splitlines()[-1]:
-            found.append("o template recusa a pessoa consultada sob liminar, que tem a resposta 01")
+        elif doc != "ccs0004":
+            if len([line for line in template.splitlines() if self.ENDED_HOLDER_ACCOUNT_REFUSAL in line]) != 1:
+                found.append(f"o template não recusa com '{self.ENDED_HOLDER_ACCOUNT_REFUSAL}' exatamente uma vez")
+            if "under_injunction(cd)|length == 0" not in template.split(f"for v in {name} %}}\n")[1].splitlines()[0]:
+                found.append("o template recusa a pessoa consultada sob liminar, que tem a resposta 01")
+            for needle in ('former_end(v)|cut:"-"|integer >= from', "former_holder_answered(v)|length == 0",
+                           "digits(c.titularDocumento) == digits(v.documento)", "former_holder_account_printed(v, cd, from, ref)|length != 0",
+                           "digits(v.documento) == cd"):
+                if needle not in template:
+                    found.append(f"o template não confere {needle} na recusa do vínculo encerrado")
+        else:
+            if "former_end(v, c)" not in template:
+                found.append("o template não limita o fim do vínculo anterior ao encerramento da conta (former_end)")
         return found
 
     def _ended_holder_inputs(self, doc: str) -> tuple:
@@ -9616,13 +9663,23 @@ class CcsFamily(unittest.TestCase):
             if doc == "ccs0004":
                 binding_mutations["a leitura das contas sem o corte de titular vigente"] = drop(read, "conta_id", "in")
             else:
+                discovery = self.ENDED_HOLDER_DISCOVERY
                 binding_mutations.update({
-                    "a leitura sem o corte pela raiz do CNPJ": drop(read, "conta_instituicao", "in"),
-                    "a leitura sem o documento da pessoa": drop(read, "pessoa_documento", "in"),
-                    "a leitura da conta lançada por engano": drop(read, "conta_excluida", "isNull"),
-                    "a leitura da conta migrada": drop(read, "conta_migrada", "isNull"),
-                    "a leitura alimenta ext_conta": lambda b: query(b, "ext_conta")["filters"][0]["values"].append(
+                    "a descoberta sem o corte pela raiz do CNPJ": drop(discovery, "conta_instituicao", "in"),
+                    "a descoberta sem o documento da pessoa": drop(discovery, "pessoa_documento", "in"),
+                    "a descoberta da conta lançada por engano": drop(discovery, "conta_excluida", "isNull"),
+                    "a descoberta da conta migrada": drop(discovery, "conta_migrada", "isNull"),
+                    "a descoberta sem a conta para ler o histórico": lambda b: query(b, discovery).update(
+                        select=[c for c in query(b, discovery)["select"] if c != "conta_id"]),
+                    "a descoberta alimenta ext_conta": lambda b: query(b, "ext_conta")["filters"][0]["values"].append(
+                        {"query": discovery, "column": "conta_id"}),
+                    "o histórico sem as contas de ext_conta": lambda b: query(b, read)["filters"][0]["values"].pop(0),
+                    "o histórico sem as contas da descoberta": lambda b: query(b, read)["filters"][0]["values"].pop(1),
+                    "o histórico alimenta ext_conta": lambda b: query(b, "ext_conta")["filters"][0]["values"].append(
                         {"query": read, "column": account}),
+                    "o conjunto sem o documento do titular": lambda b: b["datasets"][name]["also"][0]["fields"].pop("documento"),
+                    "o conjunto sem o encerramento da conta": lambda b: b["datasets"][name]["also"][0]["fields"].pop("encerramento"),
+                    "o histórico sem o encerramento da conta": lambda b: query(b, read)["join"][0]["columns"].pop("conta_encerramento"),
                 })
             for label, mutate in binding_mutations.items():
                 with self.subTest(doc=doc, label=label):
@@ -9653,10 +9710,50 @@ class CcsFamily(unittest.TestCase):
             if doc != "ccs0004":
                 template_mutations["a pessoa sob liminar recusada"] = template.replace(
                     "under_injunction(cd)|length == 0 and ", "")
+                template_mutations["a recusa da conta da resposta removida"] = template.replace(
+                    self.ENDED_HOLDER_ACCOUNT_REFUSAL, "outra frase")
+                template_mutations["a conta que a resposta não imprime também recusa"] = template.replace(
+                    "former_holder_account_printed(v, cd, from, ref)|length != 0", "true")
+                template_mutations["o vínculo termina no fim gravado, sem o teto do encerramento"] = template.replace(
+                    "former_end(v)|length == 0 or former_end(v)|cut", "v.fim|length == 0 or v.fim|cut")
+                template_mutations["o titular de outra pessoa nunca é o da conta"] = template.replace(
+                    "digits(c.titularDocumento) == digits(v.documento)", "digits(c.titularDocumento) == cd")
+            else:
+                template_mutations["o fim do vínculo anterior sem o teto do encerramento"] = template.replace(
+                    "former_end(v, c)", "v.fim")
             for label, mutated in template_mutations.items():
                 with self.subTest(doc=doc, label=label):
                     self.assertNotEqual(template, mutated)
                     self.assertNotEqual([], self._ended_holder_findings(doc, contract, reference, external, mutated))
+
+    # --- a pessoa com dois vínculos na mesma conta, e o titular sem início (só a base externa) ---
+
+    # O que o template dos documentos por pessoa faz com a conta cujo titular a fonte guarda com datas próprias
+    # (`titularInicio`: a base externa). Todas as condições levam `titularInicio` (ou o vínculo que falta) para o
+    # Midaz, que não o tem, seguir a regra de hoje: o titular é julgado pelo vínculo de titular, e a pessoa repetida
+    # na conta recusa qualquer que seja o período.
+    PERSON_LINK_NEEDLES = (
+        "{%- if cd and hd == cd and (not c.titularInicio or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}",
+        "{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}{{ holder_in_period(c, from, ref) }}"
+        "{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}",
+        "and (not c.titularInicio or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}",
+        'holder_start(c)|length == 0 and not (holder_end(c)|length != 0 and holder_end(c)|cut:"-"|integer < from) '
+        'and (hd == cd or party_cd_in_period(c, cd, from, ref)|length != 0) %}{% fail "holder link without a start date" %}',
+    )
+
+    def _person_link_findings(self, template: str) -> list[str]:
+        return [f"o template não tem: {needle[:70]}..." for needle in self.PERSON_LINK_NEEDLES if template.count(needle) != 1]
+
+    def test_the_person_templates_judge_the_links_of_the_account_base_each_by_its_own_period(self) -> None:
+        for doc in ("ccs0002", "accs005"):
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._person_link_findings(template))
+            for number, needle in enumerate(self.PERSON_LINK_NEEDLES, 1):
+                with self.subTest(doc=doc, mutant=number):
+                    mutated = template.replace(needle, "")
+                    self.assertNotEqual(template, mutated)
+                    self.assertNotEqual([], self._person_link_findings(mutated))
 
     # --- o titular com o período do PRÓPRIO vínculo (os três documentos da família) ---
 
@@ -10114,7 +10211,7 @@ class CcsFamily(unittest.TestCase):
     }
     # A condição que tira o titular da lista de partes impressas: sem ela o titular sairia também como cotitular.
     PARTY_PRINT_GUARD = {
-        "ccs0004": '{%- if pd != hd and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
+        "ccs0004": '{%- if other_person(a, pd, hd, from, ref)|length != 0 and party_link(p, from, ref)|length != 0 and under_injunction(pd)|length == 0 %}',
         "ccs0002": '{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
         "accs005": '{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}',
     }
@@ -10130,6 +10227,8 @@ class CcsFamily(unittest.TestCase):
                 found.append(f"o titular não sai com o código 1 fixo: falta {line} (uma vez)")
         if template.count(self.PARTY_PRINT_GUARD[doc]) != 1:
             found.append("a lista de partes impressas não tira o titular (pd != hd): ele sairia também como cotitular")
+        if doc == "ccs0004" and "{%- if pd != hd or (a.titularInicio and holder_link(a, from, ref)|length == 0) %}s{% endif -%}" not in template:
+            found.append("other_person não tira o titular da lista de partes, nem o devolve quando o vínculo de titular está fora do período")
         return found
 
     def test_the_templates_send_the_co_holder_as_tp_vinc_2_and_the_holder_as_1(self) -> None:
@@ -10151,8 +10250,13 @@ class CcsFamily(unittest.TestCase):
                 "o titular do BDV sai com 2": template.replace("<TpVincBDV>1</TpVincBDV>", "<TpVincBDV>2</TpVincBDV>"),
                 "o titular vinculado sai com 2": template.replace("<TpVinc>1</TpVinc>", "<TpVinc>2</TpVinc>"),
                 "o titular volta à lista de partes": template.replace(
-                    self.PARTY_PRINT_GUARD[doc], self.PARTY_PRINT_GUARD[doc].replace("pd != hd and ", "")),
+                    self.PARTY_PRINT_GUARD[doc], self.PARTY_PRINT_GUARD[doc].replace("pd != hd and ", "").replace(
+                        "other_person(a, pd, hd, from, ref)|length != 0 and ", "")),
+
             }
+            if doc == "ccs0004":
+                mutants["o titular sai da lista só pelo documento, sem o vínculo da parte no período"] = template.replace(
+                    "pd != hd or (a.titularInicio and holder_link(a, from, ref)|length == 0)", "pd != hd")
             for label, mutated in mutants.items():
                 if doc == "ccs0004" and label == "o titular vinculado sai com 2":
                     continue  # o CCS0004 não tem o grupo vinculado: só o TpVincBDV
@@ -10540,7 +10644,7 @@ class CcsFamily(unittest.TestCase):
             if len(refusal) != 1:
                 found.append("o template não recusa a parte sem documento que ele imprime")
             else:
-                for needle in ("cd and hd == cd", "party_in_period(p, from, ref)|length != 0", "under_injunction(cd)|length == 0",
+                for needle in ("as_holder(c, hd, cd, from, ref)|length != 0", "party_in_period(p, from, ref)|length != 0", "under_injunction(cd)|length == 0",
                                "digits(p.documento)|length == 0"):
                     if needle not in refusal[0]:
                         found.append(f"a recusa da parte sem documento não confere `{needle}`")
@@ -10591,7 +10695,7 @@ class CcsFamily(unittest.TestCase):
             return t, m
 
         def no_refusal(c, b, t, m):
-            return re.sub(r"\{% if cd and hd == cd and under_injunction\(cd\)\|length == 0 %\}\{% for p in partes %\}"
+            return re.sub(r"\{% if as_holder\(c, hd, cd, from, ref\)\|length != 0 and under_injunction\(cd\)\|length == 0 %\}\{% for p in partes %\}"
                           r"[^\n]*?" + re.escape(self.UNDOCUMENTED_REFUSAL) + r"[^\n]*?\{% endfor %\}\{% endif %\}", "", t), m
 
         def refuse_whatever_the_period(c, b, t, m):
