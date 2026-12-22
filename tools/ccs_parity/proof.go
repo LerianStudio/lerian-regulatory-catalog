@@ -117,10 +117,13 @@ func encodeUTF16(s string) []byte {
 // ---- the judgement ------------------------------------------------------------
 
 const (
-	stateEqual    = "IGUAL"
-	stateApproved = "IGUAL SÓ COM DIFERENÇAS APROVADAS"
-	statePending  = "DEPENDE DE DIFERENÇA NÃO APROVADA"
-	stateFail     = "FALHA"
+	stateEqual = "IGUAL"
+	// stateEqualRefusal is a scenario both sides refuse, with the messages declared: nothing is generated at
+	// either side, and the catalog does what the file of today does.
+	stateEqualRefusal = "IGUAL (OS DOIS RECUSAM)"
+	stateApproved     = "IGUAL SÓ COM DIFERENÇAS APROVADAS"
+	statePending      = "DEPENDE DE DIFERENÇA NÃO APROVADA"
+	stateFail         = "FALHA"
 )
 
 // side is what one side delivers: the bytes of a file or the refusal of the generation.
@@ -148,6 +151,10 @@ func fail(why, diff string) verdict { return verdict{State: stateFail, Why: why,
 // declared number of times, and an id the manual does not list all fail.
 func judge(old, novo side, declares []declared, manual map[string]bool) verdict {
 	for _, d := range declares {
+		if d.Side == "ambos" {
+			continue
+		}
+
 		if _, ok := manual[d.ID]; !ok {
 			return fail(fmt.Sprintf("o id %q declarado no cenário não está na seção de diferenças do manual do documento", d.ID), "")
 		}
@@ -164,6 +171,8 @@ func judge(old, novo side, declares []declared, manual map[string]bool) verdict 
 	}
 
 	switch {
+	case old.Refusal != "" && novo.Refusal != "":
+		return judgeBothRefuse(old, novo, refusals, subs)
 	case old.Refusal != "" || novo.Refusal != "":
 		return judgeRefusal(old, novo, refusals, subs, manual)
 	case len(refusals) > 0:
@@ -244,13 +253,33 @@ func classify(declares []declared, manual map[string]bool) verdict {
 	return verdict{State: stateApproved, IDs: approved}
 }
 
+// judgeBothRefuse accepts two refusals only when the scenario declares them, each with what its side says: a
+// refusal nobody expected is a failure, and so is one side saying something else than declared.
+func judgeBothRefuse(old, novo side, refusals, subs []declared) verdict {
+	if len(subs) > 0 {
+		return fail("os dois lados recusam a geração e o cenário declara substituições de texto", "")
+	}
+
+	if len(refusals) == 0 {
+		return fail("os dois lados recusam a geração e o cenário não declara as duas recusas: "+old.Refusal+" | "+novo.Refusal, "")
+	}
+
+	for _, d := range refusals {
+		if d.Side != "ambos" {
+			return fail("os dois lados recusam a geração e o cenário declara a recusa de um lado só", "")
+		}
+
+		if !strings.Contains(old.Refusal, d.Message) || !strings.Contains(novo.Refusal, d.MessageNovo) {
+			return fail(fmt.Sprintf("os dois lados recusam a geração, mas não como declarado (hoje: %s | catálogo: %s)", old.Refusal, novo.Refusal), "")
+		}
+	}
+
+	return verdict{State: stateEqualRefusal}
+}
+
 func judgeRefusal(old, novo side, refusals, subs []declared, manual map[string]bool) verdict {
 	if len(subs) > 0 {
 		return fail("um lado recusa a geração e o cenário declara substituições de texto", "")
-	}
-
-	if old.Refusal != "" && novo.Refusal != "" {
-		return fail("os dois lados recusam a geração: "+old.Refusal+" | "+novo.Refusal, "")
 	}
 
 	who, message, other := "antigo", old.Refusal, novo

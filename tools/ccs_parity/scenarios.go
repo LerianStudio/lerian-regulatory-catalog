@@ -14,16 +14,19 @@ package main
 // catalog prints something else (Para), N times: the tool applies it to the file of
 // today and then demands exact equality. A refusal says one side refuses the
 // generation (Side "antigo" or "novo") with a message that contains Message: no
-// bytes of the other side are compared.
+// bytes of the other side are compared. A refusal by both sides (Side "ambos") has
+// no id: the two sides do the same thing, so there is no difference to list. Message
+// is what today says and MessageNovo what the catalog says.
 type declared struct {
-	Tag     string
-	Order   []int
-	ID      string
-	De      string
-	Para    string
-	N       int
-	Side    string
-	Message string
+	Tag         string
+	Order       []int
+	ID          string
+	De          string
+	Para        string
+	N           int
+	Side        string
+	Message     string
+	MessageNovo string
 }
 
 type scenario struct {

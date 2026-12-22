@@ -144,6 +144,56 @@ func TestJudgeADeclaredRefusalWithAnotherMessageFails(t *testing.T) {
 	}
 }
 
+func bothRefuse() []declared {
+	return []declared{{Side: "ambos", Message: "opening date is not a date", MessageNovo: "not a date"}}
+}
+
+func TestJudgeTwoSidesThatBothRefuseAsDeclaredAreEqual(t *testing.T) {
+	v := judge(side{Refusal: "the CRM client refuses an alias whose opening date is not a date"},
+		side{Refusal: "the input is not a date"}, bothRefuse(), manualIDs)
+	if v.State != stateEqualRefusal || len(v.IDs) != 0 {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeTwoRefusalsNobodyDeclaredFail(t *testing.T) {
+	v := judge(side{Refusal: "boom"}, side{Refusal: "bang"}, nil, manualIDs)
+	if v.State != stateFail || !strings.Contains(v.Why, "recusam") {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeTwoRefusalsWithAnotherMessageOnEitherSideFail(t *testing.T) {
+	for name, pair := range map[string][2]string{
+		"today says something else":   {"boom", "the input is not a date"},
+		"catalog says something else": {"the CRM client refuses an alias whose opening date is not a date", "bang"},
+	} {
+		v := judge(side{Refusal: pair[0]}, side{Refusal: pair[1]}, bothRefuse(), manualIDs)
+		if v.State != stateFail {
+			t.Fatalf("%s: got %+v", name, v)
+		}
+	}
+}
+
+func TestJudgeARefusalOfBothSidesDeclaredWhenOnlyOneRefusesFails(t *testing.T) {
+	v := judge(side{Bytes: utf16be("<a/>\n")}, side{Refusal: "the input is not a date"}, bothRefuse(), manualIDs)
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+
+	v = judge(side{Refusal: "the CRM client refuses an alias whose opening date is not a date"}, side{Bytes: utf16be("<a/>\n")}, bothRefuse(), manualIDs)
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}
+
+func TestJudgeAFileOnBothSidesWithARefusalDeclaredFails(t *testing.T) {
+	v := judgeText("<a/>\n", "<a/>\n", bothRefuse())
+	if v.State != stateFail {
+		t.Fatalf("got %+v", v)
+	}
+}
+
 func TestJudgeAByteOrderMarkMissingOnOneSideFails(t *testing.T) {
 	v := judge(side{Bytes: utf16be("<a/>\n")}, side{Bytes: utf16be("<a/>\n")[2:]}, nil, manualIDs)
 	if v.State != stateFail {
