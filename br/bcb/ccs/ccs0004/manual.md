@@ -361,7 +361,7 @@ faz").
   depois do encerramento, termina no encerramento da conta. Se o vínculo do titular terminou antes do período
   pedido e a conta não está encerrada, o titular não sai, e o efeito depende das outras pessoas: sem nenhuma
   outra pessoa no período, nada sobra e a geração recusa (a divergência c4 acima); com outra parte no
-  período (um representante, por exemplo), **não há recusa** e o arquivo sai com `SitCt` 1 só com as partes, sem o titular. O titular que terminou antes do período e que é hoje representante da mesma conta, sem sucessor, sai pelo vínculo de parte que cai no período (`TpVincBDV` 3, com o `DtIniVinc` do vínculo de parte), e não é descartado por ter o documento do titular; com o vínculo de titular também no período, a pessoa sai uma vez, como titular, como no cadastro do Midaz. A conta cujo titular vigente começa depois da referência sai do mesmo modo quando nenhum
+  período (um representante, por exemplo), **não há recusa** e o arquivo sai com `SitCt` 1 só com as partes, sem o titular. O titular que terminou antes do período e que é hoje representante da mesma conta, sem sucessor, sai pelo vínculo de parte que cai no período (`TpVincBDV` 3, com o `DtIniVinc` do vínculo de parte), e não é descartado por ter o documento do titular (decide a fonte `base-externa`, e não haver data no vínculo: com o `titularInicio` vazio, em que a abertura da conta vale pelo início, a resposta é a mesma); com o vínculo de titular também no período, a pessoa sai uma vez, como titular, como no cadastro do Midaz. A conta cujo titular vigente começa depois da referência sai do mesmo modo quando nenhum
   titular anterior tem vínculo encerrado no período; com um, o pedido é recusado (o limite abaixo). **Dois ou mais titulares
   encerrados** numa conta sem titular vigente (a troca de titular e depois o encerramento do vínculo) repetem
   a chave de `contas` (`fonte` + `instrumentoId`, uma linha por instrumento e fonte) e recusam a geração: o
@@ -447,6 +447,7 @@ descrito acima:
 | Base externa, conta encerrada, vínculo do titular que começa depois do encerramento (com ou sem fim próprio) | recusa: vínculo do titular com início depois do fim ou do encerramento da conta |
 | Base externa, sem abertura e sem início do vínculo do titular | recusa: vínculo do titular sem data de início |
 | Base externa, conta sem titular vigente, a titular encerrada é hoje representante, pedido do período do vínculo de representante | `SitCt` 1 com a pessoa como representante (`TpVincBDV` 3) |
+| Base externa, o mesmo caso com o início do vínculo de titular vazio (a abertura da conta vale por ele), com ou sem outro representante | `SitCt` 1 com a pessoa como representante (`TpVincBDV` 3), como com o início preenchido |
 | Base externa, a mesma conta, pedido do período que cobre os dois vínculos da pessoa | `SitCt` 1 com a pessoa uma vez, como titular |
 | Base externa, conta encerrada, vínculo do titular anterior gravado como terminado depois do encerramento, pedido de depois do encerramento | sem recusa: o vínculo terminou no encerramento, antes do período |
 | Sob liminar | `SitCt` 4 |

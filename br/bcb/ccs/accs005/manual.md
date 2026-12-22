@@ -697,8 +697,10 @@ geração (a mesma lacuna).
   período passado só no CCS0004 (observação 4), e o template aplica ao titular a regra que já aplicava às
   partes. O que o fim do vínculo de um titular muda na resposta também é **sem fonte**: o Catálogo de
   Mensagens v5.13 descreve `DtFimVinc` só como a data de término do vínculo.
-- **A pessoa com dois vínculos na mesma conta é julgada por cada um.** Na conta cujo titular a base externa guarda com
-  datas próprias (`titularInicio`), a base guarda uma linha por vínculo, e cada vínculo vale pelas datas dele. O
+- **A pessoa com dois vínculos na mesma conta é julgada por cada um.** Na conta da base externa (`fonte`
+  `base-externa`), que guarda o titular com datas próprias (`titularInicio`) e uma linha por vínculo, cada vínculo vale
+  pelas datas dele. Quem decide é a fonte, e não haver data no vínculo: o `titularInicio` vazio (a coluna `data_inicio`
+  aceita nulo) deixa a abertura da conta valer pelo início, e a pessoa segue julgada por cada vínculo dela. O
   ex-titular que ficou como representante ou responsável da mesma conta, sem sucessor, tem o vínculo de titular fora
   do período e o de parte no período: a resposta é o BDV do vínculo de parte (com o Grupo Vinculado só se há titular
   no período), e não a situação 02. Com os dois vínculos no período sai o de titular, como no cadastro do Midaz, onde
@@ -706,7 +708,7 @@ geração (a mesma lacuna).
   vínculo conta só os que cruzam o período: o representante com um vínculo antigo e um vigente sai com o vigente num
   pedido que só cobre o vigente, e dois vínculos no período recusam a geração (`consulted person listed more than once
   in a relationship instrument`). No Midaz vale a regra de hoje, que recusa a pessoa repetida na conta qualquer que
-  seja o período; o Midaz não tem `titularInicio`, e nada muda para ele. O que o regulador espera de uma pessoa com
+  seja o período; o Midaz não guarda o vínculo do titular com datas próprias, e nada muda para ele. O que o regulador espera de uma pessoa com
   dois vínculos no período na mesma conta é **sem fonte**.
 - **Não informa o titular anterior de uma conta que trocou de titular.** Quem foi titular e deixou de ser,
   tendo a conta um sucessor, não é lido como titular da conta: a base externa entrega o titular vigente
