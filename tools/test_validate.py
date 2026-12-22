@@ -9768,6 +9768,22 @@ class CcsFamily(unittest.TestCase):
         for name in ("7", "True", "campoDeMais"):
             self.assertIn(f"mapeia '{name}', que o mapeamento do conjunto não mapeia", out)
 
+    def test_a_binding_with_a_yaml_alias_that_refers_to_itself_is_refused_and_does_not_crash(self) -> None:
+        """`whenBlank: &w [*w]` compõe uma lista que contém a si mesma: a caminhada dos `whenBlank` seguia para sempre e
+        o traceback tomava o lugar da mensagem. YAML malformado reprova com mensagem, nunca derruba a ferramenta."""
+        self.build()
+        path = self.root / self.FAMILY / "accs005" / self.EXTERNAL
+        text = path.read_text(encoding="utf-8")
+        marker = 'agencia: {from: query, column: conta_agencia, whenBlank: "-"}'
+        self.assertIn(marker, text)
+        path.write_text(text.replace(marker, "agencia: {from: query, column: conta_agencia, whenBlank: &w [*w]}", 1),
+                        encoding="utf-8")
+        code, out = _run(self.root)
+        self.assertNotIn("Traceback", out)
+        self.assertNotIn("RecursionError", out)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("whenBlank é ", out)
+
     def test_a_date_marker_written_as_an_instant_is_read_in_the_day_of_the_document_zone(self) -> None:
         """O motor passa o marcador por writeField, e o civilDay do Reporter troca o instante RFC 3339 de um campo
         `date` pelo dia do `metadata.timezone` (todo contrato ccs o declara): um instante é um marcador válido."""

@@ -6176,7 +6176,15 @@ def _when_blank_as_written(path: Path, binding: dict) -> None:
     except (OSError, yaml.YAMLError):
         return  # load() já reprovou
 
+    # Um alias (`a: &x [*x]`) compõe um nó que contém a si mesmo, e o mesmo nó lido por dois caminhos vira o mesmo
+    # objeto: cada nó se caminha uma vez, pelo id.
+    seen: set[int] = set()
+
     def walk(node: object, value: object) -> None:
+        if isinstance(node, (yaml.MappingNode, yaml.SequenceNode)):
+            if id(node) in seen:
+                return
+            seen.add(id(node))
         if isinstance(node, yaml.MappingNode) and isinstance(value, dict):
             last: dict[str, object] = {}
             for key, child in node.value:
