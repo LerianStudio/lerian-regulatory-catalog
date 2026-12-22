@@ -38,7 +38,9 @@ AVISO (quem aprova decide):
   * TRANSOPA ou USUREMOT sem registro (um TRANSOPA vazio também pode ser erro de escopo
     do mapeamento);
   * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
-    a data do envio).
+    a data do envio);
+  * regra de conjunto que não foi conferida porque um registro falhou na largura (a regra
+    da líder, quando o registro 1 falhou; o quadro do CONTATOS, quando qualquer linha falhou).
 
 O home banking de PJ e o office banking de PF não têm posição no registro do USUREMOT
 (§3.2): a conferência da largura do registro é a regra deles.
@@ -56,8 +58,10 @@ Uso:
 Saída: 0 sem erro; 1 com erro; 2 quando não consegue ler o zip, a pasta --esperado ou a chamada.
 
 O relatório diz o arquivo, o registro e a regra. Ele nunca escreve o conteúdo do
-CONTATOS (nome, telefone, e-mail e cargo são de pessoas), nem valor de cabeçalho, nem
-caractere de controle: o código do caractere sai em hexadecimal.
+CONTATOS (nome, telefone, e-mail e cargo são de pessoas) nem caractere de controle: o
+código do caractere sai em hexadecimal. Valor de cabeçalho pode aparecer só como a
+quantidade (regra da quantidade de registros) e a data de geração (aviso de data); o
+identificador do cabeçalho nunca sai.
 """
 
 from __future__ import annotations
@@ -228,7 +232,8 @@ def _valid_date(text: str) -> bool:
     return True
 
 
-def _records(name: str, lines: list[str], prefix: str | None, report: Report) -> list[dict[str, str]]:
+def _records(name: str, lines: list[str], prefix: str | None, report: Report) -> list[dict[str, str] | None]:
+    """Um item por linha, na ordem do arquivo; None na linha que não passou na largura."""
     file = name + ".TXT"
     width = RECORD_WIDTHS[name]
     seen: dict[tuple, int] = {}
@@ -236,6 +241,7 @@ def _records(name: str, lines: list[str], prefix: str | None, report: Report) ->
     for n, line in enumerate(lines, 1):
         if len(line) != width:
             report.error(f"{file} registro {n}: tem {len(line)} posições, e não {width}")
+            values.append(None)
             continue
         if prefix and line[:5] != prefix:
             report.error(f"{file} registro {n}: o ano e o trimestre não são os do DATABASE")
@@ -268,8 +274,10 @@ def _record_rules(name: str, n: int, v: dict[str, str], report: Report) -> None:
     if name == "ESTATCRT" and (v["função"] == "S") != (v["bandeira"] == "00"):
         report.error(f"{where}: a bandeira 00 é da função S, e só dela")
     if name == "CONGLOME":
-        if not v["nome"].strip() or v["nome"].startswith(" "):
-            report.error(f"{where}: nome em branco ou alinhado à direita")
+        if not v["nome"].strip():
+            report.error(f"{where}: nome em branco")
+        elif v["nome"].startswith(" "):
+            report.error(f"{where}: nome alinhado à direita")
         if not re.fullmatch(r"[0-9A-Z]{8}", v["ispb"]):
             report.error(f"{where}: ISPB ou raiz do CNPJ fora do formato")
     if name == "CONTATOS":
@@ -287,12 +295,20 @@ def _record_rules(name: str, n: int, v: dict[str, str], report: Report) -> None:
             report.error(f"{where}: campo alinhado à direita")
 
 
-def _set_rules(name: str, values: list[dict[str, str]], ident: str, empty: bool, report: Report) -> None:
+def _set_rules(name: str, values: list[dict[str, str] | None], ident: str, empty: bool, report: Report) -> None:
+    """As regras do conjunto julgam os registros pela posição e pulam, com um aviso, o que não podem julgar:
+    um registro que falhou na largura não tem campos."""
     file = name + ".TXT"
-    if name == "CONTATOS" and sorted(v["tipo"] for v in values) != ["D", "I", "T", "T"]:
-        report.error(f"{file}: não tem um diretor, dois técnicos e um e-mail institucional")
-    if name == "CONGLOME" and values and values[0]["ispb"] != ident:
-        report.error(f"{file} registro 1: o primeiro registro não é o da instituição líder, a do cabeçalho")
+    if name == "CONTATOS":
+        if None in values:
+            report.warn(f"{file}: as regras do conjunto não foram conferidas por causa dos erros de largura")
+        elif sorted(v["tipo"] for v in values if v) != ["D", "I", "T", "T"]:
+            report.error(f"{file}: não tem um diretor, dois técnicos e um e-mail institucional")
+    if name == "CONGLOME" and values:
+        if values[0] is None:
+            report.warn(f"{file}: a regra da instituição líder não foi conferida por causa do erro de largura do registro 1")
+        elif values[0]["ispb"] != ident:
+            report.error(f"{file} registro 1: o primeiro registro não é o da instituição líder, a do cabeçalho")
     if name == "USUREMOT" and len(values) > 1:
         report.error(f"{file}: tem mais de um registro")
     if name in ("TRANSOPA", "USUREMOT") and empty:
@@ -318,8 +334,8 @@ def read_zip(path: Path) -> dict[str, bytes]:
     try:
         with zipfile.ZipFile(path) as zf:
             names = zf.namelist()
-            for name in sorted(set(names)):
-                if names.count(name) > 1:
+            for name, times in sorted(Counter(names).items()):
+                if times > 1:
                     raise ReadError(f"o nome {name!r} aparece mais de uma vez no zip")
             return {name: zf.read(name) for name in names}
     except (OSError, EOFError, RuntimeError, ValueError, lzma.LZMAError, zipfile.BadZipFile, zlib.error) as exc:

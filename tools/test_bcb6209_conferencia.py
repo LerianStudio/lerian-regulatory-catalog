@@ -75,6 +75,58 @@ def certo() -> dict[str, bytes]:
     }
 
 
+def _dois(inicio: int, fim: int) -> list[str]:
+    return ["%02d" % i for i in range(inicio, fim + 1)]
+
+
+UFS_DO_MANUAL = ("AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO").split()
+# Cada tabela do manual, escrita aqui à mão: (arquivo, campo) -> (códigos válidos, um código inválido).
+TABELAS = {
+    ("ESTATCRT", "função"): (["S", "E"], "X"),
+    ("ESTATCRT", "bandeira"): (["00", "01", "02", "03", "04", "99"], "05"),
+    ("ESTATATM", "função"): (_dois(1, 8), "09"),
+    ("ESTATATM", "localização"): (["01", "02", "04"], "03"),
+    ("ESTATATM", "compartilhamento"): (["01", "02", "03"], "04"),
+    ("ESTATATM", "UF"): (UFS_DO_MANUAL, "XX"),
+    ("TRANSOPA", "canal"): (_dois(1, 8) + ["99"], "00"),
+    ("TRANSOPA", "produto"): (_dois(1, 10), "11"),
+    ("TRANSOPA", "acesso"): (_dois(1, 4), "05"),
+    ("OPEINTRA", "operação"): (_dois(1, 10), "11"),
+    ("CONTATOS", "tipo"): (["D", "T", "I"], "X"),
+}
+
+
+def registro_com_codigo(arq: str, campo: str, codigo: str) -> str:
+    """Um registro certo do arquivo, com o código no campo; os outros campos acompanham as regras entre campos."""
+    if arq == "ESTATCRT":
+        funcao, bandeira = "S", "00"
+        if campo == "função":
+            funcao, bandeira = codigo, ("00" if codigo == "S" else "01")
+        else:
+            funcao, bandeira = ("S" if codigo == "00" else "E"), codigo
+        return "20271" + funcao + bandeira + "0" * 39
+    if arq == "ESTATATM":
+        v = {"função": "01", "localização": "02", "compartilhamento": "01", "UF": "SP"}
+        v[campo] = codigo
+        return "20271" + v["função"] + v["localização"] + v["compartilhamento"] + v["UF"] + "000000003"
+    if arq == "TRANSOPA":
+        canal, produto, acesso = "01", "09", "04"
+        if campo == "canal":
+            canal, acesso = codigo, ("01" if codigo == "06" else "04")
+        elif campo == "produto":
+            produto = codigo
+        else:
+            acesso, canal = codigo, ("06" if codigo in ("01", "02", "03") else "01")
+        return "20271" + canal + produto + acesso + "0" * 27
+    if arq == "OPEINTRA":
+        return "20271" + codigo + "0" * 27
+    if codigo == "D":
+        return contato("D", "Pessoa Exemplo Um", "Diretor de SPB", "(00) 0000-0001", "um@exemplo.test")
+    if codigo == "T":
+        return contato("T", "Pessoa Exemplo Dois", "Analista Exemplo Um", "(00) 0000-0002", "dois@exemplo.test")
+    return contato(codigo, email="institucional@exemplo.test")
+
+
 def b(texto: str) -> bytes:
     return texto.encode("iso-8859-1")
 
@@ -128,9 +180,9 @@ QUEBRAS = [
     ("acesso no ATM", "TRANSOPA.TXT", b"20271060101", b"20271060104", "acesso ATM 01 a 03 só no canal 06"),
     ("bandeira", "ESTATCRT.TXT", b"S00", b"S01", "a bandeira 00 é da função S"),
     ("emoney 00", "ESTATCRT.TXT", b"E01", b"E00", "a bandeira 00 é da função S"),
-    ("nome do CONGLOME em branco", "CONGLOME.TXT", b("Participante Exemplo".ljust(50)), b" " * 50, "nome em branco ou alinhado à direita"),
+    ("nome do CONGLOME em branco", "CONGLOME.TXT", b("Participante Exemplo".ljust(50)), b" " * 50, "nome em branco"),
     ("nome do CONGLOME à direita", "CONGLOME.TXT", b("Participante Exemplo".ljust(50)), b(" " + "Participante Exemplo".ljust(49)),
-     "nome em branco ou alinhado à direita"),
+     "nome alinhado à direita"),
     ("ISPB do CONGLOME fora do formato", "CONGLOME.TXT", b"87654321", b"8765432a", "ISPB ou raiz do CNPJ fora do formato"),
     ("líder fora da primeira linha", "CONGLOME.TXT", b("Instituição Exemplo Líder".ljust(50) + "12345678"),
      b("Instituição Exemplo Líder".ljust(50) + "11111111"), "instituição líder"),
@@ -254,12 +306,96 @@ class ConferenciaTest(unittest.TestCase):
         d["USUREMOT.TXT"] = arquivo("USUREMOT", USUREMOT_1, USUREMOT_1)
         self.assert_says(conf.conferir(d, hoje=HOJE).errors, "USUREMOT.TXT: tem mais de um registro")
 
-    def test_tab_nao_chega_cru_as_mensagens(self) -> None:
+    # ------------------------------------------------------------ regras de conjunto julgam pela posição
+    def test_nome_em_branco_nao_passa_pelo_ramo_do_alinhamento(self) -> None:
         d = certo()
-        d["CONGLOME.TXT"] = d["CONGLOME.TXT"].replace(b"Participante Exemplo", b"Participante\tExemplo")
+        d["CONGLOME.TXT"] = d["CONGLOME.TXT"].replace(b("Participante Exemplo".ljust(50)), b" " * 50)
+        erros = conf.conferir(d, hoje=HOJE).errors
+        self.assertEqual(1, len(erros), erros)
+        self.assertIn("CONGLOME.TXT registro 2: nome em branco", erros[0])
+        self.assertNotIn("alinhado", erros[0])
+
+    def test_lider_com_largura_errada_nao_gera_erro_de_lider(self) -> None:
+        d = certo()
+        self.assertIn(b"L\xedder", d["CONGLOME.TXT"])
+        d["CONGLOME.TXT"] = d["CONGLOME.TXT"].replace(b"L\xedder", "Líder".encode("utf-8"))
+        report = conf.conferir(d, identificador=ID, hoje=HOJE)
+        self.assert_says(report.errors, "CONGLOME.TXT registro 1: tem 64 posições, e não 63")
+        self.assert_says(report.errors, "parece UTF-8")
+        self.assertFalse(any("instituição líder" in e for e in report.errors), report.errors)
+        self.assertEqual(2, len(report.errors), report.errors)
+
+    def test_lider_e_lido_pela_posicao_mesmo_com_largura_errada_no_segundo(self) -> None:
+        d = certo()
+        d["CONGLOME.TXT"] = d["CONGLOME.TXT"].replace(b"87654321", b"876543210")
         report = conf.conferir(d, hoje=HOJE)
-        self.assert_says(report.errors, "0x09")
-        self.assertFalse(any("\t" in t for t in report.errors + report.warnings))
+        self.assert_says(report.errors, "CONGLOME.TXT registro 2: tem 64 posições")
+        self.assertEqual(1, len(report.errors), report.errors)
+
+    def test_largura_errada_no_contatos_nao_gera_erro_do_quadro(self) -> None:
+        for nome, de, para in (("linha larga", CONTATO_T2, CONTATO_T2 + "X"), ("linha curta", CONTATO_I, CONTATO_I[:-1])):
+            with self.subTest(nome):
+                d = certo()
+                self.assertIn(b(de), d["CONTATOS.TXT"])
+                d["CONTATOS.TXT"] = d["CONTATOS.TXT"].replace(b(de), b(para))
+                erros = conf.conferir(d, hoje=HOJE).errors
+                self.assert_says(erros, "CONTATOS.TXT registro")
+                self.assertFalse(any("um diretor, dois técnicos" in e for e in erros), erros)
+                self.assertEqual(1, len(erros), erros)
+
+    def test_regra_de_conjunto_pulada_por_largura_avisa(self) -> None:
+        d = certo()
+        d["CONTATOS.TXT"] = d["CONTATOS.TXT"].replace(b(CONTATO_I), b(CONTATO_I[:-1]))
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual(1, len(report.warnings), report.warnings)
+        self.assert_says(report.warnings, "CONTATOS.TXT: as regras do conjunto não foram conferidas por causa dos erros de largura")
+
+    # ------------------------------------------------------------ as tabelas de código do manual
+    def test_cada_codigo_valido_de_cada_tabela_passa_e_um_invalido_nao(self) -> None:
+        for (arq, campo), (validos, invalido) in TABELAS.items():
+            for codigo in validos:
+                with self.subTest(f"{arq} {campo} {codigo}"):
+                    d = certo()
+                    d[arq + ".TXT"] = arquivo(arq, registro_com_codigo(arq, campo, codigo))
+                    erros = conf.conferir(d, hoje=HOJE).errors
+                    self.assertFalse(any("fora da tabela" in e for e in erros), erros)
+                    if arq != "CONTATOS":
+                        self.assertEqual([], erros)
+            with self.subTest(f"{arq} {campo} inválido {invalido}"):
+                d = certo()
+                d[arq + ".TXT"] = arquivo(arq, registro_com_codigo(arq, campo, invalido))
+                self.assert_says(conf.conferir(d, hoje=HOJE).errors, f"{arq}.TXT registro 1: o campo {campo} tem código fora da tabela")
+
+    # ------------------------------------------------------------ regra 19: o trimestre de cada registro
+    def test_trimestre_de_cada_registro_em_cada_data_base(self) -> None:
+        for base, trimestre in (("202703", "1"), ("202706", "2"), ("202709", "3"), ("202712", "4")):
+            with self.subTest(base):
+                d = {n: c.replace(b"20271", b("2027" + trimestre)) for n, c in certo().items()}
+                d["DATABASE.TXT"] = d["DATABASE.TXT"].replace(b"202703", b(base))
+                self.assertEqual([], conf.conferir(d, trimestre=f"2027-{base[4:]}", hoje=HOJE).errors)
+                for outro in "1234":
+                    if outro == trimestre:
+                        continue
+                    errado = dict(d)
+                    registro = b("2027" + trimestre + "09")
+                    self.assertIn(registro, errado["OPEINTRA.TXT"])
+                    errado["OPEINTRA.TXT"] = errado["OPEINTRA.TXT"].replace(registro, b("2027" + outro + "09"))
+                    erros = conf.conferir(errado, hoje=HOJE).errors
+                    self.assertEqual(1, len(erros), (base, outro, erros))
+                    self.assert_says(erros, "OPEINTRA.TXT registro 1: o ano e o trimestre não são os do DATABASE")
+
+    # ------------------------------------------------------------ regra 11: a quantidade são oito dígitos ASCII
+    def test_quantidade_do_cabecalho_sao_oito_digitos_ascii(self) -> None:
+        for nome, quantidade in (("espaço", "0000003 "), ("² não ASCII", "0000000\xb2"),
+                                 ("sinal", "+0000003"), ("vazia", " " * 8)):
+            with self.subTest(nome):
+                d = certo()
+                d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_1, TRANSOPA_2, TRANSOPA_3, quantidade=quantidade)
+                erros = conf.conferir(d, hoje=HOJE).errors
+                self.assertTrue(erros)
+                self.assert_says(erros, "TRANSOPA.TXT:")
+                self.assertFalse(any("o cabeçalho conta" in e and "quantidade" not in e for e in erros), erros)
+                self.assert_says(erros, "quantidade que não são oito dígitos")
 
     def test_cabecalho_sem_caractere_de_controle(self) -> None:
         sujo = "\x1b[2J"
