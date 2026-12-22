@@ -195,7 +195,11 @@ datasets:
       - name: fonte
         type: string
         required: true
-        description: De que base veio o instrumento (midaz, legado...); separa ids de bases diferentes.
+        domain: ["midaz", "base-externa"]
+        description: >-
+          De que base veio o instrumento: `midaz` ou `base-externa`, e nenhum outro texto (um rótulo fora desses dois
+          recusa a geração, em vez de ganhar as regras do Midaz em silêncio). O template decide por ela e ela separa ids
+          de bases diferentes.
       - name: instrumentoId
         type: string
         required: true
@@ -283,6 +287,7 @@ datasets:
       - name: fonte
         type: string
         required: true
+        domain: ["midaz", "base-externa"]
         description: A base do titular, a mesma do instrumento.
       - name: titularId
         type: string
@@ -313,6 +318,7 @@ datasets:
       - name: fonte
         type: string
         required: true
+        domain: ["midaz", "base-externa"]
         description: A base do instrumento.
       - name: instrumentoId
         type: string
@@ -375,6 +381,7 @@ datasets:
       - name: fonte
         type: string
         required: false
+        domain: ["midaz", "base-externa"]
         description: A base do vínculo, a mesma do instrumento em `contas`.
       - name: instrumentoId
         type: string

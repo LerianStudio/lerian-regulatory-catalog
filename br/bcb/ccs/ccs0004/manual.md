@@ -272,7 +272,8 @@ Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os 
 
 O Midaz é lido como no binding de referência. A base externa entra como segunda fonte (`also`) dos
 conjuntos `contas`, `titulares` e `partes`, e o contrato une as duas pela chave `fonte` + id (`midaz` e
-`base-externa`), sem fundir fontes. Cada leitura da base externa só acontece depois da anterior:
+`base-externa`), sem fundir fontes. `fonte` só admite esses dois valores (`domain` do contrato): outro rótulo
+(`legado`, uma grafia errada) recusa a geração, em vez de ganhar as regras do Midaz em silêncio. Cada leitura da base externa só acontece depois da anterior:
 
 1. `alvo_externa` lê de novo a linha de consulta da tentativa (`plugin_ccs`, só pelo `attemptId`):
    o número da conta (`account_glued`) e a **raiz do CNPJ** (`cnpj_base_part`, 8 posições).

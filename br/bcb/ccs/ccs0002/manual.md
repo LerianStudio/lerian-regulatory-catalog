@@ -494,6 +494,9 @@ Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os 
 
 O Midaz é lido como no binding de referência. A base externa entra como segunda fonte (`also`) dos
 conjuntos `contas` e `partes`, e o contrato une as fontes pela agência e pelo número da conta. O
+mapeamento escreve em `contas.fonte` o rótulo da fonte (`midaz` ou `base-externa`), e o template decide o
+julgamento do titular por ele: `fonte` só admite esses dois valores (`domain` do contrato), e outro rótulo
+(`legado`, uma grafia errada) recusa a geração, em vez de ganhar as regras do Midaz em silêncio. O
 pedido é por **pessoa**, e a pessoa chega à base externa só por um vínculo de conta da instituição. Cada
 leitura da base externa só acontece depois da anterior:
 

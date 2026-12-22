@@ -9410,6 +9410,30 @@ class CcsFamily(unittest.TestCase):
         self.assertNotEqual(0, code, out)
         self.assertIn("'conta_agenciaXX', que a consulta 'ext_titular' não entrega", out)
 
+    def test_the_source_label_fonte_has_a_closed_domain_and_the_examples_write_only_its_values(self) -> None:
+        """Os templates decidem por `fonte == "base-externa"`: um rótulo fora de `midaz` e `base-externa` (`legado`, uma
+        grafia errada) ganharia as regras do Midaz em silêncio. O contrato fecha o domínio de todo campo `fonte`, o
+        motor recusa o valor fora dele ao escrever o campo, e os exemplos só escrevem os dois."""
+        domain = ["midaz", "base-externa"]
+        for doc in ("ccs0002", "accs005", "ccs0004"):
+            contract = yaml.safe_load((self.REPO / self.FAMILY / doc / "contract.yaml").read_text(encoding="utf-8"))
+            fields = [(d["name"], f) for d in contract["datasets"] for f in d["fields"] if f["name"] == "fonte"]
+            self.assertIn("contas", [name for name, _ in fields], doc)
+            for name, field in fields:
+                with self.subTest(doc=doc, dataset=name):
+                    self.assertEqual(domain, field.get("domain"))
+            for file in self.CCS_BINDINGS[doc]:
+                binding = yaml.safe_load((self.REPO / self.FAMILY / doc / file).read_text(encoding="utf-8"))
+                written = []
+                for entry in binding["datasets"].values():
+                    for source in validate._sources(entry):
+                        spec = (source.get("fields") or {}).get("fonte")
+                        if isinstance(spec, dict) and spec.get("from") == "constant":
+                            written.append(spec.get("value"))
+                with self.subTest(doc=doc, binding=file):
+                    self.assertTrue(written, "o exemplo mapeia `fonte` por constante")
+                    self.assertEqual([], [value for value in written if value not in domain])
+
     def test_an_additional_source_reading_a_query_that_is_not_declared_is_refused(self) -> None:
         def unknown(binding: dict) -> None:
             binding["datasets"]["titulares"]["also"][0]["from"]["query"] = "ext_nao_existe"
