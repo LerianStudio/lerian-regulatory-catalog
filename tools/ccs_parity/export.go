@@ -62,6 +62,10 @@ func exportHomologation(c settings) error {
 			}
 		}
 
+		if err := removeFilesOfDocumentsNoLongerRendered(dir, sc.docs); err != nil {
+			return err
+		}
+
 		bindings := map[string]any{}
 		documents := []string{}
 
@@ -108,6 +112,48 @@ func removeQueriesNoLongerRead(dir string, read []string) error {
 
 	for _, file := range files {
 		if slices.Contains(read, strings.TrimSuffix(filepath.Base(file), ".json")) {
+			continue
+		}
+
+		if err := os.Remove(file); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// removeFilesOfDocumentsNoLongerRendered deletes what an earlier export left for a document the scenario does not
+// render now: the `<query>.json` files under `queries/<document>/` and `expected/<document>.txt`. The scenario file no
+// longer lists the document, so nothing else would ever clean them.
+func removeFilesOfDocumentsNoLongerRendered(dir string, rendered []string) error {
+	left, err := os.ReadDir(filepath.Join(dir, "queries"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
+	for _, entry := range left {
+		if !entry.IsDir() || slices.Contains(rendered, entry.Name()) {
+			continue
+		}
+
+		if err := removeQueriesNoLongerRead(filepath.Join(dir, "queries", entry.Name()), nil); err != nil {
+			return err
+		}
+
+		// An empty directory goes with its files; one that holds something else is not the tool's to delete.
+		if err := os.Remove(filepath.Join(dir, "queries", entry.Name())); err != nil && !os.IsExist(err) {
+			return err
+		}
+	}
+
+	files, err := filepath.Glob(filepath.Join(dir, "expected", "*.txt"))
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		if slices.Contains(rendered, strings.TrimSuffix(filepath.Base(file), ".txt")) {
 			continue
 		}
 

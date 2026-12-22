@@ -91,6 +91,47 @@ func TestExportRemovesTheQueryFilesTheGenerationNoLongerReads(t *testing.T) {
 	}
 }
 
+// A document the scenario no longer renders leaves its files from an earlier export on disk, and the scenario file no
+// longer lists it: the Reporter's homologation test would read the rows of a document nothing generates.
+func TestExportRemovesTheFilesOfADocumentTheScenarioNoLongerRenders(t *testing.T) {
+	registerTags(t)
+
+	dir := t.TempDir()
+	c := settings{catalog: catalogRoot(t), export: dir, only: "h-conta-inexistente"}
+	scenarioDir := filepath.Join(dir, "h-conta-inexistente")
+	staleRows := filepath.Join(scenarioDir, "queries", "accs005", "contas_dados.json")
+	staleFile := filepath.Join(scenarioDir, "expected", "accs005.txt")
+	note := filepath.Join(scenarioDir, "queries", "accs005", "nota.txt")
+
+	for _, path := range []string{staleRows, staleFile, note} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte("[]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := exportHomologation(c); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{staleRows, staleFile} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("the export kept %s of a document the scenario no longer renders: %v", filepath.Base(path), err)
+		}
+	}
+
+	if _, err := os.Stat(note); err != nil {
+		t.Errorf("the export removed a file that is not a query file: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(scenarioDir, "expected", "ccs0004.txt")); err != nil {
+		t.Errorf("the export removed the expected file of a document the scenario renders: %v", err)
+	}
+}
+
 // An -only that names no scenario proves nothing: it selects none, and a run that compares zero pairs, or an export
 // that writes nothing, must not end as a success.
 func TestAnOnlyThatSelectsNoScenarioIsRefused(t *testing.T) {
