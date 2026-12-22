@@ -108,10 +108,8 @@ def _bloco_cru(nome, pares=None):
 def bloco(nome, pares=None):
     """O texto YAML de um bloco: `# bloco <nome>` e o corpo, com toda linha em até cem bytes (o comentário refeito e o
     mapa em fluxo escrito em estilo de bloco). `pares` é a lista valor cru -> código do canal. O bloco derivado se
-    escreve sobre a referência do repositório (`pares` não conta para ele) e sai como o gerador o escreveu."""
+    escreve sobre a referência do repositório (`pares` não conta para ele) e também sai dentro dos cem bytes."""
     texto = _bloco_cru(nome, pares)
-    if BLOCOS[nome]["derivado"]:
-        return texto
     cabecalho, corpo = texto.split("\n", 1)
     return cabecalho + "\n" + _na_largura(corpo)
 
@@ -743,7 +741,7 @@ _LEITURAS_DA_TABELA = OrderedDict([
     # `cotitulares` fica de fora: na variante todo cotitular que usou o canal vai em `quantidade` (o teto é 0)
     ("usuariosDeclarados", ("usuarios", "usuarios", ["canalRemoto", "pessoa", "quantidade"])),
 ])
-MOTIVO_DA_VARIANTE = "o trimestre sai da tabela do cliente: os conjuntos declarados trazem o que o razão mostraria"
+MOTIVO_DA_VARIANTE = "o trimestre sai da tabela do cliente, nos três conjuntos declarados"
 
 
 def variante_tabela(referencia, fonte, tabela, motivo=MOTIVO_DA_VARIANTE):

@@ -1349,21 +1349,20 @@ class Manual(unittest.TestCase):
         marcas = [l for l in texto.split("\n") if l.startswith("# bloco")]
         self.assertEqual(len(achados), len(marcas), "linha `# bloco` mal formada no manual")
 
-    # Blocos que o manual ainda não traz: a cópia do conglomerado e a variante de tabela entram com a seção deles.
-    FORA_DO_MANUAL_POR_ORA = ("conglomerado", "variante-tabela")
-
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
         nomes = [n for n, _ in self.blocos_do_manual(texto)]
         for nome in gerador.BLOCOS:
-            if nome in self.FORA_DO_MANUAL_POR_ORA:
-                continue
             self.assertEqual(1, nomes.count(nome), "o bloco `%s` tem de estar no manual uma vez" % nome)
+
+    def test_manual_diz_quantas_consultas_tem_a_copia(self):
+        # o custo de uma cópia do conglomerado é o número do gerador: o manual o escreve e o teste o confere
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+        ditos = re.findall(r"são (\d+)\s+consultas por empresa", texto)
+        self.assertEqual([str(gerador.quantas_consultas(gerador.bloco("conglomerado")))], ditos)
 
     def test_bloco_do_manual_cabe_em_cem_bytes(self):
         for nome in gerador.BLOCOS:
-            if nome in self.FORA_DO_MANUAL_POR_ORA:
-                continue
             linhas = gerador.bloco(nome).split("\n")
             longas = [l for l in linhas if len(l.encode("utf-8")) > 100]
             self.assertEqual([], longas, nome)
