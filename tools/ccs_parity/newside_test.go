@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LerianStudio/reporter/v2/pkg/reporter/binding"
 	"github.com/LerianStudio/reporter/v2/pkg/reporter/extraction"
 	"github.com/LerianStudio/reporter/v2/pkg/reporter/model"
 )
@@ -192,6 +193,49 @@ func TestTheScopeLookupPicksTheInstrumentTheAdapterOfTheBrCcsFinds(t *testing.T)
 
 		if got := scopeLookup("123456", c.branch, c.stored)["cnpj_base_part"]; got != want {
 			t.Errorf("%s: base %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A read answers the columns it computes: the case picks the answer by the value of its column, and the otherwise
+// answers the value no case lists. The row it was given is not changed.
+func TestWithComputesAnswersTheComputedColumnsAndLeavesTheRowAlone(t *testing.T) {
+	computes := []binding.Compute{
+		{As: "copia", Case: binding.Case{Column: "_id", When: []binding.CaseWhen{{Equals: "nunca", Result: binding.CaseResult{Constant: "x"}}},
+			Otherwise: binding.CaseResult{Column: "_id"}}},
+		{As: "tipo", Case: binding.Case{Column: "type", When: []binding.CaseWhen{{Equals: "NATURAL_PERSON", Result: binding.CaseResult{Constant: "F"}}},
+			Otherwise: binding.CaseResult{Constant: "J"}}},
+	}
+
+	r := row{"_id": "h1", "type": "NATURAL_PERSON"}
+
+	got, err := withComputes(r, computes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got["copia"] != "h1" || got["tipo"] != "F" {
+		t.Errorf("computed = %v, want copia h1 and tipo F", got)
+	}
+
+	if _, has := r["copia"]; has {
+		t.Errorf("the row of the fixture was changed: %v", r)
+	}
+
+	if got, _ := withComputes(row{"_id": "h2", "type": "LEGAL_PERSON"}, computes); got["tipo"] != "J" {
+		t.Errorf("a value no case lists must answer the otherwise: %v", got)
+	}
+}
+
+// A result the fixture does not model is an error, never a row that lacks the column.
+func TestWithComputesRefusesWhatItDoesNotModel(t *testing.T) {
+	for name, result := range map[string]binding.CaseResult{
+		"refuse": {Refuse: true},
+		"negate": {Negate: "valor"},
+	} {
+		_, err := withComputes(row{"_id": "h1"}, []binding.Compute{{As: "c", Case: binding.Case{Column: "_id", Otherwise: result}}})
+		if err == nil {
+			t.Errorf("%s: want an error", name)
 		}
 	}
 }

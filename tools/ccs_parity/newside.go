@@ -183,6 +183,11 @@ func (s stores) read(unit extraction.Unit) ([]row, error) {
 			continue
 		}
 
+		r, err = withComputes(r, unit.Computes)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", unit.Query, err)
+		}
+
 		if unit.Expand != "" {
 			items, _ := r["_"+unit.Expand].([]row)
 			for _, item := range items {
@@ -205,6 +210,45 @@ func (s stores) read(unit extraction.Unit) ([]row, error) {
 	}
 
 	return rows, nil
+}
+
+// withComputes answers the row with the columns a read computes on it, as the source answers them: the value of the
+// case column picks the answer, and the otherwise answers a value no case lists. A result the fixture does not model
+// (a negation) or a refusal is an error, not a row without the column.
+func withComputes(r row, computes []binding.Compute) (row, error) {
+	if len(computes) == 0 {
+		return r, nil
+	}
+
+	out := row{}
+	for k, v := range r {
+		out[k] = v
+	}
+
+	for _, c := range computes {
+		result := c.Case.Otherwise
+
+		for _, w := range c.Case.When {
+			if fmt.Sprint(r[c.Case.Column]) == w.Equals {
+				result = w.Result
+
+				break
+			}
+		}
+
+		switch {
+		case result.Refuse:
+			return nil, fmt.Errorf("computed column %s: the value %v of %s is not listed", c.As, r[c.Case.Column], c.Case.Column)
+		case result.Negate != "":
+			return nil, fmt.Errorf("computed column %s negates %s, which the fixture does not model", c.As, result.Negate)
+		case result.Column != "":
+			out[c.As] = r[result.Column]
+		default:
+			out[c.As] = result.Constant
+		}
+	}
+
+	return out, nil
 }
 
 // catalogStores is the fixture as the catalog reads it. The CCS0004 of the catalog
