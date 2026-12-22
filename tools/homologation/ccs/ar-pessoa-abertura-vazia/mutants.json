@@ -4,11 +4,11 @@
     "document": "br/bcb/ccs/ccs0002",
     "file": "template.tpl",
     "old": "{% else %}{{ c.criacao }}{% endif -%}",
-    "new": "{% else %}{{ c.encerramento }}{% endif -%}",
+    "new": "{% else %}2000-01-01{% endif -%}",
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/ccs0002",
-      "line": 15,
+      "line": 22,
       "field": 1
     }
   },
@@ -17,11 +17,11 @@
     "document": "br/bcb/ccs/accs005",
     "file": "template.tpl",
     "old": "{% else %}{{ c.criacao }}{% endif -%}",
-    "new": "{% else %}{{ c.encerramento }}{% endif -%}",
+    "new": "{% else %}2000-01-01{% endif -%}",
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/accs005",
-      "line": 14,
+      "line": 21,
       "field": 1
     }
   }
