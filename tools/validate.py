@@ -4018,16 +4018,37 @@ def _selected_columns(name: str, queries: dict[str, dict]) -> set[str] | None:
     um junte de tabela traz (`join[].columns`, o nome que a linha leva). None quando não lista nenhuma: o
     esquema da tabela não é conhecido aqui.
 
-    A coluna que um `compute` calcula só chega se o `select` a nomeia (como em `own_columns`).
+    O que a consulta calcula (`compute`) e deriva (`derive`) chega ao leitor sem constar do `select`, também o da
+    cadeia de `from` até o `select` (ownOutputsOf: o `select` entrega o que lista, o que o junte de tabela traz e
+    `addComputedAndDerived`). Só a cadeia que agrega não os soma: ela entrega o groupBy, as medidas e os totais.
     """
     readable = _readable_columns(name, queries)
     if readable is None:
         return None
+    readable = readable | _computed_and_derived(name, queries)
     for join in queries[name].get("join") or []:
         brought = join.get("columns") if isinstance(join, dict) else None
         if isinstance(brought, dict):
             readable = readable | {str(alias) for alias in brought}
     return readable
+
+
+def _computed_and_derived(name: str, queries: dict[str, dict]) -> set[str]:
+    """O que `compute` e `derive` acrescentam às linhas de uma consulta, ao longo da cadeia de `from` até a que
+    seleciona, inclusive (a que agrega entrega só o que agrega, e a cadeia para nela)."""
+    names: set[str] = set()
+    seen: set[str] = set()
+    cursor = queries.get(name)
+    while isinstance(cursor, dict) and cursor.get("name") not in seen:
+        seen.add(cursor.get("name"))
+        if _aggregation(cursor):
+            break
+        names |= (_as_names(cursor.get("compute")) or set()) | (_as_names(cursor.get("derive")) or set())
+        if isinstance(cursor.get("select"), list) and cursor["select"]:
+            break
+        following = cursor.get("from")
+        cursor = queries.get(following) if isinstance(following, str) else None
+    return names
 
 
 def _check_additional_source_fields(doc_dir: Path, binding: dict) -> None:

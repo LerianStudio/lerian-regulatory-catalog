@@ -9546,6 +9546,30 @@ class CcsFamily(unittest.TestCase):
         code, out = _run(self.root)
         self.assertEqual(0, code, out)
 
+    def test_an_additional_source_reads_the_computed_and_derived_columns_of_its_own_query(self) -> None:
+        """O motor soma o que a consulta calcula e deriva às colunas dela (ownOutputsOf, addComputedAndDerived), listadas
+        no `select` ou não: mapeá-las numa fonte adicional não é coluna que a consulta não entrega."""
+        def own_outputs(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "ext_titular")
+            query["derive"] = [{"as": "mes_inicio", "from": "data_inicio", "apply": "month"}]
+            query["compute"] = [{"as": "dobro", "case": {"column": "data_inicio", "when": {"x": {"column": "data_fim"}},
+                                                         "otherwise": "refuse"}}]
+            self._also_fields(binding).update({"titularNome": {"from": "query", "column": "mes_inicio"},
+                                               "tipoConta": {"from": "query", "column": "dobro"}})
+
+        code, out = self._validate_accs005_external_with(own_outputs)
+        self.assertNotIn("não entrega", out)
+
+    def test_an_additional_source_still_refuses_a_column_its_query_does_not_deliver_beside_the_computed_ones(self) -> None:
+        def with_own_and_a_typo(binding: dict) -> None:
+            query = next(q for q in binding["queries"] if q["name"] == "ext_titular")
+            query["derive"] = [{"as": "mes_inicio", "from": "data_inicio", "apply": "month"}]
+            self._also_fields(binding).update({"titularNome": {"from": "query", "column": "mes_inicioXX"}})
+
+        code, out = self._validate_accs005_external_with(with_own_and_a_typo)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("'mes_inicioXX', que a consulta 'ext_titular' não entrega", out)
+
     def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
         """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
         manual = (self.REPO / self.FAMILY / "ccs0004" / "manual.md").read_text(encoding="utf-8")
