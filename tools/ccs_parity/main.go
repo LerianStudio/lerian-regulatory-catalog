@@ -235,12 +235,8 @@ func runAll(c settings, b *bridge, toolDir string) int {
 	fmt.Printf("\n%d cenário(s) × documento(s); %d dependem de diferença não aprovada; %d só com diferença aprovada como temporária; %d falhas; %d controles falharam\nevidência: %s\n",
 		len(results), pending, temporary, failed, controlsFailed, c.out)
 
-	return exitCode(failed, pending, controlsFailed)
-}
-
-// exitCode is 1 when a scenario fails, one depends on a difference not approved yet, or a control did not fail as it
-// should. A difference approved as temporary is approved: it never makes the run exit with an error by itself.
-func exitCode(failed, pending, controlsFailed int) int {
+	// The run fails when a scenario fails, one depends on a difference not approved yet, or a control did not fail as
+	// it should. A difference approved as temporary is approved: it never makes the run fail by itself.
 	if failed > 0 || pending > 0 || controlsFailed > 0 {
 		return 1
 	}

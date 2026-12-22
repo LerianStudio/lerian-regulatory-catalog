@@ -31,8 +31,6 @@ const (
 	approvedTemporary
 )
 
-func (a approval) approved() bool { return a != notApproved }
-
 // parseManualDiffs reads the section "Diferenças para o `<doc>.tpl` do br-ccs de hoje"
 // of a manual and answers every difference it lists, by id: true when the product
 // approved it (the section before the headings of the subsections, a difference

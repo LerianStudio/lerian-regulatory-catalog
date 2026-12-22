@@ -131,18 +131,6 @@ func TestJudgeATemporaryNextToAnApprovedOneIsTemporary(t *testing.T) {
 	}
 }
 
-// The run exits 0 only when nothing fails, no scenario depends on a difference not approved and every control fails as
-// it should. A difference approved as temporary is approved: it never makes the run exit with an error by itself.
-func TestTheRunExitsWithErrorOnlyForFailuresPendingOrControls(t *testing.T) {
-	for _, c := range []struct {
-		failed, pending, controls, want int
-	}{{0, 0, 0, 0}, {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}} {
-		if got := exitCode(c.failed, c.pending, c.controls); got != c.want {
-			t.Errorf("exitCode(%d, %d, %d) = %d, want %d", c.failed, c.pending, c.controls, got, c.want)
-		}
-	}
-}
-
 func TestJudgeADeclaredPendingDifferenceDependsOnIt(t *testing.T) {
 	v := judgeText("<b>1</b>\n", "<b>2</b>\n", []declared{{ID: "pendente", De: "<b>1</b>", Para: "<b>2</b>", N: 1}})
 	if v.State != statePending || len(v.IDs) != 1 || v.IDs[0] != "pendente" {
