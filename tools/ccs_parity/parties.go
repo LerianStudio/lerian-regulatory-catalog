@@ -13,8 +13,8 @@ import "strings"
 // CPF nor a CNPJ). The catalog refuses only what would reach the file, and refuses a party with no start
 // whatever its period.
 
-// unnamed is a person of the CRM with no document: the field is empty or null in the source.
-func unnamed(id, name, role string, start, end any) row {
+// partyWithoutDocument is a party of the CRM that has a name and no document: the field is empty or null in the source.
+func partyWithoutDocument(id, name, role string, start, end any) row {
 	r := party("", name, role, start, end)
 	r["_id"] = id
 
@@ -56,12 +56,12 @@ func linkedPeople() []scenario {
 
 	// The party with no document ended before the period (2026-01-01 to 2026-12-31).
 	endedWithNoDocument := func() row {
-		return unnamed("p-sem-documento", "Sem Documento", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z")
+		return partyWithoutDocument("p-sem-documento", "Sem Documento", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z")
 	}
 
 	// The party with no document is in the period: since 2024-05-01, still open.
 	openWithNoDocument := func() row {
-		return unnamed("p-sem-documento", "Sem Documento", "RESPONSIBLE_PARTY", "2024-05-01T00:00:00Z", nil)
+		return partyWithoutDocument("p-sem-documento", "Sem Documento", "RESPONSIBLE_PARTY", "2024-05-01T00:00:00Z", nil)
 	}
 
 	// The party with no start: the document is there, the date is not.
@@ -106,14 +106,14 @@ func linkedPeople() []scenario {
 		person("bm-pessoa-duas-partes-sem-documento-fora-do-periodo",
 			"Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio, ambas encerradas antes do periodo: duas partes diferentes, nenhuma sai, e a geracao nao recusa nem junta uma na outra.",
 			both, crm(personPlugin(docMaria, noBlock), baseHolders, instrument(
-				unnamed("p-sem-documento-1", "Sem Documento Um", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z"),
-				unnamed("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-06-30T00:00:00Z")))),
+				partyWithoutDocument("p-sem-documento-1", "Sem Documento Um", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z"),
+				partyWithoutDocument("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-06-30T00:00:00Z")))),
 
 		person("bn-pessoa-duas-partes-sem-documento-uma-no-periodo",
 			"Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio: uma encerrada antes do periodo e outra aberta. A segunda esta no periodo e iria vazia para o arquivo, entao o catalogo recusa; juntar as duas numa linha so esconderia a que decide.",
 			both, crm(personPlugin(docMaria, noBlock), baseHolders, instrument(
-				unnamed("p-sem-documento-1", "Sem Documento Um", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z"),
-				unnamed("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", nil)))),
+				partyWithoutDocument("p-sem-documento-1", "Sem Documento Um", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z"),
+				partyWithoutDocument("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", nil)))),
 
 		person("bo-pessoa-parte-sem-inicio",
 			"Sintetico. A pessoa consultada (Maria) e titular de um deposito a vista com um procurador (Pedro) e uma responsavel (Luiza) cujo vinculo nao tem data de inicio: o arquivo de hoje a deixa fora do periodo e segue, e o catalogo recusa a geracao, porque sem a data nao sabe se ela esta no periodo.",

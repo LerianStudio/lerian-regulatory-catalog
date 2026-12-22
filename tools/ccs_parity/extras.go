@@ -75,11 +75,11 @@ func extras() []scenario {
 		return alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", nil, nil, "2025-06-01T12:00:00Z")
 	}
 
-	underInjunction := account("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar",
+	blockedHolder := account("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar",
 		"Sintetico. A conta (agencia 0001, 12345-6) nao tem data de abertura nem parte alguma e foi criada em 2025-06-01, depois do periodo pedido (2024), e o titular esta sob liminar: o br-ccs conta o vinculo do titular desde sempre, e todo vinculo do periodo esta sob liminar, entao a resposta e SitCt 4.",
 		"0001", block(docMaria), bare())
-	underInjunction.st["plugin_ccs.detail_request_header"] = table{requestHeader("by_account", "2024-01-01", "2024-12-31")}
-	out = append(out, underInjunction)
+	blockedHolder.st["plugin_ccs.detail_request_header"] = table{requestHeader("by_account", "2024-01-01", "2024-12-31")}
+	out = append(out, blockedHolder)
 
 	alone := account("ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa",
 		"Sintetico. A conta (agencia 0001, 12345-6) nao tem data de abertura nem parte alguma, foi criada em 2025-06-01, depois do periodo pedido (2024), e o titular nao esta sob liminar: o vinculo do titular conta para o br-ccs, que manda renderizar, e o template nao tem pessoa a listar nos dois lados: os dois recusam.",
