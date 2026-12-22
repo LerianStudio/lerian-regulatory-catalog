@@ -124,3 +124,30 @@ func TestAPartOfTheAccountBaseLinksToTheAccountOfItsOwnBranch(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAccountWithNoNumberRefusesTheUnionOfTheTwoSources(t *testing.T) {
+	registerTags(t)
+
+	checked := 0
+
+	for _, name := range []string{"ef-conta-sem-numero-no-midaz-com-a-base-externa", "eg-conta-sem-numero-na-base-externa"} {
+		for doc := range bdvTag {
+			for _, sc := range externalScenarios() {
+				if sc.name != name {
+					continue
+				}
+
+				checked++
+
+				_, err := renderCatalogWith(catalogRoot(t), sc, doc, externalBinding)
+				if err == nil || !strings.Contains(err.Error(), "no 'conta'") {
+					t.Errorf("%s %s: the union must refuse the account with no number (a row with no 'conta'), got %v", name, doc, err)
+				}
+			}
+		}
+	}
+
+	if checked != 4 {
+		t.Errorf("checked %d scenario x document pairs, want 4", checked)
+	}
+}

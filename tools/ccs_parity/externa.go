@@ -79,5 +79,21 @@ func externalScenarios() []scenario {
 			[]row{externalAccount("e1")},
 			[]row{holder("v1", "e1", "0002", "12345-6", "DEPOSIT"),
 				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0002", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// With the account base beside the Midaz every account goes through the union, whose key is the branch and
+		// the number: an account with no number has no key, and the union refuses, whichever source holds it.
+		externalScenario("ef-conta-sem-numero-no-midaz-com-a-base-externa",
+			"Sintetico. A conta de outros investimentos de Maria no Midaz (agencia 0001) nao tem numero, e a base externa tem outra conta dela: a uniao recusa a conta sem numero.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "", "OTHER_FINANCIAL_INVESTMENTS", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("e1")},
+			[]row{holder("v1", "e1", "0002", "12345-6", "DEPOSIT")}),
+
+		externalScenario("eg-conta-sem-numero-na-base-externa",
+			"Sintetico. A conta de outros investimentos de Maria na base externa (agencia 0001) nao tem numero, e o Midaz tem outra conta dela: a uniao recusa a conta sem numero.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0002", "12345-6", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z", titularP())},
+			[]row{externalAccount("e1")},
+			[]row{holder("v1", "e1", "0001", "", "OTHER_FINANCIAL_INVESTMENTS")}),
 	}
 }

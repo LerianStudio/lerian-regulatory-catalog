@@ -167,7 +167,8 @@ A **união entre fontes** (o Midaz e a base externa, `binding.base-externa.examp
 de hoje lê só o Midaz. `externa.go` renderiza o lado do catálogo com a base externa ao lado do Midaz, e
 `externa_test.go` confere a união (a mesma conta nas duas fontes é uma conta; o mesmo número em agências diferentes são
 duas; a conta de pagamento sem agência se une pelo marcador e não imprime `AgIF`; a mesma conta com agência numa fonte e
-sem na outra são duas; a parte da base externa se liga à conta da sua agência). `CCS_PARITY_CATALOG=<outra cópia do
+sem na outra são duas; a parte da base externa se liga à conta da sua agência; a conta sem número, no Midaz ou na base externa, recusa a
+união, porque a chave a exige: `returned a row with no 'conta'`). `CCS_PARITY_CATALOG=<outra cópia do
 catálogo>` roda o mesmo teste sobre uma cópia, para ver um mutante reprovar.
 
 ## A abertura que não é data
