@@ -8058,9 +8058,109 @@ class CcsFamily(unittest.TestCase):
         for label, text in needed.items():
             with self.subTest(label=label):
                 self.assertIn(text, " ".join(manual.split()), f"o manual não diz {label}")
-        unapproved = self._section(manual, self.UNAPPROVED_HEADING)
-        self.assertIn("(id: `conta-exigida-e-unica`)", unapproved)
-        self.assertIn("usar outra coluna quando vazia", " ".join(unapproved.split()))
+        temporary = self._section(manual, self.TEMPORARY_HEADING)
+        self.assertIn("(id: `conta-exigida-e-unica`)", temporary)
+        self.assertIn("usar outra coluna quando vazia", " ".join(temporary.split()))
+
+    # --- ACCS001: as duas aprovações temporárias de 2026-12-21 e a condição de uso ---
+    # O produto aprovou, só como temporárias e com a mesma condição, (1) a recusa do arquivo do dia por um instrumento
+    # sem número ou por dois vivos de mesma identidade e (2) o instrumento com número apagado e recriado antes do
+    # próximo arquivo aceito virar uma linha só. O documento não deve ser habilitado para um cliente antes de o motor
+    # do Reporter identificar a conta sem número pelo id do instrumento e manter como dois períodos o apagado e o vivo
+    # de mesma identidade. Filtrar na leitura não é opção: a Resolução BCB 179/2022 inclui o ativo sem número.
+
+    ACCS001_CONDITION_HEADING = "## Antes de habilitar este documento para um cliente"
+    ACCS001_TEMPORARY_ON = "aprovada pelo produto em 2026-12-21 como TEMPORÁRIA"
+    ACCS001_CONDITION_GAPS = ("instrumento-sem-conta", "instrumento-recriado-sem-arquivo-no-meio")
+
+    def _accs001_temporary_findings(self, manual: str, contract: dict) -> list[str]:
+        found = []
+        flat_manual = " ".join(manual.split())
+        temporary = self._section(manual, self.TEMPORARY_HEADING)
+        for diff_id in sorted(self.TODAY_TEMPORARY_IDS["accs001"]):
+            at = temporary.find(f"(id: `{diff_id}`)")
+            if at < 0:
+                found.append(f"a diferença `{diff_id}` não está entre as aprovadas como temporárias")
+                continue
+            start = temporary.rfind("\n", 0, at) + 1
+            nxt = temporary.find("\n**Diferença", at)
+            block = " ".join(temporary[start: nxt if nxt > 0 else len(temporary)].split())
+            if not block.startswith("**Diferença aprovada como temporária:"):
+                found.append(f"o título de `{diff_id}` não diz 'Diferença aprovada como temporária'")
+            for needle in (self.ACCS001_TEMPORARY_ON, "Antes de habilitar este documento para um cliente"):
+                if needle not in block:
+                    found.append(f"`{diff_id}` não diz '{needle}'")
+        flat_temporary = " ".join(temporary.split())
+        for needle in ("não gera o ACCS001 por este documento", "viva ou apagada", "um instrumento sem número já apagado recusa todo arquivo diário seguinte",
+                       "sem o fim do período antigo e sem o início do novo"):
+            if needle not in flat_temporary:
+                found.append(f"as aprovações temporárias não dizem a consequência aceita: {needle}")
+        condition = " ".join(self._section(manual, self.ACCS001_CONDITION_HEADING).split())
+        if not condition:
+            found.append(f"o manual não tem a seção '{self.ACCS001_CONDITION_HEADING}'")
+        for label, needle in {
+            "o recurso (a): o id do instrumento no lugar do número": "identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento)",
+            "o recurso (b): dois períodos": "manter como dois períodos um instrumento apagado e outro vivo de mesma identidade",
+            "o vivo criado depois do apagamento": "criado depois do apagamento",
+            "até lá, o arquivo de hoje": "o arquivo diário de hoje do br-ccs continua sendo o usado",
+            "o instrumento apagado não é editável": "um instrumento apagado não é editável no Midaz",
+            "a âncora do filtro do Midaz": "instrument.mongodb.go:313-317",
+            "o commit do Midaz": "origin/develop@c6e4310cb",
+            "por que filtrar não é opção": "filtrar essas contas na leitura não é opção",
+            "âncora: o ativo faz parte do cliente": "contas ou ativos financeiros sob a forma de bens, direitos e valores",
+            "âncora: arts. 1º e 2º": "resolucao-bcb-179-2022-ccs.txt:6",
+            "âncora: número da conta, quando houver": "resolucao-bcb-179-2022-ccs.txt:24",
+            "âncora: o texto do quando houver": "número da conta e respectiva agência, quando houver",
+        }.items():
+            if needle not in condition:
+                found.append(f"a condição de uso não diz {label}")
+        if "TEMPORÁRIA" not in flat_manual:
+            found.append("o manual não diz TEMPORÁRIA")
+        gaps = {g["id"]: " ".join(g["description"].split()) for g in contract["knownGaps"]}
+        for gap in self.ACCS001_CONDITION_GAPS:
+            text = gaps.get(gap, "")
+            for needle in ("aprovado pelo produto em 2026-12-21 como temporário", "não habilitar este documento para um cliente",
+                           "identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento)",
+                           "manter como dois períodos um instrumento apagado e outro vivo de mesma identidade"):
+                if needle not in text:
+                    found.append(f"a lacuna `{gap}` não diz '{needle}'")
+        return found
+
+    def test_accs001_records_the_two_temporary_approvals_their_consequence_and_the_condition_of_use(self) -> None:
+        contract, _, _ = self._accs001_files()
+        self.assertEqual([], self._accs001_temporary_findings(self._manual("accs001"), contract))
+
+    def test_accs001_temporary_approvals_are_caught_when_a_piece_goes_missing(self) -> None:
+        contract, _, _ = self._accs001_files()
+        manual = self._manual("accs001")
+        def without(phrase: str, instead: str) -> str:
+            """O manual com a frase trocada em todo lugar, onde quer que ela quebre de linha."""
+            return re.sub(r"\s+".join(re.escape(word) for word in phrase.split()), instead, manual)
+
+        section_at = manual.index(self.ACCS001_CONDITION_HEADING)
+        section_end = manual.index("\n## ", section_at + 1)
+        mutants = {
+            "a seção da condição some": manual[:section_at] + manual[section_end + 1:],
+            "a aprovação perde a data": manual.replace(self.ACCS001_TEMPORARY_ON, "aprovada pelo produto como TEMPORÁRIA"),
+            "a diferença volta às não aprovadas": manual.replace(self.TEMPORARY_HEADING, "### Outras"),
+            "o título perde o 'temporária'": manual.replace("**Diferença aprovada como temporária:", "**Diferença aprovada:"),
+            "o fato do instrumento apagado some": without("um instrumento apagado não é editável no Midaz", "um instrumento apagado"),
+            "a âncora oficial some": without("resolucao-bcb-179-2022-ccs.txt:24", "resolucao-bcb-179-2022-ccs.txt"),
+            "o recurso (b) some": without("manter como dois períodos um instrumento apagado e outro vivo de mesma identidade", "outro recurso"),
+            "o recurso (a) some": without("identificar a conta sem número por outra coluna do mesmo registro (o id do instrumento)", "outro recurso"),
+            "a volta ao arquivo de hoje some": without("o arquivo diário de hoje do br-ccs continua sendo o usado", "tudo certo"),
+        }
+        for label, mutated in mutants.items():
+            with self.subTest(label=label):
+                self.assertNotEqual(manual, mutated)
+                self.assertNotEqual([], self._accs001_temporary_findings(mutated, contract), f"{label} deveria reprovar")
+        for gap in self.ACCS001_CONDITION_GAPS:
+            with self.subTest(gap=gap):
+                dropped = {**contract, "knownGaps": [
+                    {**g, "description": g["description"].replace("não habilitar este documento para um cliente", "adotar")}
+                    if g["id"] == gap else g for g in contract["knownGaps"]]}
+                self.assertNotEqual(contract, dropped)
+                self.assertNotEqual([], self._accs001_temporary_findings(manual, dropped))
 
     # --- CCS0002 e ACCS005: a agência na chave da conta e da parte, o marcador só na agência, e a abertura ---
 
@@ -10164,8 +10264,12 @@ class CcsFamily(unittest.TestCase):
             {"conta-sem-registro-de-titular", "documentos-normalizados", "chave-da-conta",
              "titular-na-chave-da-conta", "dia-utc-dos-instantes", "desempate-no-mesmo-segundo", "ordem-das-pessoas",
              "mecanica-sem-efeito-na-saida"},
-            {"conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio"}),
+            set()),
     }
+    # As diferenças que o produto aprovou como TEMPORÁRIAS (2026-12-21) ficam na subseção própria, entre as aprovadas
+    # e as ainda não aprovadas; a ferramenta da prova byte a byte as lê como aprovadas, com o estado próprio.
+    TEMPORARY_HEADING = "### Diferenças aprovadas como temporárias"
+    TODAY_TEMPORARY_IDS = {"accs001": {"conta-exigida-e-unica", "instrumento-recriado-sem-arquivo-no-meio"}}
 
     def _today_diff_findings(self, doc: str, manual: str) -> list[str]:
         """A seção diz o template de hoje (commit e sha256), dá um identificador único a cada diferença e põe à
@@ -10200,8 +10304,14 @@ class CcsFamily(unittest.TestCase):
             found.append(f"o manual não tem a subseção '{self.UNAPPROVED_HEADING}'")
         if held != unapproved:
             found.append(f"as diferenças ainda não aprovadas são {sorted(held)}, e deviam ser {sorted(unapproved)}")
-        if set(ids) - held != approved:
-            found.append(f"as diferenças aprovadas ou de mecânica são {sorted(set(ids) - held)}, e deviam ser {sorted(approved)}")
+        temporary = self.TODAY_TEMPORARY_IDS.get(doc, set())
+        held_temporary = set(self.DIFF_ID.findall(self._section(manual, self.TEMPORARY_HEADING)))
+        if temporary and not self._section(manual, self.TEMPORARY_HEADING):
+            found.append(f"o manual não tem a subseção '{self.TEMPORARY_HEADING}'")
+        if held_temporary != temporary:
+            found.append(f"as diferenças aprovadas como temporárias são {sorted(held_temporary)}, e deviam ser {sorted(temporary)}")
+        if set(ids) - held - held_temporary != approved:
+            found.append(f"as diferenças aprovadas ou de mecânica são {sorted(set(ids) - held - held_temporary)}, e deviam ser {sorted(approved)}")
         outside = section.replace(self._section(manual, self.UNAPPROVED_HEADING), "")
         if "ainda não aprovada**" in outside:
             found.append("uma diferença ainda não aprovada está fora da subseção própria")
