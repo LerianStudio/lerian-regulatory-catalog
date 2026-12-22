@@ -256,8 +256,8 @@ queries:
       Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com `data_fim`) da pessoa consultada, em contas da
       instituição, com o mesmo corte das leituras acima (a raiz do CNPJ e o documento, na mesma leitura, pelo junte da
       conta e da pessoa) e sem a conta lançada por engano nem a migrada para o Midaz. Só detecta: ela não alimenta
-      `ext_conta`, e a conta que a pessoa só teve por um vínculo encerrado não chega a `contas`. O template recusa a
-      geração quando um deles cai no período pedido.
+      `ext_conta`, e a conta que a pessoa só teve por um vínculo encerrado não chega a `contas`. Só diz as contas em
+      que ela foi titular por um vínculo encerrado, para `ext_titular_encerrado_da_conta` ler o histórico delas.
     dataSource: ccs_base_externa
     table: vinculo
     filters:
@@ -278,7 +278,7 @@ queries:
         match: {pessoa_id: id}
         type: inner
         columns: {pessoa_documento: documento}
-    select: [id, data_inicio, data_fim]
+    select: [id, conta_id, data_inicio, data_fim]
 
   - name: ext_conta
     description: >-
@@ -343,6 +343,33 @@ queries:
         type: left
         columns: {pessoa_documento: documento, pessoa_nome: nome}
     select: [conta_id, pessoa_id, data_inicio, data_fim]
+
+  - name: ext_titular_encerrado_da_conta
+    description: >-
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com `data_fim`) de cada conta que a resposta pode trazer: as
+      contas de `ext_conta` (as que a pessoa consultada alcança como titular vigente ou como parte) e as contas em que
+      ela só foi titular por um vínculo encerrado (`ext_vinculo_titular_encerrado`), de qualquer titular, com o documento
+      da pessoa e o encerramento da conta. É a leitura do histórico de titulares que o catálogo ainda não responde: só
+      detecta, e o conjunto `titularesEncerrados` não vai ao arquivo. O template recusa a geração quando um vínculo
+      deles cai no período pedido e a resposta não o traz como o titular daquela conta. Lido só pelas contas de
+      `ext_conta` e de `ext_vinculo_titular_encerrado`, já cortadas pela instituição.
+    dataSource: ccs_base_externa
+    table: vinculo
+    filters:
+      - {field: conta_id, operator: in, values: [{query: ext_conta, column: id}, {query: ext_vinculo_titular_encerrado, column: conta_id}]}
+      - {field: tipo_vinculo, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: data_fim, operator: notNull}
+      - {field: excluido_em, operator: isNull}
+    join:
+      - table: conta
+        match: {conta_id: id}
+        type: inner
+        columns: {conta_agencia: agencia, conta_numero: numero_conta, conta_encerramento: data_encerramento}
+      - table: pessoa
+        match: {pessoa_id: id}
+        type: left
+        columns: {pessoa_documento: documento}
+    select: [id, data_inicio, data_fim]
 
   - name: ext_partes
     description: >-
@@ -491,18 +518,26 @@ datasets:
       conta:
         from: manual
         pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      documento:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
       inicio:
         from: manual
         pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
       fim:
         from: manual
         pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      encerramento:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
     also:
       - from:
-          query: ext_vinculo_titular_encerrado
+          query: ext_titular_encerrado_da_conta
         fields:
           vinculoId: {from: query, column: id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
+          documento: {from: query, column: pessoa_documento}
           inicio: {from: query, column: data_inicio}
           fim: {from: query, column: data_fim}
+          encerramento: {from: query, column: conta_encerramento}

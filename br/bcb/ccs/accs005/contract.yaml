@@ -352,14 +352,17 @@ datasets:
 
   - name: titularesEncerrados
     description: >-
-      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com fim) da pessoa consultada, em contas da instituição,
-      que o mapeamento da base externa lê só para DETECTAR um pedido que o catálogo ainda não responde. Não vão ao
-      arquivo: o template recusa a geração quando um deles cai no período pedido e a resposta não traz a pessoa como
-      titular daquela conta. Sem isso, a pessoa que foi titular só por um vínculo encerrado nunca é achada (a leitura
-      por CPF/CNPJ acha o titular vigente e as partes), e a resposta sairia `SitInfDettPessoa` 02, relacionamento
-      inexistente, ainda que o vínculo caia no período. Uma linha por vínculo. O cadastro do Midaz não guarda o
-      vínculo do titular com data de fim: o binding de referência declara o conjunto vazio (`emptyReason`) e não lê nada a mais.
-      O histórico completo de titulares, para responder em vez de recusar, ainda não existe.
+      Os vínculos de titular ENCERRADOS (`PRIMARY_HOLDER` com fim) das contas da instituição que a resposta pode
+      trazer: as contas que a pessoa consultada alcança, como titular vigente ou como parte, e aquelas em que ela só
+      foi titular por um vínculo encerrado. O mapeamento da base externa os lê só para DETECTAR um pedido que o
+      catálogo ainda não responde. Não vão ao arquivo: o template recusa a geração quando um deles cai no período
+      pedido e a resposta não o traz como o titular daquela conta, se o vínculo é da pessoa consultada ou se a conta
+      está na resposta. Sem isso, a pessoa que foi titular só por um vínculo encerrado nunca é achada (a leitura por
+      CPF/CNPJ acha o titular vigente e as partes), e a resposta sairia `SitInfDettPessoa` 02, relacionamento
+      inexistente, ainda que o vínculo caia no período; e a conta que trocou de titular sairia sem o titular da época.
+      Uma linha por vínculo. O cadastro do Midaz não guarda o vínculo do titular com data de fim: o binding de
+      referência declara o conjunto vazio (`emptyReason`) e não lê nada a mais. O histórico completo de titulares,
+      para responder em vez de recusar, ainda não existe.
     grain: [vinculoId]
     consolidation:
       key: [vinculoId]
@@ -367,8 +370,10 @@ datasets:
       columns:
         agencia: first
         conta: first
+        documento: first
         inicio: first
         fim: first
+        encerramento: first
     fields:
       - name: vinculoId
         type: string
@@ -384,6 +389,14 @@ datasets:
         type: string
         required: false
         description: Número da conta do vínculo, grafado como em `contas`.
+      - name: documento
+        type: string
+        required: false
+        normalize: alphanumeric
+        description: >-
+          CPF/CNPJ do titular do vínculo (`pessoa.documento`), canônico como o `titularDocumento` de `contas`
+          (`normalize: alphanumeric`). Com a agência, a conta e o início, liga o vínculo à linha de `contas` que o traz
+          como titular; sem a pessoa na base, fica sem valor e o vínculo nunca é o de `contas`.
       - name: inicio
         type: date
         required: false
@@ -392,6 +405,12 @@ datasets:
         type: date
         required: false
         description: Fim do vínculo (`vinculo.data_fim`); o mapeamento só lê vínculos com fim.
+      - name: encerramento
+        type: date
+        required: false
+        description: >-
+          Dia do encerramento da conta do vínculo (`conta.data_encerramento`); ausente = conta aberta. O vínculo que
+          termina depois do encerramento termina, para o template, no encerramento (a regra de `titularFim`).
 
 knownGaps:
   - id: uma-organizacao-por-geracao
