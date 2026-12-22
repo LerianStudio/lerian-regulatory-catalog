@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Lerian Studio Ltd.
+// Use of this source code is governed by the Elastic License 2.0
+// that can be found in the LICENSE file.
+
+package main
+
+import (
+	"slices"
+	"testing"
+)
+
+func partyIds(a row) []string {
+	var ids []string
+
+	for _, p := range a["_related_parties"].([]row) {
+		ids = append(ids, p["_id"].(string))
+	}
+
+	return ids
+}
+
+// The same person with the same role and start, listed twice, is two parties with two ids, as in the CRM; the ids
+// grow in the order of the list, and the scenario rows the caller built are not changed.
+func TestFileStoresGivesEachPartyAnIdInTheOrderOfTheList(t *testing.T) {
+	joao := party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil)
+	st := fileStores(nil, nil, nil, table{holder(hMaria, docMaria, "Maria Silva")},
+		alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z", joao, joao, joao))
+
+	got := partyIds(st["plugin_crm.aliases"][0])
+	if want := []string{"c1-p00", "c1-p01", "c1-p02"}; !slices.Equal(got, want) {
+		t.Errorf("party ids = %v, want %v", got, want)
+	}
+
+	if joao["_id"] != "p-"+docJoao+"-PRIMARY_HOLDER" {
+		t.Errorf("the party the scenario built was changed: %v", joao["_id"])
+	}
+}
+
+// A scenario that lists the parties out of the order of their ids says it with withPartyIds.
+func TestWithPartyIdsListsThePartiesOutOfTheOrderOfTheirIds(t *testing.T) {
+	st := withPartyIds(fileStores(nil, nil, nil, table{holder(hMaria, docMaria, "Maria Silva")},
+		alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z",
+			party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil),
+			party(docJoao, "Joao Souza", "LEGAL_REPRESENTATIVE", "2026-12-07T00:00:00Z", nil),
+			party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-02T00:00:00Z", nil))), "c1", 0, 2, 1)
+
+	got := partyIds(st["plugin_crm.aliases"][0])
+	if want := []string{"c1-p00", "c1-p02", "c1-p01"}; !slices.Equal(got, want) {
+		t.Errorf("party ids = %v, want %v", got, want)
+	}
+}

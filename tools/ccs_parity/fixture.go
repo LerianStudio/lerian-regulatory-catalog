@@ -4,7 +4,11 @@
 
 package main
 
-import "strings"
+import (
+	"fmt"
+	"maps"
+	"strings"
+)
 
 // The fixture is ONE set of source tables per scenario, in the shape the data
 // sources hold them: the br-ccs views of plugin_ccs and the CRM collections of
@@ -143,9 +147,51 @@ var baseHolders = table{
 	holder(hLuiza, docLuiza, "Luiza Prado"),
 }
 
+// withListedPartyIds gives each related party of an instrument the id the Midaz gives it: one of its own, in the
+// order the parties are listed. The Midaz makes the id of a party (a UUID v7) when it adds the party, and a party
+// added later is added after the others, so the ids grow in the order of the list. The same person listed twice
+// with the same role and start is two parties with two ids. A fixture that gave the same id to the same person and
+// role would make the two one party.
+func withListedPartyIds(aliases []row) []row {
+	for _, a := range aliases {
+		parties, _ := a["_related_parties"].([]row)
+		listed := make([]row, 0, len(parties))
+
+		for i, p := range parties {
+			p = maps.Clone(p)
+			p["_id"] = fmt.Sprintf("%s-p%02d", a["_id"], i)
+			listed = append(listed, p)
+		}
+
+		a["_related_parties"] = listed
+	}
+
+	return aliases
+}
+
+// withPartyIds sets the ids of the related parties of an instrument of the stores, in the order they are listed, as the
+// places the ids are made in: the party listed first gets the id of place order[0], and so on. A scenario uses it to
+// list the parties in an order other than the one the Midaz gives their ids.
+func withPartyIds(st stores, instrument string, order ...int) stores {
+	for _, a := range st["plugin_crm.aliases"] {
+		if a["_id"] != instrument {
+			continue
+		}
+
+		parties := a["_related_parties"].([]row)
+		for i, p := range parties {
+			p["_id"] = fmt.Sprintf("%s-p%02d", instrument, order[i])
+		}
+	}
+
+	return st
+}
+
 // fileStores is the daily file's source: the batch, the accepted mirror, the
 // conglomerate and injunction portraits of the day, and the CRM.
 func fileStores(mirrored, suppressed, liminares table, holders table, aliases ...row) stores {
+	aliases = withListedPartyIds(aliases)
+
 	return stores{
 		"plugin_ccs.batch_header": {{"batch_id": batch, "config_id": config, "movement_date": movimento, "issuer_cnpj_base": partBase,
 			"destinatario_cnpj_base": "00038166", "ult_num_remessa_arq": "202612090003"}},
