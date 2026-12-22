@@ -46,7 +46,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- comment %}TpVinc pelo papel da parte (Dicionário de Domínios do BCB: 1 Titular, 2 Co-Titular, 3 Outros). PRIMARY_HOLDER numa parte é o cotitular (2): o titular do instrumento vem de `titularDocumento` e sai com 1 pelo próprio documento, fora desta tradução e da lista de partes impressas (`pd != hd`).{% endcomment -%}{%- macro tp_vinc(p) -%}
 {%- if p.papel == "PRIMARY_HOLDER" %}2{% elif p.papel == "RESPONSIBLE_PARTY" or p.papel == "LEGAL_REPRESENTATIVE" %}3{% endif -%}
 {%- endmacro -%}
-{%- comment %}As partes de uma conta: as linhas de `partes` com o mesmo número de conta (a chave de `contas`; a agência pode vir grafada diferente entre fontes). Não `where`: uma conta sem número não casaria.{% endcomment -%}
+{%- comment %}As partes de uma conta: as linhas de `partes` com a mesma agência e o mesmo número de conta (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Não `where`: uma conta sem número não casaria.{% endcomment -%}
 {%- macro party_hits(c, cd) -%}
 {%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and digits(p.documento) == cd %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
