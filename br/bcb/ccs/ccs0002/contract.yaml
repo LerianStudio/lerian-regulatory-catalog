@@ -310,8 +310,11 @@ datasets:
         description: Conta da parte, grafada como em `contas`.
       - name: documento
         type: string
-        required: true
-        description: CPF/CNPJ da parte, decifrado, como gravado (CNPJ_CPFPessoaVincd depois dos dígitos).
+        required: false
+        description: >-
+          CPF/CNPJ da parte, decifrado, como gravado (CNPJ_CPFPessoaVincd depois dos dígitos). Opcional: o template só
+          recusa a geração por uma parte sem documento quando a imprimiria (no período, como vinculada do titular
+          consultado). O documento faz parte da chave da parte, sem marcador no lugar dele: ver `parte-sem-documento-na-chave`.
       - name: nome
         type: string
         required: false
@@ -326,7 +329,9 @@ datasets:
       - name: inicio
         type: date
         required: true
-        description: Início do vínculo, o dia UTC do instante (RFC 3339 no Midaz).
+        description: >-
+          Início do vínculo, o dia UTC do instante (RFC 3339 no Midaz). Obrigatório: sem a data não se sabe se a parte
+          está no período, e a geração recusa (RPT-0138), ainda que a parte esteja fora dele.
       - name: fim
         type: date
         required: false
@@ -471,3 +476,26 @@ knownGaps:
       deixam o titular fora do período e a resposta sai sem ele; o CCS0004 conta o vínculo como do período e
       recusa (`holder link without a start date`). No Midaz a criação sempre vem, e o arquivo sai como sempre
       saiu. Sem fonte oficial para o que o regulador espera sem nenhuma data de início.
+  - id: parte-sem-documento-ou-inicio
+    description: >-
+      O documento da parte não é exigência do contrato: o template recusa a geração por uma parte sem documento só
+      quando a imprimiria, isto é, quando é vinculada do titular consultado, o vínculo cruza o período e a pessoa
+      consultada não está sob liminar (`linked person without a document in the requested period`). Fora do
+      período, ou quando a parte não vai ao arquivo, o documento vazio não trava a geração (ressalva em
+      `parte-sem-documento-na-chave`). O início do vínculo segue obrigatório: sem a data não se sabe se a parte está no
+      período, e a geração recusa (`partes.inicio`, RPT-0138), ainda que a parte esteja fora dele. O arquivo de hoje
+      imprime a parte sem documento com o documento vazio e deixa a parte sem início fora do período; as duas diferenças
+      foram aprovadas pelo produto em 2026-12-21. O que o regulador espera de um vinculado sem documento ou sem data
+      de início: sem fonte (`CNPJ_CPFPessoaVincd` e `DtIniVinc` são `[1..1]`).
+  - id: parte-sem-documento-na-chave
+    description: >-
+      O documento é parte da chave de `partes` (`[agencia, conta, documento, papel, inicio]`), e a chave não tem
+      marcador no lugar dele: um texto fixo daria a mesma chave a toda parte sem documento do mesmo papel e início na
+      mesma conta e juntaria duas partes numa linha só (a coluna `fim` é combinada por `first`), escondendo a que está no
+      período. Sem marcador, o motor recusa em vez de juntar, e a recusa vale ainda que as partes estejam fora do período:
+      com o binding do Midaz (uma fonte), duas partes sem documento da mesma conta, com o mesmo papel e o mesmo início,
+      repetem a chave (`this combination arrived more than once`, RPT-0138); com a base externa ao lado do Midaz
+      (`partes` tem fonte `also`), a união exige valor em toda coluna da chave e recusa toda parte sem documento
+      (`returned a row with no 'documento'`, RPT-0143), ainda que o DER diga que `pessoa.documento` pode ser vazio. O arquivo
+      de hoje imprime as duas partes. Sair daqui pede uma chave que não dependa do documento (o id da parte), o que muda a
+      ordem aprovada das partes (`ordem-das-contas-e-partes`) e pede nova aprovação do produto.

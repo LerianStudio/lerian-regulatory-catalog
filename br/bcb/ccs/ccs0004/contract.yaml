@@ -305,8 +305,11 @@ datasets:
         description: Id da parte na fonte (related_parties._id).
       - name: documento
         type: string
-        required: true
-        description: CPF/CNPJ da parte, decifrado e como gravado.
+        required: false
+        description: >-
+          CPF/CNPJ da parte, decifrado e como gravado. Opcional: a parte sem documento é uma linha como as outras (a
+          chave é o id dela), e o template recusa a geração só quando a imprimiria, no período
+          (`bound person document is neither a CPF nor a CNPJ`).
       - name: nome
         type: string
         required: false
@@ -321,7 +324,9 @@ datasets:
       - name: inicio
         type: date
         required: true
-        description: Início do vínculo (DtIniVinc); o dia UTC do instante.
+        description: >-
+          Início do vínculo (DtIniVinc); o dia UTC do instante. Obrigatório: sem a data não se sabe se a parte está no
+          período, e a geração recusa (RPT-0138), ainda que a parte esteja fora dele.
       - name: fim
         type: date
         required: false
@@ -426,3 +431,13 @@ knownGaps:
       `titularInicio` desde sempre, como o br-ccs de hoje; a conta sem abertura, criada depois da referência e sem
       parte no período, responde `SitCt` 4 com o titular sob liminar e recusa com ele livre. No Midaz a criação sempre vem, e o arquivo sai como sempre
       saiu. Sem fonte oficial para o que o regulador espera sem nenhuma data de início.
+  - id: parte-sem-documento-ou-inicio
+    description: >-
+      O documento da parte não é exigência do contrato: a parte sem documento é uma linha como as outras, e o template
+      recusa a geração só quando a imprimiria, isto é, quando o vínculo cruza o período e a pessoa não está sob
+      liminar (`bound person document is neither a CPF nor a CNPJ`, a mesma recusa do arquivo de hoje). Fora do
+      período, o documento vazio não trava a geração. O início do vínculo segue obrigatório: sem a data não se sabe se a
+      parte está no período, e a geração recusa (`partes.inicio`, RPT-0138), ainda que a parte esteja fora dele. O
+      arquivo de hoje deixa a parte sem início fora do período e segue; a diferença foi aprovada pelo produto em
+      2026-12-21. O que o regulador espera de uma pessoa vinculada sem documento ou sem data de início: sem fonte
+      (`CNPJ_CPFPessoa` e `DtIniVinc` são `[1..1]`).
