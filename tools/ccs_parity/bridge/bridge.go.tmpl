@@ -18,6 +18,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"time"
@@ -203,21 +205,76 @@ func (c crm) AliasesByRelatedPartyDocument(_ context.Context, _, document string
 	return out, nil
 }
 
-func (c crm) AliasesByBranchAccount(_ context.Context, _, branch, account string) ([]ports.CRMAlias, error) {
-	var out []ports.CRMAlias
+// AliasesByBranchAccount is the lookup of the br-ccs by branch and account, run by the br-ccs's own CRM client
+// (AliasesByBranchAccount in the adapter) against a CRM that answers as the real one does: it lists the instruments
+// whose stored account is exactly the search key the client sends (banking_details_account). The keys of the account
+// (glued and with the check digit set apart, banking.AccountLookupKeys of the lib-br-validators) and the comparison
+// of the branch (the canonical form, so "1" is "0001"; an instrument without a branch never matches) are the
+// client's, not a copy of them here.
+func (c crm) AliasesByBranchAccount(ctx context.Context, orgID, branch, account string) ([]ports.CRMAlias, error) {
+	server := httptest.NewServer(http.HandlerFunc(c.instruments))
+	defer server.Close()
 
-	for i, a := range c.req.Aliases {
-		if a.Branch == branch && strings.ReplaceAll(a.Account, "-", "") == strings.ReplaceAll(account, "-", "") {
-			alias, err := c.alias(i)
-			if err != nil {
-				return nil, err
-			}
-
-			out = append(out, alias)
-		}
+	client, err := crmclient.New(server.URL, server.Client(), noToken{}, nil)
+	if err != nil {
+		return nil, err
 	}
 
-	return out, nil
+	return client.AliasesByBranchAccount(ctx, orgID, branch, account)
+}
+
+// noToken is the CRM's token manager of a CRM that asks for none.
+type noToken struct{}
+
+func (noToken) GetToken(context.Context) (string, error) { return "", nil }
+func (noToken) InvalidateToken(context.Context) error    { return nil }
+
+type instrumentWire struct {
+	ID             string `json:"id"`
+	HolderID       string `json:"holderId"`
+	AccountID      string `json:"accountId"`
+	Document       string `json:"document"`
+	BankingDetails struct {
+		Branch      *string `json:"branch"`
+		OpeningDate *string `json:"openingDate"`
+		ClosingDate *string `json:"closingDate"`
+	} `json:"bankingDetails"`
+	RelatedParties []partyWire `json:"relatedParties"`
+}
+
+type partyWire struct {
+	Document  string  `json:"document"`
+	StartDate string  `json:"startDate"`
+	EndDate   *string `json:"endDate"`
+}
+
+// instruments is the list route of the CRM filtered by the exact stored account.
+func (c crm) instruments(w http.ResponseWriter, r *http.Request) {
+	key := r.URL.Query().Get("banking_details_account")
+	items := []instrumentWire{}
+
+	for _, a := range c.req.Aliases {
+		if a.Account != key {
+			continue
+		}
+
+		it := instrumentWire{ID: a.ID, HolderID: a.HolderID, AccountID: a.AccountID, Document: a.HolderDocument, RelatedParties: []partyWire{}}
+		if a.Branch != "" {
+			branch := a.Branch
+			it.BankingDetails.Branch = &branch
+		}
+
+		it.BankingDetails.OpeningDate, it.BankingDetails.ClosingDate = a.Opening, a.Closing
+
+		for _, p := range a.Parties {
+			it.RelatedParties = append(it.RelatedParties, partyWire{Document: p.Document, StartDate: p.Start, EndDate: p.End})
+		}
+
+		items = append(items, it)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "limit": 100})
 }
 
 type members struct{ req *request }
