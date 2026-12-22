@@ -889,6 +889,258 @@ queries:
         - {as: quantidade, fn: sum, of: quantidadeLiquida}
         - {as: valor, fn: sum, of: valorLiquido}
 
+  # ---------------------------------------------------------------- USUREMOT
+  # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
+  # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
+  # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de empréstimo.
+  # A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da conta é só a conta.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction                                  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaCliente: account_id, tipoOrigem: type, ladoOrigem: direction}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: tipoOrigem, operator: eq, values: [DEBIT]}
+      - {field: ladoOrigem, operator: eq, values: [debit]}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, mes]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # Primeiro passo: só a junção da rota, porque uma composição calcula antes de juntar.
+  - name: uso_com_rota
+    from: uso_lido
+    join:
+      - query: rotas_classificadas
+        match: {rotaTransacao: entity_id}
+  # Segundo passo: o produto da rota. A transação de produto `fora` (tarifa, Pix recebido) não faz usuário.
+  - name: uso_por_mes
+    from: uso_com_rota
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+  # A liberação de empréstimo: a conta de cliente creditada pela perna `principal`. A liberação do
+  # Lender não credita conta de cliente e não faz usuário.
+  - name: uso_de_liberacoes
+    description: As contas de cliente creditadas pela perna principal das liberações do trimestre.
+    from: liberacoes
+    filters:
+      - {field: papel, operator: eq, values: [principal]}
+    aggregate:
+      groupBy: [account_id]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
+  - name: uso_com_liberacoes
+    from: uso_por_mes
+    aggregate:
+      groupBy: [contaCliente, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
+      running:
+        - {as: transacoesAcumuladas, of: transacoesNoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: uso_de_liberacoes, match: {contaCliente: account_id}, column: transacoes}}
+  - name: uso_por_conta
+    description: As contas que operaram no trimestre, uma linha por conta.
+    from: uso_com_liberacoes
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [contaCliente]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoesAcumuladas}
+
+  # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre `account.type`),
+  # nunca por conta: a instituição lista aqui cada tipo do seu razão, como `cliente` ou `fora`. Até lá a
+  # geração recusa e nomeia esta consulta e a coluna `type`; a prévia de `tipos_de_conta` mostra os tipos.
+  # O Lender cria as contas de natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit`
+  # com as contas de cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que
+  # uma perna contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa;
+  # com titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  - name: contas_ativas
+    description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição. Tipo não listado recusa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: id, operator: in, values: [{query: uso_lido, column: contaCliente}, {query: liberacoes_lidas, column: account_id}]}
+    compute:
+      - as: tipoConta
+        case:
+          column: type
+          when:
+            external: {constant: fora}
+          otherwise: refuse
+    # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
+    select: [id, holder_id]
+  - name: titular
+    description: O titular de cada conta que operou, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_ativas, column: holder_id}]}
+    select: [_id, type]
+  # A conta sem holder_id e o titular fora do CRM chegam com type vazio: `pessoa` recusa.
+  - name: uso_com_conta
+    from: uso_por_conta
+    join:
+      - query: contas_ativas
+        match: {contaCliente: id}
+  - name: uso_com_titular
+    from: uso_com_conta
+    join:
+      - query: titular
+        match: {holder_id: _id}
+  - name: usuarios_titulares
+    from: uso_com_titular
+    compute:
+      - as: pessoa
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: PF}
+            LEGAL_PERSON: {constant: PJ}
+          otherwise: refuse
+    filters:
+      - {field: tipoConta, operator: eq, values: [cliente]}
+    aggregate:
+      groupBy: [pessoa]
+      measures:
+        - {as: quantidade, fn: count, of: contaCliente}
+
+  # Conta conjunta: cada PRIMARY_HOLDER com vínculo no trimestre, menos o próprio titular, conta uma
+  # vez por conta. Só diagnóstico e teto dos cotitulares declarados; não soma ao campo.
+  - name: titulares_conjuntos
+    description: Os titulares principais das contas conjuntas cujo vínculo começou até o fim do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [NATURAL_PERSON]}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: related_parties.start_date, operator: lt, civilDate: true, values: [{parameter: dataBase, at: end}]}
+    select: [account_id, document, related_parties._id, related_parties.document, related_parties.role]
+  - name: vinculos_encerrados
+    description: Os vínculos de cotitular encerrados antes do início do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - {field: related_parties.end_date, operator: lt, civilDate: true, values: [{parameter: dataBase, at: start, of: quarter}]}
+    select: [related_parties._id, related_parties.role]
+  - name: vinculo_encerrado_antes
+    from: vinculos_encerrados
+    compute:
+      - as: vinculo
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties._id}}, otherwise: refuse}
+    aggregate:
+      groupBy: [vinculo]
+      measures:
+        - {as: encerrado, fn: count, of: vinculo}
+  - name: vinculos_do_trimestre
+    from: titulares_conjuntos
+    join:
+      - query: vinculo_encerrado_antes
+        match: {related_parties._id: vinculo}
+  - name: cotitular_por_conta
+    from: vinculos_do_trimestre
+    compute:
+      - as: contaConjunta
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: refuse}
+      - as: pessoaDoVinculo
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties.document}}, otherwise: refuse}
+    filters:
+      - {field: encerrado, operator: isNull}
+      - {field: related_parties.document, operator: nin, values: [{column: document}]}
+    aggregate:
+      groupBy: [contaConjunta, pessoaDoVinculo]
+      measures:
+        - {as: vinculos, fn: count, of: contaConjunta}
+  # Sem canal, o cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`.
+  - name: cotitulares_por_canal
+    from: cotitular_por_conta
+    compute:
+      - as: pessoaConjunta
+        case: {column: contaConjunta, when: {"-": {constant: PF}}, otherwise: {constant: PF}}
+    join:
+      - query: uso_por_conta
+        match: {contaConjunta: contaCliente}
+        type: inner
+    aggregate:
+      groupBy: [pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: count, of: pessoaDoVinculo}
+  - name: usuarios_trimestre
+    description: Os usuários do canal por tipo de pessoa, com o teto dos cotitulares do cadastro.
+    from: usuarios_titulares
+    join:
+      - query: cotitulares_por_canal
+        match: {pessoa: pessoaConjunta}
+
+  # ---------------------------------------------------------------- diagnóstico dos usuários
+  # Nenhum conjunto lê estas duas consultas. A prévia mostra os tipos de conta do trimestre, para a
+  # instituição listá-los em `contas_ativas`, e as contas que operaram sem titular no cadastro.
+  - name: tipos_de_conta
+    description: Os tipos das contas que operaram no trimestre, com a quantidade de contas de cada um.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: id, operator: in, values: [{query: uso_lido, column: contaCliente}, {query: liberacoes_lidas, column: account_id}]}
+    aggregate:
+      groupBy: [type]
+      measures:
+        - {as: contas, fn: count, of: id}
+  - name: contas_sem_titular
+    description: As contas que operaram no trimestre sem titular no cadastro.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - {field: holder_id, operator: isNull}
+      - {field: deleted_at, operator: isNull}
+      - {field: id, operator: in, values: [{query: uso_lido, column: contaCliente}, {query: liberacoes_lidas, column: account_id}]}
+    select: [id, alias, type]
+
   # ---------------------------------------------------------------- diagnóstico
   # Nenhum conjunto lê estas duas consultas. Na prévia, a pessoa vê cada rota do trimestre, com o
   # título e a quantidade, e classifica no Midaz a que a geração recusou.
@@ -973,7 +1225,14 @@ datasets:
     pendingReason: "Escreva o crédito rotativo (10, cada acréscimo do saldo usado) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
 
   usuarios:
-    emptyReason: "mapeamento provisório: a leitura do razão ainda não foi escrita"
+    from: {query: usuarios_trimestre}
+    fields:
+      pessoa: {from: query, column: pessoa}
+      quantidade: {from: query, column: quantidade}
+      cotitulares: {from: query, column: cotitulares}
+      canalRemoto:
+        from: manual
+        pendingReason: "O Midaz não guarda o canal. Diga de onde ele sai: internet, home, office ou mobile"
   usuariosDeclarados:
     rows: []
     pendingReason: "Escreva os usuários que a base não mostra: quem só consulta ou só recebe alerta por SMS, e todo usuário de home e office banking; declare outra empresa do conglomerado só no que nenhuma fonte adicional lê; os tomadores sem uso no canal de toda empresa, da lista dos tomadores sem uso que a implantação entrega, entram aqui, salvo se quem aprova adotar a leitura literal (`manual.md`); em `cotitulares`, escreva os cotitulares que usaram o canal (por conta usada no canal, os titulares que movimentaram essa conta no canal, menos um, que o padrão já contou), só de contas que `usuarios` contou na mesma chave; o cotitular de conta que só existe aqui (só consulta, SMS, home, office, outra empresa) vai em `quantidade`, com `origem`; ou declare que não há"
