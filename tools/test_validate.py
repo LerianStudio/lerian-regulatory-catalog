@@ -1078,6 +1078,34 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
+        "having-com-valor-hexadecimal",
+        "o motor lê o texto do valor do having, e 0x1A não é um número decimal",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["0x1A"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-com-sublinhado",
+        "o motor lê o texto do valor do having, e 1_000 não é um número decimal",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["1_000"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-infinito",
+        "o motor lê o texto do valor do having, e .inf não é um número decimal",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": [".inf"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-expoente-fora-do-limite",
+        "o motor recusa um valor de having cujo expoente passa de 1000 (BoundAmount)",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["1e1001"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
         "filtro-combinado-numa-consulta-lida",
         "o motor ainda não executa um filtro que combina condições",
         lambda b: query(b[HIER]["binding"], "detalhado").update({"filters": [{"anyOf": [
@@ -6979,6 +7007,48 @@ class ValidatorSuite(unittest.TestCase):
                 change(query(data[PLANO]["binding"], "saldos_por_rubrica"))
                 code, out = _run(self._write(data))
                 self.assertEqual(code, 0, out)
+
+    def test_a_having_value_is_read_as_written(self) -> None:
+        """O valor do having vale pelo TEXTO escrito, como o motor o lê (model.ParseAmount).
+
+        yaml.safe_load lê `0x1A` como 26, `1_000` como 1000 e `1:30` como 90; o motor lê o texto e
+        recusa os três. Cada caso aqui vem sem aspas, como o cliente o escreveria; medido contra o
+        motor de integração com o mesmo texto YAML.
+        """
+        refused = ["0x1A", "1_000", ".inf", "1:30", "1e1001"]
+        valid = ["0", "1.5", "1e3", "-2", "5.", "+7", ".-5"]
+        for text, code_expected in [(t, 1) for t in refused] + [(t, 0) for t in valid]:
+            with self.subTest(texto=text):
+                data = fixtures.bundle()
+                query(data[PLANO]["binding"], "saldos_por_rubrica").update(
+                    {"having": [{"field": "valor", "operator": "gt", "values": ["__VALOR__"]}]})
+                root = self._write(data)
+                example = root / PLANO / "binding.example.yaml"
+                written = example.read_text(encoding="utf-8")
+                for quoted in ("'__VALOR__'", '"__VALOR__"', "__VALOR__"):
+                    if written.count(quoted) == 1:
+                        break
+                else:
+                    self.fail("o marcador deveria aparecer uma vez")
+                example.write_text(written.replace(quoted, text), encoding="utf-8")
+                code, out = _run(root)
+                self.assertEqual(code_expected, code, out)
+                if code_expected:
+                    self.assertIn("consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada", out)
+
+    def test_the_amount_reader_is_the_engine_s(self) -> None:
+        """`_reads_as_amount` é a porta de model.ParseAmount: cada texto foi medido no motor de integração
+        como valor de `valor gt` do PLANO (os verdadeiros rodam, os falsos ficam sem executar pelo having)."""
+        true_texts = ["0", "1.5", "-2", "+7", "5.", ".-5", "+.5", "1e3", "1E3", "1e+3", "1e1000", "1e-1000",
+                      "10e1000", "0.5e1001", " 2 ", "\u00a02"]
+        false_texts = ["0x1A", "1_000", ".inf", "1:30", "1e1001", "1e-1001", "1e2147483648", "zero", "NaN",
+                       "Inf", "", "-", ".", "1e", "e5", "1.2.3", "\u0661"]
+        for text in true_texts:
+            with self.subTest(texto=text, esperado=True):
+                self.assertTrue(validate._reads_as_amount(text))
+        for text in false_texts:
+            with self.subTest(texto=text, esperado=False):
+                self.assertFalse(validate._reads_as_amount(text))
 
     def test_a_having_on_a_narrowed_read_is_valid(self) -> None:
         """Uma leitura estreitada por `narrowBy` não é fonte do conjunto dividido: o having roda depois da dobra."""

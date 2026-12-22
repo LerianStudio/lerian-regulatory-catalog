@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import math
 import os
 import re
 import subprocess
@@ -703,7 +702,8 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
 
     check_binding_queries(doc_dir, binding)
     _check_query_joins(doc_dir, binding)
-    _check_unexecuted_constructs(doc_dir, contract, binding)
+    written = _having_as_written(example)
+    _check_unexecuted_constructs(doc_dir, contract, binding, written)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
     _check_span_edges(doc_dir, contract, binding)
@@ -1191,6 +1191,41 @@ def _node_child(node: object, key: str) -> object:
 
 
 YAML_NULL = "tag:yaml.org,2002:null"
+
+
+def _having_as_written(example: Path) -> dict[int, list]:
+    """Os textos dos valores de cada condição de having, lidos do NÓ YAML.
+
+    yaml.safe_load lê `0x1A` como 26, `1_000` como 1000 e `1:30` como 90; o motor lê o
+    texto do escalar (`HavingConditions` passa `Values[0]` a model.ParseAmount) e recusa os
+    três. Responde, pela POSIÇÃO da consulta na lista `queries` escrita (a mesma de
+    `binding["queries"]`, não a de query_list, que descarta as malformadas), uma lista com,
+    por condição e na ordem, os textos dos `values`; None quando a condição não tem `values`
+    como lista de escalares não nulos. Uma forma errada dá None ou nenhuma entrada, nunca um estouro.
+    """
+    try:
+        root = yaml.compose(example.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, yaml.YAMLError):
+        return {}  # load() já reprovou
+
+    out: dict[int, list] = {}
+    queries = _node_child(root, "queries")
+    if not isinstance(queries, yaml.SequenceNode):
+        return out
+    for position, node in enumerate(queries.value):
+        having = _node_child(node, "having")
+        if not isinstance(having, yaml.SequenceNode):
+            continue
+        texts: list = []
+        for condition in having.value:
+            values = _node_child(condition, "values")
+            if (isinstance(values, yaml.SequenceNode)
+                    and all(isinstance(v, yaml.ScalarNode) and v.tag != YAML_NULL for v in values.value)):
+                texts.append([v.value for v in values.value])
+            else:
+                texts.append(None)
+        out[position] = texts
+    return out
 
 
 def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict, bound: dict,
@@ -2520,7 +2555,7 @@ def _queries_read_by_sets(binding: dict) -> set[str]:
     return read
 
 
-def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict) -> None:
+def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict, written: dict) -> None:
     """Um binding de referência usa só o que o motor executa (espelha unsupportedIn).
 
     O motor carrega e guarda o que ainda não executa, e o diz no plano; numa consulta
@@ -2528,17 +2563,20 @@ def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict) -
     copia, então ele não pode ensinar o que não roda: o motor de conformidade o recusa.
     Uma consulta que nenhum conjunto lê não é extraída, e o que só ela usa não para nada.
     O having é a exceção que roda, e só numa forma (`_having_is_executed`); qualquer outra
-    o motor guarda e não executa.
+    o motor guarda e não executa. O valor dele vale pelo texto escrito (`written`).
     """
     read = _queries_read_by_sets(binding)
     split_sources = _split_source_queries(contract, binding)
+    raw = binding.get("queries")
+    positions = {id(q): i for i, q in enumerate(raw)} if isinstance(raw, list) else {}
 
     for query in query_list(binding):
         qname = query.get("name")
         if not isinstance(qname, str) or qname not in read:
             continue
         at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
-        if query.get("having") and not _having_is_executed(query, split_sources):
+        if query.get("having") and not _having_is_executed(
+                query, split_sources, written.get(positions.get(id(query)), [])):
             fail(f"{at} declara having, e o motor o executa só numa leitura agregada de uma tabela, "
                  "comparando uma medida (sum, count ou countDistinct) da própria consulta com um número "
                  "escrito, por eq, gt, gte, lt ou lte, e não numa fonte do conjunto dividido; um conjunto "
@@ -2556,31 +2594,52 @@ def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict) -
                      "ainda não executa")
 
 
-def _having_value_is_number(value: object) -> bool:
-    """Se o valor de um having é um número, como o YAML o entrega (regra provisória).
+# O que strings.TrimSpace corta (unicode.IsSpace): não é o str.strip() do Python, que também corta \x1c a \x1f.
+GO_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+# O que strconv.ParseInt (base 10) aceita: sinal ASCII opcional e algarismos ASCII, sem `_` nem `0x`.
+GO_INTEGER = re.compile(r"[+-]?[0-9]+", re.ASCII)
+MAX_AMOUNT_EXPONENT = 1000
 
-    Um inteiro que não é bool, um decimal finito ou um texto que, sem as pontas, é um
-    número em notação decimal. O que o motor lê é o texto como foi escrito, e essa conferência
-    vem no passo seguinte; até lá, esta regra julga o valor já lido pelo YAML.
+
+def _reads_as_amount(text: str) -> bool:
+    """Se o motor lê o texto como número (porta exata de model.ParseAmount e BoundAmount).
+
+    `decimal.NewFromString(strings.TrimSpace(texto))`: o primeiro `e` ou `E` separa o expoente, que
+    cabe em 32 bits e é um inteiro de base 10; o resto tem no máximo um `.`, e sem ele sobram algarismos
+    com sinal opcional (`5.` e `.-5` valem; `.`, `-` e `1_000` não). O expoente do decimal, o escrito
+    menos as casas depois do `.`, fica em ±1000 (`1e1001` recusa). Nada de int(), float() ou Decimal():
+    cada um aceita o que o motor recusa (`_`, algarismos Unicode, `inf`, `nan`).
     """
-    if isinstance(value, bool):
+    value = text.strip(GO_SPACE)
+    exponent = 0
+    for index, char in enumerate(value):
+        if char in "eE":
+            written = value[index + 1:]
+            if not GO_INTEGER.fullmatch(written) or not -2**31 <= int(written) < 2**31:
+                return False
+            exponent = int(written)
+            value = value[:index]
+            break
+    if value.count(".") > 1:
         return False
-    if isinstance(value, int):
-        return True
-    if isinstance(value, float):
-        return math.isfinite(value)
-    if isinstance(value, str):
-        return re.fullmatch(r"[+-]?[0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)?", value.strip(), re.ASCII) is not None
-    return False
+    if "." in value:
+        point = value.index(".")
+        exponent -= len(value) - point - 1
+        value = value[:point] + value[point + 1:]
+    if not GO_INTEGER.fullmatch(value):
+        return False
+    return -MAX_AMOUNT_EXPONENT <= exponent <= MAX_AMOUNT_EXPONENT
 
 
-def _having_is_executed(query: dict, split_sources: set[str]) -> bool:
+def _having_is_executed(query: dict, split_sources: set[str], texts: list) -> bool:
     """Se o motor executa o having desta consulta (espelha executedHaving e HavingConditions).
 
     Roda numa consulta sem `from` (uma composição nunca o roda) que não é fonte do conjunto
     dividido, com `aggregate`, e cada condição uma folha de UM valor, número, num operador
     de HAVING_OPERATORS, sobre o `as` de uma medida do MESMO aggregate que não é `only`.
-    Qualquer forma errada é "não executa", nunca um estouro.
+    O valor é um número pelo texto como foi ESCRITO (`texts`, de _having_as_written), como o motor
+    o lê (model.ParseAmount): `0x1A` não é número, mesmo que o YAML o leia como 26. Condição sem
+    texto não executa. Qualquer forma errada é "não executa", nunca um estouro.
     """
     having = query.get("having")
     aggregate = _aggregation(query)
@@ -2593,15 +2652,16 @@ def _having_is_executed(query: dict, split_sources: set[str]) -> bool:
     runnable = {m.get("as") for m in measures
                 if isinstance(m, dict) and isinstance(m.get("as"), str) and m.get("fn") != "only"}
 
-    for condition in having:
+    for position, condition in enumerate(having):
         if not isinstance(condition, dict) or "anyOf" in condition or "allOf" in condition:
             return False
         values = condition.get("values")
+        text = texts[position] if position < len(texts) else None
         field, operator = condition.get("field"), condition.get("operator")
         if (not isinstance(operator, str) or operator not in HAVING_OPERATORS
                 or not isinstance(field, str) or field not in runnable
                 or not isinstance(values, list) or len(values) != 1
-                or not _having_value_is_number(values[0])):
+                or not isinstance(text, list) or len(text) != 1 or not _reads_as_amount(text[0])):
             return False
 
     return True
