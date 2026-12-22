@@ -169,35 +169,46 @@ O estado "aprovada como temporária" da ferramenta (`stateTemporary`, a subseç�
 manual) continua nela, coberto pelos testes dela (`proof_test.go`) e por `tools/test_ccs_parity.py`, e **nenhum manual o usa
 mais**: o resumo traz sempre `0 só com diferença aprovada como temporária`.
 
-## A agência na chave da conta do CCS0002 e do ACCS005, a conta sem número e o número repetido
+## A conta pelo id do instrumento e a parte pelo id dela, no CCS0002 e no ACCS005
 
-O CCS0002 e o ACCS005 unem as contas pela chave `[agencia, conta]` e ligam cada parte à conta pela agência e pelo número
-(`[agencia, conta, documento, papel, inicio]`). O binding escreve o marcador fixo `-` (`whenBlank`) na agência vazia, em
-`contas` e em `partes`, antes de unir as linhas; o template trata o marcador como vazio (`branch(c)`) e não o imprime. O
-número da conta **não** tem marcador: um texto fixo daria a mesma chave a toda conta sem número da mesma agência.
+O CCS0002 e o ACCS005 identificam a conta pelo id do instrumento (chave `[instrumentoId]`, o `_id` do alias no CRM) e a
+parte pelo id do instrumento e pelo id dela (chave `[instrumentoId, parteId]`, o `_id` da parte relacionada), e o template liga cada
+parte à conta pelo id do instrumento. O número da conta, a agência e o documento da parte não identificam ninguém: duas
+contas da mesma agência com o mesmo número, duas sem número e duas partes sem documento são linhas diferentes, como no
+arquivo de hoje, que lê um instrumento por vez. O binding escreve o marcador fixo `-` (`whenBlank`) na agência vazia, em
+`contas` e em `partes`; o template trata o marcador como vazio (`branch(c)`) e não o imprime. A fixture dá a cada parte
+de um pedido **por pessoa** um id próprio, na ordem da lista (`withListedPartyIds`; o pedido por conta, do CCS0004,
+mantém os ids que tinha) e o nome do titular vem de `holders` (`withHolderNames`), como o junte da tabela do binding.
 
 | Cenário | O que é | Estado |
 |---|---|---|
-| `ai-pessoa-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências da mesma pessoa, cada conta com as suas pessoas | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa, `arrived more than once`) |
-| `aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia` | conta de pagamento sem agência ao lado do mesmo número em outra agência | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa) |
-| `ak-pessoa-parte-em-duas-contas-de-mesmo-numero` | a pessoa consultada é parte de duas contas de mesmo número em agências diferentes | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: recusa) |
-| `al-pessoa-uma-conta-sem-numero`, `ao-pessoa-conta-sem-numero-e-sem-agencia` | uma conta sem número (com e sem agência) | `IGUAL` (antes e depois) |
-| `an-pessoa-duas-contas-sem-numero-em-agencias-diferentes` | duas contas sem número, uma em cada agência | `IGUAL` (antes: recusa) |
-| `am-pessoa-duas-contas-sem-numero-na-mesma-agencia` | duas contas sem número na mesma agência | recusa (`arrived more than once`); `DEPENDE DE DIFERENÇA NÃO APROVADA` (`conta-repetida-ou-sem-numero`) |
+| `ai-pessoa-mesmo-numero-em-duas-agencias` | o mesmo número em duas agências da mesma pessoa, cada conta com as suas pessoas | `IGUAL SÓ COM DIFERENÇAS APROVADAS` |
+| `aj-pessoa-conta-sem-agencia-e-mesmo-numero-em-outra-agencia` | conta de pagamento sem agência ao lado do mesmo número em outra agência | `IGUAL SÓ COM DIFERENÇAS APROVADAS` |
+| `ak-pessoa-parte-em-duas-contas-de-mesmo-numero` | a pessoa consultada é parte de duas contas de mesmo número em agências diferentes | `IGUAL SÓ COM DIFERENÇAS APROVADAS` |
+| `al-pessoa-uma-conta-sem-numero`, `ao-pessoa-conta-sem-numero-e-sem-agencia` | uma conta sem número (com e sem agência) | `IGUAL` |
+| `am-pessoa-duas-contas-sem-numero-na-mesma-agencia`, `an-...` | duas contas sem número, na mesma agência e em agências diferentes | `IGUAL` (o `am` antes: `DEPENDE DE DIFERENÇA NÃO APROVADA`) |
+| `ga-pessoa-duas-contas-com-a-mesma-agencia-e-o-mesmo-numero`, `gb-...-sem-agencia-com-o-mesmo-numero` | duas contas com a mesma agência e o mesmo número, e duas sem agência com o mesmo número, cada uma com as suas partes | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (só o código do cotitular) |
+| `gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero` | a conta apagada e cadastrada de novo com o mesmo número: só a viva sai, sem as pessoas da apagada | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (só o código do cotitular) |
+| `gd-pessoa-parte-vinculada-repetida-na-conta` | a mesma pessoa listada duas vezes no mesmo instrumento: o arquivo a traz duas vezes, como o de hoje | `IGUAL` |
+| `ge-pessoa-consultada-parte-repetida-na-conta` | a pessoa consultada listada duas vezes no mesmo instrumento | `IGUAL (OS DOIS RECUSAM)` |
+| `gf-pessoa-contas-lidas-fora-da-ordem-dos-ids`, `gh-pessoa-partes-com-ids-fora-da-ordem-da-lista` | o CRM entrega os instrumentos, ou as partes de um instrumento, fora da ordem dos ids | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`ordem-das-contas-e-partes`) |
+| `gg-pessoa-parte-de-um-instrumento-e-titular-de-outro` | a pessoa consultada é parte de um instrumento e titular de outro | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (só o código do cotitular) |
 
-O que ainda recusa (duas contas com a mesma agência e o mesmo número, duas sem agência com o mesmo número, duas sem número
-na mesma agência) fica em `conta-repetida-ou-sem-numero`, ainda não aprovada: o motor não tem "usar outra coluna quando
-vazia" nem "combinar com alerta", e um marcador fixo no número esconderia a perda em vez de recusar. A ordem das contas
-segue a chave, então a conta sem agência (o marcador `-` ordena antes dos dígitos) sai primeiro: `ordem-das-contas-e-partes`,
-já aprovada.
+Uma conta ou uma parte de mesmo número ou documento deixou de recusar a geração: as diferenças `conta-repetida-ou-sem-numero`
+e `parte-sem-documento-na-chave` deixaram de existir. Só recusa a mesma linha lida duas vezes (o mesmo id) e o que o template
+de hoje também recusa (`ge-`). A ordem das contas e das partes segue os ids, que o Midaz gera em ordem de criação (UUID v7): com o
+cadastro entregue nessa ordem o arquivo sai na ordem de hoje (`b-` e `v-` perderam a diferença de ordem), e só difere quando
+a fonte entrega fora dela (`gf-` e `gh-`): `ordem-das-contas-e-partes`, já aprovada.
 
 A **união entre fontes** (o Midaz e a base externa, `binding.base-externa.example.yaml`) não tem lado de hoje: o br-ccs
 de hoje lê só o Midaz. `externa.go` renderiza o lado do catálogo com a base externa ao lado do Midaz, e
-`externa_test.go` confere a união (a mesma conta nas duas fontes é uma conta; o mesmo número em agências diferentes são
-duas; a conta de pagamento sem agência se une pelo marcador e não imprime `AgIF`; a mesma conta com agência numa fonte e
-sem na outra são duas; a parte da base externa se liga à conta da sua agência; a conta sem número, no Midaz ou na base externa, recusa a
-união, porque a chave a exige: `returned a row with no 'conta'`). `CCS_PARITY_CATALOG=<outra cópia do
-catálogo>` roda o mesmo teste sobre uma cópia, para ver um mutante reprovar.
+`externa_test.go` confere a união pelo id: o mesmo instrumento nas duas fontes (o mesmo id) é uma conta, e o mesmo número
+na mesma agência sob dois ids de fontes diferentes são duas contas (`eaa-`); a conta de pagamento sem agência com o mesmo id
+nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`); a conta sem
+número, no Midaz ou na base externa, sai sem o número, e a parte sem documento é uma linha, que recusa só quando iria ao
+arquivo (`linked person without a document in the requested period`). Uma fonte adicional precisa expor um id estável por conta e
+por vínculo (`conta.id` e `vinculo.id`). `CCS_PARITY_CATALOG=<outra cópia do catálogo>` roda o mesmo teste sobre uma cópia,
+para ver um mutante reprovar.
 
 ## O vínculo de titular encerrado com a base externa
 
@@ -392,8 +403,7 @@ impressa, e fora do período não trava; a parte sem início recusa sempre; o ti
 | `bq-pessoa-titular-sem-nome` | titular sem nome, a conta aparece | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (hoje imprime vazio; o catálogo recusa) |
 | `br-conta-titular-sem-nome`, `bs-...` | o CCS0004 imprime o titular sem nome como hoje; a conta de outro titular sem nome não entra | `IGUAL` |
 | `bt` a `bx` (`-no-fluxo-do-br-ccs`) | os mesmos casos pelo fluxo inteiro | o cliente do CRM recusa antes: `IGUAL SÓ COM DIFERENÇAS APROVADAS` onde o catálogo responde, `IGUAL (OS DOIS RECUSAM)` onde recusa |
-| `bm-pessoa-duas-partes-sem-documento-fora-do-periodo`, `bn-...` | duas partes sem documento, mesmo papel e início | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`parte-sem-documento-na-chave`: a chave não tem marcador no documento, e o motor recusa) |
+| `bm-pessoa-duas-partes-sem-documento-fora-do-periodo`, `bn-...` | duas partes sem documento, mesmo papel e início | `bm` `IGUAL`; `bn` `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`parte-sem-documento-ou-inicio`: a de dentro do período recusa) |
 
-Com a base externa ao lado do Midaz, a união exige valor em toda coluna da chave: `eq-...` e `er-...` (só o lado do
-catálogo, como os outros cenários da base externa) provam que ela recusa toda parte sem documento
-(`returned a row with no 'documento'`).
+Com a base externa ao lado do Midaz, a parte sem documento também é uma linha: `eq-...` (fora do período) responde, e `er-...` (a segunda parte no período)
+recusa só quando iria ao arquivo, pela mesma mensagem do Midaz (`linked person without a document in the requested period`).
