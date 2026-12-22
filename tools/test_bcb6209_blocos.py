@@ -47,6 +47,14 @@ RESPOSTAS = {
     ],
 }
 
+# A variante de tabela escreve ela mesma os três conjuntos declarados que lê da tabela do cliente.
+RESPOSTAS_SEM_OS_TRES_DECLARADOS = {k: v for k, v in RESPOSTAS.items()
+                                    if k not in ("operacoesDeclaradas", "intrabancariasDeclaradas",
+                                                 "usuariosDeclarados")}
+
+# Uma organização inventada para a cópia (a outra empresa do conglomerado).
+ORGANIZACAO_B = "33333333-3333-4333-8333-333333333333"
+
 # As doze lacunas da referência e o texto de cada uma (a referência é o árbitro dos textos).
 LACUNAS_DA_REFERENCIA = {
     "caixasEletronicos": "Escreva os caixas eletrônicos no último dia do trimestre; ou declare que não há",
@@ -94,6 +102,16 @@ VARIANTES = {
     "cliente-metadado": {"blocos": ["canal-metadado"], "respostas": RESPOSTAS, "lacunas": []},
     "cliente-rota": {"blocos": ["canal-rota"], "respostas": RESPOSTAS, "lacunas": []},
     "cliente-lender": {"blocos": ["canal-coluna", "canal-lender"], "respostas": RESPOSTAS, "lacunas": []},
+    # a cópia de uma outra empresa: sem bloco de canal, ficam as duas lacunas do canal; com a coluna, nenhuma
+    "conglomerado": {"blocos": ["conglomerado"], "respostas": RESPOSTAS,
+                     "lacunas": ["operacoes.canal", "usuarios.canalRemoto"]},
+    "conglomerado-coluna": {"blocos": ["canal-coluna", "conglomerado"], "respostas": RESPOSTAS, "lacunas": []},
+    # na forma por metadado a leitura do canal é da coleção compartilhada: a cópia a lê sem organização
+    "conglomerado-metadado": {"blocos": ["canal-metadado", "conglomerado"], "respostas": RESPOSTAS, "lacunas": []},
+    # a variante de tabela esvazia `operacoes`, `intrabancarias` e `usuarios` (sem lacuna) e lê os três conjuntos
+    # declarados da tabela do cliente; os outros quatro conjuntos declarados e `institution` seguem as respostas
+    # (conferido à mão contra a tabela de conjuntos do FC3: nenhum campo `from: manual` sobra).
+    "variante-tabela": {"blocos": ["variante-tabela"], "respostas": RESPOSTAS_SEM_OS_TRES_DECLARADOS, "lacunas": []},
 }
 
 
@@ -286,18 +304,24 @@ class Variantes(unittest.TestCase):
             feitas += 1
             dados = yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))
             q = {x["name"]: x for x in dados["queries"]}
+            # a cadeia da líder e, havendo cópia, a de cada cópia (os nomes dela levam o sufixo)
+            sufixos = [""] + [s for s in ("_b",) if "operacoes_trimestre" + s in q]
+            if "conglomerado" in v["blocos"]:
+                self.assertEqual(["", "_b"], sufixos, nome)
 
             def agrupa(n):
                 return q[n]["aggregate"]["groupBy"]
 
-            for n in ("operacoes_por_mes", "liberacoes_trimestre", "operacoes_com_liberacoes", "operacoes_trimestre",
-                      "uso_por_mes", "uso_de_liberacoes", "uso_com_liberacoes", "uso_por_conta"):
-                self.assertIn("canal", agrupa(n), "%s: %s" % (nome, n))
-            for n in ("operacoes_por_mes", "operacoes_com_liberacoes", "uso_por_mes", "uso_com_liberacoes"):
-                self.assertEqual("mes", agrupa(n)[-1], "%s: %s" % (nome, n))
-            for n in ("operacoes_com_liberacoes", "uso_com_liberacoes"):
-                for correndo in q[n]["aggregate"]["running"]:
-                    self.assertEqual("canal", correndo["opening"]["match"]["canal"], "%s: %s" % (nome, n))
+            for s in sufixos:
+                for n in ("operacoes_por_mes", "liberacoes_trimestre", "operacoes_com_liberacoes",
+                          "operacoes_trimestre", "uso_por_mes", "uso_de_liberacoes", "uso_com_liberacoes",
+                          "uso_por_conta"):
+                    self.assertIn("canal", agrupa(n + s), "%s: %s" % (nome, n + s))
+                for n in ("operacoes_por_mes", "operacoes_com_liberacoes", "uso_por_mes", "uso_com_liberacoes"):
+                    self.assertEqual("mes", agrupa(n + s)[-1], "%s: %s" % (nome, n + s))
+                for n in ("operacoes_com_liberacoes", "uso_com_liberacoes"):
+                    for correndo in q[n + s]["aggregate"]["running"]:
+                        self.assertEqual("canal", correndo["opening"]["match"]["canal"], "%s: %s" % (nome, n + s))
             for n, consulta in q.items():
                 computa = [c for c in consulta.get("compute") or [] if c.get("as") == "canal"]
                 if not computa:
@@ -305,7 +329,7 @@ class Variantes(unittest.TestCase):
                 # o `case` que leva ao código fica numa composição, nunca numa leitura de tabela
                 self.assertIn("from", consulta, "%s: %s calcula o canal numa leitura de tabela" % (nome, n))
                 self.assertNotIn("table", consulta, "%s: %s" % (nome, n))
-                if n in ("liberacoes_trimestre", "uso_de_liberacoes"):
+                if n.startswith(("liberacoes_trimestre", "uso_de_liberacoes")):
                     continue
                 cadeia, atual = [consulta], consulta
                 while atual.get("from") in q:
@@ -431,6 +455,249 @@ class Variantes(unittest.TestCase):
         # montar com o bloco e as respostas fecha as lacunas; sem o bloco, ficam as duas do canal
         self.assertEqual([], gerador.lacunas(gerador.montar(ref, ["canal-coluna"], RESPOSTAS)))
         self.assertEqual(["operacoes.canal", "usuarios.canalRemoto"], gerador.lacunas(gerador.montar(ref, [], RESPOSTAS)))
+
+
+def referencias_de_consulta(q):
+    """Os nomes de consulta que uma consulta cita: `from`, `join`, filtro por consulta e abertura de `running`."""
+    citadas = []
+    if "from" in q:
+        citadas.append(q["from"])
+    citadas += [j["query"] for j in q.get("join") or [] if "query" in j]
+    for f in q.get("filters") or []:
+        citadas += [v["query"] for v in f.get("values") or [] if isinstance(v, dict) and "query" in v]
+    for r in (q.get("aggregate") or {}).get("running") or []:
+        if "opening" in r:
+            citadas.append(r["opening"]["query"])
+    return citadas
+
+
+# O que o escopo da instituição não compartilha tem organização; o que ele compartilha não tem (FC11).
+COMPARTILHADAS = {("midaz_transaction_mongodb", "transactionroute"), ("midaz_transaction_mongodb", "operationroute"),
+                  ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit"),
+                  ("midaz_transaction_mongodb", "partition_archive_unit")}
+FILTRO_DA_ORGANIZACAO = {"field": "organization_id", "operator": "eq", "values": [ORGANIZACAO_B]}
+
+
+class Conglomerado(unittest.TestCase):
+    def copia(self, texto=None, organizacao=ORGANIZACAO_B, sufixo="_b"):
+        texto = ler_referencia() if texto is None else texto
+        dados = yaml.safe_load(gerador.conglomerado(texto, organizacao, sufixo))
+        return dados, {q["name"]: q for q in dados["queries"]}
+
+    def test_a_copia_leva_a_cadeia_do_08_as_guardas_e_o_usuremot(self):
+        _, q = self.copia()
+        for n in ("operacoes_trimestre", "operacoes_com_liberacoes", "operacoes_por_mes", "liberacoes_trimestre",
+                  "liberacoes", "liberacoes_lidas", "liberacoes_entre_ledgers", "tarifas_em_emprestimo",
+                  "lancamentos_sem_rota", "usuarios_trimestre", "uso_por_mes", "uso_de_liberacoes", "titular",
+                  "cotitulares_por_canal", "vinculos_encerrados"):
+            self.assertIn(n + "_b", q, n)
+        # a guarda do OPEINTRA fica fora do fecho dos dois conjuntos
+        self.assertNotIn("pernas_externas_sem_rota_b", q)
+        self.assertTrue(all(n.endswith("_b") for n in q))
+        # a cópia não tem consulta que a líder não tem
+        ref = {x["name"] for x in yaml.safe_load(ler_referencia())["queries"]}
+        self.assertTrue(set(n[:-2] for n in q) <= ref)
+
+    def test_a_copia_filtra_toda_leitura_que_o_escopo_nao_compartilha(self):
+        _, q = self.copia()
+        lidas = 0
+        for n, consulta in q.items():
+            if "table" not in consulta:
+                self.assertNotIn(FILTRO_DA_ORGANIZACAO, consulta.get("filters") or [], n)
+                continue
+            lidas += 1
+            filtros = [f for f in consulta.get("filters") or [] if f["field"] == "organization_id"]
+            if (consulta["dataSource"], consulta["table"]) in COMPARTILHADAS:
+                self.assertEqual([], filtros, n)
+            else:
+                self.assertEqual([FILTRO_DA_ORGANIZACAO], filtros, n)
+        self.assertGreaterEqual(lidas, 10)
+        # o CRM entra pela organização (FC11)
+        for n in ("titular_b", "titulares_conjuntos_b", "vinculos_encerrados_b"):
+            self.assertEqual("plugin_crm", q[n]["dataSource"])
+            self.assertIn(FILTRO_DA_ORGANIZACAO, q[n]["filters"])
+
+    def test_a_copia_nao_cita_consulta_da_lider(self):
+        _, q = self.copia()
+        for n, consulta in q.items():
+            for citada in referencias_de_consulta(consulta):
+                self.assertIn(citada, q, "%s cita %s, que não é da cópia" % (n, citada))
+        # a abertura da cópia lê as liberações da mesma empresa
+        for correndo in q["operacoes_com_liberacoes_b"]["aggregate"]["running"]:
+            self.assertEqual("liberacoes_trimestre_b", correndo["opening"]["query"])
+
+    def test_a_copia_junta_como_a_referencia(self):
+        _, q = self.copia()
+        lider = {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}
+        for n, consulta in q.items():
+            original = lider[n[:-2]]
+            self.assertEqual([j.get("match") for j in original.get("join") or []],
+                             [j.get("match") for j in consulta.get("join") or []], n)
+            self.assertEqual([(r["opening"].get("match"), r["opening"].get("column"))
+                              for r in (original.get("aggregate") or {}).get("running") or []],
+                             [(r["opening"].get("match"), r["opening"].get("column"))
+                              for r in (consulta.get("aggregate") or {}).get("running") or []], n)
+            self.assertEqual((original.get("aggregate") or {}).get("groupBy"),
+                             (consulta.get("aggregate") or {}).get("groupBy"), n)
+            # no máximo uma consulta junta por `{mes: mes}` em cada composição (planejador: RPT-0143)
+            por_mes = [j for j in consulta.get("join") or [] if j.get("match") == {"mes": "mes"}]
+            self.assertLessEqual(len(por_mes), 1, n)
+        self.assertEqual("lancamentos_sem_rota_b", [j["query"] for j in q["lancamentos_classificados_b"]["join"]
+                                                      if j.get("match") == {"mes": "mes"}][0])
+
+    def test_o_also_so_em_operacoes_e_usuarios(self):
+        dados, _ = self.copia()
+        self.assertEqual(["operacoes", "usuarios"], sorted(dados["datasets"]))
+        for nome, consulta in (("operacoes", "operacoes_trimestre_b"), ("usuarios", "usuarios_trimestre_b")):
+            also = dados["datasets"][nome]["also"]
+            self.assertEqual([consulta], [a["from"]["query"] for a in also])
+            lider = yaml.safe_load(ler_referencia())["datasets"][nome]["fields"]
+            # os campos que a líder mapeia por consulta; o que ela deixa como lacuna fica fora
+            esperados = {c: d for c, d in lider.items() if d["from"] == "query"}
+            self.assertEqual(esperados, also[0]["fields"])
+        self.assertNotIn("intrabancarias", dados["datasets"])
+
+    def test_a_copia_conta_as_consultas(self):
+        texto = gerador.conglomerado(ler_referencia(), ORGANIZACAO_B, "_b")
+        self.assertEqual(len(yaml.safe_load(texto)["queries"]), gerador.quantas_consultas(texto))
+        self.assertEqual(40, gerador.quantas_consultas(texto))
+        # a forma por metadado traz mais consultas por empresa (a leitura por transação e a do canal)
+        metadado = gerador.montar(ler_referencia(), ["canal-metadado"], None)
+        mais = gerador.conglomerado(metadado, ORGANIZACAO_B, "_b")
+        self.assertGreater(gerador.quantas_consultas(mais), gerador.quantas_consultas(texto))
+        # a leitura de metadata é da coleção compartilhada: sem organização, e filtrada pela cópia
+        q = {x["name"]: x for x in yaml.safe_load(mais)["queries"]}
+        self.assertEqual([], [f for f in q["canal_da_transacao_b"]["filters"] if f["field"] == "organization_id"])
+        for correndo in q["canal_da_transacao_b"]["filters"][0]["values"]:
+            self.assertTrue(correndo["query"].endswith("_b"))
+
+    def test_a_copia_nao_pede_outra_entrada_alem_da_organizacao_e_do_sufixo(self):
+        # a mesma líder, outra organização: só o filtro muda
+        _, a = self.copia()
+        _, b = self.copia(organizacao="44444444-4444-4444-8444-444444444444")
+        self.assertEqual(list(a), list(b))
+        trocada = yaml.safe_dump(a).replace(ORGANIZACAO_B, "44444444-4444-4444-8444-444444444444")
+        self.assertEqual(yaml.safe_load(trocada), b)
+
+    def test_o_bloco_do_gerador(self):
+        texto = gerador.bloco("conglomerado")
+        self.assertTrue(texto.startswith("# bloco conglomerado\n"))
+        self.assertIn("organization_id", texto)
+        self.assertEqual([], gerador.rotulos_do_plano(texto))
+        self.assertTrue(gerador.BLOCOS["conglomerado"]["derivado"])
+
+    def test_a_montagem_poe_a_copia_e_o_also(self):
+        ref = ler_referencia()
+        saida = gerador.montar(ref, ["conglomerado"], RESPOSTAS)
+        dados = yaml.safe_load(saida)
+        nomes = [q["name"] for q in dados["queries"]]
+        original = [q["name"] for q in yaml.safe_load(ref)["queries"]]
+        self.assertEqual(original, nomes[:len(original)])
+        self.assertEqual(40, len(nomes) - len(original))
+        self.assertEqual("operacoes_trimestre_b", dados["datasets"]["operacoes"]["also"][0]["from"]["query"])
+        self.assertNotIn("also", dados["datasets"]["intrabancarias"])
+        # o que a montagem não troca fica byte a byte: a líder igual, com a cópia só no fim
+        antes, depois = gerador.consultas_do_texto(gerador.montar(ref, [], RESPOSTAS)), gerador.consultas_do_texto(saida)
+        for n, texto in antes.items():
+            self.assertEqual(texto, depois[n], n)
+
+    def test_duas_copias_somam_dois_also(self):
+        ref = gerador.montar(ler_referencia(), [], RESPOSTAS)
+        uma = gerador.montar(ref, ["conglomerado"], None)
+        bloco = BlocoDeTeste(self)
+        outra = "44444444-4444-4444-8444-444444444444"
+        gerador.registrar("conglomerado-c", lambda texto: gerador.conglomerado(texto, outra, "_c"), derivado=True)
+        bloco.nomes.append("conglomerado-c")
+        duas = yaml.safe_load(gerador.montar(uma, ["conglomerado-c"], None))
+        self.assertEqual(["operacoes_trimestre_b", "operacoes_trimestre_c"],
+                         [a["from"]["query"] for a in duas["datasets"]["operacoes"]["also"]])
+        self.assertEqual(["usuarios_trimestre_b", "usuarios_trimestre_c"],
+                         [a["from"]["query"] for a in duas["datasets"]["usuarios"]["also"]])
+        # a cópia da outra empresa é a da primeira com o sufixo e a organização dela
+        self.assertEqual(80, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
+
+    def test_a_copia_leva_o_canal_da_forma_escolhida(self):
+        coluna = gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS)
+        dados, q = self.copia(coluna)
+        self.assertIn("canal", q["operacoes_trimestre_b"]["aggregate"]["groupBy"])
+        self.assertEqual({"from": "query", "column": "canal"},
+                         dados["datasets"]["operacoes"]["also"][0]["fields"]["canal"])
+        self.assertEqual({"from": "constant", "value": "04"},
+                         dados["datasets"]["operacoes"]["also"][0]["fields"]["acessoAtm"])
+        self.assertEqual({"from": "query", "column": "canalRemoto"},
+                         dados["datasets"]["usuarios"]["also"][0]["fields"]["canalRemoto"])
+
+
+class VarianteDeTabela(unittest.TestCase):
+    def variante(self):
+        texto = gerador.montar(ler_referencia(), ["variante-tabela"], RESPOSTAS_SEM_OS_TRES_DECLARADOS)
+        return texto, yaml.safe_load(texto)
+
+    def test_tres_conjuntos_vazios_com_motivo(self):
+        _, dados = self.variante()
+        for nome in ("operacoes", "intrabancarias", "usuarios"):
+            conjunto = dados["datasets"][nome]
+            self.assertEqual(["emptyReason"], list(conjunto), nome)
+            self.assertTrue(conjunto["emptyReason"].strip(), nome)
+
+    def test_tres_leituras_da_tabela_por_trimestre(self):
+        _, dados = self.variante()
+        q = {x["name"]: x for x in dados["queries"]}
+        for nome, colunas in (("operacoesDeclaradas", ["canal", "produto", "acessoAtm", "quantidade", "valor"]),
+                              ("intrabancariasDeclaradas", ["operacao", "quantidade", "valor"]),
+                              ("usuariosDeclarados", ["canalRemoto", "pessoa", "quantidade", "origem"])):
+            conjunto = dados["datasets"][nome]
+            leitura = q[conjunto["from"]["query"]]
+            self.assertIn("table", leitura, nome)
+            self.assertEqual([{"field": "trimestre", "operator": "eq", "values": [{"parameter": "dataBase"}]}],
+                             leitura["filters"], nome)
+            for coluna in colunas + ["origem"]:
+                self.assertEqual({"from": "query", "column": coluna}, conjunto["fields"][coluna], nome)
+        # as três leituras são de tabela do cliente, não do razão
+        for nome in ("operacoesDeclaradas", "intrabancariasDeclaradas", "usuariosDeclarados"):
+            leitura = q[dados["datasets"][nome]["from"]["query"]]
+            self.assertNotIn(leitura["dataSource"], ("midaz_transaction", "midaz_onboarding", "plugin_crm"))
+
+    def test_cotitulares_fica_vazia_na_variante(self):
+        _, dados = self.variante()
+        self.assertNotIn("cotitulares", dados["datasets"]["usuariosDeclarados"]["fields"])
+
+    def test_sem_consulta_do_razao_e_sem_guarda(self):
+        _, dados = self.variante()
+        q = {x["name"]: x for x in dados["queries"]}
+        lidas = set()
+        for conjunto in dados["datasets"].values():
+            if "from" in conjunto:
+                lidas.add(conjunto["from"]["query"])
+        # `institution` lê `declarante`; fora ele, os conjuntos só leem as três leituras da tabela do cliente
+        lidas.discard("declarante")
+        self.assertEqual(3, len(lidas))
+        fecho, pilha = set(), list(lidas)
+        while pilha:
+            n = pilha.pop()
+            if n not in fecho:
+                fecho.add(n)
+                pilha += referencias_de_consulta(q[n])
+        self.assertEqual(lidas, fecho)
+        for n in fecho:
+            self.assertNotIn(q[n]["dataSource"], ("midaz_transaction", "midaz_onboarding", "midaz_transaction_mongodb",
+                                                  "plugin_crm"))
+
+    def test_o_resto_do_mapeamento_fica_como_esta(self):
+        texto, dados = self.variante()
+        ref = gerador.montar(ler_referencia(), [], RESPOSTAS_SEM_OS_TRES_DECLARADOS)
+        for nome in ("institution", "cartoes", "caixasEletronicos", "participantes", "contatos"):
+            self.assertEqual(yaml.safe_load(ref)["datasets"][nome], dados["datasets"][nome], nome)
+        self.assertEqual([], gerador.lacunas(texto))
+
+    def test_entradas_da_funcao(self):
+        texto = gerador.variante_tabela(ler_referencia(), "base_do_cliente", "cadoc6209")
+        q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
+        self.assertEqual({"base_do_cliente"}, {c["dataSource"] for c in q.values()})
+        self.assertEqual({"cadoc6209_operacoes", "cadoc6209_intrabancarias", "cadoc6209_usuarios"},
+                         {c["table"] for c in q.values()})
+        with self.assertRaises(ValueError):
+            gerador.variante_tabela("queries:\n", "base_do_cliente", "cadoc6209")
 
 
 class Manual(unittest.TestCase):

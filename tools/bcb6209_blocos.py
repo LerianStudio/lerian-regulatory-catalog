@@ -31,6 +31,11 @@ Dois blocos de uma mesma chamada que escrevem a mesma consulta (ou o mesmo campo
 os dois blocos, salvo se o segundo declara o primeiro como `base` no registro e o primeiro vem antes na lista. Um
 bloco com `base` é gerado A PARTIR do texto da base: o gerador dele lê a consulta do bloco da base
 (`yaml.safe_load(bloco(base))`), muda só a parte dele e emite o resultado, e a ligação do canal da base fica nele.
+
+Um conjunto de bloco que só traz `fields:` troca campo a campo; um que só traz `also:` acrescenta fontes adicionais ao
+conjunto da referência (uma segunda cópia soma um item à lista); qualquer outro troca o conjunto inteiro. Um bloco
+`derivado` (a cópia do conglomerado) se escreve sobre o mapeamento já montado, com o canal e as respostas da líder, e
+`montar` o aplica depois dos outros.
 """
 import json
 import re
@@ -49,17 +54,25 @@ BLOCOS = OrderedDict()
 PARES_DE_EXEMPLO = [("app", "01"), ("internet", "03")]
 
 
-def registrar(nome, funcao, base=None, canal=False, pares=None):
+def registrar(nome, funcao, base=None, canal=False, pares=None, derivado=False):
     """Registra o bloco `nome`. `funcao(pares)` devolve o corpo (sem o cabeçalho `# bloco`). `canal=True` marca o
     bloco que liga o canal à cadeia do TRANSOPA e do USUREMOT. `pares` é o exemplo próprio do bloco (a forma por
-    rota escreve ids de rota, não valores da transação)."""
-    BLOCOS[nome] = {"funcao": funcao, "base": base, "canal": canal, "pares": pares}
+    rota escreve ids de rota, não valores da transação). `derivado=True` marca o bloco que se escreve sobre o
+    mapeamento já montado (a cópia do conglomerado leva o canal e as respostas da líder): `funcao(texto)` recebe
+    o texto montado até ali, e `montar` aplica o bloco depois dos outros, na ordem da lista."""
+    BLOCOS[nome] = {"funcao": funcao, "base": base, "canal": canal, "pares": pares, "derivado": derivado}
 
 
 def bloco(nome, pares=None):
-    """O texto YAML de um bloco: `# bloco <nome>` e o corpo. `pares` é a lista valor cru -> código do canal."""
+    """O texto YAML de um bloco: `# bloco <nome>` e o corpo. `pares` é a lista valor cru -> código do canal. O
+    bloco derivado se escreve sobre a referência do repositório (`pares` não conta para ele)."""
     if nome not in BLOCOS:
         raise KeyError("bloco desconhecido: %s" % nome)
+    if BLOCOS[nome]["derivado"]:
+        corpo = BLOCOS[nome]["funcao"](REFERENCIA.read_text(encoding="utf-8"))
+        if not corpo.endswith("\n"):
+            corpo += "\n"
+        return "# bloco %s\n%s" % (nome, corpo)
     exemplo = BLOCOS[nome].get("pares") or PARES_DE_EXEMPLO
     corpo = BLOCOS[nome]["funcao"](exemplo if pares is None else pares)
     if not corpo.endswith("\n"):
@@ -531,6 +544,213 @@ def _texto_do_canal_so_consultas(saida, cabecalho):
 registrar("canal-lender", _corpo_canal_lender, base="canal-coluna", canal=True)
 
 
+# ---------------------------------------------------------------- bloco do conglomerado
+
+# O que o escopo da instituição compartilha não tem organização: a leitura da cópia não leva o filtro dele (FC11).
+_COMPARTILHADAS = {("midaz_transaction_mongodb", "transactionroute"), ("midaz_transaction_mongodb", "operationroute"),
+                   ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit"),
+                   ("midaz_transaction_mongodb", "partition_archive_unit")}
+# Os dois conjuntos que as outras empresas alimentam por `also`: o OPEINTRA delas é declarado.
+_CONJUNTOS_COM_ALSO = ("operacoes", "usuarios")
+ORGANIZACAO_DE_EXEMPLO = "00000000-0000-4000-8000-0000000000b0"
+SUFIXO_DE_EXEMPLO = "_b"
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_SUFIXO = re.compile(r"^_[a-z0-9_]+$")
+
+
+def _consulta_em_yaml(texto):
+    return yaml.safe_load("queries:\n" + texto)["queries"][0]
+
+
+def _consultas_citadas(consulta):
+    """Os nomes de consulta que uma consulta cita: `from`, `join`, filtro por consulta e abertura de `running`."""
+    citadas = []
+    if "from" in consulta:
+        citadas.append(consulta["from"])
+    citadas += [j["query"] for j in consulta.get("join") or [] if "query" in j]
+    for filtro in consulta.get("filters") or []:
+        citadas += [v["query"] for v in filtro.get("values") or [] if isinstance(v, dict) and "query" in v]
+    for correndo in (consulta.get("aggregate") or {}).get("running") or []:
+        if "opening" in correndo:
+            citadas.append(correndo["opening"]["query"])
+    return citadas
+
+
+def _fecho(consultas, raizes):
+    """Os nomes do fecho das consultas `raizes`, na ordem em que `consultas` (nome -> texto) as traz."""
+    achados, pilha = set(), list(raizes)
+    while pilha:
+        nome = pilha.pop()
+        if nome in achados:
+            continue
+        if nome not in consultas:
+            raise ValueError("a consulta '%s' não está no mapeamento" % nome)
+        achados.add(nome)
+        pilha += _consultas_citadas(_consulta_em_yaml(consultas[nome]))
+    return [n for n in consultas if n in achados]
+
+
+def _com_sufixo(texto, nomes, sufixo):
+    """O texto de uma consulta com cada nome de `nomes` trocado pelo nome com sufixo: o `name`, o `from`, o
+    `join.query`, o filtro por consulta e a abertura do `running`; e, nos comentários, o nome entre crases."""
+    alternativas = "|".join(re.escape(n) for n in sorted(nomes, key=len, reverse=True))
+    citacao = re.compile(r"\b((?:query|from|name): )(%s)(?![\w-])" % alternativas)
+    crases = re.compile(r"`(%s)`" % alternativas)
+    saida = []
+    for linha in texto.split("\n"):
+        if linha.lstrip().startswith("#"):
+            saida.append(crases.sub(lambda m: "`%s%s`" % (m.group(1), sufixo), linha))
+        else:
+            saida.append(citacao.sub(lambda m: m.group(1) + m.group(2) + sufixo, linha))
+    return "\n".join(saida)
+
+
+def _com_filtro_da_organizacao(texto, organization_id):
+    """O texto de uma consulta de tabela com o filtro `organization_id` no fim da lista `filters:` (que ela ganha,
+    se não tem)."""
+    filtro = "      - {field: organization_id, operator: eq, values: [%s]}" % _json(organization_id)
+    linhas = texto.split("\n")
+    for i, linha in enumerate(linhas):
+        if linha.rstrip() == "    filters:":
+            fim = i + 1
+            while fim < len(linhas) and not _vazia(linhas[fim]) and _recuo(linhas[fim]) >= 6:
+                fim += 1
+            linhas.insert(fim, filtro)
+            return "\n".join(linhas)
+    for i, linha in enumerate(linhas):
+        if linha.startswith("    table: "):
+            linhas[i + 1:i + 1] = ["    filters:", filtro]
+            return "\n".join(linhas)
+    raise ValueError("consulta de tabela sem `table:`")
+
+
+def _chave_plana(valor):
+    texto = _json(valor)
+    return valor if isinstance(valor, str) and re.match(r"^[A-Za-z_][\w.]*$", valor) else texto
+
+
+def _fonte_do_conjunto(campos, consulta, recuo):
+    e = " " * recuo
+    linhas = ["%s- from: {query: %s}" % (e, consulta), "%s  fields:" % e]
+    for campo, definicao in campos.items():
+        itens = ", ".join("%s: %s" % (k, _chave_plana(v)) for k, v in definicao.items())
+        linhas.append("%s    %s: {%s}" % (e, campo, itens))
+    return linhas
+
+
+def conglomerado(referencia, organization_id, sufixo):
+    """O corpo do bloco `conglomerado`: a cópia, para OUTRA empresa do conglomerado, de toda consulta do fecho de
+    `operacoes_trimestre` e de `usuarios_trimestre` do mapeamento `referencia` (o TRANSOPA com a cadeia do 08 e as
+    duas guardas dos empréstimos, a guarda dos lançamentos sem rota, o USUREMOT e o CRM), e o `also` dos conjuntos
+    `operacoes` e `usuarios` que a liga à líder. `referencia` é o mapeamento da líder já montado (canal e respostas
+    incluídos): a cópia segue o canal e as constantes dela. A única entrada da empresa é a `organization_id`.
+
+    Cada consulta ganha o sufixo no nome e em toda referência a outra consulta (`from`, `join`, filtro por consulta,
+    abertura de `running`): a cópia só cita consultas da própria empresa, porque a leitura de uma fonte adicional
+    não filtra pelos valores de uma leitura da instituição. Toda leitura de tabela que o escopo não compartilha
+    ganha `organization_id`; as rotas, o arquivo de partições e a coleção `transaction` do Mongo do Midaz são
+    compartilhados e ficam como estão. Nomes de coluna e mapas de `match` não mudam: a cópia junta as guardas
+    como a líder. O OPEINTRA das outras empresas não entra por aqui: a instituição o declara."""
+    if not _UUID.match(organization_id or ""):
+        raise ValueError("organization_id tem de ser um UUID em minúsculas: %r" % (organization_id,))
+    if not _SUFIXO.match(sufixo or ""):
+        raise ValueError("o sufixo começa com _ e leva letras minúsculas, números ou _: %r" % (sufixo,))
+    dados = yaml.safe_load(referencia) or {}
+    conjuntos = dados.get("datasets") or {}
+    raizes = []
+    for nome in _CONJUNTOS_COM_ALSO:
+        origem = ((conjuntos.get(nome) or {}).get("from") or {}).get("query")
+        if not origem:
+            raise ValueError("o conjunto %s não lê consulta nenhuma neste mapeamento" % nome)
+        raizes.append(origem)
+    consultas = consultas_do_texto(referencia)
+    fecho = _fecho(consultas, raizes)
+    copias = []
+    for nome in fecho:
+        texto = _com_sufixo(consultas[nome], fecho, sufixo)
+        consulta = _consulta_em_yaml(consultas[nome])
+        if "table" in consulta and (consulta["dataSource"], consulta["table"]) not in _COMPARTILHADAS:
+            texto = _com_filtro_da_organizacao(texto, organization_id)
+        copias.append(texto)
+    corpo = ["# A cópia das consultas da organização %s, para uma outra empresa do conglomerado. O `also` de\n"
+             "# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em\n"
+             "# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa, menos as\n"
+             "# tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia como esta, com\n"
+             "# a organização dela e outro sufixo: são %d consultas por empresa.\n"
+             % (organization_id, len(copias))]
+    corpo.append("queries:\n")
+    corpo.append("".join(c.rstrip("\n") + "\n" for c in copias))
+    corpo.append("\ndatasets:\n")
+    for nome, raiz in zip(_CONJUNTOS_COM_ALSO, raizes):
+        campos = OrderedDict((c, d) for c, d in (conjuntos[nome].get("fields") or {}).items()
+                             if isinstance(d, dict) and d.get("from") != "manual")
+        corpo.append("  %s:\n    also:\n" % nome)
+        corpo.append("\n".join(_fonte_do_conjunto(campos, raiz + sufixo, 6)) + "\n")
+    return "".join(corpo)
+
+
+def quantas_consultas(copia):
+    """Quantas consultas tem o texto de uma cópia (o corpo de `conglomerado`, com ou sem o cabeçalho do bloco)."""
+    return len(yaml.safe_load(copia)["queries"])
+
+
+registrar("conglomerado",
+          lambda texto: conglomerado(texto, ORGANIZACAO_DE_EXEMPLO, SUFIXO_DE_EXEMPLO), derivado=True)
+
+
+# ---------------------------------------------------------------- bloco da variante de tabela
+
+_LEITURAS_DA_TABELA = OrderedDict([
+    # conjunto declarado -> (conjunto lido que a variante esvazia, sufixo da tabela, colunas)
+    ("operacoesDeclaradas", ("operacoes", "operacoes", ["canal", "produto", "acessoAtm", "quantidade", "valor"])),
+    ("intrabancariasDeclaradas", ("intrabancarias", "intrabancarias", ["operacao", "quantidade", "valor"])),
+    # `cotitulares` fica de fora: na variante todo cotitular que usou o canal vai em `quantidade` (o teto é 0)
+    ("usuariosDeclarados", ("usuarios", "usuarios", ["canalRemoto", "pessoa", "quantidade"])),
+])
+MOTIVO_DA_VARIANTE = "o trimestre sai da tabela do cliente: os conjuntos declarados trazem o que o razão mostraria"
+
+
+def variante_tabela(referencia, fonte, tabela, motivo=MOTIVO_DA_VARIANTE):
+    """O corpo do bloco `variante-tabela` (D21): `operacoes`, `intrabancarias` e `usuarios` ficam vazios, com
+    `emptyReason`, e `operacoesDeclaradas`, `intrabancariasDeclaradas` e `usuariosDeclarados` leem, cada um, uma
+    tabela do cliente filtrada por `trimestre` (texto `AAAA-MM`) igual a `dataBase`, com `origem`. `fonte` é o nome da
+    fonte de dados do cliente e `tabela` o prefixo das três tabelas (`<tabela>_operacoes`, `<tabela>_intrabancarias`
+    e `<tabela>_usuarios`). `referencia` é o mapeamento onde o bloco entra: ele tem de trazer os seis conjuntos. Os
+    outros conjuntos declarados e `institution` ficam como o mapeamento os tem."""
+    conjuntos = (yaml.safe_load(referencia) or {}).get("datasets") or {}
+    for declarado, (lido, _, _) in _LEITURAS_DA_TABELA.items():
+        for nome in (declarado, lido):
+            if nome not in conjuntos:
+                raise ValueError("o mapeamento não tem o conjunto %s" % nome)
+    if not (motivo or "").strip():
+        raise ValueError("o motivo do conjunto vazio não tem texto")
+    consultas, secoes = [], []
+    for declarado, (lido, sufixo_da_tabela, colunas) in _LEITURAS_DA_TABELA.items():
+        nome = "%s_da_tabela" % re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), declarado)
+        consultas.append(
+            "  - name: %s\n"
+            "    description: O que a tabela do cliente declara em %s para o trimestre da geração.\n"
+            "    dataSource: %s\n"
+            "    table: %s_%s\n"
+            "    filters:\n"
+            "      - {field: trimestre, operator: eq, values: [{parameter: dataBase}]}\n"
+            "    select: [%s, origem]" % (nome, declarado, fonte, tabela, sufixo_da_tabela, ", ".join(colunas)))
+        secoes.append("  %s:\n    emptyReason: %s\n" % (lido, _json(motivo)))
+        campos = "".join("      %s: {from: query, column: %s}\n" % (c, c) for c in colunas + ["origem"])
+        secoes.append("  %s:\n    from: {query: %s}\n    fields:\n%s" % (declarado, nome, campos))
+    return (
+        "# O trimestre sai da tabela do cliente, não do razão. `trimestre` é texto `AAAA-MM`, o último mês do\n"
+        "# trimestre (`2027-03`); outro formato lê zero linhas e a geração recusa. A tabela tem uma linha por chave\n"
+        "# do grão e por trimestre, e `origem` nomeia as partes que a linha soma. Em `usuariosDeclarados` a coluna\n"
+        "# `cotitulares` fica vazia: todo cotitular que usou o canal vai em `quantidade`. Marque as três tabelas\n"
+        "# como compartilhadas no escopo da instituição.\n"
+        "queries:\n" + "\n".join(consultas) + "\n\ndatasets:\n" + "".join(secoes))
+
+
+registrar("variante-tabela", lambda pares: variante_tabela(REFERENCIA.read_text(encoding="utf-8"),
+                                                          "base_do_cliente", "cadoc6209"))
+
+
 # ---------------------------------------------------------------- respostas
 
 # Campos que a resposta preenche com valor fixo (`from: constant`), por chave da resposta.
@@ -593,42 +813,60 @@ def _substituicoes_das_respostas(linhas, achados, respostas):
 
 # ---------------------------------------------------------------- montagem
 
-def _partes_do_bloco(nome):
-    """(consultas, trocas de conjunto) de um bloco: nome -> linhas, e (conjunto, campo) -> linhas."""
-    texto = bloco(nome)
+_CHAVE_DO_CONJUNTO = re.compile(r"^    ([A-Za-z_]\w*):")
+
+
+def _partes_do_texto(texto):
+    """(consultas, trocas de conjunto) do texto de um bloco: nome -> linhas, e (conjunto, campo) -> linhas.
+
+    Um conjunto que só traz `fields:` troca campo a campo; um que só traz `also:` acrescenta fontes adicionais ao
+    conjunto da referência (a chave é (conjunto, "also")); qualquer outro leva o conjunto inteiro."""
     linhas = texto.split("\n")
     _, segmentos = _segmentos(linhas)
     consultas = OrderedDict((s["nome"], linhas[s["cabeca"]:s["nucleo"]]) for s in segmentos)
     _, achados = _conjuntos(linhas)
     conjuntos = OrderedDict()
+    por_campo = set()
     for (conjunto, campo), (inicio, fim) in achados.items():
         if campo is None:
-            tem_campos = any(c == conjunto and f is not None for (c, f) in achados)
-            if not tem_campos:
+            chaves = set(m.group(1) for m in (_CHAVE_DO_CONJUNTO.match(l) for l in linhas[inicio + 1:fim]) if m)
+            if chaves == {"fields"}:
+                por_campo.add(conjunto)
+            elif chaves == {"also"}:
+                conjuntos[(conjunto, "also")] = linhas[inicio + 1:fim]
+            else:
                 conjuntos[(conjunto, None)] = linhas[inicio:fim]
-        else:
+        elif conjunto in por_campo:
             conjuntos[(conjunto, campo)] = linhas[inicio:fim]
     return consultas, conjuntos
 
 
-def montar(referencia, blocos, respostas=None):
-    """O mapeamento montado: a referência com as consultas e os campos dos blocos no lugar (emenda de texto).
+def _acrescentar_also(linhas, inicio, fim, novas, conjunto):
+    """As linhas que entram ao fim do conjunto `conjunto` (linhas[inicio:fim]) para ele ganhar as fontes de `novas`
+    (`    also:` e os itens). Se o conjunto já tem `also:`, só os itens entram, e `also` tem de ser a última chave."""
+    atuais = linhas[inicio:fim]
+    if not any(l.rstrip() == "    also:" for l in atuais):
+        return list(novas)
+    chaves = [m.group(1) for m in (_CHAVE_DO_CONJUNTO.match(l) for l in atuais) if m]
+    if chaves[-1] != "also":
+        raise ValueError("o conjunto %s tem `also:` e ele não é a última chave: acrescente a fonte à mão" % conjunto)
+    return list(novas[1:])
 
-    `blocos` é a lista de nomes, na ordem. `respostas` (dict) preenche as lacunas que não são do canal; `None` não
-    responde nada. Ver o docstring do módulo para as regras de sobreposição e de `base`."""
+
+def _emendar(referencia, nomes, textos, respostas):
+    """A emenda de texto: a referência com as consultas e os campos dos blocos `nomes` (texto em `textos`) no
+    lugar e as respostas escritas."""
     linhas = referencia.split("\n")
 
     consultas, campos = OrderedDict(), OrderedDict()   # chave -> (linhas, nome do bloco)
-    for k, nome in enumerate(blocos):
-        if nome not in BLOCOS:
-            raise KeyError("bloco desconhecido: %s" % nome)
+    for k, nome in enumerate(nomes):
         base = BLOCOS[nome]["base"]
-        de_consultas, de_campos = _partes_do_bloco(nome)
+        de_consultas, de_campos = _partes_do_texto(textos[nome])
         for chave_de, origem, rotulo in ((de_consultas, consultas, "a consulta"), (de_campos, campos, "o campo")):
             for chave, texto in chave_de.items():
                 if chave in origem:
                     anterior = origem[chave][1]
-                    if not (base == anterior and anterior in blocos[:k]):
+                    if not (base == anterior and anterior in nomes[:k]):
                         mostrar = chave if isinstance(chave, str) else ".".join(p for p in chave if p)
                         raise ValueError("%s '%s' é escrita pelos blocos '%s' e '%s'; o segundo precisa declarar o "
                                          "primeiro como base e vir depois dele" % (rotulo, mostrar, anterior, nome))
@@ -667,12 +905,19 @@ def montar(referencia, blocos, respostas=None):
     # conjuntos (as consultas já mudaram o texto: lê as posições de novo)
     _, achados = _conjuntos(linhas)
     trocas = _substituicoes_das_respostas(linhas, achados, respostas)
+    acrescimos = []
     for chave, (texto, _) in campos.items():
+        if chave[1] == "also":
+            if (chave[0], None) not in achados:
+                raise ValueError("o conjunto %s não existe na referência" % chave[0])
+            inicio, fim = achados[(chave[0], None)]
+            acrescimos.append((fim, fim, _acrescentar_also(linhas, inicio, fim, texto, chave[0])))
+            continue
         if chave not in achados:
             raise ValueError("o campo %s não existe na referência" % ".".join(p for p in chave if p))
         trocas[chave] = texto
     conjuntos_inteiros = set(c for (c, f) in trocas if f is None)
-    cortes = []
+    cortes = list(acrescimos)
     for chave, texto in trocas.items():
         if chave[1] is not None and chave[0] in conjuntos_inteiros:
             continue
@@ -680,11 +925,30 @@ def montar(referencia, blocos, respostas=None):
         cortes.append((inicio, fim, texto))
     saida = []
     cursor = 0
-    for inicio, fim, texto in sorted(cortes, key=lambda c: c[0]):
+    for inicio, fim, texto in sorted(cortes, key=lambda c: (c[0], c[1])):
         saida += linhas[cursor:inicio] + texto
         cursor = fim
     saida += linhas[cursor:]
     return "\n".join(saida)
+
+
+def montar(referencia, blocos, respostas=None):
+    """O mapeamento montado: a referência com as consultas e os campos dos blocos no lugar (emenda de texto).
+
+    `blocos` é a lista de nomes, na ordem. `respostas` (dict) preenche as lacunas que não são do canal; `None` não
+    responde nada. Um bloco derivado (a cópia do conglomerado) vem depois dos outros e se escreve sobre o texto já
+    montado, respostas incluídas. Ver o docstring do módulo para as regras de sobreposição e de `base`."""
+    for nome in blocos:
+        if nome not in BLOCOS:
+            raise KeyError("bloco desconhecido: %s" % nome)
+    comuns = [n for n in blocos if not BLOCOS[n]["derivado"]]
+    texto = _emendar(referencia, comuns, {n: bloco(n) for n in comuns}, respostas)
+    for nome in [n for n in blocos if BLOCOS[n]["derivado"]]:
+        corpo = BLOCOS[nome]["funcao"](texto)
+        if not corpo.endswith("\n"):
+            corpo += "\n"
+        texto = _emendar(texto, [nome], {nome: "# bloco %s\n%s" % (nome, corpo)}, None)
+    return texto
 
 
 # ---------------------------------------------------------------- conferências
