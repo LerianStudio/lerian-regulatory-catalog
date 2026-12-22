@@ -4,10 +4,12 @@
 
 package main
 
-// instruments are the ACCS001 scenarios about the identity of an instrument. The file of today reads one
-// instrument at a time, so an instrument deleted and registered again under the same participant, branch, number and
-// holder is two instruments, and so are two live ones with the same number: the catalog keys `contas` and `vinculos`
-// by the id of the instrument, and the file must come out the same.
+// instruments are the ACCS001 scenarios about the identity of an instrument and the order of the operations of a person.
+// The file of today reads one instrument at a time, so an instrument deleted and registered again under the same
+// participant, branch, number and holder is two instruments, and so are two live ones with the same number: the catalog
+// keys `contas` and `vinculos` by the id of the instrument, which is the first part of the key, so the instruments of a
+// person come out in the order of the ids whatever their number, and the file must come out the same. The scenarios of
+// the order read the instruments in the order of the ids (the order they were created in) unless they say otherwise.
 func instruments() []scenario {
 	sys := map[string]string{"batchId": batch}
 	hs := table{holder(hMaria, docMaria, "Maria Silva"), holder(hJoao, docJoao, "Joao Souza"), holder(hAna, docAna, "Ana Costa"), holder(hOutra, docOutra, "Outra Pessoa")}
@@ -103,5 +105,29 @@ func instruments() []scenario {
 				}
 				return st
 			}()},
+
+		{name: "fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro", docs: []string{"accs001"}, system: sys,
+			desc: "Sintetico. Joao e parte do instrumento c1 de Maria, de 2026-12-04 a 2026-12-06, e titular do instrumento c9, aberto em 2026-12-08, lidos na ordem dos ids (c1 e depois c9): o arquivo de hoje escreve a conta de um instrumento e depois as partes dele, instrumento a instrumento, e o catalogo escreve primeiro as operacoes dos instrumentos de que Joao e titular e depois as dos de que e parte, entao os dois periodos de Joao saem trocados.",
+			st: fileStores(nil, nil, nil, hs,
+				alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", "2026-12-06T00:00:00Z", "2026-12-04T12:00:00Z",
+					party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil),
+					party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil)),
+				alias("c9", hJoao, docJoao, "0001", "20002-2", "DEPOSIT", "2026-12-08", nil, "2026-12-08T12:00:00Z"))},
+
+		{name: "fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", docs: []string{"accs001"}, system: sys,
+			desc: "Sintetico. Joao e parte do mesmo instrumento de Maria duas vezes, em papeis e periodos que nao se tocam, e o cadastro entrega a parte mais tardia antes da mais antiga: o representante de 2026-12-07 a 2026-12-08 e depois o cotitular de 2026-12-02 a 2026-12-03. O arquivo de hoje escreve os periodos na ordem do cadastro, e o catalogo, na ordem do documento, do inicio e do papel.",
+			st: fileStores(nil, nil, nil, hs,
+				alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-01", nil, "2026-12-01T12:00:00Z",
+					party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-01T00:00:00Z", nil),
+					party(docJoao, "Joao Souza", "LEGAL_REPRESENTATIVE", "2026-12-07T00:00:00Z", "2026-12-08T00:00:00Z"),
+					party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z")))},
+
+		{name: "fk-arquivo-parte-repetida-no-mesmo-instrumento", docs: []string{"accs001"}, system: sys,
+			desc: "Sintetico. O cadastro de um instrumento de Maria traz o cotitular Joao duas vezes, com o mesmo papel e o mesmo inicio: o arquivo de hoje escreve Joao uma vez, e o catalogo recusa a geracao (RPT-0138) porque a combinacao chegou mais de uma vez.",
+			st: fileStores(nil, nil, nil, hs,
+				alias("c1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2026-12-04", nil, "2026-12-04T12:00:00Z",
+					party(docMaria, "Maria Silva", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil),
+					party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil),
+					party(docJoao, "Joao Souza", "PRIMARY_HOLDER", "2026-12-04T00:00:00Z", nil)))},
 	}
 }

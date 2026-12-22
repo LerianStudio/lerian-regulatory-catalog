@@ -119,8 +119,8 @@ dois lados recusam, e não há arquivo a comparar: a ferramenta só o aceita qua
 
 ## A identidade da conta no ACCS001: o id do instrumento
 
-O ACCS001 une as contas pela chave `[participante, agência, conta, titular, instrumentoId]`, e o `instrumentoId` (o `_id` do
-cadastro no CRM) é o que identifica a conta: cada instrumento é uma linha, como o arquivo de hoje, que lê um instrumento por
+O ACCS001 une as contas pela chave `[instrumentoId, participante, agência, conta, titular]`, e o `instrumentoId` (o `_id` do
+cadastro no CRM, a primeira parte da chave) é o que identifica a conta: cada instrumento é uma linha, como o arquivo de hoje, que lê um instrumento por
 vez. O binding escreve o marcador fixo `-` (`whenBlank`) na agência e no número que a fonte deixa vazios, antes de unir as
 linhas; nenhum dos dois vai ao arquivo, e o marcador não junta nada, porque o id distingue os instrumentos.
 
@@ -137,12 +137,20 @@ linhas; nenhum dos dois vai ao arquivo, e o marcador não junta nada, porque o i
 | `fc-arquivo-vinculo-de-conta-recriada` | o titular e o cotitular nas duas contas, a apagada e a recriada | `IGUAL` (antes: o catálogo não trazia o fim nem o início) |
 | `fd-arquivo-mesmo-numero-com-ids-na-ordem-de-leitura` | dois instrumentos de mesmo número na mesma fase do arquivo, lidos na ordem dos ids | `IGUAL` |
 | `fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura` | os mesmos, lidos na ordem contrária à dos ids | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`ordem-dos-periodos-por-id-do-instrumento`) |
+| `ff-arquivo-numeros-diferentes-com-ids-na-ordem-de-leitura` | dois instrumentos de Maria de números diferentes, com a ordem de texto dos números inversa à dos ids, lidos na ordem dos ids | `IGUAL` (antes: os dois períodos trocados) |
+| `fg-arquivo-parte-em-dois-instrumentos-de-numeros-diferentes` | o cotitular nos dois instrumentos do `ff-` | `IGUAL` (antes: os dois períodos dele trocados) |
+| `fh-arquivo-participantes-em-ordem-de-texto-inversa-a-dos-ids` | dois participantes do conglomerado sem espelho, cada um com um instrumento, a ordem de texto inversa à dos ids | `IGUAL` (antes: os dois grupos trocados) |
+| `fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro` | Joao, parte do instrumento mais antigo e titular do mais novo, períodos que não se tocam | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`contas-antes-das-partes-na-ordem-da-pessoa`) |
+| `fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento` | Joao em dois papéis e períodos que não se tocam no mesmo instrumento, o tardio listado antes | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`ordem-das-partes-no-instrumento`) |
+| `fk-arquivo-parte-repetida-no-mesmo-instrumento` | a mesma parte, com o mesmo papel e início, duas vezes no mesmo instrumento | `DEPENDE DE DIFERENÇA NÃO APROVADA` (`parte-repetida-no-instrumento`): hoje sai com a pessoa uma vez, o catálogo recusa (RPT-0138) |
 
-O motor ordena as linhas pela chave, como texto, e o id é a última parte dela: dois instrumentos que empatam nos quatro
-primeiros campos saem na ordem do id, e o arquivo de hoje escreve na ordem em que o cliente do CRM os entrega. O `fd-` e o
-`fe-` medem isso: com os ids na ordem de leitura os bytes são os de hoje; no `fe-` os dois períodos de Maria trocam de
-lugar. Nenhum texto oficial lido diz a ordem das operações de uma pessoa, e o produto não aprovou: a diferença está entre as
-ainda não aprovadas do manual.
+O motor ordena as linhas pela chave, como texto, e o id é a primeira parte dela: os instrumentos saem na ordem dos ids,
+qualquer que seja o número da conta, e o arquivo de hoje escreve na ordem em que o Reporter lê o CRM, sem pedir ordem ao
+Mongo. Com o CRM entregando os instrumentos na ordem dos ids (o `_id` é um UUID v7, gerado na criação), os bytes são os de
+hoje (`fd-`, `ff-`, `fg-`, `fh-`); no `fe-`, lidos fora da ordem dos ids, os dois períodos de Maria trocam de lugar. O `fi-` e
+o `fj-` medem o que a posição do id não alcança: a conta antes das partes na ordem de uma pessoa e as partes de um
+instrumento ordenadas pelo documento, pelo início e pelo papel. Nenhum texto oficial lido diz a ordem das operações de uma
+pessoa, e o produto não aprovou: as diferenças estão entre as ainda não aprovadas do manual.
 
 O estado "aprovada como temporária" da ferramenta (`stateTemporary`, a subseção "Diferenças aprovadas como temporárias" do
 manual) continua nela, coberto pelos testes dela (`proof_test.go`) e por `tools/test_ccs_parity.py`, e **nenhum manual o usa

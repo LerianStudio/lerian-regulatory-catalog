@@ -175,7 +175,27 @@ func declare(scs []scenario) []scenario {
 		set("av-pessoa-abertura-com-texto-qualquer-so-no-template", doc, declared{Side: "ambos", Message: "not a date", MessageNovo: refusedByTheOpeningPattern})
 	}
 
-	set("fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura", "accs001", twoPeriodsSwapped())
+	// The two periods of one person, each file writing a different one first: today's file writes the later first and the
+	// catalog's the earlier first for the instruments of Maria read out of the order of the ids (fe: 12-08, then 12-04 to
+	// 12-06) and for the two bonds of Joao to one instrument (fj: 12-07 to 12-08, then 12-02 to 12-03); for Joao, bond of
+	// an older instrument and holder of a newer one (fi), today's file writes the older first (12-04 to 12-06, then 12-08)
+	// and the catalog's the holder's first.
+	period := func(ini, fim string) string {
+		if fim == "" {
+			return "<DtIni>" + ini + "</DtIni>"
+		}
+
+		return "<DtIni>" + ini + "</DtIni>\n" + sp(10) + "<DtFim>" + fim + "</DtFim>"
+	}
+
+	set("fe-arquivo-mesmo-numero-com-ids-fora-da-ordem-de-leitura", "accs001",
+		twoPeriodsSwapped("ordem-dos-periodos-por-id-do-instrumento", docMaria, period("2026-12-08", ""), period("2026-12-04", "2026-12-06")))
+	set("fi-arquivo-pessoa-titular-de-um-instrumento-e-parte-de-outro", "accs001",
+		twoPeriodsSwapped("contas-antes-das-partes-na-ordem-da-pessoa", docJoao, period("2026-12-04", "2026-12-06"), period("2026-12-08", "")))
+	set("fj-arquivo-pessoa-com-dois-papeis-no-mesmo-instrumento", "accs001",
+		twoPeriodsSwapped("ordem-das-partes-no-instrumento", docJoao, period("2026-12-07", "2026-12-08"), period("2026-12-02", "2026-12-03")))
+	set("fk-arquivo-parte-repetida-no-mesmo-instrumento", "accs001",
+		declared{ID: "parte-repetida-no-instrumento", Side: "novo", Message: "arrived more than once"})
 
 	// The person linked to an account without a document, without the start of the bond, and the holder without a
 	// name. The catalog refuses what would reach the file with a clear message, and refuses a party with no start
@@ -212,16 +232,13 @@ func declare(scs []scenario) []scenario {
 	return scs
 }
 
-// twoPeriodsSwapped is the order of the two operations of Maria that today's file writes as it reads the instruments
-// (the later period first) and the catalog's file writes by the id of the instrument (the earlier period first): the
-// text from the first DtIni to the second, in both orders.
-func twoPeriodsSwapped() declared {
+// twoPeriodsSwapped is the order of two operations of one person that the two files write the other way round: the
+// text from the period that today's file writes first to the one the catalog's file writes first, in both orders. today
+// and catalog are the DtIni (and DtFim, when there is one) lines of the period each file writes first.
+func twoPeriodsSwapped(id, doc, today, catalog string) declared {
 	person := joinLines(10, "<TpOpCCS>I</TpOpCCS>", "<QualifdrOpCCS>N</QualifdrOpCCS>", "<TpPessoa>F</TpPessoa>",
-		"<CNPJ_CPFPessoa>"+docMaria+"</CNPJ_CPFPessoa>")
+		"<CNPJ_CPFPessoa>"+doc+"</CNPJ_CPFPessoa>")
 	between := "\n" + sp(8) + "</Grupo_ACCS001_Pessoa><Grupo_ACCS001_Pessoa>\n" + sp(10) + person + "\n" + sp(10)
-	later := "<DtIni>2026-12-08</DtIni>"
-	earlier := "<DtIni>2026-12-04</DtIni>\n" + sp(10) + "<DtFim>2026-12-06</DtFim>"
 
-	return declared{ID: "ordem-dos-periodos-por-id-do-instrumento", N: 1,
-		De: later + between + earlier, Para: earlier + between + later}
+	return declared{ID: id, N: 1, De: today + between + catalog, Para: catalog + between + today}
 }
