@@ -19,6 +19,7 @@ func fractions() []scenario {
 		{"ca", "2026-12-08T00:00:00.000Z", "com fracao zero (2026-12-08T00:00:00.000Z, a forma do toISOString do JavaScript)"},
 		{"cb", "2026-12-08T00:00:00.123Z", "com fracao que nao termina em zero (2026-12-08T00:00:00.123Z)"},
 		{"cc", "2026-12-08T00:00:00.000-03:00", "com fracao zero e fuso (2026-12-08T00:00:00.000-03:00, que e 03:00 UTC)"},
+		{"da", "2026-12-08T00:00:00,000Z", "com fracao em virgula (2026-12-08T00:00:00,000Z, que o time.Parse do Go le como o ponto)"},
 	}
 
 	var out []scenario
@@ -63,6 +64,8 @@ func slug(opening string) string {
 		return "com-fracao-zero"
 	case "2026-12-08T00:00:00.123Z":
 		return "com-fracao-nao-zero"
+	case "2026-12-08T00:00:00,000Z":
+		return "com-fracao-em-virgula"
 	default:
 		return "com-fracao-zero-e-fuso"
 	}

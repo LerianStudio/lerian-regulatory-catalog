@@ -262,6 +262,7 @@ usa. Antes da correção, os cenários `ca-` e `cc-` falhavam nos quatro documen
 | `ca-arquivo-abertura-escrita-com-fracao-zero`, `ca-pessoa-...`, `ca-conta-...` | `2026-12-08T00:00:00.000Z` | `IGUAL` nos quatro documentos |
 | `cb-arquivo-abertura-escrita-com-fracao-nao-zero`, `cb-pessoa-...`, `cb-conta-...` | `2026-12-08T00:00:00.123Z` (o motor não a cerca) | `IGUAL` nos quatro documentos |
 | `cc-arquivo-abertura-escrita-com-fracao-zero-e-fuso`, `cc-pessoa-...`, `cc-conta-...` | `2026-12-08T00:00:00.000-03:00` | `IGUAL` nos quatro documentos |
+| `da-arquivo-abertura-escrita-com-fracao-em-virgula`, `da-pessoa-...`, `da-conta-...` | `2026-12-08T00:00:00,000Z` (o `time.Parse` do Go lê a vírgula como o ponto) | `IGUAL` nos quatro documentos; antes, `FALHA` no CCS0002, no ACCS005 e no CCS0004 (o `pattern` da abertura só aceitava o ponto) |
 | `cf-arquivo-abertura-escrita-sem-fuso` | `2026-12-08T10:00:00`, só no ACCS001 | `IGUAL`: o `|date` de hoje lê o instante sem fuso e o `pattern` do ACCS001 o aceita |
 | `ce-arquivo-abertura-com-hora-que-nao-existe`, `cd-pessoa-abertura-com-hora-que-nao-existe-so-no-template` | `2026-12-08T25:00:00Z` | `IGUAL (OS DOIS RECUSAM)`: hoje pelo `|date`; o catálogo, pelo `pattern` da abertura |
 
