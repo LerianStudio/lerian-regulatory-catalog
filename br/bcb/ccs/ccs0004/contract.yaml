@@ -418,14 +418,12 @@ knownGaps:
       anterior tinha o vínculo sairia `SitCt` 1 sem ele, ou `SitCt` 3 se a conta já estivesse encerrada na referência (ou
       recusaria, se não houvesse mais ninguém). Uma leitura à
       parte (`ext_titular_anterior`, conjunto `titularesAnteriores`) traz os vínculos de titular encerrados das contas
-      que têm titular vigente, só para detectar, e o template recusa a geração quando um deles cai no período pedido,
-      numa conta da agência consultada (`the account had a holder link that ended in the requested period, which
-      this answer does not carry`). A recusa não tem isenção de liminar e vem antes da decisão do `SitCt`: o conjunto
+      que têm titular vigente, só para detectar, e o template recusa a geração quando um deles cai no período pedido, com o fim do vínculo ou o encerramento da conta, o que vier primeiro, numa conta da agência consultada (`the account had a holder link that ended in the requested period, which this answer does not carry`). A recusa não tem isenção de liminar e vem antes da decisão do `SitCt`: o conjunto
       `titularesAnteriores` não traz o documento do titular anterior (`ext_titular_anterior` lê só id, conta, início
       e fim), então o template não sabe se ele está sob liminar. Com o titular anterior sob liminar, que seria
       omitido do arquivo, o catálogo recusa onde a resposta do template seria `SitCt` 4 (todo vínculo do período sob
       liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo livre e a conta
-      segue aberta), na precedência do `SitCt` do template (`template.tpl:152-157`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
+      segue aberta), na precedência do `SitCt` do template (`template.tpl:159-164`). Um vínculo encerrado fora do período não recusa, e a conta sem titular vigente e
       com um só titular encerrado continua respondida pelo titular encerrado (`ext_titular_encerrado`). O mapeamento
       do Midaz não muda: o conjunto fica vazio (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta
       é o histórico completo de titulares (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao
@@ -451,9 +449,7 @@ knownGaps:
       Sem abertura informada (e sem `titularInicio`), os três documentos cortam o período do titular pela
       criação do instrumento (do cadastro), e o CCS0004 imprime essa mesma data como `DtIniVinc`: o titular de
       uma conta sem abertura criada depois da referência não entra no período, como no arquivo de hoje do
-      br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), o CCS0002 e o ACCS005
-      deixam o titular fora do período e a resposta sai sem ele; o CCS0004 conta o vínculo como do período e
-      recusa (`holder link without a start date`). No CCS0004 o corte pela criação só escolhe quem o arquivo
+      br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), os três documentos recusam a geração (`holder link without a start date`): o CCS0004 conta o vínculo como do período, e o CCS0002 e o ACCS005 o recusam na conta que a resposta traz, enquanto o vínculo não terminou antes do período. No CCS0004 o corte pela criação só escolhe quem o arquivo
       imprime: o que decide a resposta (`SitCt` 2, 4 ou a divergência c4) conta o titular sem abertura e sem
       `titularInicio` desde sempre, como o br-ccs de hoje; a conta sem abertura, criada depois da referência e sem
       parte no período, responde `SitCt` 4 com o titular sob liminar e recusa com ele livre. No Midaz a criação sempre vem, e o arquivo sai como sempre

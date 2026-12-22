@@ -97,9 +97,7 @@ Recusas (a geração falha, não sai arquivo):
   (inclusive quando só há `titularInicio` e a conta encerrou antes dele). Nos dois casos a geração recusa
   (`holder link without a start date`; `holder link starts after its end or after the account closing`). A
   recusa só vale para o titular que sai no arquivo: fora do período, ou sob liminar, o vínculo não é
-  impresso e não recusa. O que o regulador espera de um vínculo assim é **sem fonte**. Só o primeiro caso
-  separa este documento dos gêmeos: o CCS0002 e o ACCS005 deixam sem início o titular fora do período, e a
-  resposta sai sem ele; o contrato registra isso em `inicio-do-titular-sem-abertura` (`knownGaps`). O Midaz não
+  impresso e não recusa. O que o regulador espera de um vínculo assim é **sem fonte**. O CCS0002 e o ACCS005 recusam o primeiro caso do mesmo modo, na conta que a resposta traz; o contrato registra isso em `inicio-do-titular-sem-abertura` (`knownGaps`). O Midaz não
   chega a nenhum dos dois casos: não tem `titularInicio`, e a criação do instrumento (`created_at`) vem com ele.
   Âncora: Catálogo de Serviços do SFN v5.13, Vol. III, evento CCS0004, observação 4: "No caso de requisição para período passado, todos os relacionamentos
   ativos ou encerrados no período pesquisado devem ser informados" (`Vol_III_v513.txt:6042-6043`); o grupo
@@ -363,8 +361,7 @@ faz").
   depois do encerramento, termina no encerramento da conta. Se o vínculo do titular terminou antes do período
   pedido e a conta não está encerrada, o titular não sai, e o efeito depende das outras pessoas: sem nenhuma
   outra pessoa no período, nada sobra e a geração recusa (a divergência c4 acima); com outra parte no
-  período (um representante, por exemplo), **não há recusa** e o arquivo sai com `SitCt` 1 só com as partes,
-  sem o titular. A conta cujo titular vigente começa depois da referência sai do mesmo modo quando nenhum
+  período (um representante, por exemplo), **não há recusa** e o arquivo sai com `SitCt` 1 só com as partes, sem o titular. O titular que terminou antes do período e que é hoje representante da mesma conta, sem sucessor, sai pelo vínculo de parte que cai no período (`TpVincBDV` 3, com o `DtIniVinc` do vínculo de parte), e não é descartado por ter o documento do titular; com o vínculo de titular também no período, a pessoa sai uma vez, como titular, como no cadastro do Midaz. A conta cujo titular vigente começa depois da referência sai do mesmo modo quando nenhum
   titular anterior tem vínculo encerrado no período; com um, o pedido é recusado (o limite abaixo). **Dois ou mais titulares
   encerrados** numa conta sem titular vigente (a troca de titular e depois o encerramento do vínculo) repetem
   a chave de `contas` (`fonte` + `instrumentoId`, uma linha por instrumento e fonte) e recusam a geração: o
@@ -385,16 +382,14 @@ faz").
   teve sucessor não é lido como titular da conta, e numa requisição sobre um período em que ele era o titular a
   resposta sairia sem ele. Por isso o catálogo **detecta o caso e recusa a geração**, em vez de responder
   errado (o produto aprovou a recusa em 2026-12-21): `ext_titular_anterior` lê os vínculos de titular
-  encerrados das contas que têm titular vigente (o conjunto `titularesAnteriores`, que não vai ao arquivo), e
-  o template recusa quando um deles cai no período pedido, numa conta da agência consultada (`the account had a
-  holder link that ended in the requested period, which this answer does not carry`). Um vínculo encerrado
+  encerrados das contas que têm titular vigente (o conjunto `titularesAnteriores`, que não vai ao arquivo), e o template recusa quando um deles cai no período pedido, com o fim do vínculo ou o encerramento da conta, o que vier primeiro, numa conta da agência consultada (`the account had a holder link that ended in the requested period, which this answer does not carry`). Um vínculo encerrado
   fora do período não recusa, e a conta sem titular vigente e com um só titular encerrado continua respondida
   pelo titular encerrado (`ext_titular_encerrado`). **Não há isenção de liminar nesta recusa**: `ext_titular_anterior`
   lê só id, conta, início e fim (`binding.base-externa.example.yaml`), sem o documento do titular anterior, e o
   template recusa antes de decidir o `SitCt`. Com o titular anterior sob liminar, que seria omitido do arquivo (o
   catálogo omite a pessoa sob liminar, como acima), a recusa vem onde a resposta do template seria `SitCt` 4 (todo
   vínculo do período sob liminar), `SitCt` 3 (a conta está encerrada na referência) ou `SitCt` 1 sem ele (há outro vínculo
-  livre e a conta segue aberta), na precedência do `SitCt` do template (`template.tpl:152-157`). O que cada código de `SitCt` quer
+  livre e a conta segue aberta), na precedência do `SitCt` do template (`template.tpl:159-164`). O que cada código de `SitCt` quer
   dizer segue **sem fonte** neste manual. Outro texto oficial lido: a Resolução BCB 179/2022, art. 3º, parágrafo único: "As instituições devem manter base de dados para atender a solicitações de detalhamento de informações pelo prazo de 10 (dez) anos após a data do término do relacionamento com seus clientes" (`resolucao-bcb-179-2022-ccs.txt:37`). A resposta completa, com o titular da época, **ainda não existe** e é pré-requisito para
   adotar a base externa. O Midaz tem o mesmo limite, sem recusa: o instrumento tem um titular só, que vale pela
   vida da conta, e o anterior só sai se o cliente o guarda como parte relacionada de papel `PRIMARY_HOLDER`, com
@@ -451,6 +446,9 @@ descrito acima:
 | Base externa, dois titulares encerrados e nenhum vigente | recusa: a chave de `contas` se repete na mesma fonte |
 | Base externa, conta encerrada, vínculo do titular que começa depois do encerramento (com ou sem fim próprio) | recusa: vínculo do titular com início depois do fim ou do encerramento da conta |
 | Base externa, sem abertura e sem início do vínculo do titular | recusa: vínculo do titular sem data de início |
+| Base externa, conta sem titular vigente, a titular encerrada é hoje representante, pedido do período do vínculo de representante | `SitCt` 1 com a pessoa como representante (`TpVincBDV` 3) |
+| Base externa, a mesma conta, pedido do período que cobre os dois vínculos da pessoa | `SitCt` 1 com a pessoa uma vez, como titular |
+| Base externa, conta encerrada, vínculo do titular anterior gravado como terminado depois do encerramento, pedido de depois do encerramento | sem recusa: o vínculo terminou no encerramento, antes do período |
 | Sob liminar | `SitCt` 4 |
 | Dois instrumentos na agência | recusa: a consulta deve resolver exatamente um instrumento |
 | Retrato de liminares não capturado | recusa: retrato não capturado para a tentativa |
@@ -472,7 +470,7 @@ aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
   papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com `TpVincBDV` 2.
   `RESPONSIBLE_PARTY` e `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio
   titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:92-94` (a
-  tradução do papel), `template.tpl:132` (o laço), `template.tpl:123` e `template.tpl:137` (o código impresso).
+  tradução do papel), `template.tpl:136` (o laço), `template.tpl:127` e `template.tpl:141` (o código impresso).
 - **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
   linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
   (procurador, responsável ou representante)". O `TpVincBDV` é desse tipo no `CCS0004.xsd` (`:296`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
@@ -482,7 +480,7 @@ Outras diferenças, aprovadas ou de mecânica:
 
 - (id: `sitct-2-e-4-pelo-template`) Diferença aprovada: `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes
   de gerar, e o template recusa o 2 e nunca vê o 4 (`ccs0004.tpl:51`, `ccs0004.tpl:98`; no catálogo,
-  `template.tpl:147-148` e `template.tpl:165-170`).
+  `template.tpl:147-148` e `template.tpl:172-177`).
 - (id: `agencia-escolhida-no-template`) Diferença aprovada: a agência é escolhida no template, e as linhas guardam
   todas as agências. Hoje o cliente do CRM escolhe a agência antes de gerar (`ccs0004.tpl:53`; no catálogo,
   `template.tpl:37-41` e `template.tpl:147`).
@@ -495,7 +493,7 @@ Outras diferenças, aprovadas ou de mecânica:
 - (id: `titular-encerrado-recusado-base-externa`) Diferença aprovada, sem equivalente hoje: com a base externa, o
   pedido de um período em que o titular anterior de uma conta que trocou de titular tinha o vínculo recusa a
   geração (`the account had a holder link that ended in the requested period, which this answer does not carry`,
-  `template.tpl:148-151`), em vez de sair sem esse titular. Hoje não existe base externa, e o Midaz tem um titular só
+  `template.tpl:155-158`), em vez de sair sem esse titular. Hoje não existe base externa, e o Midaz tem um titular só
   por conta; com o binding do Midaz o conjunto `titularesAnteriores` fica vazio e nada muda. Âncora oficial: a
   observação 4 do CCS0004 (`Vol_III_v513.txt:6042-6043`) e a Resolução BCB 179/2022, art. 3º, parágrafo único
   (`resolucao-bcb-179-2022-ccs.txt:37`). A resposta completa, com o titular da época, ainda não existe e é
@@ -509,7 +507,7 @@ Outras diferenças, aprovadas ou de mecânica:
 
 - **Hoje**: depois do titular, as pessoas saem na ordem do array `related_parties` do cadastro (`ccs0004.tpl:140`).
 - **Neste documento**: `partes` chega consolidada e ordenada pela chave `[fonte, instrumentoId, parteId]`, e o
-  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:130`; `binding.example.yaml`, `contract.yaml`).
+  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:134`; `binding.example.yaml`, `contract.yaml`).
   Com os mesmos dados, o XML tem as mesmas pessoas em outra ordem sempre que o array não está na ordem do `_id`
   (conferido: duas partes gravadas com o `_id` maior primeiro). Os dois arquivos validam no `CCS0004.xsd`, que não
   fixa a ordem entre repetições do mesmo grupo.
@@ -521,7 +519,7 @@ Outras diferenças, aprovadas ou de mecânica:
 - **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
   escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:177`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:184`), e nenhum passo do
   Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
   (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
   manual do CCS0002 lista para a resposta negativa por pessoa.
@@ -538,7 +536,7 @@ Outras diferenças, aprovadas ou de mecânica:
   documento está fora do período.
 - **Neste documento**: `partes.documento` é opcional no contrato (a chave da parte é o id dela, `parteId`), e o template
   recusa a geração só quando a parte iria para o arquivo, a mesma recusa do arquivo de hoje (`bound person document is
-  neither a CPF nor a CNPJ`, `template.tpl:112`): **sem diferença** para a parte sem documento, que fora do período não
+  neither a CPF nor a CNPJ`, `template.tpl:116`): **sem diferença** para a parte sem documento, que fora do período não
   trava (cenários `bg` e `bu`) e no período recusa nos dois lados (cenário `bj`). O que continua diferente do arquivo de
   hoje: `partes.inicio` segue obrigatório, e a parte sem início recusa a geração inteira (RPT-0138), ainda que fora do
   período, onde o template de hoje a deixa fora do período e segue (cenário `bp`): sem a data não se sabe se a parte
@@ -549,7 +547,7 @@ Outras diferenças, aprovadas ou de mecânica:
   segue recusando.
 
 **Sem diferença: o titular sem nome sai como hoje.** O template do catálogo imprime `<NomPessoa>` do titular como ele
-vem, vazio quando o cadastro não tem o nome, o mesmo que o de hoje (`ccs0004.tpl:131`, `template.tpl:122`; cenário `br`,
+vem, vazio quando o cadastro não tem o nome, o mesmo que o de hoje (`ccs0004.tpl:131`, `template.tpl:126`; cenário `br`,
 `IGUAL`). A recusa do titular sem nome é dos documentos por pessoa (CCS0002 e ACCS005). Nos dois lados, o `<NomPessoa>`
 vazio não passa no `CCS0004.xsd` (`minLength` 1 do tipo `Nome`, `CCS0004.xsd:506`): o arquivo sai como hoje e o BCB o recusaria. Recusar a
 geração aqui, como os documentos por pessoa fazem, é uma regra que este documento ainda não tem: **sem fonte** para o
