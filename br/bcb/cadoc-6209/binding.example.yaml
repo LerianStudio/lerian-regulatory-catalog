@@ -40,6 +40,16 @@ queries:
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: route_id}]}
 
+  # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as transações de
+  # empréstimo: uma rota usada que não tem a chave continua recusada em `partes_da_rota`.
+  - name: rotas_de_emprestimo
+    description: As rotas de transação classificadas como empréstimo, bruto ou liquido.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select: [entity_id, metadata.cadoc6209Emprestimo]
+    filters:
+      - {field: metadata.cadoc6209Emprestimo, operator: in, values: [bruto, liquido]}
+
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita.
   - name: lancamentos
@@ -73,6 +83,107 @@ queries:
         - {as: transacoes, fn: countDistinct, of: transaction_id}
         - {as: linhas, fn: count, of: id}
         - {as: valor, fn: sum, of: amount}
+
+  # ---------------------------------------------------------------- liberações do empréstimo (produto 08)
+  # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
+  # `lancamentos`. É leitura de tabela para que a lista de contas ativas possa filtrar por `account_id`.
+  - name: liberacoes_lidas
+    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por perna.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction                                  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: type, operator: in, values: [CREDIT, OVERDRAFT]}
+      - {field: direction, operator: eq, values: [credit]}
+      - {field: rotaTransacao, operator: in, values: [{query: rotas_de_emprestimo, column: entity_id}]}
+    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]
+
+  # Guarda: uma transação de empréstimo dentro de um grupo de transações entre ledgers. A liberação
+  # entre ledgers não é contada: o filtro só deixa passar a transação aprovada, e o cálculo
+  # "liberacaoEntreLedgers" não aceita essa situação. Com uma linha, a geração recusa e a mensagem
+  # nomeia esta consulta.
+  - name: liberacoes_entre_ledgers
+    description: As transações de empréstimo do trimestre dentro de um grupo entre ledgers. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: transaction
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: liberacaoEntreLedgers
+        case: {column: status, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: status, operator: eq, values: [APPROVED]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: group_id, operator: notNull}
+      - {field: route_id, operator: in, values: [{query: rotas_de_emprestimo, column: entity_id}]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: liberacoesEntreLedgers, fn: count, of: id}
+
+  # Primeiro passo do valor: só as junções, porque uma composição calcula antes de juntar.
+  - name: liberacoes_com_papel
+    from: liberacoes_lidas
+    join:
+      - query: papel_da_perna
+        match: {route_id: rotaOperacao}
+      - query: rotas_de_emprestimo
+        match: {rotaTransacao: entity_id}
+      - query: liberacoes_entre_ledgers
+        match: {mes: mes}
+  # Segundo passo: a retenção não soma na liberação líquida.
+  - name: liberacoes_sem_retencao
+    from: liberacoes_com_papel
+    compute:
+      - as: valorSemRetencao
+        case: {column: papel, when: {retencao: {constant: "0"}}, otherwise: {column: amount}}
+  # Terceiro passo: o crédito já traz a retenção. Com `bruto`, todo crédito; com `liquido`, sem a retenção.
+  - name: liberacoes
+    from: liberacoes_sem_retencao
+    compute:
+      - as: valorDaLiberacao
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {column: amount}
+            liquido: {column: valorSemRetencao}
+          otherwise: refuse
+  # O 08 do trimestre: uma transação conta uma vez, qualquer que seja o número de pernas.
+  - name: liberacoes_trimestre
+    description: As liberações de empréstimo do trimestre, no produto 08.
+    from: liberacoes
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when: {bruto: {constant: "08"}, liquido: {constant: "08"}}
+          otherwise: refuse
+    aggregate:
+      groupBy: [produto]
+      measures:
+        - {as: quantidade, fn: countDistinct, of: transaction_id}
+        - {as: valor, fn: sum, of: valorDaLiberacao}
 
   # Guarda: um lançamento do trimestre sem rota de operação para a geração. A consulta guarda só
   # as pernas sem rota (fora a conta externa, cuja perna de ponte entre ledgers não tem rota num
@@ -213,8 +324,28 @@ queries:
       - as: linhasDaPerna
         case: {column: type, when: {DEBIT: {column: linhas}, CREDIT: {column: linhas}, OVERDRAFT: {constant: "0"}}, otherwise: refuse}
 
+  # Guarda: uma perna de tarifa numa transação de empréstimo recusa a geração. O empréstimo não leva
+  # tarifa por perna. Lê `lancamentos` (sem FEE_SETTLEMENT nem FEE_REFUND). A linha que o filtro deixa
+  # passa pelo cálculo, que não lista o papel `tarifa`: a geração recusa e a mensagem nomeia esta consulta.
+  - name: tarifas_em_emprestimo
+    description: As pernas de tarifa em transações de empréstimo do trimestre. Com uma linha, a geração recusa.
+    from: partes_da_rota
+    filters:
+      - {field: papel, operator: eq, values: [tarifa]}
+      - {field: emprestimoDaRota, operator: in, values: [bruto, liquido]}
+    compute:
+      - as: tarifaEmLiberacao
+        case: {column: papel, when: {principal: {constant: "0"}, retencao: {constant: "0"}, fora: {constant: "0"}}, otherwise: refuse}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: tarifasEmLiberacao, fn: count, of: linhas}
+
   - name: partes
     from: partes_da_rota
+    join:
+      - query: tarifas_em_emprestimo
+        match: {mes: mes}
     compute:
       - as: parte
         case:
@@ -251,13 +382,71 @@ queries:
       measures:
         - {as: quantidade, fn: sum, of: quantidadeDoProduto}
         - {as: valor, fn: sum, of: valorDoProduto}
-  - name: operacoes_trimestre
+  # As operações por mês, com o 08 do trimestre na abertura: o total do trimestre abre com as liberações.
+  - name: operacoes_com_liberacoes
     from: operacoes_por_mes
+    aggregate:
+      groupBy: [produto, mes]
+      measures:
+        - {as: quantidadeDoMes, fn: sum, of: quantidade}
+        - {as: valorDoMes, fn: sum, of: valor}
+      running:
+        - {as: quantidadeAcumulada, of: quantidadeDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: liberacoes_trimestre, match: {produto: produto}, column: quantidade}}
+        - {as: valorAcumulado, of: valorDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: liberacoes_trimestre, match: {produto: produto}, column: valor}}
+  - name: operacoes_trimestre
+    from: operacoes_com_liberacoes
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
       groupBy: [produto]
       measures:
-        - {as: quantidade, fn: sum, of: quantidade}
-        - {as: valor, fn: sum, of: valor}
+        - {as: quantidade, fn: sum, of: quantidadeAcumulada}
+        - {as: valor, fn: sum, of: valorAcumulado}
+
+  # ---------------------------------------------------------------- diagnóstico
+  # Nenhum conjunto lê estas duas consultas. Na prévia, a pessoa vê cada rota do trimestre, com o
+  # título e a quantidade, e classifica no Midaz a que a geração recusou.
+  - name: rotas_do_trimestre
+    description: As rotas de transação usadas no trimestre, com o título e a quantidade de transações.
+    dataSource: midaz_transaction
+    table: transaction
+    join:
+      - table: transaction_route
+        match: {route_id: id}
+        columns: {titulo: title}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: status, operator: eq, values: [APPROVED]}
+      - {field: route_id, operator: notNull}
+    aggregate:
+      groupBy: [route_id, titulo]
+      measures:
+        - {as: transacoes, fn: count, of: id}
+  # Separa duas rotas de operação de mesmo título (por exemplo, duas de `disbursement` do Lender).
+  - name: rotas_de_operacao_do_trimestre
+    description: As rotas de operação usadas no trimestre, com a rota de transação, o título e a quantidade de transações.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {rotaTransacao: route_id, situacao: status}
+        type: inner
+      - table: operation_route
+        match: {route_id: id}
+        columns: {titulo: title}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: route_id, operator: notNull}
+    aggregate:
+      groupBy: [rotaTransacao, route_id, titulo]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
 
 datasets:
   institution:
