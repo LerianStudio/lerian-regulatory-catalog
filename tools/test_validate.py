@@ -9914,14 +9914,14 @@ class CcsFamily(unittest.TestCase):
     # --- a pessoa com dois vínculos na mesma conta, e o titular sem início (só a base externa) ---
 
     # O que o template dos documentos por pessoa faz com a conta cujo titular a fonte guarda com datas próprias
-    # (`titularInicio`: a base externa). Todas as condições levam `titularInicio` (ou o vínculo que falta) para o
-    # Midaz, que não o tem, seguir a regra de hoje: o titular é julgado pelo vínculo de titular, e a pessoa repetida
-    # na conta recusa qualquer que seja o período.
+    # (`fonte` `base-externa`). Todas as condições levam a fonte (ou o vínculo que falta), e não haver data no
+    # vínculo, porque o `titularInicio` pode vir vazio (a coluna `data_inicio` aceita nulo): o Midaz segue a regra de
+    # hoje, o titular é julgado pelo vínculo de titular, e a pessoa repetida na conta recusa qualquer que seja o período.
     PERSON_LINK_NEEDLES = (
-        "{%- if cd and hd == cd and (not c.titularInicio or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}",
+        "{%- if cd and hd == cd and (c.fonte != \"base-externa\" or holder_in_period(c, from, ref)|length != 0) %}s{% endif -%}",
         "{%- if as_holder(c, hd, cd, from, ref)|length != 0 %}{{ holder_in_period(c, from, ref) }}"
         "{% else %}{{ party_cd_in_period(c, cd, from, ref) }}{% endif -%}",
-        "and (not c.titularInicio or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}",
+        "and (c.fonte != \"base-externa\" or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}",
         'holder_start(c)|length == 0 and not (holder_end(c)|length != 0 and holder_end(c)|cut:"-"|integer < from) '
         'and (hd == cd or party_cd_in_period(c, cd, from, ref)|length != 0) %}{% fail "holder link without a start date" %}',
     )
@@ -10048,6 +10048,66 @@ class CcsFamily(unittest.TestCase):
                     external = self._external_binding_of(doc)
                     mutate(contract, reference, external)
                     self.assertNotEqual([], self._holder_dates_findings(contract, reference, external))
+
+    # A fonte da conta decide como o titular é julgado nos três documentos: a `base-externa` guarda um vínculo por
+    # linha, com as datas dele (que podem vir vazias), e o Midaz vale pela vida da conta. Decidir por haver data no
+    # vínculo erra a conta da base externa com o início vazio.
+    SOURCE_MARKER_DOCS = ("ccs0002", "accs005")
+
+    def _source_marker_findings(self, doc: str, contract: dict, reference: dict, external: dict) -> list[str]:
+        found: list[str] = []
+        contas = next((d for d in contract.get("datasets") or [] if d.get("name") == "contas"), {})
+        field = next((f for f in contas.get("fields") or [] if f.get("name") == "fonte"), None)
+        if field is None or field.get("type") != "string" or not field.get("required"):
+            found.append("contas.fonte não é um texto obrigatório do contrato")
+        columns = (contas.get("consolidation") or {}).get("columns") or {}
+        if doc in self.SOURCE_MARKER_DOCS and columns.get("fonte") != "first":
+            found.append("contas.fonte não está na consolidação (first)")
+
+        def own(binding: dict) -> dict:
+            return ((binding.get("datasets") or {}).get("contas") or {}).get("fields") or {}
+
+        for label, binding in (("o mapeamento de referência", reference), ("o mapeamento da base externa", external)):
+            if own(binding).get("fonte") != {"from": "constant", "value": "midaz"}:
+                found.append(f"{label} não escreve contas.fonte como a constante midaz")
+        for source in ((external.get("datasets") or {}).get("contas") or {}).get("also") or []:
+            if (source.get("fields") or {}).get("fonte") != {"from": "constant", "value": "base-externa"}:
+                found.append(f"{source.get('from', {}).get('query')}: contas.fonte não é a constante base-externa")
+        return found
+
+    def test_the_account_says_which_source_it_came_from_in_the_three_documents(self) -> None:
+        for doc in self.EXTERNAL_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._source_marker_findings(
+                    doc, self._contract_of(doc), self._reference_of(doc), self._external_binding_of(doc)))
+
+    def test_the_source_of_the_account_is_caught_when_the_contract_or_the_mappings_drop_it(self) -> None:
+        def contas(contract: dict) -> dict:
+            return next(d for d in contract["datasets"] if d["name"] == "contas")
+
+        mutations = {
+            "o campo sumiu": lambda c, r, e: contas(c)["fields"].remove(
+                next(f for f in contas(c)["fields"] if f["name"] == "fonte")),
+            "o campo opcional": lambda c, r, e: next(
+                f for f in contas(c)["fields"] if f["name"] == "fonte").update(required=False),
+            "fora da consolidação": lambda c, r, e: contas(c)["consolidation"]["columns"].pop("fonte", None),
+            "o Midaz sem a constante": lambda c, r, e: r["datasets"]["contas"]["fields"].pop("fonte"),
+            "o Midaz com outro valor": lambda c, r, e: r["datasets"]["contas"]["fields"].update(
+                fonte={"from": "constant", "value": "base-externa"}),
+            "o titular vigente da base sem a constante": lambda c, r, e: e["datasets"]["contas"]["also"][0]["fields"].pop(
+                "fonte"),
+            "o titular encerrado da base como Midaz": lambda c, r, e: e["datasets"]["contas"]["also"][1]["fields"].update(
+                fonte={"from": "constant", "value": "midaz"}),
+        }
+        for doc in self.EXTERNAL_DOCS:
+            for label, mutate in mutations.items():
+                if doc == "ccs0004" and label == "fora da consolidação":
+                    continue  # a fonte do CCS0004 é chave de `contas`, e não coluna consolidada
+                with self.subTest(doc=doc, label=label):
+                    contract, reference = self._contract_of(doc), self._reference_of(doc)
+                    external = self._external_binding_of(doc)
+                    mutate(contract, reference, external)
+                    self.assertNotEqual([], self._source_marker_findings(doc, contract, reference, external))
 
     # O que cada template imprime do titular, e a variável da conta nele. O template não se renderiza neste
     # repositório: a regra se fixa pela estrutura (o titular imprime as datas do vínculo, com a conta como
@@ -10412,7 +10472,8 @@ class CcsFamily(unittest.TestCase):
                 found.append(f"o titular não sai com o código 1 fixo: falta {line} (uma vez)")
         if template.count(self.PARTY_PRINT_GUARD[doc]) != 1:
             found.append("a lista de partes impressas não tira o titular (pd != hd): ele sairia também como cotitular")
-        if doc == "ccs0004" and "{%- if pd != hd or (a.titularInicio and holder_link(a, from, ref)|length == 0) %}s{% endif -%}" not in template:
+        if doc == "ccs0004" and ('{%- if pd != hd or (a.fonte == "base-externa" and holder_link(a, from, ref)|length == 0) %}s{% endif -%}'
+                                 not in template):
             found.append("other_person não tira o titular da lista de partes, nem o devolve quando o vínculo de titular está fora do período")
         return found
 
@@ -10441,7 +10502,7 @@ class CcsFamily(unittest.TestCase):
             }
             if doc == "ccs0004":
                 mutants["o titular sai da lista só pelo documento, sem o vínculo da parte no período"] = template.replace(
-                    "pd != hd or (a.titularInicio and holder_link(a, from, ref)|length == 0)", "pd != hd")
+                    'pd != hd or (a.fonte == "base-externa" and holder_link(a, from, ref)|length == 0)', "pd != hd")
             for label, mutated in mutants.items():
                 if doc == "ccs0004" and label == "o titular vinculado sai com 2":
                     continue  # o CCS0004 não tem o grupo vinculado: só o TpVincBDV
