@@ -3617,10 +3617,17 @@ MUTATIONS: list[Mutation] = [
         engine=True,
     ),
     Mutation(
-        "inicio-do-periodo-com-gt",
-        "o início do período é dentro dele (gte) ou o que vem antes dele (lt); gt perderia o primeiro instante",
-        lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"}),
-        "compara o start do período com 'gt'; use 'gte', ou 'lt' para o que vem antes dele",
+        "inicio-do-periodo-com-lte",
+        "o início do período é dentro dele (gte), o que vem antes dele (lt) ou o fim de um intervalo que passa dele (gt); lte tomaria o intervalo que só termina no início",
+        lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "lte"}),
+        "compara o start do período com 'lte'; use 'gte', ou 'lt' para o que vem antes dele, ou 'gt' para o fim de um intervalo que passa dele",
+        engine=True,
+    ),
+    Mutation(
+        "fim-do-periodo-com-gt",
+        "o fim do período só se compara com lt; gt tomaria o período seguinte",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][1].update({"operator": "gt"}),
+        "compara o end do período com 'gt'; use 'lt'",
         engine=True,
     ),
     Mutation(
@@ -7057,6 +7064,16 @@ class ValidatorSuite(unittest.TestCase):
         query(data[SPLIT]["binding"], "movimentos")["filters"][1]["values"][0].update({"of": "semester"})
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"of: semester no end deveria validar:\n{out}")
+
+    def test_the_end_of_a_range_is_compared_with_gt_against_the_start(self) -> None:
+        """`gt` contra o start vale: um intervalo que termina depois do primeiro instante alcança o período.
+
+        É a coluna que guarda o fim exclusivo de um intervalo (o limite de uma unidade de partição).
+        """
+        data = fixtures.bundle()
+        query(data[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"gt contra o start deveria validar:\n{out}")
 
     def test_count_measures_and_a_quarter_are_valid(self) -> None:
         """`count`, `countDistinct` e o início de um trimestre; o fim com `of: quarter` ao lado de `at: end`."""

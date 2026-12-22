@@ -1800,10 +1800,14 @@ def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
             fail(f"{where}: at é {at!r}; um período tem start e end")
         # espelha refuseMisalignedEdge: o start também se compara com lt — tudo o que vem
         # ANTES do período, o estoque de que um total corrido abre —, o complemento
-        # semiaberto de `gte start`.
-        elif condition.get("operator") != edges[at] and not (at == "start" and condition.get("operator") == "lt"):
+        # semiaberto de `gte start` —, e com gt: o fim de um intervalo que passa do
+        # primeiro instante (a coluna guarda o limite exclusivo de um intervalo, e ele
+        # alcança o período quando termina depois do start). O end só se compara com lt.
+        elif not (condition.get("operator") == edges[at]
+                  or (at == "start" and condition.get("operator") in ("lt", "gt"))):
             fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}"
-                 + (", ou 'lt' para o que vem antes dele" if at == "start" else ""))
+                 + (", ou 'lt' para o que vem antes dele, ou 'gt' para o fim de um intervalo que passa dele"
+                    if at == "start" else ""))
         # espelha periodbound.Granularities
         if reference.get("of") not in (None, "day", "month", "quarter", "semester", "year"):
             fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, quarter, semester ou year")

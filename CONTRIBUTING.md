@@ -477,6 +477,10 @@ filters:
 - O fim é `at: end`, sem `of`, quando o parâmetro já é o último mês do trimestre (`closed` com
   `allowedMonths` de 03, 06, 09 e 12). `of: quarter` ao lado de `at: end` também é aceito.
 - Um total acumulado (`running`) não abre num trimestre: `span.of` continua `semester` ou `year`.
+- A ponta de um período mantém o período semiaberto, e cada ponta aceita só alguns operadores. O `start`
+  aceita `gte` (dentro do período), `lt` (tudo o que vem antes dele) e `gt` (a coluna guarda o fim
+  exclusivo de um intervalo, como o limite de uma unidade de partição: o intervalo alcança o período, ou
+  passa dele, quando termina depois do `start`). O `end` aceita só `lt`. Qualquer outro par é recusado.
 
 ## Reduzir os grupos (`having`)
 
