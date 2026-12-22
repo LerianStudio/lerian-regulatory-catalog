@@ -210,3 +210,17 @@ com a mesma forma canônica, e só ali.
 | `ay-conta-gravada-com-hifen-fora-do-digito` | ao lado da conta `12345-6`, outro instrumento da mesma agência grava `1234-56` | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (antes: o lado de hoje tirava todo hífen, achava dois instrumentos e recusava) |
 
 Nenhum dos outros cenários mudou de estado com a troca: a ponte antiga e o cliente do br-ccs concordavam em todos eles.
+
+## O titular de uma conta sem abertura, criada depois da referência (CCS0004)
+
+O br-ccs de hoje decide a resposta por conta (`SitCt` 2, 4 ou a divergência c4) antes do template, e conta o vínculo do
+titular a partir da abertura que o cadastro informa ou, sem ela, do tempo zero: a criação do instrumento não entra
+(`crmscope/resolve.go`, `startOrZero`; `negative/decision.go`, `decideByAccountLinks`). O template de hoje, que só
+imprime, corta o titular pelo dia de início da conta (a abertura ou a criação). O catálogo faz os dois: o vínculo que
+decide é `holder_counted`, o que imprime é `holder_link`.
+
+| Cenário | O que é | Estado |
+|---|---|---|
+| `y-conta-sem-abertura-criada-depois-da-referencia` | com um procurador no período: o titular conta para decidir e não é impresso | `IGUAL` |
+| `az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar` | sem parte alguma, titular sob liminar: o vínculo do titular é o único e está bloqueado | `IGUAL SÓ COM DIFERENÇAS APROVADAS` (`SitCt` 4, só a quebra de linha final da negativa) (antes: o catálogo recusava com a divergência c4) |
+| `ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa` | o mesmo, com o titular livre | `IGUAL (OS DOIS RECUSAM)`: "by-account response would list no person", nos dois (antes: o catálogo dizia c4) |

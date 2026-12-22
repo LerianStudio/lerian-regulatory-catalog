@@ -127,6 +127,9 @@ func declare(scs []scenario) []scenario {
 		set(name, "ccs0004", coHolderOfAccount("Joao Souza"))
 	}
 
+	set("az-conta-sem-abertura-criada-depois-da-referencia-titular-sob-liminar", "ccs0004", endsWithLineBreak())
+	set("ba-conta-sem-abertura-criada-depois-da-referencia-sem-pessoa", "ccs0004",
+		declared{Side: "ambos", Message: "by-account response would list no person", MessageNovo: "by-account response would list no person"})
 	set("h-conta-inexistente", "ccs0004", endsWithLineBreak())
 	set("j-conta-sob-liminar", "ccs0004", endsWithLineBreak())
 
