@@ -169,7 +169,110 @@ func externalScenarios() []scenario {
 			docMaria, nil, []row{externalAccount("e1")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-alfa", "RESPONSIBLE_PARTY", "2022-01-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}), docAlfa),
+
+		// A person who reaches an account as a party, and the account changed holder: the holder of the era, who
+		// ended in the period, is not in `contas`, and the answer would leave the holder of the period out.
+		externalScenario("eu-parte-em-conta-que-trocou-de-titular-no-periodo",
+			"Sintetico. Pedro e representante da conta 99999-9 da base externa desde 2022. Maria foi a titular ate 2026-06-30 e Joao e o titular desde 2026-07-01, e o pedido e do periodo de 2026: a resposta traria Joao sem Maria, que era a titular de parte do periodo. A geracao e recusada.",
+			docPedro, nil, []row{externalAccount("e1")}, changedHolderLinks("2026-06-30", "2026-07-01")),
+
+		withPeriod(externalScenario("ev-parte-em-conta-cujo-titular-anterior-estava-no-periodo-e-o-vigente-nao",
+			"Sintetico. A mesma conta, com o pedido do periodo de 2025: Maria era a titular e Joao ainda nao, e a resposta sairia sem Grupo Vinculado. A geracao e recusada.",
+			docPedro, nil, []row{externalAccount("e1")}, changedHolderLinks("2026-06-30", "2026-07-01")), "2025-01-01", "2025-12-31"),
+
+		externalScenario("ew-parte-em-conta-que-trocou-de-titular-antes-do-periodo",
+			"Sintetico. A mesma conta, com a troca de titular em 2025-01-01 e o pedido do periodo de 2026: o titular anterior terminou antes do periodo, e a resposta sai como sempre, com Joao como titular vinculado e sem Maria.",
+			docPedro, nil, []row{externalAccount("e1")}, changedHolderLinks("2024-12-31", "2025-01-01")),
+
+		// A person who was the holder and is now a representative of the same account, with no successor holder: the
+		// two links of the person are judged each by its own dates.
+		withPeriod(externalScenario("ex-ex-titular-hoje-representante-so-o-vinculo-novo-no-periodo",
+			"Sintetico. Maria foi a titular da conta 99999-9 da base externa de 2026-02-01 a 2026-06-30, sem sucessor, e e a representante legal dela desde 2026-07-01. O pedido e do periodo de 2026-07-01 a 2026-12-31: o vinculo de titular terminou antes, e o do representante esta no periodo. A resposta e o BDV do representante, e nao SitInfDettPessoa 02.",
+			docMaria, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2026-02-01", "2026-06-30", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-maria", "LEGAL_REPRESENTATIVE", "2026-07-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}), "2026-07-01", "2026-12-31"),
+
+		// The holder link of the account base with no start date, and no opening date to stand for it.
+		externalScenario("ey-titular-sem-data-de-inicio-e-sem-abertura",
+			"Sintetico. Maria e a titular vigente da conta 99999-9 da base externa, sem data de inicio no vinculo e sem data de abertura na conta: nao ha de onde tirar o inicio do titular, e a resposta nao pode ser SitInfDettPessoa 02. A geracao e recusada.",
+			docMaria, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", nil, nil, "0003", "99999-9", "DEPOSIT", nil)}),
+
+		externalScenario("ez-parte-em-conta-de-titular-sem-data-de-inicio",
+			"Sintetico. Pedro e representante da conta 99999-9 da base externa, cuja titular vigente (Maria) nao tem data de inicio no vinculo nem a conta tem abertura: o titular vinculado nao pode ser dito dentro nem fora do periodo, e a resposta o deixaria de fora. A geracao e recusada.",
+			docPedro, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", nil, nil, "0003", "99999-9", "DEPOSIT", nil),
+				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0003", "99999-9", "DEPOSIT", nil)}),
+
+		// A holder link that ends after the account closed ends, for the template, at the closing.
+		externalScenario("fi-vinculo-encerrado-depois-do-encerramento-da-conta",
+			"Sintetico. A conta 99999-9 da base externa foi encerrada em 2025-06-30, e o vinculo de titular de Maria esta gravado como terminado em 2026-03-31. O pedido e do periodo de 2026: pela regra do template o vinculo terminou no encerramento, antes do periodo, e a resposta sai como sempre, SitInfDettPessoa 02, sem recusa.",
+			docMaria, nil, []row{externalAccount("e1")},
+			[]row{with(externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2026-03-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"), "conta_encerramento", "2025-06-30")}),
+
+		// The current holder of an account that changed holder in the period: the holder of the era, who ended in the
+		// period, is a person linked to the account the answer would leave out.
+		externalScenario("fo-titular-vigente-em-conta-que-trocou-de-titular-no-periodo",
+			"Sintetico. Joao e o titular vigente da conta 99999-9 da base externa desde 2026-07-01, e Maria foi a titular ate 2026-06-30: o BDV de Joao traria so ele, sem a titular anterior, que estava no periodo. A geracao e recusada.",
+			docJoao, nil, []row{externalAccount("e1")}, changedHolderLinks("2026-06-30", "2026-07-01")),
+
+		// The account of a party whose own link is out of the period is not in the answer: the holder that ended in the
+		// period is not refused for an account the answer does not print.
+		externalScenario("fp-parte-com-vinculo-fora-do-periodo-em-conta-que-trocou-de-titular",
+			"Sintetico. Pedro foi representante da conta 99999-9 da base externa so ate 2024-12-31, antes do periodo, e a conta trocou de titular no periodo (Maria ate 2026-06-30, Joao desde 2026-07-01): a conta nao sai no arquivo de Pedro, e a resposta e SitInfDettPessoa 02, sem recusa.",
+			docPedro, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2026-06-30", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", "2026-07-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v3", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", "2024-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
+
+		// The representative of the account base keeps a row per link, each with its own dates.
+		externalScenario("fk-representante-com-vinculo-antigo-e-vigente",
+			"Sintetico. Pedro foi representante da conta 99999-9 da base externa de 2020-01-01 a 2024-12-31 e voltou a ser em 2026-03-01, e Maria e a titular vigente. O pedido e do periodo de 2026, que so cobre o vinculo novo: a resposta traz o BDV de Pedro com o vinculo novo, e nao recusa.",
+			docPedro, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2020-01-01", "2024-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v3", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2026-03-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("fl-representante-com-dois-vinculos-no-periodo",
+			"Sintetico. Pedro tem dois vinculos de representante da conta 99999-9 da base externa, os dois no periodo pedido: a pessoa consultada aparece mais de uma vez no instrumento, e a geracao e recusada.",
+			docPedro, nil, []row{externalAccount("e1")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2025-06-01", "2026-03-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+				externalLink("v3", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2026-03-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
 	}
+}
+
+// changedHolderLinks are the links of the account 99999-9 of the base that changed holder: Maria until `until`, Joao
+// from `from`, and Pedro as the legal representative since 2022.
+func changedHolderLinks(until, from string) []row {
+	return []row{
+		externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", until, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+		externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", from, nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+		externalLink("v3", "e1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0003", "99999-9", "DEPOSIT", "2020-01-02"),
+	}
+}
+
+// midazRepeatedParty is the Midaz alone: Pedro is a representative of the instrument of Maria twice, by a link that ended
+// before the period and by a current one.
+func midazRepeatedParty() scenario {
+	old := party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2020-01-01T00:00:00Z", "2024-12-31T00:00:00Z")
+	old["_id"] = "p-pedro-antigo"
+
+	current := party(docPedro, "Pedro Lima", "LEGAL_REPRESENTATIVE", "2026-03-01T00:00:00Z", nil)
+	current["_id"] = "p-pedro-vigente"
+
+	s := crm(personPlugin(docPedro, noBlock), baseHolders,
+		alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), old, current))
+
+	return scenario{name: "fr-midaz-representante-com-vinculo-antigo-e-vigente", desc: "Sintetico. So o Midaz.", docs: []string{"ccs0002", "accs005"},
+		system: map[string]string{"attemptId": attempt}, st: s}
+}
+
+// withPeriod puts the requested period of a by-person scenario.
+func withPeriod(sc scenario, start, end string) scenario {
+	sc.st["plugin_ccs.detail_request_header"] = table{requestHeader("by_person", start, end)}
+
+	return sc
 }
 
 // docAlfaWritten is the alphanumeric CNPJ of docAlfa as the account base wrote it, in lower case.
@@ -230,6 +333,30 @@ func externalAccountScenarios() []scenario {
 			"Sintetico. A conta 12345-6 da base externa so tem o vinculo de Maria, encerrado em 2024-08-31, sem sucessor, e o pedido e do periodo de 2024: a resposta traz a titular da epoca (a leitura do titular encerrado a le), como sempre, e nao e recusada.",
 			oldStart, oldEnd, []row{externalNumbered("e1", "123456")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2024-08-31", "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// The person who was the holder and is now a representative of the account, with no successor holder.
+		externalAccountScenario("fm-conta-sem-titular-vigente-ex-titular-hoje-representante",
+			"Sintetico. Maria foi a titular da conta 12345-6 da base externa ate 2024-08-31, sem sucessor, e e a representante legal dela desde 2024-09-01. O pedido e do periodo de 2025: o vinculo de titular terminou antes, e o de representante esta no periodo. A resposta e SitCt 1 com Maria como representante.",
+			"2025-01-01", "2025-12-31", []row{externalNumbered("e1", "123456")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2024-08-31", "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-maria", "LEGAL_REPRESENTATIVE", "2024-09-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		externalAccountScenario("fn-conta-sem-titular-vigente-ex-titular-hoje-representante-com-os-dois-vinculos-no-periodo",
+			"Sintetico. A mesma conta, com o pedido do periodo de 2024, que cobre os dois vinculos de Maria: ela sai uma vez, como titular, como no cadastro do Midaz.",
+			"2024-01-01", "2024-12-31", []row{externalNumbered("e1", "123456")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2024-08-31", "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v2", "e1", "p-maria", "LEGAL_REPRESENTATIVE", "2024-09-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		externalAccountScenario("fj-conta-encerrada-vinculo-anterior-termina-depois-do-encerramento",
+			"Sintetico. A conta 12345-6 da base externa foi encerrada em 2025-06-30 e o vinculo de Maria esta gravado como terminado em 2026-03-31; Joao e o titular vigente. O pedido e do periodo de 2026: pela regra do template o vinculo de Maria terminou no encerramento, antes do periodo, e a geracao nao e recusada.",
+			"2026-01-01", "2026-12-31", []row{externalNumbered("e1", "123456")},
+			[]row{with(externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2026-03-31", "0001", "12345-6", "DEPOSIT", "2020-01-02"), "conta_encerramento", "2025-06-30"),
+				with(externalLink("v2", "e1", "p-joao", "PRIMARY_HOLDER", "2025-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"), "conta_encerramento", "2025-06-30")}),
+
+		externalAccountScenario("fq-conta-titular-sem-data-de-inicio-e-sem-abertura",
+			"Sintetico. Maria e a titular vigente da conta 12345-6 da base externa, sem data de inicio no vinculo e sem abertura na conta: o titular conta como do periodo e o DtIniVinc sairia vazio. A geracao e recusada.",
+			"2026-01-01", "2026-12-31", []row{externalNumbered("e1", "123456")},
+			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", nil, nil, "0001", "12345-6", "DEPOSIT", nil)}),
 
 		underInjunctionAccount(externalAccountScenario("et-conta-parte-sob-liminar-em-minusculas-na-base-externa",
 			"Sintetico. A conta 12345-6 da base externa tem Maria como titular e a empresa Alfa (CNPJ alfanumerico 12ABC34501DE35 no retrato de liminares) como responsavel, com o documento gravado em minusculas na base: a parte sob liminar e omitida da lista.",

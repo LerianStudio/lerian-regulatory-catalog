@@ -272,3 +272,133 @@ func TestAPersonUnderInjunctionWrittenInLowerCaseByTheAccountBaseIsFound(t *test
 		t.Errorf("ccs0004: want only the holder, the party under injunction omitted\n%s", out)
 	}
 }
+
+// A person who reaches an account as a party, when the account changed holder, is answered without the holder of the
+// period unless the generation is refused (the holder of the era ended in the period, and `contas` keeps the current one).
+func TestAPartyOfAnAccountThatChangedHolderInThePeriodIsRefused(t *testing.T) {
+	for _, name := range []string{"eu-parte-em-conta-que-trocou-de-titular-no-periodo", "ev-parte-em-conta-cujo-titular-anterior-estava-no-periodo-e-o-vigente-nao",
+		"fo-titular-vigente-em-conta-que-trocou-de-titular-no-periodo"} {
+		for doc := range bdvTag {
+			requireRefusal(t, name, doc)
+		}
+	}
+}
+
+func TestAPartyOfAnAccountThatChangedHolderBeforeThePeriodIsAnsweredWithTheCurrentHolder(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "ew-parte-em-conta-que-trocou-de-titular-antes-do-periodo", doc)
+		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<NomPessoaVincd>Joao Souza</NomPessoaVincd>") || strings.Contains(out, "Maria Silva") {
+			t.Errorf("%s: %d BDVs, want Pedro's with Joao as the linked holder and no Maria\n%s", doc, got, out)
+		}
+	}
+}
+
+// The person who was the holder and is a representative now is judged by the link that falls in the period: a
+// representative link in the period is answered as that link, never as 'no relationship'.
+func TestAFormerHolderWhoIsARepresentativeNowIsAnsweredByTheLinkInThePeriod(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "ex-ex-titular-hoje-representante-so-o-vinculo-novo-no-periodo", doc)
+		if strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Count(out, tag) != 1 ||
+			!strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") || !strings.Contains(out, "<DtIni>2026-07-01</DtIni>") || strings.Contains(out, "<DtFim>") ||
+			strings.Contains(out, "Vincd>") {
+			t.Errorf("%s: want one BDV of the representative link (TpVincBDV 3, DtIni 2026-07-01, no end, no linked holder)\n%s", doc, out)
+		}
+	}
+}
+
+const noStartRefusal = "holder link without a start date"
+
+// A holder link with no start date and no opening of the account to stand for it is refused, as the CCS0004 does,
+// and never answered as 'no relationship'.
+func TestAHolderLinkWithNoStartDateIsRefused(t *testing.T) {
+	for _, name := range []string{"ey-titular-sem-data-de-inicio-e-sem-abertura", "ez-parte-em-conta-de-titular-sem-data-de-inicio"} {
+		for doc := range bdvTag {
+			out, err := renderExternalOrRefusal(t, name, doc)
+			if err == nil || !strings.Contains(err.Error(), noStartRefusal) {
+				t.Errorf("%s %s: the generation must be refused (%q), got err=%v and the file\n%s", name, doc, noStartRefusal, err, out)
+			}
+		}
+	}
+}
+
+// The ended holder link ends, for the template, at the closing of the account: the guard compares that day, and a
+// link recorded as ending after the closing is outside a period that begins after the closing.
+func TestAHolderLinkRecordedAsEndingAfterTheAccountClosingIsNotRefusedForALaterPeriod(t *testing.T) {
+	for doc := range bdvTag {
+		out := renderExternal(t, "fi-vinculo-encerrado-depois-do-encerramento-da-conta", doc)
+		if !strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") {
+			t.Errorf("%s: want SitInfDettPessoa 02, the holder link ended at the closing, before the period\n%s", doc, out)
+		}
+	}
+
+	out := renderExternal(t, "fj-conta-encerrada-vinculo-anterior-termina-depois-do-encerramento", "ccs0004")
+	if !strings.Contains(out, "<SitCt>3</SitCt>") {
+		t.Errorf("ccs0004: want SitCt 3, the account closed before the period and no link of the holder reaches it\n%s", out)
+	}
+}
+
+// The representative of the account base keeps a row per link: only the links of the period count.
+func TestARepresentativeWithAnOldLinkAndACurrentOneIsAnsweredForAPeriodThatCoversOnlyTheCurrentOne(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "fk-representante-com-vinculo-antigo-e-vigente", doc)
+		if got := strings.Count(out, tag); got != 1 || strings.Count(out, "<NomPessoa>Pedro Lima</NomPessoa>") != 1 || !strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") ||
+			!strings.Contains(out, "<DtIni>2026-03-01</DtIni>") || strings.Contains(out, "<DtFim>") || strings.Contains(out, "2020-01-01") {
+			t.Errorf("%s: want one BDV with the current link of Pedro (TpVincBDV 3, DtIni 2026-03-01, no end)\n%s", doc, out)
+		}
+	}
+}
+
+func TestARepresentativeWithTwoLinksInThePeriodIsStillRefused(t *testing.T) {
+	for doc := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "fl-representante-com-dois-vinculos-no-periodo", doc)
+		if err == nil || !strings.Contains(err.Error(), "consulted person listed more than once") {
+			t.Errorf("%s: the generation must be refused (the person is listed twice in the period), got err=%v and the file\n%s", doc, err, out)
+		}
+	}
+}
+
+// The former holder who is a representative now is listed by the link of the period in the by-account answer too.
+func TestAFormerHolderWhoIsARepresentativeNowIsListedByTheLinkInThePeriodByAccount(t *testing.T) {
+	out := renderExternal(t, "fm-conta-sem-titular-vigente-ex-titular-hoje-representante", "ccs0004")
+	if !strings.Contains(out, "<SitCt>1</SitCt>") || strings.Count(out, "<NomPessoa>Maria Silva</NomPessoa>") != 1 || !strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") ||
+		!strings.Contains(out, "<DtIniVinc>2024-09-01</DtIniVinc>") || strings.Contains(out, "<TpVincBDV>1</TpVincBDV>") {
+		t.Errorf("want SitCt 1 with Maria once, as the representative since 2024-09-01\n%s", out)
+	}
+
+	out = renderExternal(t, "fn-conta-sem-titular-vigente-ex-titular-hoje-representante-com-os-dois-vinculos-no-periodo", "ccs0004")
+	if !strings.Contains(out, "<SitCt>1</SitCt>") || strings.Count(out, "<NomPessoa>Maria Silva</NomPessoa>") != 1 || !strings.Contains(out, "<TpVincBDV>1</TpVincBDV>") ||
+		strings.Contains(out, "<TpVincBDV>3</TpVincBDV>") {
+		t.Errorf("want SitCt 1 with Maria once, as the holder\n%s", out)
+	}
+}
+
+// The account the answer does not print does not refuse: only a BDV that would leave the holder of the period out does.
+func TestAnAccountThatTheAnswerDoesNotPrintIsNotRefusedForItsEndedHolder(t *testing.T) {
+	for doc := range bdvTag {
+		out := renderExternal(t, "fp-parte-com-vinculo-fora-do-periodo-em-conta-que-trocou-de-titular", doc)
+		if !strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") {
+			t.Errorf("%s: want SitInfDettPessoa 02, the link of Pedro is out of the period and the account is not in the answer\n%s", doc, out)
+		}
+	}
+}
+
+func TestAHolderLinkWithNoStartDateIsRefusedByAccountToo(t *testing.T) {
+	out, err := renderExternalOrRefusal(t, "fq-conta-titular-sem-data-de-inicio-e-sem-abertura", "ccs0004")
+	if err == nil || !strings.Contains(err.Error(), noStartRefusal) {
+		t.Errorf("ccs0004: the generation must be refused (%q), got err=%v and the file\n%s", noStartRefusal, err, out)
+	}
+}
+
+// The Midaz keeps a row per party too, and the file of today refuses the person listed twice whatever the period: the
+// mapping of the Midaz does not change (only an account whose holder the source keeps with its own dates counts the
+// links of the period).
+func TestAPersonListedTwiceInAnInstrumentOfTheMidazIsStillRefusedWhateverThePeriod(t *testing.T) {
+	registerTags(t)
+
+	for doc := range bdvTag {
+		_, err := renderCatalogWith(catalogRoot(t), midazRepeatedParty(), doc, "binding.example.yaml")
+		if err == nil || !strings.Contains(err.Error(), "consulted person listed more than once") {
+			t.Errorf("%s: the Midaz must refuse the person listed twice, got err=%v", doc, err)
+		}
+	}
+}
