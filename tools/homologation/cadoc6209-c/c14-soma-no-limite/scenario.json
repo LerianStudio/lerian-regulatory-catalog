@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. A soma do lido com o declarado no limite da largura passa: TRANSOPA e OPEINTRA com quantidade de 12 dígitos e valor de 15 (M p.15, p.20), USUREMOT com 9 dígitos (M p.7-8), ESTATCRT com 12, 12 e 15 (M p.10) e ESTATATM com 9 (M p.12). Um dígito a mais recusa (cenário c13).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

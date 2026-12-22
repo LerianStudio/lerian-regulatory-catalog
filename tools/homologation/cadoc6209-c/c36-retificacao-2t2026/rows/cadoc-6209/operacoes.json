@@ -1,0 +1,16 @@
+[
+  {
+    "canal": "01",
+    "produto": "09",
+    "acessoAtm": "04",
+    "quantidade": 12,
+    "valor": "1500.50"
+  },
+  {
+    "canal": "99",
+    "produto": "06",
+    "acessoAtm": "04",
+    "quantidade": 1,
+    "valor": "7.10"
+  }
+]

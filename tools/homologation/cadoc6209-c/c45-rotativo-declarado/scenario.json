@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. O rotativo do exemplo do manual (M p.36; FAQ 6.5.13, M p.35), declarado: a OPEINTRA 10 (crédito direto, relacionamento bancário, M p.22) leva 24 operações e R$ 3.860,00. Só a 10 é declarada: os juros do rotativo (09) saem do razão quando o Midaz os debita da conta do cliente, e vão ao declarado só quando o razão não os grava, nunca os dois.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

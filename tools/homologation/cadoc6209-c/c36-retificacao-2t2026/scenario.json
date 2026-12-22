@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Retificação do 2T2026, gerada em 15/04/2027: o ano e o trimestre dos registros dão 20262 e o DATABASE dá 202606 (M p.24); conferidoEm é o trimestre da geração. O canal 99 (M p.17) passa em qualquer trimestre, sem aviso. O Banco Central sobrescreve o trimestre já aceito (M p.26, item 11 e seção 4.1).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2026-06",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}
