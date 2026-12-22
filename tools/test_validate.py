@@ -7061,6 +7061,15 @@ class ValidatorSuite(unittest.TestCase):
             with self.subTest(texto=text, esperado=False):
                 self.assertFalse(validate._reads_as_amount(text))
 
+    def test_the_amount_reader_judges_a_huge_exponent_without_overflow(self) -> None:
+        """Um expoente de milhares de algarismos não estoura o int() do Python 3.11+ (limite de 4300): vale pelo
+        valor, como no ParseInt de 32 bits do motor. Os zeros à esquerda não contam; um valor grande recusa."""
+        self.assertTrue(validate._reads_as_amount("1e" + "0" * 5000 + "5"))
+        self.assertTrue(validate._reads_as_amount("1e-" + "0" * 5000 + "5"))
+        self.assertFalse(validate._reads_as_amount("1e" + "9" * 5000))
+        self.assertFalse(validate._reads_as_amount("1e-" + "9" * 5000))
+        self.assertFalse(validate._reads_as_amount("1e" + "0" * 5000 + "2147483648"))
+
     def test_a_warning_over_its_own_document_is_valid(self) -> None:
         """Um aviso pode olhar as entregas do próprio documento (já existe uma deste período), nas duas formas."""
         for index, kind in ((1, "filing"), (0, "noFiling")):

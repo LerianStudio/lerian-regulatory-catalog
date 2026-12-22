@@ -2615,9 +2615,14 @@ def _reads_as_amount(text: str) -> bool:
     for index, char in enumerate(value):
         if char in "eE":
             written = value[index + 1:]
-            if not GO_INTEGER.fullmatch(written) or not -2**31 <= int(written) < 2**31:
+            if not GO_INTEGER.fullmatch(written):
                 return False
-            exponent = int(written)
+            digits = written.lstrip("+-").lstrip("0")
+            if len(digits) > 10:  # além de 32 bits sem montar o int (o Python 3.11+ recusa mais de 4300 algarismos)
+                return False
+            exponent = -int(digits or "0") if written.startswith("-") else int(digits or "0")
+            if not -2**31 <= exponent < 2**31:
+                return False
             value = value[:index]
             break
     if value.count(".") > 1:
