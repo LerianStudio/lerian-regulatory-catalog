@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/ccs0004": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. A conta (agencia 0001, 12345-6) tem um titular, e a abertura esta escrita com fracao zero (2026-12-08T00:00:00.000Z, a forma do toISOString do JavaScript): o inicio do titular sai 2026-12-08, o dia escrito, e a geracao nao recusa.",
+  "documents": [
+    "br/bcb/ccs/ccs0004"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

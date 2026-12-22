@@ -1,14 +1,14 @@
 [
   {
-    "name": "abertura lida como data do contrato sai no dia UTC (accs001)",
+    "name": "o dia escrito da abertura em outra grafia reordena o arquivo (accs001)",
     "document": "br/bcb/ccs/accs001",
-    "file": "contract.yaml",
-    "old": "      - name: abertura\n        type: string",
-    "new": "      - name: abertura\n        type: date",
+    "file": "template.tpl",
+    "old": "{% set st = c.aberturaDia|date:\"2006-01-02\" %}",
+    "new": "{% set st = c.aberturaDia|date:\"2006/01/02\" %}",
     "count": 1,
     "expect": {
       "document": "br/bcb/ccs/accs001",
-      "line": 16,
+      "line": 15,
       "field": 1
     }
   },
