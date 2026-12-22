@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Maria e o cotitular Joao constam no espelho desde 2020-05-01 de um instrumento da agencia 0001 e numero 10001-1, apagado em 2026-12-05 e cadastrado de novo em 2026-12-08 com a mesma agencia, o mesmo numero e os mesmos dois vinculos: o arquivo traz o fim e o inicio de cada um dos dois, como o arquivo de hoje.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}
