@@ -260,7 +260,7 @@ type catalogDoc struct {
 	layout []byte
 }
 
-func loadCatalogDoc(catalog, doc string) (*catalogDoc, error) {
+func loadCatalogDoc(catalog, doc, bindingFile string) (*catalogDoc, error) {
 	dir := filepath.Join(catalog, "br", "bcb", "ccs", doc)
 
 	raw, err := os.ReadFile(filepath.Join(dir, "contract.yaml"))
@@ -282,7 +282,7 @@ func loadCatalogDoc(catalog, doc string) (*catalogDoc, error) {
 		return nil, fmt.Errorf("layout: %w", err)
 	}
 
-	mapped, err := binding.LoadFile(filepath.Join(dir, "binding.example.yaml"))
+	mapped, err := binding.LoadFile(filepath.Join(dir, bindingFile))
 	if err != nil {
 		return nil, fmt.Errorf("binding: %w", err)
 	}
@@ -298,7 +298,12 @@ func loadCatalogDoc(catalog, doc string) (*catalogDoc, error) {
 // renderCatalog runs the pipeline for one document and returns the bytes the
 // Reporter stores (UTF-16 big endian with a byte order mark), or the refusal.
 func renderCatalog(catalog string, sc scenario, doc string) ([]byte, error) {
-	cd, err := loadCatalogDoc(catalog, doc)
+	return renderCatalogWith(catalog, sc, doc, "binding.example.yaml")
+}
+
+// renderCatalogWith is renderCatalog for one of the example bindings of the document.
+func renderCatalogWith(catalog string, sc scenario, doc, bindingFile string) ([]byte, error) {
+	cd, err := loadCatalogDoc(catalog, doc, bindingFile)
 	if err != nil {
 		return nil, err
 	}
