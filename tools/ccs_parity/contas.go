@@ -117,7 +117,7 @@ func accountKeys() []scenario {
 				alias("b1", hMaria, docMaria, "0001", "20002-2", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), cotitular()))),
 
 		person("gg-pessoa-parte-de-um-instrumento-e-titular-de-outro",
-			"Sintetico. A pessoa consultada (Joao) e cotitular do instrumento b1 de Maria, o mais antigo, e titular do b2, mais novo: o arquivo de hoje escreve os BDVs na ordem em que o br-ccs entrega os instrumentos (os do titular antes, os de que e parte depois), e o catalogo, na ordem dos ids.",
+			"Sintetico. A pessoa consultada (Joao) e cotitular do instrumento b1 de Maria, o mais antigo, e titular do b2, mais novo: os dois lados escrevem os dois BDVs na mesma ordem (b1 e depois b2) e a unica diferenca e o codigo do cotitular (TpVincBDV 2 no b1). A prova mede que a conta de que ela e parte e a de que e titular saem cada uma com o seu vinculo, e nao mede diferenca de ordem.",
 			both, crm(personPlugin(docJoao, noBlock), baseHolders,
 				alias("b1", hMaria, docMaria, "0001", "10001-1", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(), cotitular()),
 				alias("b2", hJoao, docJoao, "0001", "20002-2", "DEPOSIT", "2021-03-04", nil, "2021-03-04T12:00:00Z",

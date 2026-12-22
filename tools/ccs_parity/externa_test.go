@@ -163,6 +163,43 @@ func TestAPartOfTheAccountBaseLinksToTheAccountOfItsOwnId(t *testing.T) {
 	}
 }
 
+// The party of the account base joins the account of its own source. An id of the account base that is the same string
+// as the `_id` of an alias of the Midaz (a partial migration that kept the id, or two spaces of ids that meet) must not
+// make the people of the account base linked people of the Midaz account: their documents and names would reach the
+// answer of an account they are not linked to.
+func TestAPartOfTheAccountBaseWithTheIdOfAMidazInstrumentIsNotLinkedToTheMidazAccount(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "fw-parte-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
+		}
+
+		if got := strings.Count(out, tag); got != 1 {
+			t.Errorf("%s: %d BDVs, want 1 (the account of Maria in the Midaz)\n%s", doc, got, out)
+		}
+
+		if strings.Contains(out, "Joao Souza") || strings.Contains(out, docJoao) {
+			t.Errorf("%s: a party of the account base came out linked to the account of the Midaz that has its id\n%s", doc, out)
+		}
+	}
+}
+
+// With the same id in both sources the account is one, and the first source (the Midaz) is the one that stands for it,
+// with its own parties: the parties the account base has for that id do not enter.
+func TestTheSameInstrumentInBothSourcesKeepsThePartiesOfTheFirstSourceOnly(t *testing.T) {
+	for doc, tag := range bdvTag {
+		out := renderExternal(t, "fx-mesma-conta-nas-duas-fontes-com-parte-so-na-base-externa", doc)
+
+		if got := strings.Count(out, tag); got != 1 {
+			t.Errorf("%s: %d BDVs, want 1 (the same id is one account)\n%s", doc, got, out)
+		}
+
+		if strings.Contains(out, "Pedro Lima") || strings.Contains(out, docPedro) {
+			t.Errorf("%s: a party of the account base came out in the account of the Midaz, the first source\n%s", doc, out)
+		}
+	}
+}
+
 // An account with no number is a line like any other with the account base beside the Midaz, whichever source holds it:
 // the id of the instrument identifies it, and the number is not in the key.
 func TestAnAccountWithNoNumberIsAnsweredWithTheTwoSources(t *testing.T) {

@@ -205,7 +205,7 @@ A **união entre fontes** (o Midaz e a base externa, `binding.base-externa.examp
 de hoje lê só o Midaz. `externa.go` renderiza o lado do catálogo com a base externa ao lado do Midaz, e
 `externa_test.go` confere a união pelo id: o mesmo instrumento nas duas fontes (o mesmo id) é uma conta, e o mesmo número
 na mesma agência sob dois ids de fontes diferentes são duas contas (`eaa-`); a conta de pagamento sem agência com o mesmo id
-nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`); a conta sem
+nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`) e da sua fonte: o `conta_id` que for o mesmo texto que o `_id` de um alias do Midaz não a liga à conta do Midaz (`fw-`), e com o mesmo id nas duas fontes a conta é a do Midaz, com as partes do Midaz (`fx-`); a conta sem
 número, no Midaz ou na base externa, sai sem o número, e a parte sem documento é uma linha, que recusa só quando iria ao
 arquivo (`linked person without a document in the requested period`). Uma fonte adicional precisa expor um id estável por conta e
 por vínculo (`conta.id` e `vinculo.id`). `CCS_PARITY_CATALOG=<outra cópia do catálogo>` roda o mesmo teste sobre uma cópia,
