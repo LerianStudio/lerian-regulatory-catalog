@@ -202,7 +202,8 @@ canônica (sem espaços e, se numérica, sem zeros à esquerda: `1` é `0001`); 
 não copia isso: ela chama o cliente do br-ccs contra um servidor de teste que lista os instrumentos pela conta gravada
 exata (e, nos caminhos por pessoa, pelo titular, pela parte e pelo documento), então o lado de hoje responde como a produção, inclusive a versão do lib que o `go.mod` do br-ccs fixa (v1.8.0 na
 cópia usada na prova). A ferramenta usa o mesmo lib: o `go.work` do `run.sh` o traz pelo `go.mod` do Reporter, sem
-`require` nem `go mod tidy` no módulo da ferramenta. O lib não tem comparação de agência, e o módulo da ferramenta não
+`require` nem `go mod tidy` no módulo da ferramenta. O `banking.AccountLookupKeys` existe a partir do lib-br-validators v1.5.0: um
+`REPORTER_CHECKOUT` que fixa um lib mais antigo não compila a ferramenta. O lib não tem comparação de agência, e o módulo da ferramenta não
 importa o pacote interno do br-ccs; por isso `newside.go` (`sameBranch`) escolhe o instrumento que nomeia o participante
 com a mesma forma canônica, e só ali.
 
