@@ -10926,6 +10926,114 @@ class CcsFamily(unittest.TestCase):
             with self.subTest(doc=doc):
                 self.assertEqual([], self._today_diff_findings(doc, self._manual(doc)))
 
+    # Cada âncora `arquivo:linha` que o manual cita no catálogo, e o que a linha (ou o trecho) tem de conter. `@campo`
+    # é a âncora de um `normalize` no contrato: a linha é o `normalize: alphanumeric` do campo `campo`.
+    CITED_LINES = {
+        "ccs0002": {
+            "binding.example.yaml:78": "consulted_document",
+            "contract.yaml:100": "@documentoConsultado", "contract.yaml:176": "@documento",
+            "contract.yaml:250": "@titularDocumento", "contract.yaml:343": "@documento",
+            "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
+            "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
+            "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
+            "template.tpl:91": "hd == cd", "template.tpl:106-111": "titularesEncerrados",
+            "template.tpl:117-131": "As recusas de dado", "template.tpl:120": "bdv_in_period",
+            "template.tpl:122": "without the holder", "template.tpl:125": "linked person without a document",
+            "template.tpl:148-153": "SitInfDettPessoa", "template.tpl:151": "SitInfDettPessoa",
+            "template.tpl:154": "for c in contas", "template.tpl:158-160": "<SitInfDettPessoa>01<",
+            "template.tpl:177": "<TpVincBDV>1<", "template.tpl:183": "for p in partes",
+            "template.tpl:184": "set pd", "template.tpl:185": "pd != hd", "template.tpl:187": "under_injunction(pd)",
+            "template.tpl:192": "tp_vinc(p)", "template.tpl:206": "party_tp",
+            "template.tpl:214": "under_injunction(hd)", "template.tpl:218": "<TpVinc>1<", "template.tpl:238": "</DOC>",
+        },
+        "accs005": {
+            "binding.example.yaml:78": "consulted_document",
+            "contract.yaml:95": "@documentoConsultado", "contract.yaml:170": "@documento",
+            "contract.yaml:244": "@titularDocumento", "contract.yaml:337": "@documento",
+            "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
+            "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
+            "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
+            "template.tpl:79": "hd == cd", "template.tpl:97-102": "titularesEncerrados",
+            "template.tpl:108-122": "As recusas de dado", "template.tpl:111": "bdv_in_period",
+            "template.tpl:113": "without the holder", "template.tpl:116": "linked person without a document",
+            "template.tpl:138-143": "SitInfDettPessoa", "template.tpl:141": "SitInfDettPessoa",
+            "template.tpl:144": "for c in contas", "template.tpl:148-150": "<SitInfDettPessoa>01<",
+            "template.tpl:167": "<TpVincBDV>1<", "template.tpl:175": "for p in partes",
+            "template.tpl:176": "set pd", "template.tpl:177": "pd != hd", "template.tpl:179": "under_injunction(pd)",
+            "template.tpl:184": "tp_vinc(p)", "template.tpl:201": "party_tp",
+            "template.tpl:210": "under_injunction(hd)", "template.tpl:214": "<TpVinc>1<",
+        },
+        "ccs0004": {
+            "contract.yaml:174": "@documento", "contract.yaml:218": "@titularDocumento",
+            "contract.yaml:299": "@documento", "contract.yaml:334": "@documento",
+            "template.tpl:23-37": "set ag", "template.tpl:37-41": "macro in_branch", "template.tpl:37": "set ag",
+            "template.tpl:51": 'aberturaDia|date:"2006-01-02"', "template.tpl:78": "under_injunction(c.titularDocumento)",
+            "template.tpl:81": "t.documento", "template.tpl:91-93": "PRIMARY_HOLDER", "template.tpl:102": "pd != hd",
+            "template.tpl:116": "documentoParticipante", "template.tpl:121": "under_injunction(hd)",
+            "template.tpl:126": "<TpVincBDV>1<", "template.tpl:133": "instrumentoId", "template.tpl:134": "set pd",
+            "template.tpl:135": "under_injunction(pd)", "template.tpl:140": "tp_vinc(p)",
+            "template.tpl:154-157": "former_holder_in_period", "template.tpl:158-163": "n_branch(ag)",
+            "template.tpl:176-181": "sit == 2 or sit == 4", "template.tpl:183": "in_branch(a, ag)",
+            "template.tpl:188": "</DOC>",
+        },
+        "accs001": {
+            "template.tpl:1": "output-encoding=utf-16be", "template.tpl:38-40": "newer-key",
+            "template.tpl:51-53": "alias_rows", "template.tpl:53": 'aberturaDia|date:"2006-01-02"',
+            "template.tpl:54-60": "for v in vinculos", "template.tpl:59": "tag_of(v.documento)",
+            "template.tpl:180-181": "ultimaRemessaAceita", "template.tpl:193": "cabecalho.destinatario",
+            "template.tpl:194": "ACCS001", "template.tpl:195": "NumRemessaArq", "template.tpl:202": "macro emit_person",
+            "template.tpl:208": "for ph in phases", "template.tpl:216": 'op("E"', "template.tpl:221": 'op("I", "N"',
+            "template.tpl:224": 'op("A"', "template.tpl:225": 'op("E"', "template.tpl:251": 'op("A"',
+            "template.tpl:256": 'op("A"', "template.tpl:262": "for t in titulares", "template.tpl:265": "hk",
+            "template.tpl:267": "NATURAL_PERSON", "template.tpl:270-273": "for d in people",
+            "template.tpl:271": "for d in people", "template.tpl:272": "qpt",
+        },
+    }
+    CITED_ANCHOR = re.compile(
+        r"`(template\.tpl|contract\.yaml|binding\.example\.yaml):(\d+(?:-\d+)?)`((?:(?:, | e )`:\d+(?:-\d+)?`)*)")
+
+    def _cited_anchors(self, doc: str) -> set[str]:
+        """As âncoras do catálogo que o manual cita com o nome do arquivo (e as que vêm encadeadas, `:N`, `:N`)."""
+        found = set()
+        for match in self.CITED_ANCHOR.finditer(self._manual(doc)):
+            for rng in [match.group(2)] + re.findall(r":(\d+(?:-\d+)?)", match.group(3)):
+                found.add(f"{match.group(1)}:{rng}")
+        return found
+
+    def _cited_line_findings(self, doc: str, cited: set[str], needles: dict[str, str]) -> list[str]:
+        found = [f"a âncora `{c}` não está na tabela do teste" for c in sorted(cited - needles.keys())]
+        found += [f"a tabela do teste cita `{c}` e o manual não" for c in sorted(needles.keys() - cited)]
+        for anchor in sorted(cited & needles.keys()):
+            name, rng = anchor.split(":")
+            first, last = (int(n) for n in (rng.split("-") + [rng])[:2])
+            lines = (self.REPO / self.FAMILY / doc / name).read_text(encoding="utf-8").splitlines()
+            needle = needles[anchor]
+            if last > len(lines):
+                found.append(f"`{anchor}` passa do fim do arquivo ({len(lines)} linhas)")
+            elif needle.startswith("@"):
+                field = next((m.group(1) for i in range(first - 1, -1, -1)
+                              if (m := re.match(r"\s*- name: (\w+)\s*$", lines[i]))), None)
+                if "normalize: alphanumeric" not in lines[first - 1] or field != needle[1:]:
+                    found.append(f"`{anchor}` devia ser o `normalize` de `{needle[1:]}`, e é `{lines[first - 1].strip()}` de `{field}`")
+            elif not any(needle in lines[i] for i in range(first - 1, last)):
+                found.append(f"`{anchor}` devia ter `{needle}`, e tem `{lines[first - 1].strip()[:60]}`")
+        return found
+
+    def test_every_template_and_contract_line_a_manual_cites_holds_what_the_sentence_says(self) -> None:
+        for doc in CCS_DOCS:
+            with self.subTest(doc=doc):
+                self.assertEqual([], self._cited_line_findings(doc, self._cited_anchors(doc), self.CITED_LINES[doc]))
+
+    def test_a_cited_line_that_moved_or_a_new_anchor_without_a_check_is_caught(self) -> None:
+        doc = "ccs0002"
+        cited = self._cited_anchors(doc)
+        moved = dict(self.CITED_LINES[doc], **{"template.tpl:183": "for c in contas"})
+        self.assertTrue(any("template.tpl:183" in f for f in self._cited_line_findings(doc, cited, moved)))
+        self.assertTrue(any("não está na tabela" in f
+                            for f in self._cited_line_findings(doc, cited | {"template.tpl:1"}, self.CITED_LINES[doc])))
+        self.assertTrue(any("não o manual" in f or "e o manual não" in f
+                            for f in self._cited_line_findings(doc, cited - {"template.tpl:238"}, self.CITED_LINES[doc])))
+
     def test_the_differences_section_is_caught_when_it_loses_its_reference_ids_or_unapproved_part(self) -> None:
         for doc in CCS_DOCS:
             manual = self._manual(doc)
