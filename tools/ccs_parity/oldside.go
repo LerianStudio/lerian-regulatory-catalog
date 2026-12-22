@@ -250,7 +250,7 @@ func bridgeRequest(sc scenario) map[string]any {
 
 		aliases = append(aliases, map[string]any{"id": a["_id"], "holderID": a["holder_id"], "accountID": a["account_id"],
 			"holderDocument": a["document"], "branch": asString(a["banking_details.branch"]), "account": asString(a["banking_details.account"]),
-			"opening": civilPtr(a["banking_details.opening_date"]), "closing": ptr(a["banking_details.closing_date"]), "parties": parties})
+			"opening": ptr(a["banking_details.opening_date"]), "closing": ptr(a["banking_details.closing_date"]), "parties": parties})
 	}
 
 	var blocked []string
@@ -336,7 +336,7 @@ func renderOld(ctx context.Context, b *bridge, brccs string, sc scenario, doc st
 		return oldOutcome{}, err
 	}
 
-	if doc == "accs001" {
+	if doc == "accs001" || sc.templateOnly {
 		out, err := renderToday(ctx, tpl, todayData(sc, nil))
 		if err != nil {
 			return oldOutcome{Refusal: refusalOf(err), Path: "template"}, nil

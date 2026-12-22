@@ -26,6 +26,7 @@ import (
 
 	"github.com/LerianStudio/br-ccs/internal/detail/crmscope"
 	"github.com/LerianStudio/br-ccs/internal/detail/negative"
+	crmclient "github.com/LerianStudio/br-ccs/internal/integration/adapters/http/crm"
 	pkgdocument "github.com/LerianStudio/br-ccs/pkg/document"
 	"github.com/LerianStudio/br-ccs/pkg/ports"
 )
@@ -113,16 +114,43 @@ func parsePtr(s *string) *time.Time {
 
 type crm struct{ req *request }
 
-func (c crm) alias(i int) ports.CRMAlias {
+// civilOpening reads the opening as the br-ccs CRM client does (client.go civilDate and optionalCivilDate): the
+// day the text writes, at midnight UTC, whatever the time of day or the offset; blank is absent; anything that is
+// not a day or an RFC 3339 instant makes the client refuse the whole alias, with its own error.
+func civilOpening(raw *string) (*time.Time, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil, nil
+	}
+
+	parsed, err := time.Parse(time.DateOnly, *raw)
+	if err != nil {
+		parsed, err = time.Parse(time.RFC3339, *raw)
+		if err != nil {
+			return nil, crmclient.ErrIncompleteAlias
+		}
+	}
+
+	day := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
+
+	return &day, nil
+}
+
+func (c crm) alias(i int) (ports.CRMAlias, error) {
 	a := c.req.Aliases[i]
+
+	opening, err := civilOpening(a.Opening)
+	if err != nil {
+		return ports.CRMAlias{}, err
+	}
+
 	out := ports.CRMAlias{ID: a.ID, HolderID: a.HolderID, AccountID: a.AccountID, HolderDocument: a.HolderDocument,
-		Opening: parsePtr(a.Opening), Closing: parsePtr(a.Closing)}
+		Opening: opening, Closing: parsePtr(a.Closing)}
 
 	for _, p := range a.Parties {
 		out.RelatedParties = append(out.RelatedParties, ports.CRMRelatedParty{Document: p.Document, Start: parse(p.Start), End: parsePtr(p.End)})
 	}
 
-	return out
+	return out, nil
 }
 
 func (c crm) HoldersByDocument(_ context.Context, _, document string) ([]ports.CRMHolder, error) {
@@ -142,7 +170,12 @@ func (c crm) AliasesByHolder(_ context.Context, _, holderID string) ([]ports.CRM
 
 	for i, a := range c.req.Aliases {
 		if a.HolderID == holderID {
-			out = append(out, c.alias(i))
+			alias, err := c.alias(i)
+			if err != nil {
+				return nil, err
+			}
+
+			out = append(out, alias)
 		}
 	}
 
@@ -155,7 +188,12 @@ func (c crm) AliasesByRelatedPartyDocument(_ context.Context, _, document string
 	for i, a := range c.req.Aliases {
 		for _, p := range a.Parties {
 			if pkgdocument.Normalize(p.Document) == pkgdocument.Normalize(document) {
-				out = append(out, c.alias(i))
+				alias, err := c.alias(i)
+				if err != nil {
+					return nil, err
+				}
+
+				out = append(out, alias)
 
 				break
 			}
@@ -170,7 +208,12 @@ func (c crm) AliasesByBranchAccount(_ context.Context, _, branch, account string
 
 	for i, a := range c.req.Aliases {
 		if a.Branch == branch && strings.ReplaceAll(a.Account, "-", "") == strings.ReplaceAll(account, "-", "") {
-			out = append(out, c.alias(i))
+			alias, err := c.alias(i)
+			if err != nil {
+				return nil, err
+			}
+
+			out = append(out, alias)
 		}
 	}
 

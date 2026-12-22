@@ -40,6 +40,10 @@ type scenario struct {
 	utc00to03 bool
 	// declared, per document.
 	declared map[string][]declared
+	// templateOnly runs the file of today without the decision of the br-ccs that comes before it (the CRM
+	// client, which refuses an alias whose opening date is not a date, and the resolver), so the template
+	// meets every instrument itself.
+	templateOnly bool
 }
 
 func person(name, desc string, docs []string, s stores) scenario {
