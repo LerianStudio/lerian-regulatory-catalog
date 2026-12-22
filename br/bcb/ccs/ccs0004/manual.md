@@ -257,6 +257,18 @@ sem o corte da instituição (ver "O que o mapeamento não faz").
   binding como texto numérico.
 - **Mais de um instrumento na agência** com `SitCt` 1 ou 3 recusa a geração (ver `knownGaps` no
   contrato).
+- **Valores fora do schema.** O template imprime dois valores como o cadastro os traz, e o arquivo sai fora do
+  schema do CCS0004 sem que a geração recuse. O arquivo de hoje do br-ccs imprime os mesmos valores: não é diferença
+  para ele, é um limite do modelo. O CCS0004 não leva número de conta.
+  - *Base do participante*, na resposta de `SitCt` 1 ou 3. `CNPJBasePart` vem de `documentoParticipante`, campo opcional
+    (`required: false`); o template tira `.`, `/`, `-` e espaço e imprime as 8 primeiras posições (`template.tpl:116`). Sem
+    o campo o elemento sai vazio, e um valor com menos de 8 posições ou com caractere fora de `[0-9A-Z]` sai como veio. O
+    tipo `CNPJBase` exige exatamente 8 posições `[0-9A-Z]{8}` (`CCS0004.xsd:448-450`).
+  - *Nomes.* `NomPessoa` sai sem limite de tamanho (`template.tpl:125` e `:139`), e o cadastro aceita nome maior do que o
+    schema (o limite exato: sem fonte neste repositório). O tipo `Nome` vai de 1 a 80 caracteres (`CCS0004.xsd:506-507`).
+
+  O que o regulador faz com um arquivo fora do schema: sem fonte. O tratamento não está definido e depende de decisão de
+  produto: recusar ou não um nome maior que o schema e um participante sem documento.
 
 Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os vínculos com as
 **datas reais**, inclusive os já encerrados. Com a data da migração no lugar da abertura real, o

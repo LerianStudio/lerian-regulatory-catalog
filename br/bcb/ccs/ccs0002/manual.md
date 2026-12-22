@@ -465,6 +465,28 @@ tem um número só por conta, e ainda não imprime o número da época num perí
   documento inteiro.
 - **Agência.** A base padrão grava `NUMERIC` (`1`) e o Midaz grava texto (`"0001"`): as duas formas
   passam no XSD, mas o arquivo pode sair com grafias diferentes entre as duas fontes.
+- **Valores fora do schema.** O template imprime três valores como o cadastro os traz, e o arquivo sai fora do
+  schema sem que a geração recuse; vale para o CCS0002 e para o ACCS005. O arquivo de hoje do br-ccs imprime os mesmos
+  valores: não é diferença para ele, é um limite do modelo.
+  - *Base do participante.* `CNPJBasePart` vem de `cnpjParticipante`, campo opcional (`required: false`); o template tira
+    `.`, `/`, `-` e espaço e imprime as 8 primeiras posições (`template.tpl:169`). Sem o campo o elemento sai vazio, e
+    um valor com menos de 8 posições ou com caractere fora do padrão sai como veio. O tipo `CNPJBase` do CCS0002 exige
+    exatamente 8 posições `[0-9A-Z]{8}` (`CCS0002.xsd:560-562`), e o do ACCS005, 8 dígitos `[0-9]{8}`
+    (`ACCS005.xsd:93-94`).
+  - *Número da conta.* `CtCli`, e `CtPgto` no BDV de `TpBDV` 6, só perdem o hífen (`template.tpl:176` e `:178`),
+    então a conta com dígito verificador alfa, `12345-X`, sai `12345X`. No CCS0002 o tipo `CtBancaria` é inteiro de até 13
+    dígitos e maior que zero (`CCS0002.xsd:617-619`), e a descrição dele diz (`CCS0002.xsd:613`): "Número da conta Bancária, com dígito verificador. Se o dígito verificador for alfa, deverá ser substituído por "0" (zero)." O tipo `CtPgto` é
+    inteiro de até 20 dígitos (`CCS0002.xsd:631-632`), e a descrição dele não traz regra de dígito (`CCS0002.xsd:627`). No
+    ACCS005 o `CtBancaria` é inteiro de até 13 dígitos (`ACCS005.xsd:147`) e o `CtPgto`, de até 20 (`ACCS005.xsd:152`),
+    sem descrição: a regra do dígito alfa, sem fonte no `ACCS005.xsd`.
+  - *Nomes.* `NomPessoa` e `NomPessoaVincd` saem sem limite de tamanho (`template.tpl:184`, `:200`, `:213` e `:226`), e
+    o cadastro aceita nome maior do que o schema (o limite exato: sem fonte neste repositório). O tipo `Nome` do
+    CCS0002 vai de 1 a 80 caracteres (`CCS0002.xsd:645-646`), e o `NomPessoa` do ACCS005 admite até 80
+    (`ACCS005.xsd:157`).
+
+  O que o regulador faz com um arquivo fora do schema: sem fonte. O tratamento não está definido e depende de decisão de
+  produto: trocar o dígito alfa por "0", como a descrição do `CtBancaria` no `CCS0002.xsd` pede, e recusar ou não um nome
+  maior que o schema e um participante sem documento.
 
 Uma conta migrada para o Midaz só sai certa se o Midaz recebeu a abertura e os vínculos com as
 **datas reais**, inclusive os já encerrados. Com a data da migração no lugar da abertura real, o
