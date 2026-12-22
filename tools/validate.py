@@ -2607,8 +2607,9 @@ def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict, w
                      "ainda não executa")
 
 
-# O que strings.TrimSpace corta (unicode.IsSpace): não é o str.strip() do Python, que também corta \x1c a \x1f.
-GO_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+# O que strings.TrimSpace corta e `unicode.IsSpace` chama de espaço (a palavra de uma tag parte aqui): não é o
+# str.strip() nem o str.isspace() do Python, que também leem \x1c a \x1f como espaço.
+GO_TRIM_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 # O que strconv.ParseInt (base 10) aceita: sinal ASCII opcional e algarismos ASCII, sem `_` nem `0x`.
 GO_INTEGER = re.compile(r"[+-]?[0-9]+", re.ASCII)
 MAX_AMOUNT_EXPONENT = 1000
@@ -2623,7 +2624,7 @@ def _reads_as_amount(text: str) -> bool:
     menos as casas depois do `.`, fica em ±1000 (`1e1001` recusa). Nada de int(), float() ou Decimal():
     cada um aceita o que o motor recusa (`_`, algarismos Unicode, `inf`, `nan`).
     """
-    value = text.strip(GO_SPACE)
+    value = text.strip(GO_TRIM_SPACE)
     exponent = 0
     for index, char in enumerate(value):
         if char in "eE":
@@ -5505,12 +5506,12 @@ ARCHIVE_DECIDERS = {"for", "if", "ifequal", "ifnotequal", "ifchanged", "macro", 
 
 # O `\s` do Go é exatamente estes cinco caracteres; o do Python também leva `\v` e os espaços
 # Unicode. Cada expressão do motor entra como ele a escreve, e `_go_regex` troca o `\s`.
-_GO_SPACE = "[\\t\\n\\f\\r ]"
+GO_REGEX_SPACE = "[\\t\\n\\f\\r ]"
 
 
 def _go_regex(pattern: str, flags: int = 0) -> re.Pattern:
     """Uma expressão do motor (RE2), com `\\s` como o Go o lê e o resto em ASCII."""
-    return re.compile(pattern.replace("\\s", _GO_SPACE), flags | re.ASCII)
+    return re.compile(pattern.replace("\\s", GO_REGEX_SPACE), flags | re.ASCII)
 
 
 # Onde o motor vê um marcador, escrito como estiver (OutputEncodingMarkers, outputEncodingWords),
@@ -5553,7 +5554,7 @@ def _scan_tags(template: str) -> list[tuple[int, str]]:
             end = closer + 2
             keyword = body
             for at, char in enumerate(body):
-                if char.isspace():
+                if char in GO_TRIM_SPACE:
                     keyword = body[:at]
                     break
             if keyword == "comment":

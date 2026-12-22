@@ -6885,6 +6885,21 @@ class ValidatorSuite(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("template.tpl", out)
 
+    def test_a_tag_keyword_ends_at_the_spaces_the_engine_knows(self) -> None:
+        """`{% comment<US>%}` não é um bloco de comentário: o `\\x1f` não é espaço para o Go.
+
+        O motor parte a palavra da tag em `unicode.IsSpace`, que não leva `\\x1c` a `\\x1f`; o
+        `str.isspace` do Python leva, e o validador lia um comentário onde o motor lê uma tag
+        comum. O `\\xa0`, que os dois leem como espaço, segue abrindo o comentário.
+        """
+        block = '{% archivefile "A.TXT" %}x{% endarchivefile %}'
+        for char in ("\x1c", "\x1d", "\x1e", "\x1f"):
+            with self.subTest(char=repr(char)):
+                self.assertEqual(validate.archive_blocks(f"{{% comment{char}%}}" + block + "{% endcomment %}"),
+                                 [("A.TXT", 1, "", False)])
+        with self.subTest(char="'\\xa0'"):
+            self.assertEqual(validate.archive_blocks("{% comment\xa0%}" + block + "{% endcomment %}"), [])
+
     def test_a_field_read_through_plain_is_the_field(self) -> None:
         """`c._plain.valor` é o campo `valor`: passa, e nenhuma recusa nomeia o template."""
         for label, data in (
