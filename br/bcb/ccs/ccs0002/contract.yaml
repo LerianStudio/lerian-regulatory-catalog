@@ -442,8 +442,11 @@ knownGaps:
       traz esses vínculos só para detectar, e o template recusa a geração quando um deles cai no período pedido e
       `contas` não traz a pessoa como titular daquela conta (`consulted person was the holder through a holder link
       that ended in the requested period, which this answer does not carry`). Um vínculo encerrado fora do período
-      não recusa, e a pessoa consultada sob liminar tem a resposta 01 (observação 3 do CCS0002,
-      `Vol_III_v513.txt:5926-5928`), com ou sem a conta. O mapeamento do Midaz não muda: o conjunto fica vazio
+      não recusa. A pessoa consultada sob liminar também não recusa: o BDV dela leva só o `SitInfDettPessoa` 01
+      (observação 3 do CCS0002, `Vol_III_v513.txt:5926-5928`) e nenhuma informação da pessoa sai, com ou sem a conta do vínculo encerrado. O
+      que muda com a conta é a contagem de grupos: o arquivo leva um grupo 01 por BDV do período, então sem essa conta
+      há um grupo 01 a menos (a pessoa sem outro BDV sai com um grupo 01 só, com ou sem a conta, pelo ramo sem BDV).
+      A observação não diz quantos grupos 01 enviar: sem fonte. O mapeamento do Midaz não muda: o conjunto fica vazio
       (`emptyReason`) e ele não lê nada a mais. O que continua sem resposta é o histórico completo de titulares
       (um conjunto de vínculos de titular, uma linha por vínculo, ligado ao instrumento por `fonte` e
       `instrumentoId`, e um template que deixe de contar uma linha de `contas` por instrumento): sem ele o catálogo
