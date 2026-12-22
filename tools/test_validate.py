@@ -7925,6 +7925,14 @@ class CcsFamily(unittest.TestCase):
     # lê. O marcador não junta instrumentos: o id do instrumento (o `_id` do alias no CRM, `instrumentoId`) é a
     # primeira parte da chave e os distingue, como o arquivo de hoje do br-ccs, que lê um instrumento por vez.
     ACCS001_MARKER = "-"
+    # Os campos que o CRM do Midaz guarda cifrados (`crmfields` do Reporter). O campo de uma tabela juntada não é aberto.
+    CRM_ENCRYPTED_COLUMNS = frozenset({
+        "document", "name", "contact.primary_email", "contact.secondary_email", "contact.mobile_phone",
+        "contact.other_phone", "legal_person.representative.name", "legal_person.representative.document",
+        "legal_person.representative.email", "natural_person.mother_name", "natural_person.father_name",
+        "natural_person.monthly_gross_income.value", "banking_details.account", "banking_details.iban",
+        "regulatory_fields.participant_document", "related_parties.document",
+    })
     ACCS001_ACCOUNT_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento"]
     ACCS001_BOND_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento", "parteId", "documento", "inicio", "papel"]
 
@@ -8447,11 +8455,34 @@ class CcsFamily(unittest.TestCase):
             for query, column in (("contas_dados", "_id"), ("partes_dados", "_id"), ("partes_dados", "related_parties._id")):
                 if column not in next(q for q in binding["queries"] if q["name"] == query)["select"]:
                     found.append(f"{file}: a consulta {query} não lê {column}")
-            if any(q["name"] == "titulares_das_contas" for q in binding["queries"]):
-                found.append(f"{file}: o nome do titular vem de um junte de consulta, que traria o `_id` do titular no lugar do instrumento")
+            for q in binding["queries"]:
+                if q.get("dataSource") != "plugin_crm":
+                    continue
+                for j in q.get("join") or []:
+                    for column in (j.get("columns") or {}).values():
+                        if column in self.CRM_ENCRYPTED_COLUMNS:
+                            found.append(f"{file}: {q['name']} traz `{column}` por um junte de tabela, e o campo é cifrado no CRM: "
+                                         "o Reporter recusa a leitura porque o campo de uma tabela juntada não é aberto")
             joins = next(q for q in binding["queries"] if q["name"] == "contas_dados").get("join", [])
-            if [j.get("table") for j in joins] != ["holders"] or joins[0].get("columns") != {"titular_nome": "name"}:
-                found.append(f"{file}: contas_dados não traz o nome do titular por um junte da tabela holders que renomeia a coluna")
+            if joins != [{"query": "titulares_das_contas", "match": {"holder_id": "titular_id"}, "type": "left"}]:
+                found.append(f"{file}: contas_dados não traz o nome do titular por um junte de consulta, de esquerda, que casa "
+                             f"`holder_id` com `titular_id`: {joins}")
+            holders = next((q for q in binding["queries"] if q["name"] == "titulares_das_contas"), None)
+            if holders is None:
+                found.append(f"{file}: falta a consulta titulares_das_contas, que lê o nome do titular aberto")
+            else:
+                if holders.get("dataSource") != "plugin_crm" or holders.get("table") != "holders":
+                    found.append(f"{file}: titulares_das_contas não lê a tabela holders do CRM")
+                if "_id" in holders.get("select", []):
+                    found.append(f"{file}: titulares_das_contas seleciona `_id`: o junte o traria no lugar do `_id` do instrumento")
+                if holders.get("select") != ["name"]:
+                    found.append(f"{file}: titulares_das_contas deve selecionar só `name`: {holders.get('select')}")
+                if [c.get("as") for c in holders.get("compute", [])] != ["titular_id"] or \
+                        holders["compute"][0]["case"]["column"] != "_id" or \
+                        holders["compute"][0]["case"]["otherwise"] != {"column": "_id"}:
+                    found.append(f"{file}: titulares_das_contas não expõe o `_id` do titular como `titular_id`")
+            if binding["datasets"]["contas"]["fields"].get("titularNome") != {"from": "query", "column": "name"}:
+                found.append(f"{file}: contas.titularNome não lê o `name` que o junte de consulta traz")
         flat = " ".join(template.split())
         if "{% macro branch(c) %}" not in flat.replace("{%- macro branch(c) -%}", "{% macro branch(c) %}"):
             found.append("o template não tem a macro branch(c), que tira o marcador da agência")
@@ -8542,9 +8573,19 @@ class CcsFamily(unittest.TestCase):
                 return t
             return apply
 
-        def holder_by_query_join(c: dict, b: dict, t: str) -> str:
+        def holder_by_table_join(c: dict, b: dict, t: str) -> str:
             query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "contas_dados")
-            query["join"] = [{"table": "holders", "match": {"holder_id": "_id"}}]
+            query["join"] = [{"table": "holders", "match": {"holder_id": "_id"}, "columns": {"titular_nome": "name"}}]
+            return t
+
+        def holder_matched_by_id(c: dict, b: dict, t: str) -> str:
+            query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "contas_dados")
+            query["join"][0]["match"] = {"holder_id": "_id"}
+            return t
+
+        def holder_query_selects_id(c: dict, b: dict, t: str) -> str:
+            query = next(q for q in b["binding.example.yaml"]["queries"] if q["name"] == "titulares_das_contas")
+            query["select"] = ["_id", "name"]
             return t
 
         def leak(c: dict, b: dict, t: str) -> str:
@@ -8584,7 +8625,9 @@ class CcsFamily(unittest.TestCase):
             "id do instrumento lido de outra coluna": id_from_another_column,
             "`_id` fora do select de contas": drop_select("contas_dados", "_id"),
             "`_id` da parte fora do select de partes": drop_select("partes_dados", "related_parties._id"),
-            "nome do titular por junte de consulta": holder_by_query_join,
+            "nome do titular por junte de tabela": holder_by_table_join,
+            "titular casado pelo `_id`, que tomaria o lugar do `_id` do instrumento": holder_matched_by_id,
+            "consulta do titular que seleciona o `_id`": holder_query_selects_id,
             "template que imprime o marcador da agência": leak,
             "parte ligada à conta só pelo número": link_by_number,
             "parte ligada à conta pela agência e pelo número": link_by_branch_and_number,
