@@ -324,6 +324,121 @@ devolução só subtrai o valor no trimestre dela.
 As colunas são `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. Elas não mudam.
 Quem copia a consulta para a prévia da instituição pode contar com esses nomes.
 
+### O escopo da instituição, tabela por tabela
+
+O escopo diz, para cada tabela que o mapeamento lê, quais linhas são da instituição. O
+Reporter junta esse filtro a toda leitura. Os fatos desta parte são a leitura nossa do
+Midaz v4.7.0 e do Reporter. O Banco Central não trata de escopo.
+
+| Tabela ou coleção | Como o escopo a filtra |
+|---|---|
+| `organization` (PostgreSQL do Midaz) | por `id`: a tabela não tem `organization_id` |
+| `operation`, `transaction` e `account` (PostgreSQL do Midaz) | por `organization_id` |
+| `transaction_route` e `operation_route` (PostgreSQL do Midaz) | por `organization_id` |
+| coleções de `plugin_crm` que a referência lê (titulares e vínculos) | por `organization_id` |
+| `transactionroute` e `operationroute` (`midaz_transaction_mongodb`) | compartilhada |
+| `transaction` (`midaz_transaction_mongodb`), só na forma metadado do canal | compartilhada |
+| `partition_archive_unit` (`midaz_transaction`, PostgreSQL) | compartilhada |
+| a tabela da variante e a da retificação, na fonte do cliente | compartilhada |
+
+Compartilhada quer dizer que toda instituição lê a tabela inteira. Cada marca existe por um
+motivo:
+
+- A metadata das rotas no MongoDB do Midaz não tem organização. Por isso `transactionroute`
+  e `operationroute` são compartilhadas.
+- A coleção `transaction` do MongoDB entra no escopo só para quem usa a forma metadado do
+  canal (seção "Canal"). Quem não a lê não a marca.
+- `partition_archive_unit` é uma tabela do PostgreSQL das transações, e não tem organização.
+  Marque-a na fonte `midaz_transaction`, e não em `midaz_transaction_mongodb`. Uma consulta
+  de guarda lê essa tabela em toda geração: ela procura as unidades que o Midaz apagou
+  (estado `dropped` ou `done`) e que passam do início do trimestre. Se acha alguma, a
+  geração recusa, em vez de ler um trimestre vazio. Por isso a marca é necessária para toda
+  instituição.
+- A tabela da variante e a da retificação moram na fonte do cliente e guardam só as linhas
+  desta instituição. A marca compartilhada é por isso certa.
+
+Uma tabela lida sem marca e sem filtro recusa a geração com RPT-0181. A recusa vem do
+Reporter, antes da leitura. Antes da primeira geração, confira esta lista contra as
+consultas do mapeamento.
+
+`ProposeMidazInstitutions` propõe o escopo da parte do PostgreSQL. Ela serve só onde
+`midaz_transaction` e `midaz_onboarding` são fontes registradas, isto é, no BYOC de um
+tenant só. Ela filtra toda tabela que tem `organization_id` e deixa fora
+`partition_archive_unit`. Ela recusa uma fonte de módulo (built-in), um nome desconhecido e
+uma fonte que não é PostgreSQL. Na Lerian Cloud (multi-tenant), as fontes do Midaz e do CRM
+são de módulo, e o escopo inteiro se escreve à mão por esta lista.
+
+Nos dois casos, o que a proposta não cobre se acrescenta à mão:
+
+1. As entradas do CRM.
+2. As entradas do MongoDB.
+3. As marcas compartilhadas, com `partition_archive_unit` entre elas.
+
+### As datas
+
+1. **Calendário.** A referência conta pelo calendário de São Paulo. Configure
+   `REPORT_TIMEZONE=America/Sao_Paulo` no Reporter. Esta é uma escolha da Lerian: as
+   páginas do manual que lemos para esta parte não fixam o fuso.
+2. **Data da perna.** Cada perna conta na data do seu `created_at`.
+3. **Operação de duas fases.** O Midaz grava o crédito de uma operação de duas fases só na
+   efetivação. Por isso o crédito conta na data da efetivação, com e sem `validateRoutes`.
+   O 08 segue o mesmo dia: um empréstimo ainda pendente na geração entra no trimestre em que
+   for efetivado. O débito de uma operação de duas fases com `validateRoutes` tem a data da
+   retenção e não entra em conta nenhuma do documento. Isto é leitura nossa do Midaz. Por
+   analogia, o manual conta o agendamento "somente quando da sua efetivação mediante o débito
+   na conta do cliente" (M p.14).
+4. **Lançamento com data passada.** O Midaz aceita data passada numa transação direta e
+   grava `created_at` com a data recebida. O Lender data cada lançamento às 00:00 do dia do
+   fato, usa a data de pagamento do trilho na liberação do consignado e lança as linhas
+   atrasadas de um mês fechado no último dia útil dele. Por isso linhas de um trimestre
+   chegam depois do fim dele (leitura nossa do código dos dois).
+5. **Geração final.** Gere o arquivo que vai ao Banco Central depois do fechamento do último
+   mês do trimestre no Lender e depois das confirmações dos trilhos. Depois de cada geração,
+   rode a consulta de lançamentos tardios da implantação. Uma linha nela manda gerar de novo
+   ou retificar (seção "Retificação"). As datas do cliente estão em "Implantação".
+
+### Folha em lote, consulta de saldo e estorno maior que a tarifa
+
+Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa em separado.
+
+**Folha de pagamento em lote.**
+
+1. Regra do Banco Central: a nota (2) do manual diz que, na transferência especial de crédito
+   (TEC), "o crédito na conta de cada beneficiário é considerado como uma transação"
+   (M p.19).
+2. Fato: a TEC não existe mais. A Resolução BCB 600, de 14/10/2026, revogou a Resolução BCB
+   297/2023. O manual v2.0.8 ainda traz a nota.
+3. Analogia: a regra da nota vale para o lote de folha. Cada crédito do lote conta uma vez
+   no TRANSOPA 03.
+4. Leitura nossa: cada Pix é uma transação do Midaz, e o 09 conta por transação. Um lote
+   de Pix conta no 09 uma vez por Pix. Esta é uma premissa, e não uma regra do manual.
+
+**Consulta de saldo e de extrato.**
+
+1. Regra do Banco Central: o produto 05 é a "emissão de extratos e saldos, sejam impressos
+   ou em tela" (M p.18). O manual trata a consulta de saldo e de extrato como operação do
+   caixa eletrônico (M p.12). O TRANSOPA mede o uso dos produtos nos canais (M p.14).
+2. Leitura nossa: a consulta conta como operação do produto 05. Nenhuma pergunta ao Banco
+   Central é necessária.
+3. Por analogia, a FAQ 5.2.1 (M p.30) conta no USUREMOT o usuário que só recebe alerta por
+   SMS: o uso do canal conta sem movimento de fundos.
+4. O Midaz não guarda a consulta. A instituição declara o produto 05 em
+   `operacoesDeclaradas`.
+
+**Estorno de tarifa maior que as cobranças.**
+
+1. Fato do mapeamento: a OPEINTRA 09 vale as cobranças menos as devoluções do trimestre.
+   Quando a devolução passa das cobranças, o valor seria negativo.
+2. A geração recusa. O campo `valor` de `intrabancarias` tem o padrão
+   `'^[0-9]{1,13}\.[0-9]{2}$'` no contrato, e esse padrão não aceita o sinal de menos. O
+   leiaute não tem sinal (leitura nossa).
+3. Correção provisória (escolha da Lerian), em três passos:
+   1. Tire do mapeamento a leitura da 09.
+   2. Declare a 09 em `intrabancariasDeclaradas`: a linha com a quantidade das cobranças e
+      o valor `0.00`.
+   3. Escreva o excedente em `origem`.
+4. O manual do 6308 só entra por analogia. Ele não é regra deste documento.
+
 _Esta seção é completada com o mapeamento de referência._
 
 ## Canal
