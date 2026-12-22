@@ -7777,8 +7777,8 @@ class CcsFamily(unittest.TestCase):
         """Uma conta apagada do titular D1 e cadastrada de novo no titular D2 sai em duas linhas, sem recusar.
 
         O Midaz só confere unicidade entre instrumentos VIVOS, então o apagado e o vivo repartem participante e
-        conta. Cada instrumento é uma linha (o id do instrumento é a última parte da chave), e o titular continua na
-        chave antes do id, como o template do br-ccs, que lê um instrumento por vez.
+        conta. Cada instrumento é uma linha (o id do instrumento é a primeira parte da chave), e o titular continua na
+        chave, como o template do br-ccs, que lê um instrumento por vez.
         """
         contract = yaml.safe_load((self.REPO / self.FAMILY / "accs001" / "contract.yaml").read_text(encoding="utf-8"))
         contas = next(d for d in contract["datasets"] if d["name"] == "contas")
@@ -7797,7 +7797,7 @@ class CcsFamily(unittest.TestCase):
             sorted(((r["titularDocumento"], r["removidoEm"]) for r in folded), key=lambda t: t[0]),
             "o instrumento apagado de D1 e o vivo de D2 deveriam sair em duas linhas")
         self.assertEqual(contas["grain"], consolidation["key"], "o grain é a chave da consolidação")
-        self.assertEqual("instrumentoId", consolidation["key"][-1], "o id do instrumento é a última parte da chave")
+        self.assertEqual("instrumentoId", consolidation["key"][0], "o id do instrumento é a primeira parte da chave")
 
         # A mesma conta do mesmo titular, apagada e cadastrada de novo: dois instrumentos, duas linhas. A chave pelo
         # número juntava as duas e o arquivo saía sem o fim do período antigo e o início do novo.
@@ -7847,11 +7847,11 @@ class CcsFamily(unittest.TestCase):
 
     # O marcador do vazio na agência e no número da conta. É o texto que o motor escreve no lugar do valor em branco
     # ANTES de unir as linhas pela chave (`whenBlank`). Nenhum dos dois chega ao arquivo: o template do ACCS001 não os
-    # lê. O marcador não junta instrumentos: o id do instrumento (o `_id` do alias no CRM, `instrumentoId`) é a última
-    # parte da chave e os distingue, como o arquivo de hoje do br-ccs, que lê um instrumento por vez.
+    # lê. O marcador não junta instrumentos: o id do instrumento (o `_id` do alias no CRM, `instrumentoId`) é a
+    # primeira parte da chave e os distingue, como o arquivo de hoje do br-ccs, que lê um instrumento por vez.
     ACCS001_MARKER = "-"
-    ACCS001_ACCOUNT_KEY = ["participante", "agencia", "conta", "titularDocumento", "instrumentoId"]
-    ACCS001_BOND_KEY = ["participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel", "instrumentoId"]
+    ACCS001_ACCOUNT_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento"]
+    ACCS001_BOND_KEY = ["instrumentoId", "participante", "agencia", "conta", "titularDocumento", "documento", "inicio", "papel"]
 
     def _accs001_files(self) -> tuple[dict, dict, str]:
         base = self.REPO / self.FAMILY / "accs001"
@@ -7934,11 +7934,11 @@ class CcsFamily(unittest.TestCase):
                 return t
             return apply
 
-        def id_not_last(name: str):
+        def id_not_first(name: str):
             def apply(c: dict, b: dict, t: str) -> str:
                 dataset = next(d for d in c["datasets"] if d["name"] == name)
-                dataset["consolidation"]["key"].insert(0, dataset["consolidation"]["key"].pop())
-                dataset["grain"].insert(0, dataset["grain"].pop())
+                dataset["consolidation"]["key"].append(dataset["consolidation"]["key"].pop(0))
+                dataset["grain"].append(dataset["grain"].pop(0))
                 return t
             return apply
 
@@ -7959,7 +7959,8 @@ class CcsFamily(unittest.TestCase):
         mutants = {
             "id fora da chave de contas": drop_key("contas", "instrumentoId"),
             "id fora da chave de vínculos": drop_key("vinculos", "instrumentoId"),
-            "id no começo da chave de contas": id_not_last("contas"),
+            "id no fim da chave de contas": id_not_first("contas"),
+            "id no fim da chave de vínculos": id_not_first("vinculos"),
             "chave de contas sem a agência": drop_key("contas", "agencia"),
             "chave de vínculos sem a agência": drop_key("vinculos", "agencia"),
             "`_id` fora do select de contas": drop_select("contas", "_id"),
@@ -8031,10 +8032,17 @@ class CcsFamily(unittest.TestCase):
         self.assertEqual(["2026-03-01", None], sorted((r["removidoEm"] for r in replaced), key=lambda v: v or "z"),
                          "o apagado e o que o substituiu, de mesmo número, são duas linhas")
 
-        # A ordem das linhas é a da chave como texto: com os quatro primeiros campos iguais, a do id. É o que a
-        # diferença `ordem-dos-periodos-por-id-do-instrumento` do manual descreve.
-        read_order = [row("0001", "123", "c9"), row("0001", "123", "c1")]
-        self.assertEqual(["c1", "c9"], [r["instrumentoId"] for r in self.fold_contas(consolidation, read_order)])
+        # A ordem das linhas é a da chave como texto, e o id é a primeira parte dela: as linhas saem na ordem dos ids,
+        # a ordem em que o CRM guarda os instrumentos (o `_id` é um UUID v7, que cresce com a criação), e não na do
+        # número da conta. Dois instrumentos de números diferentes, em ordem de texto inversa à dos ids, saem na ordem
+        # dos ids; as operações de uma pessoa saem então na ordem do arquivo de hoje. Com os ids fora da ordem em que
+        # o cadastro entrega os instrumentos, a ordem é a dos ids: é a diferença
+        # `ordem-dos-periodos-por-id-do-instrumento` do manual.
+        by_id = self.fold_contas(consolidation, [row("0001", "10001-1", "c9"), row("0001", "20002-2", "c1")])
+        self.assertEqual(["c1", "c9"], [r["instrumentoId"] for r in by_id],
+                         "o número da conta não ordena antes do id do instrumento")
+        same_number = self.fold_contas(consolidation, [row("0001", "123", "c9"), row("0001", "123", "c1")])
+        self.assertEqual(["c1", "c9"], [r["instrumentoId"] for r in same_number])
 
     @staticmethod
     def _field_sources(dataset: dict) -> list[tuple[str, dict]]:
@@ -8113,7 +8121,7 @@ class CcsFamily(unittest.TestCase):
         manual = self._manual("accs001")
         flat = " ".join(manual.split())
         needed = {
-            "a chave nova": "`[participante, agencia, conta, titularDocumento, instrumentoId]`",
+            "a chave nova": "`[instrumentoId, participante, agencia, conta, titularDocumento]`",
             "a identidade é o id": "A identidade da conta é o id do instrumento",
             "o `_id` do alias": "Só o `_id` do alias distingue o instrumento apagado da sua recriação",
             "por que o número não identifica": "o número da conta não é impresso",
