@@ -158,6 +158,7 @@ func declare(scs []scenario) []scenario {
 	set("be-conta-datas-em-instante-fora-da-meia-noite-utc", "ccs0004", coHolderOfAccount("Joao Souza"))
 	set("h-conta-inexistente", "ccs0004", endsWithLineBreak())
 	set("j-conta-sob-liminar", "ccs0004", endsWithLineBreak())
+	set("hr-conta-de-outro-participante-do-conglomerado-sem-instrumento", "ccs0004", endsWithLineBreak())
 
 	set("s-arquivo-conta-sem-registro-de-titular", "accs001", declared{ID: "conta-sem-registro-de-titular", N: 1,
 		De: "      <QtdOpCCS>0</QtdOpCCS>",

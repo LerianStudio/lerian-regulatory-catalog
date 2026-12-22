@@ -279,9 +279,9 @@ func catalogStores(sc scenario) stores {
 // deriveScopeLookup writes the lookup row as the adapter of the br-ccs reads an account: the search keys are
 // banking.AccountLookupKeys of the lib-br-validators (the account glued, and with its check digit set apart), the
 // instrument the queried account names is the one whose stored account is one of the keys, exactly, and whose
-// branch is the queried branch (sameBranch), and the participant base is the root of that instrument's CNPJ
-// (documents.CNPJ.Radical of the same lib). A participant document that is not a CNPJ has no root: the issuer's
-// base stays, as when no instrument is named.
+// branch is the queried branch (sameBranch), and the participant base is the one the request names or, when it names
+// none, the root of that instrument's CNPJ (documents.CNPJ.Radical of the same lib). A participant document that is
+// not a CNPJ has no root: the issuer's base stays, as when no instrument is named.
 func deriveScopeLookup(st stores, header, queried, attempt row) row {
 	account, _ := queried["queried_account"].(string)
 	branch, _ := queried["queried_branch"].(string)
@@ -289,13 +289,19 @@ func deriveScopeLookup(st stores, header, queried, attempt row) row {
 
 	keys := banking.AccountLookupKeys(account)
 
-	for _, a := range st["plugin_crm.aliases"] {
-		if slices.Contains(keys, asString(a["banking_details.account"])) && sameBranch(asString(a["banking_details.branch"]), branch) {
-			if root := brdocuments.CNPJ(asString(a["regulatory_fields.participant_document"])).Radical(); root != "" {
-				base = root
-			}
+	// The participant the request names is the one the answer is for (partOf of the br-ccs); only a request that
+	// names none is answered for the instrument it finds or, with none, for the issuer.
+	if named := asString(header["participant_cnpj_base"]); named != "" {
+		base = named
+	} else {
+		for _, a := range st["plugin_crm.aliases"] {
+			if slices.Contains(keys, asString(a["banking_details.account"])) && sameBranch(asString(a["banking_details.branch"]), branch) {
+				if root := brdocuments.CNPJ(asString(a["regulatory_fields.participant_document"])).Radical(); root != "" {
+					base = root
+				}
 
-			break
+				break
+			}
 		}
 	}
 

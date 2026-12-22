@@ -5,7 +5,9 @@
 package main
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,6 +197,110 @@ func TestTheScopeLookupPicksTheInstrumentTheAdapterOfTheBrCcsFinds(t *testing.T)
 			t.Errorf("%s: base %q, want %q", name, got, want)
 		}
 	}
+}
+
+// The participant the request names is the one the lookup answers for, the issuer only when the request names none,
+// as partOf of the br-ccs says; an instrument that belongs to another participant does not change that.
+func TestTheScopeLookupAnswersForTheParticipantTheRequestNames(t *testing.T) {
+	other := "87.654.321/0001-00"
+	stored := with(alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z"),
+		"regulatory_fields.participant_document", other)
+	header := row{"issuer_cnpj_base": "99999999", "request_type": "by_account", "participant_cnpj_base": "11111111"}
+	queried := row{"attempt_id": "att", "detail_request_id": "req", "queried_account": "123456", "queried_branch": "0001"}
+	attempt := row{"movement_date": "2026-12-10"}
+	st := stores{"plugin_crm.aliases": table{stored}}
+
+	for name, c := range map[string]struct {
+		named string
+		st    stores
+		want  string
+	}{
+		"named, no instrument":          {"11111111", stores{}, "11111111"},
+		"named, another instrument":     {"11111111", st, "11111111"},
+		"none named, the instrument":    {"", st, "87654321"},
+		"none named, no instrument":     {"", stores{}, "99999999"},
+		"named as the issuer":           {"99999999", stores{}, "99999999"},
+		"a column that is not a string": {"", stores{}, "99999999"},
+	} {
+		h := maps.Clone(header)
+		h["participant_cnpj_base"] = c.named
+
+		if got := deriveScopeLookup(c.st, h, queried, attempt)["cnpj_base_part"]; got != c.want {
+			t.Errorf("%s: base %q, want %q", name, got, c.want)
+		}
+	}
+
+	delete(header, "participant_cnpj_base")
+
+	if got := deriveScopeLookup(stores{}, header, queried, attempt)["cnpj_base_part"]; got != "99999999" {
+		t.Errorf("a header with no participant column: base %q, want the issuer's", got)
+	}
+}
+
+// The request the side of today resolves carries the same participant: the target names it (and the CRM search is
+// scoped to its organization), the conglomerate lists it as a member, and the negative answer is written for it.
+func TestTheRequestOfTheSideOfTodayNamesTheParticipantTheScenarioNames(t *testing.T) {
+	sc := scenarioNamed(t, "hr-conta-de-outro-participante-do-conglomerado-sem-instrumento")
+	req := bridgeRequest(sc)
+
+	if got := req["target"].(map[string]any)["participant"]; got != "99999999" {
+		t.Errorf("target.participant = %v, want 99999999", got)
+	}
+
+	if got := req["part"]; got != "99999999" {
+		t.Errorf("part = %v, want 99999999", got)
+	}
+
+	var members []string
+	for _, m := range req["members"].([]map[string]any) {
+		members = append(members, m["participant"].(string))
+	}
+
+	if !slices.Contains(members, "99999999") || !slices.Contains(members, partBase) {
+		t.Errorf("members = %v, want the issuer and the participant the request names", members)
+	}
+
+	plain := bridgeRequest(scenarioNamed(t, "h-conta-inexistente"))
+	if got := plain["target"].(map[string]any)["participant"]; got != nil && got != "" {
+		t.Errorf("a request that names no participant has target.participant = %v, want none", got)
+	}
+
+	if got := plain["part"]; got != partBase {
+		t.Errorf("a request that names no participant answers for the issuer: part = %v, want %s", got, partBase)
+	}
+}
+
+// The file the catalog renders for the request that names a participant writes that participant as CNPJBasePart.
+func TestTheCatalogAnswersForTheParticipantTheRequestNames(t *testing.T) {
+	registerTags(t)
+
+	raw, err := renderCatalog(catalogRoot(t), scenarioNamed(t, "hr-conta-de-outro-participante-do-conglomerado-sem-instrumento"), "ccs0004")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := decodeUTF16(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(text, "<CNPJBasePart>99999999</CNPJBasePart>") || !strings.Contains(text, "<SitCt>2</SitCt>") {
+		t.Errorf("want SitCt 2 answered for the participant 99999999\n%s", text)
+	}
+}
+
+func scenarioNamed(t *testing.T, name string) scenario {
+	t.Helper()
+
+	for _, sc := range allScenarios() {
+		if sc.name == name {
+			return sc
+		}
+	}
+
+	t.Fatalf("no scenario %s", name)
+
+	return scenario{}
 }
 
 // A read answers the columns it computes: the case picks the answer by the value of its column, and the otherwise

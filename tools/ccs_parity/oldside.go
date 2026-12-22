@@ -264,18 +264,32 @@ func bridgeRequest(sc scenario) map[string]any {
 		mirror = append(mirror, map[string]any{"start": civil(asString(m["start_date"])), "end": civilPtr(m["end_date"])})
 	}
 
+	// The participant the request names is a member of the conglomerate and the one the answer is written for; a request
+	// that names none is answered for the issuer, the only member.
+	named := asString(header["participant_cnpj_base"])
+	members := []map[string]any{{"participant": partBase, "org": "organization-1"}}
+	part := header["issuer_cnpj_base"]
+
+	if named != "" {
+		part = named
+
+		if named != partBase {
+			members = append(members, map[string]any{"participant": named, "org": "organization-2"})
+		}
+	}
+
 	return map[string]any{
 		"target": map[string]any{
-			"configID": config, "byAccount": header["request_type"] == "by_account", "document": asString(queried["consulted_document"]),
+			"configID": config, "participant": named, "byAccount": header["request_type"] == "by_account", "document": asString(queried["consulted_document"]),
 			"documentHash": "hash-of-the-queried-document", "branch": asString(queried["queried_branch"]), "account": asString(queried["queried_account"]),
 			"periodStart": civilPtr(header["period_start"]), "periodEnd": civilPtr(header["period_end"]),
 		},
 		"now": "2026-12-10T15:00:00Z", "attempt": "01900000-0000-7000-8000-0000000000a1",
-		"members": []map[string]any{{"participant": partBase, "org": "organization-1"}},
+		"members": members,
 		"holders": holders, "aliases": aliases, "blocked": blocked, "mirror": mirror,
 		"header": map[string]any{"numCtrlIF": header["num_ctrl_if"], "issuer": header["issuer_cnpj_base"], "numCtrlCCSOr": header["num_ctrl_ccs_or"],
 			"destinatario": header["destinatario_cnpj_base"], "nuop": header["answer_nuop"], "movement": civil(movimento)},
-		"part": header["issuer_cnpj_base"],
+		"part": part,
 	}
 }
 

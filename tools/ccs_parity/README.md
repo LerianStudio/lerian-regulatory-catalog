@@ -52,8 +52,12 @@ passar.
   de consulta, materialização, renderização e `EncodeOutput`, lendo da fixture.
 - **`detail_scope_lookup`.** O CCS0004 do catálogo lê uma visão que o br-ccs de hoje ainda não tem. A linha é
   **derivada** das visões de hoje: agência e conta (nas duas grafias) da visão da parte consultada, o tipo e o
-  período do cabeçalho, a data de movimento da tentativa, e a base do participante do instrumento que a agência e a
-  conta consultadas nomeiam (a do emissor quando nenhum nomeia). As duas grafias da conta vêm de
+  período do cabeçalho, a data de movimento da tentativa, e a base do participante: a que o pedido nomeia (a coluna
+  `participant_cnpj_base` da linha do cabeçalho da fixture, que não existe na visão de hoje e vai aos dois lados: ao pedido
+  que a ponte resolve e à linha derivada; é o `partOf` do br-ccs) ou, quando o pedido não nomeia nenhuma, a do instrumento
+  que a agência e a conta consultadas nomeiam (a do emissor quando nenhum nomeia); o cenário
+  `hr-conta-de-outro-participante-do-conglomerado-sem-instrumento` nomeia um participante que não é o emissor, sem
+  instrumento, e os dois lados respondem `SitCt` 2 para ele. As duas grafias da conta vêm de
   `banking.AccountLookupKeys` e a raiz do CNPJ de `documents.CNPJ.Radical`, ambas do lib-br-validators; um documento
   do participante que não é um CNPJ não tem raiz, e fica a base do emissor.
 
