@@ -85,10 +85,15 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
    conjuntos declarados, **inclusive os vazios**.
 2. Escreva em `conferidoEm` o trimestre novo. A geração recusa um trimestre diferente, mesmo
    com todos os conjuntos declarados vazios.
-3. Gere. Rode o conferidor de formato do Banco Central sobre o `RASCUNHO_BACEN.ZIP` antes de
-   aprovar, e de novo sobre o `BACEN.ZIP` antes de enviar. O conferidor dá avisos; quem
+3. Gere. Rode o conferidor da Lerian para o formato do Banco Central
+   (`tools/bcb6209_conferencia.py`) sobre o `RASCUNHO_BACEN.ZIP` antes de aprovar, e de novo
+   sobre o `BACEN.ZIP` antes de enviar. Ele lê o zip, conhece só o manual do Banco Central e
+   nunca imprime o CONTATOS. Ele confere a data dos oito cabeçalhos: é **erro** quando os oito
+   não trazem a mesma data, e **aviso** quando essa data difere do dia em que o conferidor
+   roda (a pessoa escreve em `dataGeracao` a data do envio). O conferidor dá avisos; quem
    aprova decide. Um TRANSOPA com quantidade `00000000` pode estar certo ou pode ser erro de
    escopo do mapeamento: confira se as rotas e as fontes cobrem o que a instituição opera.
+   _Onde obter o conferidor: esta seção é completada na publicação._
 4. Se aparecer o aviso "Já existe uma entrega deste trimestre...", enviar de novo
    **substitui** os dados que o Banco Central já tem. Siga só se é uma retificação.
 5. Aprove, baixe e envie o `BACEN.ZIP` pelo STA (código do arquivo ASPB009, M p.5).
@@ -96,10 +101,7 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
 
 ## Contagens que o manual do Banco Central define
 
-- Uma transferência conta uma vez, pela perna de destino.
-- Um estorno de tarifa abate o valor da operação 09 e não a quantidade.
-- O mês e o trimestre são de São Paulo: 31/03 às 23h30 é do primeiro trimestre.
-- Um valor com mais de duas casas é arredondado para o centavo.
+- Um estorno de tarifa abate o valor da operação 09 e não a quantidade (FAQ 6.5.6, M p.34).
 - **Usuário de canal remoto e conta com mais de um titular.** É regra do Banco Central, não
   interpretação nossa: a nota (2) do USUREMOT manda, no caso de conta conjunta, "considerar
   cada titular cadastrado" (M p.8); o texto do campo pede "pelo menos uma operação por
@@ -115,15 +117,27 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
   - Quem só consulta ou só recebe alerta por SMS, e todo usuário de home e de office banking,
     vão em `usuariosDeclarados`.
 
+## Como o Reporter conta (leitura nossa)
+
+Estas três regras não vêm do manual do Banco Central. São escolhas do contrato e do motor.
+
+- Uma transação conta uma vez, pelo crédito da perna que a classificação da rota marca como
+  `principal`. A seção "Classificar as rotas" diz qual perna é essa.
+- O mês e o trimestre são de São Paulo: 31/03 às 23h30 é do primeiro trimestre. É o fuso do
+  contrato.
+- Um valor com mais de duas casas é arredondado para o centavo. É o arredondamento do motor,
+  que vale para todo documento.
+
 ## Classificar as rotas
 
 O mapeamento de referência traz uma lista de exemplo de rotas. A instituição a troca pelas
 rotas de transação que usa e classifica cada uma. A rota que não entra no arquivo recebe
 `fora`.
 
-Crédito rotativo e juros (OPEINTRA): **as variações do crédito rotativo são declaradas**
-(operação 10) na primeira versão. O motivo é que o exemplo do manual (M p.36) e a pergunta
-frequente 6.5.13 (M p.35) se contradizem, e não escolhemos um lado pelo Banco Central. Os
+Crédito rotativo e juros (OPEINTRA): **os acréscimos do saldo usado do crédito rotativo são
+declarados** (operação 10), uma operação por acréscimo (FAQ 6.5.13, M p.35: "contando-se uma
+operação a cada acréscimo"). O exemplo do próprio manual (M p.36) se contradiz, e esta
+primeira versão segue a FAQ 6.5.13. Os
 **juros** (operação 09) vêm do Midaz quando ele os debita da conta do cliente, e vão em
 `intrabancariasDeclaradas` só quando o ledger não os registra. É um ou outro, nunca os dois:
 o template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
@@ -135,8 +149,12 @@ _Esta seção é completada com o mapeamento de referência._
 O Midaz não guarda por qual canal a operação entrou. O mapeamento diz de onde o canal vem:
 a coluna `sub_type` ou `scheme` da transação, a metadata que a instituição preenche, ou a
 própria rota (só se as rotas forem separadas por canal). Um valor fixo serve só para a
-instituição que tem um canal. O mesmo vale para o acesso ATM e para o canal remoto dos
-usuários. A tabela de canais (01 a 08 e 99) está no contrato.
+instituição que tem um canal. O canal remoto dos usuários segue a mesma regra. A tabela de
+canais (01 a 08 e 99) está no contrato.
+
+O acesso ATM depende do canal: é 04 fora do caixa eletrônico, e é 01, 02 ou 03 no canal 06.
+Quando o canal 06 tem mais de um tipo de acesso, declare essas operações em
+`operacoesDeclaradas`.
 
 _Esta seção é completada com o mapeamento de referência._
 
@@ -167,9 +185,13 @@ pode ser aprovada.
   trimestre e o trimestre em `conferidoEm`, gere, aprove, e volte à cópia guardada.
 - **Muitos trimestres** (a retificação de 2023 a 2026, aceita até 30/07/2027): use uma tabela
   da instituição com a coluna de texto `trimestre`, no formato `AAAA-MM` do último mês do
-  trimestre, por exemplo `2027-03`. `1T2027` ou uma data lê zero linhas e recusa. Os
-  conjuntos declarados leem essa tabela, e os três conjuntos lidos da base são declarados
-  vazios, com motivo (a variante de tabela).
+  trimestre, por exemplo `2027-03`. `1T2027` ou uma data lê zero linhas e recusa. Só
+  os três conjuntos `...Declarados` leem essa tabela: `operacoesDeclaradas`,
+  `intrabancariasDeclaradas` e `usuariosDeclarados`. Os outros quatro ficam como a
+  instituição os mapeou. Os três conjuntos lidos da base são declarados vazios, com motivo (a
+  variante de tabela). `conferidoEm` continua escrito à mão em cada geração.
+  `usuariosDeclarados.cotitulares` fica vazio nesta variante: todos os cotitulares que
+  usaram o canal vão em `quantidade`.
 - **Reclassificar uma rota** muda um trimestre já entregue se ele for gerado de novo: compare
   com o arquivo que o Banco Central aceitou antes de enviar.
 - **O que o ledger não tem mais não volta.** A retificação lê a base de hoje.
@@ -259,7 +281,7 @@ Adotar uma versão nova do documento mantém o mapeamento em vigor. Recomeçar p
 mantém contatos, linhas escritas à mão, ISPB e `conferidoEm`, e **apaga a ligação do canal, a
 lista de rotas e os conjuntos declarados vazios**: eles voltam como pendência.
 
-_Esta seção é completada com as versões exatas._
+_Esta seção é completada com o mapeamento de referência._
 
 ## Fonte primária
 
