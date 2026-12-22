@@ -735,6 +735,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
     }
     contract_row_sets = {ds["name"]: ds.get("rowSet") for ds in datasets_of(contract)}
     generatable = binding.get("generatable", True)
+    zone = _document_zone(contract)
 
     # Um override só LIMPA a pendência se trouxer VALOR. Aceitar
     # `manualOverrides: [{field: x}]` sem valor reabria exatamente o furo que a regra
@@ -921,7 +922,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                         continue
                     case_where = f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}.byRowClass[{i}]"
                     _check_source_keys(case_where, case, "when")
-                    _check_when_blank(case_where, case, declared_field, f"{dataset}.{field}")
+                    _check_when_blank(case_where, case, declared_field, f"{dataset}.{field}", zone)
                     if "values" not in case:
                         _check_constant_has_value(case_where, case)
                     if not case.get("when"):
@@ -973,7 +974,7 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
                 )
 
             _check_when_blank(f"{doc_dir.relative_to(ROOT)}: {dataset}.{field}", spec, declared_field,
-                              f"{dataset}.{field}")
+                              f"{dataset}.{field}", zone)
 
             # Mesma conferência do caso de classe acima: a origem existe nos dois caminhos.
             if how == "parameter":
@@ -1037,7 +1038,8 @@ def _check_source_keys(where: str, spec: dict, extra: str) -> None:
         fail(f"{where} declara '{key}', que a origem de um campo não tem; ela declara {', '.join(sorted(allowed))}")
 
 
-def _check_when_blank(where: str, spec: dict, declared: dict | None = None, target: str = "") -> None:
+def _check_when_blank(where: str, spec: dict, declared: dict | None = None, target: str = "",
+                      zone: str | None = None) -> None:
     """O `whenBlank` de uma origem, com as regras que o motor aplica ao carregar o binding.
 
     Espelha readWhenBlank e requireWhatABlankMarkerNeeds: o marcador é o texto escrito no lugar do
@@ -1052,6 +1054,9 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
 
     Um marcador escrito como número ou booleano (`whenBlank: 0`) o motor lê pelo texto escrito, e é esse
     texto que se confere (ver _when_blank_as_written).
+
+    `zone` é o `metadata.timezone` do contrato: num campo `date` o motor troca um instante RFC 3339 pelo dia dele
+    nesse fuso antes de julgar o texto (Populator.civilDay, em writeField), e o marcador é julgado depois da troca.
     """
     marker = spec.get("whenBlank")
     if marker is None:
@@ -1081,10 +1086,11 @@ def _check_when_blank(where: str, spec: dict, declared: dict | None = None, targ
         # Como Populator.CheckMarker: o marcador passa pelo `normalize` e pelas conferências do campo, e num
         # campo obrigatório não pode sobrar nada (um "-" sob `normalize: digits` deixaria a posição vazia).
         # O dígito verificador e o declarante ficam para o motor, como nos valores do mapeamento.
-        refusal = _constant_refusal(declared, text, normalized=True)
+        judged = _civil_day(declared, text, zone)
+        refusal = _constant_refusal(declared, judged, normalized=True)
         if refusal is not None:
             fail(f"{where}.whenBlank escreve '{text}', que o campo '{target}' recusa: {refusal}")
-        elif declared.get("required") is True and _normalized_text(declared, text) == "":
+        elif declared.get("required") is True and _normalized_text(declared, judged) == "":
             fail(f"{where}.whenBlank escreve '{text}', que o campo '{target}' recusa: o campo é obrigatório e o "
                  f"marcador não deixa nada depois do normalize; um marcador do vazio tem de deixar um valor que "
                  f"o arquivo leve, ou a posição sai vazia")
@@ -1101,6 +1107,45 @@ def _check_constant_has_value(where: str, spec: dict) -> None:
     value = spec.get("value")
     if value is None or value == "":
         fail(f"{where} é uma constante sem valor, então não escreveria nada e não avisaria")
+
+
+# Um instante RFC 3339 como o time.Parse(time.RFC3339) do Go o lê: a fração de segundo é opcional, e o fuso é Z ou +hh:mm.
+RFC3339_INSTANT = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})")
+
+
+def _document_zone(contract: dict) -> str | None:
+    """O `metadata.timezone` do contrato, ou None quando ele não declara um."""
+    metadata = contract.get("metadata")
+    zone = metadata.get("timezone") if isinstance(metadata, dict) else None
+    return zone if isinstance(zone, str) and zone else None
+
+
+def _civil_day(field: dict, text: str, zone: str | None) -> str:
+    """O texto que o motor julga num campo `date`: o dia do fuso do documento quando o valor é um instante.
+
+    Espelha Populator.civilDay: só um campo `date` de um contrato com fuso troca um instante RFC 3339 pelo dia
+    dele naquele fuso; todo outro texto (um dia, um texto qualquer, o instante sem fuso) segue como veio, para a
+    conferência do tipo julgar. Sem o banco de fusos da máquina (zoneinfo) vale o dia escrito no instante.
+    """
+    if field.get("type") != "date" or zone is None:
+        return text
+    found = RFC3339_INSTANT.fullmatch(text)
+    if found is None:
+        return text
+    day, hour, minute, second, fraction, offset = found.groups()
+    micro = ((fraction or ".")[1:] + "000000")[:6]
+    try:
+        instant = datetime.datetime.fromisoformat(
+            f"{day}T{hour}:{minute}:{second}.{micro}{'+00:00' if offset == 'Z' else offset}")
+    except ValueError:
+        return text
+    try:
+        import zoneinfo
+
+        return instant.astimezone(zoneinfo.ZoneInfo(zone)).date().isoformat()
+    except (ImportError, KeyError, ValueError, OSError):
+        return day
 
 
 def _check_contract_version(doc_dir: Path, contract: dict, binding: dict, label: str) -> None:

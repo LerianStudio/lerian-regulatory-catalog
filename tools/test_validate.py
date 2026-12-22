@@ -9409,6 +9409,42 @@ class CcsFamily(unittest.TestCase):
         for name in ("7", "True", "campoDeMais"):
             self.assertIn(f"mapeia '{name}', que o mapeamento do conjunto não mapeia", out)
 
+    def test_a_date_marker_written_as_an_instant_is_read_in_the_day_of_the_document_zone(self) -> None:
+        """O motor passa o marcador por writeField, e o civilDay do Reporter troca o instante RFC 3339 de um campo
+        `date` pelo dia do `metadata.timezone` (todo contrato ccs o declara): um instante é um marcador válido."""
+        def instant(text: str) -> Callable[[dict], object]:
+            return lambda b: (self._also_fields(b)["titularInicio"].update({"whenBlank": text}),
+                              b["datasets"]["partes"]["fields"]["inicio"].update({"whenBlank": text}))
+
+        for text in ("2026-01-01T03:00:00Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00-03:00"):
+            with self.subTest(marker=text):
+                _, out = self._validate_accs005_external_with(instant(text))
+                # O gêmeo (ccs0002) não leva a mutação, e a recusa de "os dois bindings diferem" não é desta conferência.
+                self.assertNotIn("whenBlank", out)
+
+        with self.subTest(marker="uma data que não existe"):
+            code, out = self._validate_accs005_external_with(instant("2026-02-30"))
+            self.assertNotEqual(0, code, out)
+            self.assertIn("contas.also[1].titularInicio.whenBlank escreve '2026-02-30'", out)
+
+        with self.subTest(marker="um instante que o motor não lê"):
+            code, out = self._validate_accs005_external_with(instant("2026-01-01 03:00:00"))
+            self.assertNotEqual(0, code, out)
+            self.assertIn("é date, e o valor não é uma data AAAA-MM-DD que existe", out)
+
+    def test_a_date_marker_written_as_an_instant_is_refused_in_a_contract_with_no_timezone(self) -> None:
+        """Sem `metadata.timezone` o motor não converte (civilDay devolve o texto), e o instante não é um dia."""
+        def no_zone(binding: dict) -> None:
+            self._also_fields(binding)["titularInicio"].update({"whenBlank": "2026-01-01T03:00:00Z"})
+            path = self.root / self.FAMILY / "accs005" / "contract.yaml"
+            contract = yaml.safe_load(path.read_text(encoding="utf-8"))
+            del contract["metadata"]["timezone"]
+            path.write_text(yaml.safe_dump(contract, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+        code, out = self._validate_accs005_external_with(no_zone)
+        self.assertIn("contas.also[1].titularInicio.whenBlank escreve '2026-01-01T03:00:00Z'", out)
+        self.assertNotEqual(0, code, out)
+
     def test_the_ccs0004_manual_states_what_the_external_base_does_not_do(self) -> None:
         """O manual diz o nome da fonte, a coluna do corte, e que o parceiro não gera por este mapeamento."""
         manual = (self.REPO / self.FAMILY / "ccs0004" / "manual.md").read_text(encoding="utf-8")
