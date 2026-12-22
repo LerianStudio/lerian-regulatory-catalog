@@ -90,9 +90,10 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
    sobre o `BACEN.ZIP` antes de enviar. Ele lê o zip, conhece só o manual do Banco Central e
    nunca imprime o CONTATOS. Ele confere a data dos oito cabeçalhos: é **erro** quando os oito
    não trazem a mesma data, e **aviso** quando essa data difere do dia em que o conferidor
-   roda (a pessoa escreve em `dataGeracao` a data do envio). Um **erro** para o envio: não
-   envie, corrija e gere de novo. Um **aviso** fica com quem aprova, que decide. Um TRANSOPA com quantidade `00000000` pode estar certo ou pode ser erro de
-   escopo do mapeamento: confira se as rotas e as fontes cobrem o que a instituição opera.
+   roda (a pessoa escreve em `dataGeracao` a data do envio). Um **erro** impede o envio: não
+   envie, corrija e gere de novo. Um **aviso** fica com quem aprova, que decide. Um TRANSOPA
+   com quantidade `00000000` pode estar certo ou pode ser erro de escopo do mapeamento:
+   confira se as rotas e as fontes cobrem o que a instituição opera.
    _Onde obter o conferidor: esta seção é completada na publicação._
 4. Se aparecer o aviso "Já existe uma entrega deste trimestre...", enviar de novo
    **substitui** os dados que o Banco Central já tem. Siga só se é uma retificação.
@@ -102,6 +103,9 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
 ## Contagens que o manual do Banco Central define
 
 - Um estorno de tarifa abate o valor da operação 09 (FAQ 6.5.6, M p.34).
+- O 08 vai pelo valor bruto quando os impostos, as taxas e as tarifas da operação se somam
+  ao valor tomado. Vai pelo valor líquido quando esses valores ficam retidos na liberação ou
+  são cobrados à parte (FAQ 6.4.20, M p.33).
 - **Usuário de canal remoto e conta com mais de um titular.** É regra do Banco Central, não
   interpretação nossa: a nota (2) do USUREMOT manda, no caso de conta conjunta, "considerar
   cada titular cadastrado" (M p.8); o texto do campo pede "pelo menos uma operação por
@@ -119,34 +123,26 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
 
 ## Como o Reporter conta (leitura nossa)
 
-Estas regras não vêm do manual do Banco Central. São escolhas da Lerian: do mapeamento, do
-contrato e do motor.
+Salvo onde o texto cita o manual do Banco Central, estas regras são escolhas da Lerian: do
+mapeamento, do contrato e do motor.
 
 - O lado e o valor de uma operação vêm do crédito da perna que a classificação da rota marca
-  como `principal`. A unidade de contagem muda por código (transação, crédito, conta
-  creditada ou cobrança), e a seção "Classificar as rotas" lista a unidade de cada código. A
-  liberação de empréstimo (08) conta os créditos da transação do empréstimo.
-- Cada tarifa cobrada conta 1, no trimestre da cobrança. Um estorno só subtrai o valor, no
-  trimestre do estorno; a quantidade não muda.
-- O mês e o trimestre são de São Paulo: 31/03 às 23h30 é do primeiro trimestre. É o fuso do
-  contrato.
-- Um valor com mais de duas casas é arredondado para o centavo. É o arredondamento do motor,
-  que vale para todo documento.
+  como `principal`. Há duas exceções: a liberação de empréstimo (TRANSOPA 08) e a cobrança de
+  tarifa (OPEINTRA 09).
+- Na liberação de empréstimo (08), o lado e o valor vêm dos créditos da transação do
+  empréstimo, não de uma perna `principal`. Cada transação conta 1. A regra do bruto e do
+  líquido é do Banco Central (FAQ 6.4.20, M p.33). A chave da rota diz qual caso vale: com
+  `bruto`, o valor é a soma dos créditos; com `liquido`, é a soma dos créditos menos os
+  créditos de papel `retencao`. Só o mapeamento desses dois casos para as chaves e a leitura
+  dos créditos são nossos.
+- Na cobrança de tarifa (OPEINTRA 09), as pernas são as de papel `tarifa`. Cada cobrança conta
+  1 e soma o valor no trimestre dela. Um estorno só subtrai o valor, no trimestre do estorno, e
+  a quantidade não muda. O Banco Central manda subtrair o estorno do valor da operação 09 (FAQ
+  6.5.6, M p.34). Contar 1 por cobrança para toda tarifa é leitura nossa, por analogia com a
+  FAQ 6.5.13 (M p.35), que fixa "uma operação por evento de cobrança" só para os juros do
+  crédito rotativo.
 
-## Classificar as rotas
-
-O mapeamento de referência traz uma lista de exemplo de rotas. A instituição a troca pelas
-rotas de transação que usa e classifica cada uma. A rota que não entra no arquivo recebe
-`fora`.
-
-A unidade de contagem por código:
-
-- TRANSOPA 01, 02, 04, 06, 08, 09 e 10: uma transação (leitura nossa).
-- TRANSOPA 03: cada crédito. Na transferência especial de crédito (TEC), "o crédito na
-  conta de cada beneficiário é considerado como uma transação" (M p.19, nota 2).
-- OPEINTRA 01, 02, 06, 07 e 08: uma transação (leitura nossa).
-- OPEINTRA 03, 04, 05 e 10: cada conta creditada (leitura nossa).
-- OPEINTRA 09: cada cobrança (leitura nossa).
+A unidade de contagem de cada código está em "Como o Reporter conta".
 
 Crédito rotativo e juros (OPEINTRA): **os acréscimos do saldo usado do crédito rotativo são
 declarados** (operação 10), uma operação por acréscimo (FAQ 6.5.13, M p.35: "contando-se uma
@@ -265,7 +261,8 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
 - os cotitulares que usaram o canal não estão no ledger: a instituição os declara, e o total
   por chave não passa da contagem do CRM;
 - quem só consulta, quem só recebe alerta por SMS (FAQ 5.2.1, M p.30), o tomador sem uso do
-  canal e o usuário de home e office banking não aparecem no ledger, e a instituição os declara em `usuariosDeclarados`;
+  canal e o usuário de home e office banking não aparecem no ledger, e a instituição os
+  declara em `usuariosDeclarados`;
 - se o estorno de tarifas passa das tarifas cobradas, o valor da operação 09 fica negativo e
   a geração é recusada, porque o leiaute não tem sinal e o manual não diz o que fazer;
 - as validações de conteúdo do Banco Central só aparecem no arquivo de resposta do STA, e a
