@@ -83,7 +83,12 @@ Recusas (a geração falha, não sai arquivo):
   `DtFimVinc` só sai quando o fim é até a referência. **Sem abertura** informada (e sem `titularInicio`), o
   início do titular é a criação do instrumento, e é ela que corta o período, a mesma data que o `DtIniVinc`
   imprime: o titular de uma conta sem abertura criada depois da referência não entra no período, e a resposta
-  sai só com as partes dele, como no arquivo de hoje do br-ccs e como no CCS0002 e no ACCS005.
+  sai só com as partes dele, como no arquivo de hoje do br-ccs e como no CCS0002 e no ACCS005. **Para decidir a
+  resposta** (`SitCt` 2, 4 ou a divergência c4) o titular sem `titularInicio` e sem abertura conta desde sempre, como
+  conta para o br-ccs de hoje (o vínculo do titular começa na abertura ou, sem ela, no tempo zero; a criação do
+  instrumento não entra): a conta sem abertura, criada depois da referência, sem parte alguma no período e com o
+  titular sob liminar responde `SitCt` 4, e, com o titular livre, recusa com "by-account response would list no
+  person", nos dois.
   **Recusa de dado**: o vínculo do titular que sai no arquivo precisa de uma data de início e de um intervalo
   possível. Sem nenhuma data de início (sem `titularInicio`, sem abertura e sem criação do instrumento: a base
   externa sem `data_abertura`), o corte não tem data para deixar o titular fora do período, o vínculo conta como
@@ -397,6 +402,8 @@ descrito acima:
 | Ativa sem período (data corrente) | `SitCt` 1; referência = data de movimento; vínculo que terminou na véspera sai, o que termina na referência sai com `DtFimVinc` |
 | Ativa sem abertura informada, agência `" 1 "` | `SitCt` 1; `DtIniVinc` é o dia UTC da criação do instrumento |
 | Ativa sem abertura informada, criada depois da referência, com um representante no período | `SitCt` 1 só com o representante: o titular não entra no período, como no arquivo de hoje |
+| Sem abertura informada, criada depois da referência, sem parte, titular sob liminar | `SitCt` 4: o vínculo do titular conta para decidir a resposta, como no br-ccs de hoje |
+| Sem abertura informada, criada depois da referência, sem parte, titular livre | recusa: a resposta não listaria nenhuma pessoa, como no arquivo de hoje |
 | Ativa com liminar parcial | `SitCt` 1; o cotitular bloqueado é omitido |
 | Inexistente, outra agência | `SitCt` 2 |
 | Inexistente, conta sem instrumento | `SitCt` 2 |
@@ -434,8 +441,8 @@ aprovadas** ficam à parte, no fim da seção, e não valem como aprovadas.
 - **Neste documento**: o titular do instrumento é a pessoa de `titulares.documento` e sai com o código 1. Uma parte com
   papel `PRIMARY_HOLDER` que não é o titular do instrumento é o cotitular e sai com `TpVincBDV` 2.
   `RESPONSIBLE_PARTY` e `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio
-  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:84-86` (a
-  tradução do papel), `template.tpl:124` (o laço), `template.tpl:115` e `template.tpl:129` (o código impresso).
+  titular não vira cotitular de si mesma: o laço das partes a deixa de fora (`pd != hd`), e o titular sai uma vez, com 1. No template: `template.tpl:92-94` (a
+  tradução do papel), `template.tpl:132` (o laço), `template.tpl:123` e `template.tpl:137` (o código impresso).
 - **Âncora oficial**: o Dicionário de Domínios do BCB (`Dom20260508.xls`, aba `Dicionário_de_Domínios`,
   linhas 9361-9363) define o domínio `TpVinc` com três valores: 1 "Titular", 2 "Co-Titular" e 3 "Outros
   (procurador, responsável ou representante)". O `TpVincBDV` é desse tipo no `CCS0004.xsd` (`:296`). O Manual do CCS lista os mesmos três tipos de vínculo: titular,
@@ -445,27 +452,27 @@ Outras diferenças, aprovadas ou de mecânica:
 
 - (id: `sitct-2-e-4-pelo-template`) Diferença aprovada: `SitCt` 2 e 4 saem do template. Hoje o br-ccs os decide antes
   de gerar, e o template recusa o 2 e nunca vê o 4 (`ccs0004.tpl:51`, `ccs0004.tpl:98`; no catálogo,
-  `template.tpl:139-140` e `template.tpl:157-162`).
+  `template.tpl:147-148` e `template.tpl:165-170`).
 - (id: `agencia-escolhida-no-template`) Diferença aprovada: a agência é escolhida no template, e as linhas guardam
   todas as agências. Hoje o cliente do CRM escolhe a agência antes de gerar (`ccs0004.tpl:53`; no catálogo,
-  `template.tpl:35-39` e `template.tpl:139`).
+  `template.tpl:37-41` e `template.tpl:147`).
 - (id: `dados-dos-conjuntos-do-contrato`) Diferença de mecânica: os dados vêm dos conjuntos do contrato: partes em
   conjunto plano, ligadas ao instrumento por `fonte` e `instrumentoId`, e uma `fonte` que prepara várias bases
-  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:21-35` e `template.tpl:68`).
+  (`ccs0004.tpl:22-53`; no catálogo, `template.tpl:23-37` e `template.tpl:76`).
 - (id: `conta-consultada-e-agencia-do-alvo`) Diferença de mecânica: "Conta consultada não capturada" virou o campo
   `agencia` obrigatório do alvo; "nenhum instrumento" e "aberta depois do período" viraram `SitCt` 2
-  (`ccs0004.tpl:50`; no catálogo, `template.tpl:35`).
+  (`ccs0004.tpl:50`; no catálogo, `template.tpl:37`).
 - (id: `datas-dia-civil`) Diferença de mecânica: a data de encerramento e as datas das partes são dias civis; a
-  abertura continua texto, como o template de hoje lê (`ccs0004.tpl:38-40`; no catálogo, `template.tpl:27-31`).
+  abertura continua texto, como o template de hoje lê (`ccs0004.tpl:38-40`; no catálogo, `template.tpl:29-33`).
 - (id: `dia-utc-dos-instantes`) Diferença de mecânica, sem mudança no arquivo: a criação do instrumento (`created_at` do
   Midaz) chega como instante e vale o **dia UTC**, o mesmo que o `|date` do template de hoje escreve; ver a seção
-  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:50`).
+  "Dia UTC dos instantes" (`ccs0004.tpl:75`; no catálogo, `template.tpl:52`).
 
 **Diferença aprovada: a ordem das pessoas segue a chave do conjunto.** (id: `ordem-das-partes`)
 
 - **Hoje**: depois do titular, as pessoas saem na ordem do array `related_parties` do cadastro (`ccs0004.tpl:140`).
 - **Neste documento**: `partes` chega consolidada e ordenada pela chave `[fonte, instrumentoId, parteId]`, e o
-  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:122`; `binding.example.yaml`, `contract.yaml`).
+  `parteId` é o `_id` da parte relacionada no CRM (`template.tpl:130`; `binding.example.yaml`, `contract.yaml`).
   Com os mesmos dados, o XML tem as mesmas pessoas em outra ordem sempre que o array não está na ordem do `_id`
   (conferido: duas partes gravadas com o `_id` maior primeiro). Os dois arquivos validam no `CCS0004.xsd`, que não
   fixa a ordem entre repetições do mesmo grupo.
@@ -477,7 +484,7 @@ Outras diferenças, aprovadas ou de mecânica:
 - **Hoje**: as respostas `SitCt` 2 e 4 saem do emissor Go do br-ccs (`internal/detail/negative/emitter.go:184-220`), que
   escreve o arquivo até `</DOC>`, sem quebra de linha; o arquivo de referência do br-ccs para o `SitCt` 2 tem 1.352
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:169`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:177`), e nenhum passo do
   Reporter a retira: a resposta negativa tem dois bytes a mais (o `\n`). Medido com a prova byte a byte
   (`tools/ccs_parity/`): `SitCt` 2 e `SitCt` 4, com os mesmos dados, só diferem nesse byte. É a mesma diferença que o
   manual do CCS0002 lista para a resposta negativa por pessoa.

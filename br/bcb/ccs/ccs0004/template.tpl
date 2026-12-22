@@ -16,7 +16,9 @@ Titular: com `titularInicio` (a fonte guarda o vínculo dele com datas próprias
 corte de período das partes (CCS0004 obs. 4: relacionamentos ativos ou encerrados no período pesquisado); sem ele
 (o Midaz) o titular vale pela vida da conta, do dia de início da conta (a abertura ou, sem abertura, a criação do
 instrumento) ao encerramento: o mesmo dia corta o período e sai como `DtIniVinc`, e o titular de uma conta sem
-abertura criada depois da referência não entra no período, como no arquivo de hoje do br-ccs.
+abertura criada depois da referência não entra no período, como no arquivo de hoje do br-ccs. O que decide a
+resposta (SitCt 2, 4 ou a divergência c4) conta esse titular desde sempre, como o `Decide` do br-ccs (`holder_counted`):
+a criação só escolhe quem o arquivo imprime.
 {% endcomment -%}
 {%- if alvo.tipo != "by_account" %}{% fail "CCS0004 answers only a by-account detail request" %}{% endif -%}
 {%- set nci = cabecalho.numCtrlIF -%}
@@ -55,6 +57,12 @@ abertura criada depois da referência não entra no período, como no arquivo de
 {%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- elif (start_day(c)|length == 0 or start_day(c)|cut:"-"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
+{%- comment %}Vínculo do titular que o br-ccs conta para decidir a resposta (SitCt 2, 4 ou a divergência c4), `Link` do `crmscope` do br-ccs: o início é o próprio (`titularInicio`) ou a abertura informada; sem nenhum dos dois o vínculo vale desde sempre, e a criação do instrumento não entra. É `holder_link` sem o corte pelo dia de criação, que só decide quem o arquivo imprime.{% endcomment -%}
+{%- macro holder_counted(c, from, ref) -%}
+{%- if c.titularInicio %}
+{%- if c.titularInicio|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
+{%- elif (not c.abertura or c.abertura|date:"20060102"|integer <= ref) and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
+{%- endmacro -%}
 {%- macro party_link(p, from, ref) -%}
 {%- if p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
@@ -65,10 +73,10 @@ abertura criada depois da referência não entra no período, como no arquivo de
 {%- comment %}Nenhum `set x = macro(...)`: a conferência estrita do layout curado não toma esse nome como introduzido (RPT-0141). As contagens vão inline e o que depende do instrumento entra como parâmetro de macro.{% endcomment -%}
 {%- comment %}Um "s" por vínculo do período (titular de cada instrumento da agência e todas as partes dele, como os Links do br-ccs) e outro por vínculo bloqueado.{% endcomment -%}
 {%- macro reportable(ag, from, ref) -%}
-{%- for c in contas %}{% if in_branch(c, ag)|length %}{{ holder_link(c, from, ref) }}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId %}{{ party_link(p, from, ref) }}{% endif %}{% endfor %}{% endif %}{% endfor -%}
+{%- for c in contas %}{% if in_branch(c, ag)|length %}{{ holder_counted(c, from, ref) }}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId %}{{ party_link(p, from, ref) }}{% endif %}{% endfor %}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro blocked(ag, from, ref) -%}
-{%- for c in contas %}{% if in_branch(c, ag)|length %}{% if holder_link(c, from, ref)|length and under_injunction(c.titularDocumento)|length %}s{% endif %}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and party_link(p, from, ref)|length and under_injunction(p.documento)|length %}s{% endif %}{% endfor %}{% endif %}{% endfor -%}
+{%- for c in contas %}{% if in_branch(c, ag)|length %}{% if holder_counted(c, from, ref)|length and under_injunction(c.titularDocumento)|length %}s{% endif %}{% for p in partes %}{% if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and party_link(p, from, ref)|length and under_injunction(p.documento)|length %}s{% endif %}{% endfor %}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro holder_doc(a) -%}
 {%- for t in titulares %}{% if t.fonte == a.fonte and t.titularId == a.titularId %}{{ t.documento|cut:"."|cut:"/"|cut:"-"|cut:" " }}{% endif %}{% endfor -%}

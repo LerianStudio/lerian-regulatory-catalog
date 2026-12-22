@@ -373,5 +373,8 @@ knownGaps:
       uma conta sem abertura criada depois da referência não entra no período, como no arquivo de hoje do
       br-ccs. Sem criação também (a base externa sem `data_abertura` e sem `titularInicio`), o CCS0002 e o ACCS005
       deixam o titular fora do período e a resposta sai sem ele; o CCS0004 conta o vínculo como do período e
-      recusa (`holder link without a start date`). No Midaz a criação sempre vem, e o arquivo sai como sempre
+      recusa (`holder link without a start date`). No CCS0004 o corte pela criação só escolhe quem o arquivo
+      imprime: o que decide a resposta (`SitCt` 2, 4 ou a divergência c4) conta o titular sem abertura e sem
+      `titularInicio` desde sempre, como o br-ccs de hoje; a conta sem abertura, criada depois da referência e sem
+      parte no período, responde `SitCt` 4 com o titular sob liminar e recusa com ele livre. No Midaz a criação sempre vem, e o arquivo sai como sempre
       saiu. Sem fonte oficial para o que o regulador espera sem nenhuma data de início.

@@ -8570,6 +8570,45 @@ class CcsFamily(unittest.TestCase):
         template = (self.REPO / self.FAMILY / "ccs0004" / "template.tpl").read_text(encoding="utf-8")
         self.assertNotIn("criadoEm|date", template)
 
+    @staticmethod
+    def _ccs0004_decision_findings(template: str) -> list[str]:
+        """O corte que decide a resposta (SitCt 2, 4, c4) conta o titular como o br-ccs: sem início próprio nem abertura,
+        desde sempre. A criação do instrumento só decide o que se imprime (`holder_link`), nunca a resposta."""
+        found = []
+
+        def body(name: str) -> str:
+            match = re.search(rf"\{{%- macro {name}\([^)]*\) -%\}}(.*?)\{{%- endmacro -%\}}", template, re.S)
+            return match.group(1) if match else ""
+
+        counted = body("holder_counted")
+        if "not c.abertura or c.abertura|date:\"20060102\"|integer <= ref" not in counted or "start_day" in counted or "criadoEm" in counted:
+            found.append("holder_counted não conta o titular sem abertura desde sempre")
+        for name in ("reportable", "blocked"):
+            if "holder_counted(c, from, ref)" not in body(name) or "holder_link" in body(name):
+                found.append(f"{name} não decide pelo vínculo do titular que o br-ccs conta (holder_counted)")
+        if "holder_counted" in body("visible_persons") or "holder_counted" in body("conta"):
+            found.append("o que o arquivo imprime não pode usar o vínculo que decide a resposta")
+        return found
+
+    def test_the_ccs0004_answer_is_decided_by_the_holder_link_br_ccs_counts(self) -> None:
+        template = (self.REPO / self.FAMILY / "ccs0004" / "template.tpl").read_text(encoding="utf-8")
+        self.assertEqual([], self._ccs0004_decision_findings(template))
+        mutants = {
+            "reportable volta ao corte da criação": template.replace(
+                "{{ holder_counted(c, from, ref) }}", "{{ holder_link(c, from, ref) }}"),
+            "blocked volta ao corte da criação": template.replace(
+                "holder_counted(c, from, ref)|length and under_injunction", "holder_link(c, from, ref)|length and under_injunction"),
+            "o vínculo que decide lê a criação": template.replace(
+                "(not c.abertura or c.abertura|date:\"20060102\"|integer <= ref) and", "(start_day(c)|length == 0 or start_day(c)|cut:\"-\"|integer <= ref) and"),
+            "a impressão usa o vínculo que decide": template.replace(
+                "{%- if holder_link(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}",
+                "{%- if holder_counted(a, from, ref)|length != 0 and under_injunction(hd)|length == 0 %}s{% endif -%}"),
+        }
+        for label, mutant in mutants.items():
+            with self.subTest(mutant=label):
+                self.assertNotEqual(template, mutant, "o mutante não se aplica")
+                self.assertNotEqual([], self._ccs0004_decision_findings(mutant))
+
     # Os bindings que cada documento da família publica. O de referência é o do Midaz; um segundo mapeamento
     # entra aqui só com o corte da instituição provado (`test_the_external_base_binding_...` para a conta,
     # `test_the_person_external_bindings_...` para o detalhamento por pessoa).
@@ -9412,9 +9451,9 @@ class CcsFamily(unittest.TestCase):
                     'not c.abertura or c.abertura|date:"20060102"|integer <= ref')
                 mutants["corte sem titularInicio pelo encerramento da conta"] = template.replace(
                     '(holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
-                    '{%- macro party_link',
+                    '{%- comment %}Vínculo do titular que o br-ccs conta',
                     '(not c.encerramento or c.encerramento|cut:"-"|integer >= from) %}s{% endif -%}\n{%- endmacro -%}\n'
-                    '{%- macro party_link')
+                    '{%- comment %}Vínculo do titular que o br-ccs conta')
             else:
                 mutants["comentário sem a marca da regra do período"] = template.replace(
                     "{%- comment %}DR-22 regra 1: um vínculo", "{%- comment %}Um vínculo")
