@@ -31,8 +31,9 @@
 #
 # SEM CONTA DUPLICADA. A conta migrada para o Midaz (migrada_em preenchida) e a conta lançada por engano
 # (excluida_em preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do
-# contrato une pelo número da conta, com a agência igual nas fontes; sem esse filtro, uma conta nos dois
-# cadastros sairia pelas duas fontes.
+# contrato une pelo id do instrumento (instrumentoId): o `conta.id` da base externa, que o Midaz não conhece, é
+# outro id, e a mesma conta nas duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e
+# o filtro acima a garante.
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
 # porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem
@@ -68,17 +69,20 @@
 #
 # O pedido não traz número de conta: a conta é achada só pelo id do vínculo da pessoa. numero_conta é
 # NUMERIC e chega como texto de dígitos; o Midaz pode gravar o número com hífen, e duas grafias do mesmo
-# número não se unem (chave-de-conta-entre-fontes, no contrato).
+# número não são a mesma conta aqui: a conta é o id do instrumento (chave-de-conta-entre-fontes, no contrato).
+#
+# OS IDS. Cada leitura da base externa expõe o id da conta (`conta.id`, instrumentoId) e, nas partes, o id do
+# vínculo (`vinculo.id`, parteId): são a identidade da conta e da parte, como o `_id` do instrumento e o `_id` da parte
+# relacionada no Midaz. Uma fonte adicional só entra se expuser um id estável por conta e por vínculo.
 #
 # UM PARCEIRO NÃO GERA POR ESTE MAPEAMENTO: a geração tem leitura sem corte, e o motor recusa a credencial
 # de parceiro (RPT-0297) quando o plano a tem. Quem gera é a credencial do próprio cliente.
 
-# A AGÊNCIA É CHAVE DA CONTA E DA PARTE (contrato 0.2.0). A agência vazia leva o marcador `-` (`whenBlank: "-"`)
-# em TODA leitura que alimenta `contas` e `partes`: o Midaz e as três da base externa (`ext_titular`,
-# `ext_titular_encerrado` e `ext_partes`). O marcador igual nas duas fontes é o que une a mesma conta sem agência
-# (a de pagamento) nas duas; uma fonte sem o marcador daria à conta uma chave que a outra não tem. O template
-# o trata como vazio e nunca o imprime. O número da conta NÃO tem marcador (ver `conta-sem-numero` no contrato).
-# Precisa do Reporter 4.16.0-beta.5 ou mais novo (`whenBlank`).
+# A CONTA É O ID DO INSTRUMENTO, E A PARTE É O ID DELA (contrato 0.2.0). A agência é obrigatória e não é chave: a
+# agência vazia leva o marcador `-` (`whenBlank: "-"`) em TODA leitura que alimenta `contas` e `partes`: o Midaz e
+# as três da base externa (`ext_titular`, `ext_titular_encerrado` e `ext_partes`), e o template o trata como vazio e
+# nunca o imprime. O número da conta não tem marcador e não identifica a conta. Precisa do Reporter 4.16.0-beta.5 ou
+# mais novo (`whenBlank`).
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
@@ -150,14 +154,6 @@ queries:
       - {field: deleted_at, operator: isNull}
     select: [_id, holder_id]
 
-  - name: titulares_das_contas
-    description: O nome do titular de cada instrumento candidato (NomPessoa).
-    dataSource: plugin_crm
-    table: holders
-    filters:
-      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}, {query: contas_da_parte, column: holder_id}]}
-    select: [_id, name]
-
   - name: contas_dados
     description: Os instrumentos candidatos, a união dos dois caminhos, uma vez cada, com o nome do titular.
     dataSource: plugin_crm
@@ -165,26 +161,29 @@ queries:
     filters:
       - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
       - {field: deleted_at, operator: isNull}
-    # Sem _id: o junte traz o _id do titular, e um nome, um valor. A conta se identifica por agência e conta.
-    select: [holder_id, account_id, document, banking_details.branch, banking_details.account,
+    # O _id é o do instrumento, a identidade da conta. O nome do titular vem por um junte da tabela de titulares, que
+    # só traz a coluna `titular_nome`: um junte de consulta traria também o `_id` do titular, no lugar do do instrumento.
+    select: [_id, holder_id, account_id, document, banking_details.branch, banking_details.account,
              banking_details.opening_date, banking_details.closing_date, regulatory_fields.account_type,
              regulatory_fields.participant_document, created_at]
     join:
-      # De esquerda: um titular excluído logicamente deixa a conta sem nome, e o template recusa imprimi-la.
-      - query: titulares_das_contas
+      # De esquerda: um titular que não está no cadastro deixa a conta sem nome, e o template recusa imprimi-la.
+      - table: holders
         match: {holder_id: _id}
-        type: left
+        columns: {titular_nome: name}
 
   - name: partes_dados
-    description: Todas as partes relacionadas dos instrumentos candidatos, com a agência e a conta do instrumento.
+    description: >-
+      Todas as partes relacionadas dos instrumentos candidatos, com o id do instrumento, o id da parte e a agência e a
+      conta do instrumento.
     dataSource: plugin_crm
     table: aliases
     expand: related_parties
     filters:
       - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
       - {field: deleted_at, operator: isNull}
-    select: [banking_details.branch, banking_details.account, related_parties.document, related_parties.name,
-             related_parties.role, related_parties.start_date, related_parties.end_date]
+    select: [_id, banking_details.branch, banking_details.account, related_parties._id, related_parties.document,
+             related_parties.name, related_parties.role, related_parties.start_date, related_parties.end_date]
 
   # ---- a base externa: só fontes adicionais leem as consultas abaixo ----
 
@@ -373,7 +372,7 @@ queries:
         match: {pessoa_id: id}
         type: left
         columns: {pessoa_documento: documento}
-    select: [id, data_inicio, data_fim]
+    select: [id, conta_id, data_inicio, data_fim]
 
   - name: ext_partes
     description: >-
@@ -433,12 +432,13 @@ datasets:
       query: contas_dados
     fields:
       fonte: {from: constant, value: midaz}
+      instrumentoId: {from: query, column: _id}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       contaId: {from: query, column: account_id}
       titularId: {from: query, column: holder_id}
       titularDocumento: {from: query, column: document}
-      titularNome: {from: query, column: name}
+      titularNome: {from: query, column: titular_nome}
       # O cadastro do Midaz não guarda o vínculo do titular com datas próprias: o titular vale pela vida da conta, e
       # o template sai como sempre saiu. As duas datas ficam sem valor aqui (uma pendência que não bloqueia).
       titularInicio:
@@ -457,6 +457,7 @@ datasets:
           query: ext_titular
         fields:
           fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           contaId: {from: query, column: conta_id}
@@ -474,6 +475,7 @@ datasets:
           query: ext_titular_encerrado
         fields:
           fonte: {from: constant, value: base-externa}
+          instrumentoId: {from: query, column: conta_id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           contaId: {from: query, column: conta_id}
@@ -492,6 +494,8 @@ datasets:
     from:
       query: partes_dados
     fields:
+      instrumentoId: {from: query, column: _id}
+      parteId: {from: query, column: related_parties._id}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       documento: {from: query, column: related_parties.document}
@@ -503,6 +507,8 @@ datasets:
       - from:
           query: ext_partes
         fields:
+          instrumentoId: {from: query, column: conta_id}
+          parteId: {from: query, column: id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           documento: {from: query, column: pessoa_documento}
@@ -517,6 +523,9 @@ datasets:
   titularesEncerrados:
     fields:
       vinculoId:
+        from: manual
+        pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
+      instrumentoId:
         from: manual
         pendingReason: O conjunto só tem linhas da base externa (fonte adicional); sem leitura própria. Deixe sem valor.
       agencia:
@@ -542,6 +551,7 @@ datasets:
           query: ext_titular_encerrado_da_conta
         fields:
           vinculoId: {from: query, column: id}
+          instrumentoId: {from: query, column: conta_id}
           agencia: {from: query, column: conta_agencia, whenBlank: "-"}
           conta: {from: query, column: conta_numero}
           documento: {from: query, column: pessoa_documento}

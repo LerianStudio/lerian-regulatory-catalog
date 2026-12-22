@@ -18,13 +18,16 @@
 #
 # Paridade com a API do CRM: sem include_deleted, instrumento e titular excluídos logicamente não entram
 # (deleted_at isNull).
+#
+# AS PARTES DE CADA INSTRUMENTO SAEM NA ORDEM DOS IDS (o `_id` da parte, um UUID v7 gerado ao acrescentar a parte,
+# a ordem da lista do cadastro) e os instrumentos na ordem dos ids deles: é a ordem da chave de cada conjunto.
 
-# A AGÊNCIA É CHAVE DA CONTA E DA PARTE (contrato 0.2.0). Uma chave precisa de um valor em toda linha, e a
-# conta de pagamento não tem agência: o `whenBlank: "-"` da agência, em `contas` e em `partes`, escreve o
-# marcador `-` no lugar do vazio, antes de o motor unir as linhas pela chave. O marcador só serve à chave: o
-# template o trata como vazio e nunca o imprime. O mesmo número em duas agências são duas contas, e a conta sem
-# agência tem a sua chave. O número da conta NÃO tem marcador: um texto fixo daria a mesma chave a toda conta
-# sem número da mesma agência e juntaria contas diferentes. Precisa do Reporter 4.16.0-beta.5 ou mais novo
+# A CONTA É O ID DO INSTRUMENTO, E A PARTE É O ID DELA (contrato 0.2.0): o `_id` do instrumento (`instrumentoId`)
+# é a chave de `contas`, e o `_id` da parte relacionada (`parteId`), depois do id do instrumento, a de `partes`. O
+# número e a agência da conta não identificam ninguém: duas contas de mesmo número, ou sem número, são duas linhas,
+# como no arquivo de hoje, que lê um instrumento por vez. A agência é obrigatória e não é chave: a conta de
+# pagamento não tem agência, e o `whenBlank: "-"` da agência, em `contas` e em `partes`, escreve o marcador `-` no
+# lugar do vazio, que o template trata como vazio e nunca imprime. Precisa do Reporter 4.16.0-beta.5 ou mais novo
 # (`whenBlank`): um Reporter anterior recusa este mapeamento ao carregá-lo.
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
@@ -97,14 +100,6 @@ queries:
       - {field: deleted_at, operator: isNull}
     select: [_id, holder_id]
 
-  - name: titulares_das_contas
-    description: O nome do titular de cada instrumento candidato (NomPessoa).
-    dataSource: plugin_crm
-    table: holders
-    filters:
-      - {field: _id, operator: in, values: [{query: contas_do_titular, column: holder_id}, {query: contas_da_parte, column: holder_id}]}
-    select: [_id, name]
-
   - name: contas_dados
     description: Os instrumentos candidatos, a união dos dois caminhos, uma vez cada, com o nome do titular.
     dataSource: plugin_crm
@@ -112,26 +107,29 @@ queries:
     filters:
       - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
       - {field: deleted_at, operator: isNull}
-    # Sem _id: o junte traz o _id do titular, e um nome, um valor. A conta se identifica por agência e conta.
-    select: [holder_id, account_id, document, banking_details.branch, banking_details.account,
+    # O _id é o do instrumento, a identidade da conta. O nome do titular vem por um junte da tabela de titulares, que
+    # só traz a coluna `titular_nome`: um junte de consulta traria também o `_id` do titular, no lugar do do instrumento.
+    select: [_id, holder_id, account_id, document, banking_details.branch, banking_details.account,
              banking_details.opening_date, banking_details.closing_date, regulatory_fields.account_type,
              regulatory_fields.participant_document, created_at]
     join:
-      # De esquerda: um titular excluído logicamente deixa a conta sem nome, e o template recusa imprimi-la.
-      - query: titulares_das_contas
+      # De esquerda: um titular que não está no cadastro deixa a conta sem nome, e o template recusa imprimi-la.
+      - table: holders
         match: {holder_id: _id}
-        type: left
+        columns: {titular_nome: name}
 
   - name: partes_dados
-    description: Todas as partes relacionadas dos instrumentos candidatos, com a agência e a conta do instrumento.
+    description: >-
+      Todas as partes relacionadas dos instrumentos candidatos, com o id do instrumento, o id da parte e a agência e a
+      conta do instrumento.
     dataSource: plugin_crm
     table: aliases
     expand: related_parties
     filters:
       - {field: _id, operator: in, values: [{query: contas_do_titular, column: _id}, {query: contas_da_parte, column: _id}]}
       - {field: deleted_at, operator: isNull}
-    select: [banking_details.branch, banking_details.account, related_parties.document, related_parties.name,
-             related_parties.role, related_parties.start_date, related_parties.end_date]
+    select: [_id, banking_details.branch, banking_details.account, related_parties._id, related_parties.document,
+             related_parties.name, related_parties.role, related_parties.start_date, related_parties.end_date]
 
 datasets:
   alvo:
@@ -169,12 +167,13 @@ datasets:
       query: contas_dados
     fields:
       fonte: {from: constant, value: midaz}
+      instrumentoId: {from: query, column: _id}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       contaId: {from: query, column: account_id}
       titularId: {from: query, column: holder_id}
       titularDocumento: {from: query, column: document}
-      titularNome: {from: query, column: name}
+      titularNome: {from: query, column: titular_nome}
       # O cadastro do Midaz não guarda o vínculo do titular com datas próprias: o titular vale pela vida da conta, e
       # o template sai como sempre saiu. As duas datas ficam sem valor aqui (uma pendência que não bloqueia).
       titularInicio:
@@ -193,6 +192,8 @@ datasets:
     from:
       query: partes_dados
     fields:
+      instrumentoId: {from: query, column: _id}
+      parteId: {from: query, column: related_parties._id}
       agencia: {from: query, column: banking_details.branch, whenBlank: "-"}
       conta: {from: query, column: banking_details.account}
       documento: {from: query, column: related_parties.document}

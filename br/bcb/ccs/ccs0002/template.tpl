@@ -35,7 +35,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro under_injunction(doc) -%}
 {%- for i in liminares %}{% if doc and i.documento == doc %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
-{%- comment %}A agência de `contas` e de `partes` é parte da chave: uma chave precisa de valor em toda linha, e a conta de pagamento não tem agência, então o binding escreve o marcador `-` (`whenBlank`) no lugar do vazio, antes de unir as linhas. O marcador só serve à chave e nunca vai ao arquivo: `branch(c)` devolve a agência de verdade ou nada.{% endcomment -%}
+{%- comment %}A agência de `contas` e de `partes` é obrigatória, e a conta de pagamento não tem agência, então o binding escreve o marcador `-` (`whenBlank`) no lugar do vazio. O marcador nunca vai ao arquivo: `branch(c)` devolve a agência de verdade ou nada. A agência não liga a parte à conta: é o id do instrumento.{% endcomment -%}
 {%- macro branch(c) -%}
 {%- if c.agencia != "-" %}{{ c.agencia }}{% endif -%}
 {%- endmacro -%}
@@ -49,11 +49,11 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- macro party_in_period(p, from, ref) -%}
 {%- if p.inicio and p.inicio|cut:"-"|integer <= ref and (not p.fim or p.fim|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
-{%- comment %}As linhas de `partes` que são da pessoa consultada na conta `c` (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Na conta da fonte que guarda o titular com datas próprias (`fonte` `base-externa`, que guarda uma linha por vínculo com as datas dele; o `titularInicio` pode vir vazio e não muda a fonte), contam só as linhas no período: o representante com um vínculo antigo e um vigente tem um vínculo no pedido que cobre só o vigente. Na conta do Midaz contam todas as linhas, como no template de hoje, que recusa a pessoa repetida seja qual for o período.{% endcomment -%}
+{%- comment %}As linhas de `partes` que são da pessoa consultada na conta `c` (as linhas do mesmo instrumento, pelo `instrumentoId` da chave de `contas`). Na conta da fonte que guarda o titular com datas próprias (`fonte` `base-externa`, que guarda uma linha por vínculo com as datas dele; o `titularInicio` pode vir vazio e não muda a fonte), contam só as linhas no período: o representante com um vínculo antigo e um vigente tem um vínculo no pedido que cobre só o vigente. Na conta do Midaz contam todas as linhas, como no template de hoje, que recusa a pessoa repetida seja qual for o período.{% endcomment -%}
 {%- macro party_of(p, c, cd, from, ref) -%}
-{%- if p.agencia == c.agencia and p.conta == c.conta and cd and p.documento == cd and (c.fonte != "base-externa" or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}
+{%- if p.instrumentoId == c.instrumentoId and cd and p.documento == cd and (c.fonte != "base-externa" or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}
 {%- endmacro -%}
-{%- comment %}As partes de uma conta: as linhas de `partes` com a mesma agência e o mesmo número de conta (a chave de `contas`; o marcador `-` vale a agência vazia nas duas). Não `where`: uma conta sem número não casaria.{% endcomment -%}
+{%- comment %}As partes de uma conta: as linhas de `partes` do mesmo instrumento (`instrumentoId`, a chave de `contas`: a agência e o número da conta não ligam a parte à conta, e duas contas de mesmo número têm as suas partes).{% endcomment -%}
 {%- macro party_hits(c, cd, from, ref) -%}
 {%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
@@ -84,7 +84,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if holder_start(c)|length != 0 and holder_start(c)|cut:"-"|integer <= ref and (holder_end(c)|length == 0 or holder_end(c)|cut:"-"|integer >= from) %}s{% endif -%}
 {%- endmacro -%}
 {%- macro party_cd_in_period(c, cd, from, ref) -%}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and cd and p.documento == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
+{%- for p in partes %}{% if p.instrumentoId == c.instrumentoId and cd and p.documento == cd %}{{ party_in_period(p, from, ref) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- comment %}A pessoa consultada que é o titular da conta é julgada pelo vínculo de titular. Na conta da fonte que guarda o titular com datas próprias (`fonte` `base-externa`; decide a fonte, e não haver data no vínculo, porque o `titularInicio` pode vir vazio), o titular que terminou antes do período e que é hoje parte da mesma conta (o ex-titular que ficou como representante, sem sucessor) é julgado pelo vínculo que cai no período, o de parte: sem isso a resposta sairia 02 com um vínculo dela no período. Na conta do Midaz vale sempre o vínculo de titular, como hoje.{% endcomment -%}
 {%- macro as_holder(c, hd, cd, from, ref) -%}
@@ -98,10 +98,10 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if v.fim and v.encerramento and v.encerramento|cut:"-"|integer < v.fim|cut:"-"|integer %}{{ v.encerramento }}{% else %}{{ v.fim }}{% endif -%}
 {%- endmacro -%}
 {%- macro former_holder_answered(v) -%}
-{%- for c in contas %}{% if c.agencia == v.agencia and c.conta == v.conta and c.titularDocumento == v.documento and c.titularInicio == v.inicio %}s{% endif %}{% endfor -%}
+{%- for c in contas %}{% if c.instrumentoId == v.instrumentoId and c.titularDocumento == v.documento and c.titularInicio == v.inicio %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- macro former_holder_account_printed(v, cd, from, ref) -%}
-{%- for c in contas %}{% if c.agencia == v.agencia and c.conta == v.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}
+{%- for c in contas %}{% if c.instrumentoId == v.instrumentoId %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}
 {%- endmacro -%}
 {%- for v in titularesEncerrados %}
 {%- if cd and under_injunction(cd)|length == 0 and (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) and (former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) and former_holder_answered(v)|length == 0 %}
@@ -122,7 +122,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- if not c.titularNome %}{% fail "relationship instrument without the holder's name" %}{% endif %}{%- if c.titularInicio and holder_in_period(c, from, ref)|length != 0 and under_injunction(cd)|length == 0 and under_injunction(hd)|length == 0 and holder_end(c)|length != 0 and c.titularInicio|cut:"-"|integer > holder_end(c)|cut:"-"|integer %}{% fail "holder link starts after its end or after the account closing" %}{% endif %}
 {%- if tp_bdv(c) == "1" or tp_bdv(c) == "2" or tp_bdv(c) == "3" or tp_bdv(c) == "5" %}{% if branch(c)|length == 0 or not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}{% endif %}
 {%- if tp_bdv(c) == "6" and not c.conta %}{% fail "relationship instrument missing the account fields its BDV type requires" %}{% endif %}
-{%- for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if as_holder(c, hd, cd, from, ref)|length != 0 and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.agencia == c.agencia and p.conta == c.conta and p.documento|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
+{%- for p in partes %}{% if p.instrumentoId == c.instrumentoId and p.papel and tp_vinc(p)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}{% endfor %}{% if as_holder(c, hd, cd, from, ref)|length != 0 and under_injunction(cd)|length == 0 %}{% for p in partes %}{% if p.instrumentoId == c.instrumentoId and p.documento|length == 0 and party_in_period(p, from, ref)|length != 0 %}{% fail "linked person without a document in the requested period" %}{% endif %}{% endfor %}{% endif %}
 {%- if as_holder(c, hd, cd, from, ref)|length == 0 %}
 {%- if party_hits(c, cd, from, ref)|length > 1 %}{% fail "consulted person listed more than once in a relationship instrument" %}{% endif %}
 {%- if party_tp(c, cd, from, ref)|length == 0 %}{% fail "related party with an unmapped role" %}{% endif %}
@@ -182,7 +182,7 @@ vale o dia escrito, que o `|date` lê (como hoje); texto que não é data recusa
 {%- endif %}
 {%- for p in partes %}
 {%- set pd = p.documento %}
-{%- if p.agencia == c.agencia and p.conta == c.conta and pd != hd and party_in_period(p, from, ref)|length != 0 %}
+{%- if p.instrumentoId == c.instrumentoId and pd != hd and party_in_period(p, from, ref)|length != 0 %}
           <Grupo_CCS0002_Vincd>
 {%- if under_injunction(pd)|length != 0 %}
 {%- comment %}Obs 4: vinculado sob liminar => SitInfDettVincd 01 e o Grupo Pessoa Vinculada omitido.{% endcomment %}
