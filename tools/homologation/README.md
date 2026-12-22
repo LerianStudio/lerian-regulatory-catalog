@@ -836,8 +836,8 @@ cadoc6209-c/<cenario>/
 | `c08-declarada-canal01-acesso01` | recusa: `declarada-acesso-04-fora-do-atm` | acesso 01 fora do canal 06, no declarado |
 | `c09-declarada-canal06-acesso04` | recusa: `declarada-acesso-do-atm` | acesso 04 no canal 06, no declarado |
 | `c10-produto07-com-valor` | recusa: produto 07 com valor | produto 07 só com quantidade e valor zero (M p.18) |
-| `c11-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` | quantidade de 13 dígitos; o campo tem 12 (M p.15) |
-| `c12-valor-16-digitos` | recusa: `RPT-0138` em `valor` | valor acima de 15 posições (M p.15) |
+| `c11-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade`, linha 1, 13 caracteres | quantidade de 13 dígitos; o campo tem 12 (M p.15) |
+| `c12-valor-16-digitos` | recusa: `RPT-0138` em `valor`, linha 1, 17 caracteres | valor acima de 15 posições (M p.15) |
 | `c13-soma-passa-do-campo` | recusa: a soma passa do campo | cada linha cabe, a soma do lido com o declarado não (M p.15) |
 | `c14-soma-no-limite` | gera | a soma exatamente no limite de cada largura (M p.7-8, p.10, p.12, p.15, p.20) |
 | `c15-devolucao-maior-que-a-tarifa` | recusa: `RPT-0138` em `valor` de `intrabancarias` | 09 negativa: o campo não tem sinal (FAQ 6.5.6, M p.34; M p.20) |
@@ -851,8 +851,11 @@ cadoc6209-c/<cenario>/
 | `c20d-contatos-sem-i` | recusa: `contatos-tem-institucional` | falta I |
 | `c21-contatos-dois-d` | recusa: `contatos-linha-unica` | duas linhas D |
 | `c22-linha-i-com-nome` | recusa: linha I com nome | I só com o e-mail (M p.23, nota 2) |
+| `c22b-linha-i-com-cargo` | recusa: linha I com cargo | I só com o e-mail, cada campo por si (M p.23, nota 2) |
+| `c22c-linha-i-com-telefone` | recusa: linha I com telefone | I só com o e-mail, cada campo por si (M p.23, nota 2) |
 | `c23-d-com-cargo` | recusa: cargo na linha D | o arquivo escreve Diretor de SPB (M p.23) |
 | `c24-d-sem-telefone` | recusa: D sem telefone | D, T1 e T2 com nome e telefone |
+| `c24c-t1-sem-nome` | recusa: T1 sem nome | D, T1 e T2 com nome e telefone, cada um por si (M p.23) |
 | `c24b-t1-sem-cargo` | recusa: T1 sem cargo | T1 e T2 com cargo |
 | `c25-email-maiusculo` | recusa: `RPT-0138` em `email` | e-mail em minúsculas (M p.23) |
 | `c26-email-51` | recusa: `RPT-0138` em `email`, 51 | e-mail acima de 50 recusa, com o nome do campo |
@@ -861,8 +864,8 @@ cadoc6209-c/<cenario>/
 | `c29-conglomerado-sem-lider` | recusa: líder fora de participantes | a líder vai na primeira linha (M p.6; M p.25, item 4) |
 | `c30-participante-repetido` | recusa: `participantes-ispb-unico` | cada instituição uma vez (M p.6, nota 2) |
 | `c31-nome-com-travessao` | recusa: fora do ISO-8859-1 | a recusa diz arquivo, linha e coluna (M p.25, item 2) |
-| `c32-declarada-repetida` | recusa: `declarada-uma-linha-por-chave` | chave repetida no declarado (M p.26, item 7) |
-| `c32b-intrabancaria-declarada-repetida` | recusa: `intrabancaria-uma-linha-por-codigo` | operação repetida no declarado |
+| `c32-declarada-repetida` | recusa: `RPT-0138` nos campos `canal, produto, acessoAtm` | chave repetida no declarado (M p.26, item 7) |
+| `c32b-intrabancaria-declarada-repetida` | recusa: `RPT-0138` no campo `operacao` | operação repetida no declarado |
 | `c33-home-pj` | recusa: `usuarios-declarados-home-so-pf` | home banking só PF (M p.8; p.9, nota 5) |
 | `c33b-usuarios-declarados-repetidos` | recusa: `usuarios-uma-linha-por-canal` | uma linha por canal remoto e pessoa |
 | `c33c-home-pj-lido` | recusa: `usuarios-home-so-pf` | home de PJ no lido |
@@ -872,7 +875,7 @@ cadoc6209-c/<cenario>/
 | `c35-usuario-zero-declarado` | gera | canal com zero uso escreve o registro, com zeros (M p.8, nota 1) |
 | `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606) com canal 99, sem aviso (M p.17; M p.26, seção 4.1) |
 | `c37-canal-vazio-numa-linha` | recusa: `RPT-0138` em `canal`, linha 2 | canal obrigatório (M p.14) |
-| `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal` | canal fora da tabela (M p.17) |
+| `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
 | `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição |
 | `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 (M p.6; p.8, nota 2) |
 | `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (80 lidas, 55 declaradas, cabeçalho 95) e as 1.944 de ESTATATM (M p.11-19) |
