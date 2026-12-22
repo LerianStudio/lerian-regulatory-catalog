@@ -1,0 +1,28 @@
+[
+  {
+    "name": "abertura lida como data do contrato sai no dia UTC (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "contract.yaml",
+    "old": "      - name: abertura\n        type: string",
+    "new": "      - name: abertura\n        type: date",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 16,
+      "field": 1
+    }
+  },
+  {
+    "name": "fuso de Sao Paulo no lugar do UTC move o fim da parte (accs001)",
+    "document": "br/bcb/ccs/accs001",
+    "file": "contract.yaml",
+    "old": "  timezone: UTC",
+    "new": "  timezone: America/Sao_Paulo",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/ccs/accs001",
+      "line": 42,
+      "field": 1
+    }
+  }
+]

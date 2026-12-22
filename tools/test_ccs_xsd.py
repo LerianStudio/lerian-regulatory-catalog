@@ -75,6 +75,16 @@ CASES = {
         "<TpOpCCS>E</TpOpCCS>",
     ],
     ("m-arquivo-evento-entre-meia-noite-e-3h-utc", "accs001"): ["<DtIni>2026-12-09</DtIni>", "<DtFim>2026-12-09</DtFim>"],
+    # As datas escritas de várias formas: a abertura com fuso sai no dia escrito (2026-12-08, e não o dia UTC), o
+    # encerramento às 03:00 UTC e o fim da parte às 01:00 UTC saem no dia UTC, e nada recusa a geração.
+    ("aa-arquivo-datas-escritas-de-varias-formas", "accs001"): [
+        "<DtIni>2026-12-08</DtIni>",
+        "<DtIni>2026-12-06</DtIni>",
+        "<DtIni>2026-12-07</DtIni>",
+        "<DtFim>2026-12-05</DtFim>",
+        "<DtFim>2026-12-09</DtFim>",
+        "<QtdOpCCS>5</QtdOpCCS>",
+    ],
     # A agência na chave da conta: o mesmo número em duas agências são duas contas, e as três pessoas entram.
     ("n-arquivo-mesmo-numero-em-duas-agencias", "accs001"): [
         "<CNPJ_CPFPessoa>12345678901</CNPJ_CPFPessoa>",
