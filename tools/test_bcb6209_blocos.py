@@ -58,10 +58,12 @@ RESPOSTAS_DO_CONGLOMERADO = dict(
     intrabancariasDeclaradas=[{"operacao": "03", "quantidade": 10, "valor": "1000.00",
                                "origem": "empresa B, organização 33333333-3333-4333-8333-333333333333"}])
 
-# A variante de tabela escreve ela mesma os três conjuntos declarados que lê da tabela do cliente.
+# A variante de tabela escreve ela mesma os três conjuntos declarados que lê da tabela do cliente, e esvazia
+# `operacoes` inteiro: o `acessoAtm` fica numa coluna de `operacoesDeclaradas`, e a resposta dele não tem onde entrar
+# (a montagem recusa a resposta de um campo do conjunto que um bloco escreve inteiro).
 RESPOSTAS_SEM_OS_TRES_DECLARADOS = {k: v for k, v in RESPOSTAS.items()
                                     if k not in ("operacoesDeclaradas", "intrabancariasDeclaradas",
-                                                 "usuariosDeclarados")}
+                                                 "usuariosDeclarados", "acessoAtm")}
 
 # Uma organização inventada para a cópia (a outra empresa do conglomerado).
 ORGANIZACAO_B = "33333333-3333-4333-8333-333333333333"
@@ -287,6 +289,44 @@ class Montar(unittest.TestCase):
             gerador.montar(ref, ["teste-c", "teste-a"], None)
         with self.assertRaises(ValueError):
             gerador.montar(ref, ["teste-b", "teste-c"], None)
+
+    def test_montar_recusa_conjunto_inteiro_e_campo_do_mesmo_conjunto(self):
+        """Um bloco que escreve o conjunto inteiro e outro que escreve um campo dele: o campo sumiria sem erro."""
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("conjunto-inteiro", "datasets:\n  operacoes:\n    emptyReason: \"de teste\"\n")
+        bloco.registrar(
+            "campo-solto",
+            "datasets:\n  operacoes:\n    fields:\n      canal:\n        from: constant\n        value: \"01\"\n")
+        for ordem in (["conjunto-inteiro", "campo-solto"], ["campo-solto", "conjunto-inteiro"]):
+            with self.assertRaises(ValueError) as erro:
+                gerador.montar(ref, ordem, None)
+            mensagem = str(erro.exception)
+            for parte in ("operacoes", "conjunto-inteiro", "campo-solto"):
+                self.assertIn(parte, mensagem, ordem)
+
+    def test_montar_recusa_bloco_que_sobrepoe_uma_resposta(self):
+        """A resposta do cliente e o bloco escrevem o mesmo campo ou conjunto, ou um o conjunto e o outro um campo
+        dele: nenhum dos dois pode sumir sem erro (a regra da sobreposição vale também para as respostas)."""
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        bloco.registrar(
+            "campo-do-atm",
+            "datasets:\n  operacoes:\n    fields:\n      acessoAtm:\n        from: constant\n        value: \"05\"\n")
+        bloco.registrar("cartoes-do-bloco", "datasets:\n  cartoes:\n    emptyReason: \"do bloco\"\n")
+        bloco.registrar("operacoes-inteira", "datasets:\n  operacoes:\n    emptyReason: \"de teste\"\n")
+        casos = (("campo-do-atm", {"acessoAtm": "04"}, "acessoAtm"),
+                 ("cartoes-do-bloco", {"cartoes": "a instituição não emite cartão"}, "cartoes"),
+                 ("operacoes-inteira", {"acessoAtm": "04"}, "operacoes"))
+        for nome, respostas, parte in casos:
+            with self.subTest(bloco=nome):
+                with self.assertRaises(ValueError) as erro:
+                    gerador.montar(ref, [nome], respostas)
+                self.assertIn(nome, str(erro.exception))
+                self.assertIn(parte, str(erro.exception))
+                self.assertIn("resposta", str(erro.exception))
+        # sem resposta no mesmo lugar, o bloco entra: a recusa é só da sobreposição
+        gerador.montar(ref, ["campo-do-atm"], {"cartoes": "a instituição não emite cartão"})
 
     def test_bloco_desconhecido(self):
         with self.assertRaises(KeyError) as erro:

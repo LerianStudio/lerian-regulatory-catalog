@@ -32,6 +32,9 @@ os dois blocos, salvo se o segundo declara o primeiro como `base` no registro e 
 bloco com `base` é gerado A PARTIR do texto da base: o gerador dele lê a consulta do bloco da base
 (`yaml.safe_load(bloco(base))`), muda só a parte dele e emite o resultado, e a ligação do canal da base fica nele.
 
+O mesmo vale para o conjunto de `datasets:`: um bloco que escreve o conjunto inteiro e outro que escreve um campo
+dele, ou um bloco e uma resposta do cliente no mesmo campo ou conjunto, levantam `ValueError` (um dos dois sumiria).
+
 Um bloco pode também RETIRAR consultas da referência (`retira` no registro): a cadeia alternativa que dispensa parte
 da cadeia do padrão tira essas consultas, com os comentários que as abrem, e o resto fica byte a byte. Retirar uma
 consulta que a referência não tem, ou que outro bloco da chamada escreve, levanta `ValueError`.
@@ -2045,6 +2048,35 @@ def _acrescentar_also(linhas, inicio, fim, novas, conjunto):
     return list(novas[1:])
 
 
+def _recusar_escritas_cruzadas(campos, respondidos):
+    """Levanta `ValueError` quando dois escritores mexem no mesmo lugar dos conjuntos e um dos dois sumiria em
+    silêncio: o mesmo campo (ou o mesmo conjunto), ou o conjunto inteiro de um e um campo dele do outro. `campos` é o
+    que os blocos escrevem (chave -> (linhas, bloco)); `respondidos` é o que as respostas do cliente escrevem (chave
+    -> linhas). A fonte `also` acrescenta e não troca: não entra na conta."""
+    escritores = OrderedDict()
+    for chave, (_, nome) in campos.items():
+        if chave[1] != "also":
+            escritores[chave] = "pelo bloco '%s'" % nome
+    for chave in respondidos:
+        escritor = "pela resposta do cliente"
+        if chave in escritores:
+            raise ValueError("%s é escrito %s e %s: um dos dois sumiria; tire a resposta ou o bloco"
+                             % (_mostrar(chave), escritores[chave], escritor))
+        escritores[chave] = escritor
+    for (conjunto, campo), escritor in escritores.items():
+        if campo is not None:
+            continue
+        for (outro, parte), do_outro in escritores.items():
+            if outro == conjunto and parte is not None:
+                raise ValueError("o conjunto '%s' é escrito inteiro %s e o campo '%s' %s: um dos dois "
+                                 "sumiria; tire a resposta ou o bloco" % (conjunto, escritor, _mostrar((outro, parte)),
+                                                                          do_outro))
+
+
+def _mostrar(chave):
+    return ".".join(p for p in chave if p)
+
+
 def _emendar(referencia, nomes, textos, respostas):
     """A emenda de texto: a referência com as consultas e os campos dos blocos `nomes` (texto em `textos`) no
     lugar e as respostas escritas."""
@@ -2063,7 +2095,7 @@ def _emendar(referencia, nomes, textos, respostas):
                 if chave in origem:
                     anterior = origem[chave][1]
                     if not (base == anterior and anterior in nomes[:k]):
-                        mostrar = chave if isinstance(chave, str) else ".".join(p for p in chave if p)
+                        mostrar = chave if isinstance(chave, str) else _mostrar(chave)
                         raise ValueError("%s '%s' é escrita pelos blocos '%s' e '%s'; o segundo precisa declarar o "
                                          "primeiro como base e vir depois dele" % (rotulo, mostrar, anterior, nome))
                 origem[chave] = (texto, nome)
@@ -2114,6 +2146,7 @@ def _emendar(referencia, nomes, textos, respostas):
     # conjuntos (as consultas já mudaram o texto: lê as posições de novo)
     _, achados = _conjuntos(linhas)
     trocas = _substituicoes_das_respostas(linhas, achados, respostas)
+    _recusar_escritas_cruzadas(campos, trocas)
     acrescimos = []
     for chave, (texto, _) in campos.items():
         if chave[1] == "also":
@@ -2125,11 +2158,8 @@ def _emendar(referencia, nomes, textos, respostas):
         if chave not in achados:
             raise ValueError("o campo %s não existe na referência" % ".".join(p for p in chave if p))
         trocas[chave] = texto
-    conjuntos_inteiros = set(c for (c, f) in trocas if f is None)
     cortes = list(acrescimos)
     for chave, texto in trocas.items():
-        if chave[1] is not None and chave[0] in conjuntos_inteiros:
-            continue
         inicio, fim = achados[chave]
         cortes.append((inicio, fim, texto))
     saida = []
