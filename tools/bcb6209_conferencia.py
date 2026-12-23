@@ -32,6 +32,7 @@ ERRO (não envie):
   * TRANSOPA com canal 99 num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
     até 31/03/2027, sem o 99; a nota 1 manda o caso ao 05);
   * USUREMOT com mais de um registro (§3.2);
+  * entrada do zip em Deflate64 (FAQ do STA, item 2.4: Deflate convencional); o conteúdo não é conferido;
   * CONTATOS fora do quadro do §3.7: um D, dois T e um I, e-mail fora do formato ou
     com maiúscula, linha I com nome, cargo ou telefone, linha D ou T sem eles, cargo do
     D que não é `Diretor de SPB`, campo alinhado à direita;
@@ -47,6 +48,11 @@ AVISO (quem aprova decide):
     não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
   * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
     ISPB da líder (M p.25, item 4);
+  * entrada do zip sem compressão, e arquivo com nome diferente de BACEN.ZIP (FAQ do STA, item 2.4);
+  * CONTATOS com nome ou cargo cuja palavra começa com minúscula, fora as partículas de, da, do, das,
+    dos e e (iniciais em maiúsculas, M p.23);
+  * com `--esperado`, CONTATOS que difere do esperado: na retificação os contatos são os de hoje
+    (M p.22), e só os outros sete arquivos são comparados com erro;
   * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
     a data do envio);
   * regra de conjunto que não foi conferida porque um registro falhou na largura (a regra
@@ -63,7 +69,8 @@ Uso:
   --lider SIM     a instituição lidera um conglomerado: o CONGLOME tem registro;
   --lider NÃO     a instituição não participa de conglomerado: o CONGLOME só tem o cabeçalho (NAO vale);
   --esperado      a pasta com os oito TXT esperados, comparados só nos registros (e no cabeçalho sem a
-                  data de geração), como conjunto de registros, sem importar a ordem.
+                  data de geração), como conjunto de registros, sem importar a ordem; a diferença no
+                  CONTATOS só avisa. Na retificação, use a pasta da cópia que o BCB aceitou.
 
 Saída: 0 sem erro; 1 com erro; 2 quando não consegue ler o zip, a pasta --esperado ou a chamada.
 
@@ -124,6 +131,7 @@ KEYS = {
 }
 RECORD_WIDTHS = {name: 5 + sum(f[1] for f in fields) for name, fields in FIELDS.items()}
 DIRECTOR_TITLE = "Diretor de SPB"
+PARTICLES = {"de", "da", "do", "das", "dos", "e"}
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 CONTROL = re.compile(r"[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
@@ -243,6 +251,7 @@ def conferir(files: dict[str, bytes], trimestre: str | None = None, identificado
 
 
 CHANNEL_99_FROM = "20270401"
+DEFLATE64 = 9
 
 
 def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str]], base: str,
@@ -344,6 +353,10 @@ def _record_rules(name: str, n: int, v: dict[str, str], report: Report) -> None:
             report.error(f"{where}: o cargo do diretor é o texto {DIRECTOR_TITLE}")
         if any(v[f].startswith(" ") and v[f].strip() for f in ("nome", "cargo", "telefone", "e-mail")):
             report.error(f"{where}: campo alinhado à direita")
+        for field in ("nome", "cargo"):
+            if any(w[0].islower() and w not in PARTICLES for w in v[field].split()):
+                report.warn(f"{where}: o {field} começa com minúscula; o manual pede iniciais em maiúsculas (M p.23), "
+                            "fora as partículas de, da, do, das, dos e e")
 
 
 def _set_rules(name: str, values: list[dict[str, str] | None], ident: str, empty: bool, report: Report) -> None:
@@ -405,9 +418,35 @@ def read_zip(path: Path) -> dict[str, bytes]:
             for name, times in sorted(Counter(names).items()):
                 if times > 1:
                     raise ReadError(f"o nome {name!r} aparece mais de uma vez no zip")
-            return {name: zf.read(name) for name in names}
+            # Deflate64 o zipfile não lê: a entrada fica de fora, e a regra do contêiner a recusa.
+            return {i.filename: zf.read(i.filename) for i in zf.infolist() if i.compress_type != DEFLATE64}
     except (OSError, EOFError, RuntimeError, ValueError, *_LZMA_ERRORS, zipfile.BadZipFile, zlib.error) as exc:
         raise ReadError(_safe(f"{type(exc).__name__}: {exc}")) from exc
+
+
+def zip_methods(path: Path) -> list[tuple[str, int]]:
+    """O nome e o método de compressão de cada entrada que não é pasta."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return [(i.filename, i.compress_type) for i in zf.infolist() if not i.is_dir()]
+    except (OSError, EOFError, RuntimeError, ValueError, *_LZMA_ERRORS, zipfile.BadZipFile, zlib.error) as exc:
+        raise ReadError(_safe(f"{type(exc).__name__}: {exc}")) from exc
+
+
+def container_rules(path: Path, methods: list[tuple[str, int]], report: Report) -> bool:
+    """O zip como contêiner (FAQ do STA, item 2.4). Devolve True quando há entrada em Deflate64."""
+    deflate64 = False
+    for name, method in methods:
+        if method == DEFLATE64:
+            deflate64 = True
+            report.error(f"BACEN.ZIP: a entrada {_safe(repr(name))} está em Deflate64; o STA pede Deflate convencional "
+                         "(FAQ do STA, item 2.4); compacte de novo com uma ferramenta padrão")
+        elif method == zipfile.ZIP_STORED:
+            report.warn(f"BACEN.ZIP: a entrada {_safe(repr(name))} não está comprimida; o STA pede Deflate "
+                        "(FAQ do STA, item 2.4)")
+    if path.name != "BACEN.ZIP":
+        report.warn(f"o arquivo se chama {_safe(repr(path.name))}, e o STA espera BACEN.ZIP (FAQ do STA, item 2.4)")
+    return deflate64
 
 
 def read_expected(folder: Path) -> dict[str, bytes]:
@@ -452,8 +491,10 @@ def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report)
             continue
         got = files[file].decode("iso-8859-1").split("\r\n")
         want = expected[file].decode("iso-8859-1").split("\r\n")
+        # Na retificação os contatos são os de hoje (M p.22): a diferença no CONTATOS só avisa.
+        notify = report.warn if name == "CONTATOS" else report.error
         if got[0][:8] + got[0][16:] != want[0][:8] + want[0][16:]:
-            report.error(f"{file}: o cabeçalho difere do esperado")
+            notify(f"{file}: o cabeçalho difere do esperado")
         missing = Counter(want[1:]) - Counter(got[1:])
         extra = Counter(got[1:]) - Counter(want[1:])
         if not missing and not extra:
@@ -463,7 +504,7 @@ def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report)
             text += _listing("faltam, nas linhas do esperado", _lines(want[1:], missing))
         if extra:
             text += _listing("sobram, nas linhas do zip", _lines(got[1:], extra))
-        report.error(text)
+        notify(text)
 
 
 def _quarter(text: str) -> str:
@@ -489,15 +530,23 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         files = read_zip(args.arquivo)
+        methods = zip_methods(args.arquivo)
         expected = read_expected(args.esperado) if args.esperado else None
     except ReadError as exc:
         subject = exc.subject or _safe(str(args.arquivo))
         print(f"não consegui ler {subject}: {exc}", file=sys.stderr)
         return 2
     lider = "NÃO" if args.lider == "NAO" else args.lider
-    report = conferir(files, args.trimestre, args.identificador, lider)
-    if expected is not None:
-        compare(files, expected, report)
+    container = Report()
+    if container_rules(args.arquivo, methods, container):
+        report = container
+        report.warn("BACEN.ZIP: não conferi o conteúdo, porque há entrada em Deflate64 que o conferidor não lê")
+    else:
+        report = conferir(files, args.trimestre, args.identificador, lider)
+        report.errors[:0] = container.errors
+        report.warnings[:0] = container.warnings
+        if expected is not None:
+            compare(files, expected, report)
     for text in report.errors:
         print(f"ERRO: {text}")
     for text in report.warnings:

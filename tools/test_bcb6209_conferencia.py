@@ -879,11 +879,13 @@ class LinhaDeComandoTest(unittest.TestCase):
         self.assertIn("CONGLOME.TXT", err)
 
     def test_deflate64(self) -> None:
+        # Deflate64 é ERRO (FAQ do STA, item 2.4: Deflate convencional): sai com 1, e o conteúdo não é conferido.
         dados = bytearray(monta_zip(certo(), zipfile.ZIP_STORED))
         local, central = dados.index(b"PK\x03\x04"), dados.index(b"PK\x01\x02")
         dados[local + 8:local + 10] = b"\x09\x00"
         dados[central + 10:central + 12] = b"\x09\x00"
-        self.assert_exit_2(self.grava(bytes(dados)))
+        out = self.assert_exit_1("ERRO: BACEN.ZIP: a entrada 'CONGLOME.TXT' está em Deflate64", self.grava(bytes(dados)))
+        self.assertIn("não conferi o conteúdo", out)
 
     def test_nome_com_marca_utf8_e_bytes_invalidos(self) -> None:
         dados = bytearray(monta_zip({"ab.TXT": b"x"}, zipfile.ZIP_STORED))
@@ -978,14 +980,24 @@ class LinhaDeComandoTest(unittest.TestCase):
         for valor in proibidos:
             self.assertNotIn(valor, out + err)
 
-    def test_esperado_com_linha_do_contatos_diferente(self) -> None:
+    def test_esperado_com_linha_do_contatos_diferente_so_avisa(self) -> None:
+        # Na retificação os contatos são os de hoje, não os do arquivo aceito (M p.22): só o CONTATOS avisa.
         esperado = certo()
         esperado["CONTATOS.TXT"] = esperado["CONTATOS.TXT"].replace(b"tres@exemplo.test", b"seis@exemplo.test")
         code, out, err = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
-        self.assertEqual(1, code)
-        self.assertIn("CONTATOS.TXT: difere do esperado: 1 faltam e 1 sobram", out)
+        self.assertEqual(0, code, out)
+        self.assertIn("AVISO: CONTATOS.TXT: difere do esperado: 1 faltam e 1 sobram", out)
+        self.assertNotIn("ERRO", out)
         for valor in valores_do_contatos(certo()["CONTATOS.TXT"]) | valores_do_contatos(esperado["CONTATOS.TXT"]):
             self.assertNotIn(valor, out + err)
+
+    def test_esperado_com_cabecalho_do_contatos_diferente_so_avisa(self) -> None:
+        esperado = certo()
+        esperado["CONTATOS.TXT"] = esperado["CONTATOS.TXT"].replace(b(DATA + ID), b(DATA) + b"87654321", 1)
+        code, out, _ = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
+        self.assertEqual(0, code, out)
+        self.assertIn("AVISO: CONTATOS.TXT: o cabeçalho difere do esperado", out)
+        self.assertNotIn("87654321", out)
 
     def test_contatos_sob_o_cabecalho_do_transopa_nao_vaza_no_zip(self) -> None:
         d = certo()
@@ -1066,6 +1078,68 @@ class LinhaDeComandoTest(unittest.TestCase):
         for valor in proibidos:
             self.assertNotIn(valor, out + err)
         self.assertFalse(re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", out + err))
+
+
+class ContainerETextoTest(unittest.TestCase):
+    """O zip como contêiner (FAQ do STA, item 2.4) e o texto dos contatos (M p.23)."""
+
+    setUp = LinhaDeComandoTest.setUp
+    grava = LinhaDeComandoTest.grava
+    grava_zip = LinhaDeComandoTest.grava_zip
+    roda = LinhaDeComandoTest.roda
+    assert_exit_1 = LinhaDeComandoTest.assert_exit_1
+    assert_says = ConferenciaTest.assert_says
+
+    def avisos(self, out: str) -> list[str]:
+        return [l for l in out.splitlines() if l.startswith("AVISO: ")]
+
+    def test_entrada_sem_compressao_avisa(self) -> None:
+        code, out, _ = self.roda(self.grava_zip(metodo=zipfile.ZIP_STORED))
+        self.assertEqual(0, code, out)
+        self.assertIn("AVISO: BACEN.ZIP: a entrada 'CONGLOME.TXT' não está comprimida", out)
+
+    def test_zip_em_deflate_nao_avisa_de_compressao(self) -> None:
+        code, out, _ = self.roda(self.grava_zip())
+        self.assertEqual(0, code, out)
+        self.assertEqual([], self.avisos(out))
+
+    def test_nome_do_zip_diferente_de_bacen_zip_avisa(self) -> None:
+        code, out, _ = self.roda(self.grava(monta_zip(certo()), "RASCUNHO_BACEN.ZIP"))
+        self.assertEqual(0, code, out)
+        self.assertIn("AVISO: o arquivo se chama 'RASCUNHO_BACEN.ZIP', e o STA espera BACEN.ZIP", out)
+
+    def test_nome_bacen_zip_nao_avisa(self) -> None:
+        _, out, _ = self.roda(self.grava_zip())
+        self.assertNotIn("o STA espera", out)
+
+    def test_contato_com_minuscula_no_inicio_avisa(self) -> None:
+        d = certo()
+        d["CONTATOS.TXT"] = d["CONTATOS.TXT"].replace(b("Pessoa Exemplo Dois"), b("pessoa Exemplo Dois")) \
+            .replace(b("Analista Exemplo Um"), b("analista Exemplo Um"))
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assert_says(report.warnings, "CONTATOS.TXT registro 2: o nome começa com minúscula")
+        self.assert_says(report.warnings, "CONTATOS.TXT registro 2: o cargo começa com minúscula")
+        for texto in report.warnings:
+            self.assertNotIn("pessoa", texto)
+            self.assertNotIn("analista", texto)
+
+    def test_particula_em_minuscula_no_contato_nao_avisa(self) -> None:
+        d = certo()
+        d["CONTATOS.TXT"] = arquivo(
+            "CONTATOS",
+            contato("D", "Maria da Silva e Souza dos Santos", "Diretor de SPB", "(00) 0000-0001", "um@exemplo.test"),
+            contato("T", "Pessoa Exemplo Dois", "Analista de Redes das Filiais", "(00) 0000-0002", "dois@exemplo.test"),
+            CONTATO_T2, CONTATO_I)
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertEqual([], report.warnings)
+
+    def test_minuscula_com_acento_inicial_avisa(self) -> None:
+        d = certo()
+        d["CONTATOS.TXT"] = d["CONTATOS.TXT"].replace(b("Pessoa Exemplo Tres"), b("Pessoa \xe9xemplo Tres"))
+        report = conf.conferir(d, hoje=HOJE)
+        self.assert_says(report.warnings, "registro 3: o nome começa com minúscula")
 
 
 if __name__ == "__main__":
