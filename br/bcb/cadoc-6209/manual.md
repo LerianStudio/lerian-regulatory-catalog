@@ -1225,7 +1225,16 @@ Banco Central. Os cinco itens são a leitura nossa e são provisórios:
    posterior, contrato mudado depois da liberação) fica no razão, e o 6209 segue o razão.
 
 O caso mais frágil é o pagamento que o trilho devolve com o contrato cancelado. Se o Banco
-Central responder de outro modo, só mudam as linhas (c) e (e) da folha de correções do 08.
+Central responder de outro modo, o que muda depende da resposta:
+
+- Se a liberação desfeita não conta (item 1), muda a linha (c) da folha de correções do 08.
+- Se o refinanciamento conta só o troco (item 2), muda a linha (e) da folha.
+- Se a abertura por conversão, por aquisição ou por renegociação conta (item 3), o 08 precisa
+  crescer. A folha só subtrai, e nenhuma linha dela soma. Muda a classificação das rotas: a
+  instituição passa a marcar essas aberturas como `bruto` ou `liquido`.
+- Se o Banco Central decide de outro modo a troca desfeita depois da entrega (item 4) ou o
+  resto cancelado de um trimestre posterior (item 5), muda a linha (b) da folha. Para um
+  trimestre já enviado, a mudança é uma retificação, e nunca uma linha da folha.
 
 ### A folha de correções do 08
 
