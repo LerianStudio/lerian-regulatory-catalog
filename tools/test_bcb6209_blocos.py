@@ -310,6 +310,38 @@ class Montar(unittest.TestCase):
         restante_saida += linhas_saida[cursor:]
         self.assertEqual(restante_ref, restante_saida)
 
+    def test_montar_guarda_as_linhas_em_branco_depois_da_consulta_trocada(self):
+        """Verde desde o início (o código já copia o rabo da consulta): as linhas entre o fim de uma consulta trocada e a
+        próxima ficam como na referência, e a consulta trocada leva o texto do próprio bloco, nunca o da referência.
+        Uma consulta sem rabo não prova nada: esta tem rabo, e o bloco real `canal-coluna` troca várias."""
+        ref = ler_referencia()
+        linhas = ref.split("\n")
+        _, segmentos = gerador._segmentos(linhas)
+        com_rabo = [s for s in segmentos if s["fim"] > s["nucleo"]]
+        self.assertTrue(com_rabo, "a referência precisa ter consulta com linhas em branco no fim")
+        alvo = com_rabo[0]["nome"]
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("emenda-com-rabo",
+                        bloco_de_consulta(ref, alvo, marca="(bloco de teste)"))
+        casos = [("emenda-com-rabo", [alvo]), ("canal-coluna", None)]
+        for nome, trocadas in casos:
+            saida = gerador.montar(ref, [nome], None)
+            do_bloco = gerador.consultas_do_texto(gerador.bloco(nome))
+            if trocadas is None:
+                trocadas = [n for n in do_bloco if n in gerador.consultas_do_texto(ref)]
+            self.assertTrue(trocadas, nome)
+            linhas_saida = saida.split("\n")
+            _, seg_saida = gerador._segmentos(linhas_saida)
+            por_nome = {x["nome"]: x for x in seg_saida}
+            for seg in segmentos:
+                if seg["nome"] not in trocadas:
+                    continue
+                novo = por_nome[seg["nome"]]
+                self.assertEqual(linhas[seg["nucleo"]:seg["fim"]], linhas_saida[novo["nucleo"]:novo["fim"]],
+                                 "%s: as linhas depois de `%s`" % (nome, seg["nome"]))
+                self.assertEqual(do_bloco[seg["nome"]].split("\n"),
+                                 linhas_saida[novo["cabeca"]:novo["nucleo"]], "%s: `%s`" % (nome, seg["nome"]))
+
     def test_montar_recusa_sobreposicao(self):
         ref = ler_referencia()
         bloco = BlocoDeTeste(self)
