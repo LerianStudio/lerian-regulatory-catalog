@@ -5328,20 +5328,27 @@ muda só algumas delas: compare o bloco com o bloco
 **A líder com opção do Pix ou com `canal-do-03`.** Os blocos impressos cobrem só a forma do
 canal. Se a líder também grava um bloco de devolução de Pix (`devolucao-pix-lerian`,
 `devolucao-pix-jd`, `devolucao-pix-btg-fora`, `devolucao-pix-btg-conta` ou
-`devolucao-pix-revert-conta`) ou `canal-do-03`, nenhum bloco impresso serve de cópia certa: a
-cópia leria só a rota, a devolução de Pix dela contaria como 09 e o USUREMOT dela não leria a
-marca do Pix. O `montar` recusa o bloco impresso ao lado dessas opções. Para a cópia certa,
-rode o gerador com os blocos que a líder grava, na ordem dela:
+`devolucao-pix-revert-conta`) ou `canal-do-03`, nenhum bloco impresso serve de cópia certa.
+Cada opção troca consultas que a cópia lê: a cópia leria só a rota, e a devolução de Pix
+dela contaria como 09 e o USUREMOT dela não leria a marca do Pix. Com
+`devolucao-pix-revert-conta`, a cópia também não leria as reversões do Pix recebido, que
+contam no 09 com o canal declarado. Com `canal-do-03`, o 03 do empréstimo dela sairia no
+canal do contrato, e não no código que a líder declara. O Reporter não recusa esse
+mapeamento, e o número sai errado sem aviso.
 
-```
-python3 tools/bcb6209_blocos.py conglomerado <organization_id> <sufixo> <bloco-da-lider>...
-```
+Nesse caso, não use o bloco impresso: escreva a cópia a partir das consultas da própria
+líder, uma por consulta, com o sufixo e o `organization_id` da empresa. A implantação da
+Lerian gera essa cópia a partir do mapeamento montado da líder, com o comando `python3
+tools/bcb6209_blocos.py conglomerado <mapeamento-da-lider.yaml> <organization_id> <sufixo>`.
+O comando não vai no pacote deste manual: peça a cópia à implantação. A cópia gerada leva o
+canal, as respostas e as constantes que a líder tem, e é a mesma que o bloco impresso daria
+para uma líder sem opção.
 
-Por exemplo, com `canal-coluna` e `devolucao-pix-lerian` na líder, o comando escreve as
-consultas da cópia com o sufixo e o filtro da empresa, e o `also` dos dois conjuntos. Grave a
-saída uma vez por empresa, no lugar do bloco impresso. O código de `acessoAtm` e os valores
-crus do canal seguem a regra dos blocos acima: escreva os da empresa. Quem monta por
-`montar` grava o bloco `conglomerado` depois dos blocos da líder, e a cópia os segue.
+Depois de copiar, revise para a empresa tudo o que a cópia herda da líder: o código de
+`acessoAtm` (o da resposta da líder, e o dela para a empresa só se a resposta for a mesma),
+os valores crus do canal em cada `case`, os ids de `rotaTransacao` (são os das rotas da
+líder) e toda constante das opções da líder, como o código do canal do 03 de `canal-do-03` e
+o canal declarado de `devolucao-pix-revert-conta` (`ESCREVA-O-CANAL`).
 
 **Bloco `conglomerado`.**
 

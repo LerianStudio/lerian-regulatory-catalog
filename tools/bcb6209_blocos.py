@@ -9,9 +9,10 @@ nada fora do repositório e não escreve nada nele.
 Uso na linha de comando (para quem copia um bloco):
     python3 tools/bcb6209_blocos.py lista          os nomes registrados, um por linha
     python3 tools/bcb6209_blocos.py bloco <nome>   o texto do bloco; nome desconhecido sai com 2 e o nome em stderr
-    python3 tools/bcb6209_blocos.py conglomerado <organization_id> <sufixo> [bloco...]
-                                                   a cópia de outra empresa sobre a líder que grava os blocos dados
-                                                   (a devolução de Pix e o canal do 03 inclusive); erro sai com 2
+    python3 tools/bcb6209_blocos.py conglomerado <mapeamento-da-lider.yaml> <organization_id> <sufixo>
+                                                   a cópia de outra empresa, lida do mapeamento montado da líder (o
+                                                   canal, a devolução de Pix e o canal do 03 dela inclusive); erro
+                                                   sai com 2
 
 O leiaute de um bloco
 ---------------------
@@ -873,37 +874,6 @@ def quantas_consultas(copia):
 
 registrar("conglomerado",
           lambda texto: conglomerado(texto, ORGANIZACAO_DE_EXEMPLO, SUFIXO_DE_EXEMPLO), derivado=True)
-
-
-# A cópia sai certa só sobre a líder que a empresa usa: a devolução de Pix e o canal do 03 mudam as consultas que a
-# cópia lê (o TRANSOPA 09 e o USUREMOT). Os blocos impressos da forma do canal leem só a referência da forma, e por isso
-# o `montar` os recusa ao lado de uma dessas opções.
-_RESPOSTAS_DA_COPIA = {"acessoAtm": "04"}
-
-
-def _muda_a_copia(nome):
-    return nome == "canal-do-03" or nome.startswith("devolucao-pix-")
-
-
-def conglomerado_da_lider(blocos_da_lider, organization_id, sufixo, respostas=None):
-    """O corpo da cópia para OUTRA empresa sobre a líder montada com `blocos_da_lider` (a lista de blocos que a líder
-    grava, na ordem: o canal, a devolução de Pix, o canal do 03 e o mais). É o `conglomerado` com a líder que a empresa
-    usa: a cópia leva as consultas dos blocos da líder, com o sufixo, e o `also` liga os campos do canal. `respostas`
-    é o que a líder responde (sem ele, só o código de `acessoAtm` do exemplo, 04: escreva o da líder). Os blocos da
-    cópia (`conglomerado*`) não entram na lista: a cópia é o que esta função devolve."""
-    for nome in blocos_da_lider:
-        if nome not in BLOCOS:
-            raise KeyError("bloco desconhecido: %s" % nome)
-        if nome.startswith("conglomerado") or BLOCOS[nome]["derivado"]:
-            raise ValueError("o bloco '%s' é uma cópia, não um bloco da líder: a cópia é a saída desta função" % nome)
-    lider = montar(REFERENCIA.read_text(encoding="utf-8"), list(blocos_da_lider),
-                   _RESPOSTAS_DA_COPIA if respostas is None else respostas)
-    return conglomerado(lider, organization_id, sufixo)
-
-
-def conglomerado_na_largura(blocos_da_lider, organization_id, sufixo, respostas=None):
-    """A cópia de `conglomerado_da_lider` com toda linha em até cem bytes, como o manual imprime um bloco."""
-    return _na_largura(conglomerado_da_lider(blocos_da_lider, organization_id, sufixo, respostas))
 
 
 # A cópia que segue a forma do canal da líder: o bloco se escreve sobre a referência já montada com a forma, e leva o
@@ -2255,13 +2225,6 @@ def montar(referencia, blocos, respostas=None):
     for nome in blocos:
         if nome not in BLOCOS:
             raise KeyError("bloco desconhecido: %s" % nome)
-    impressos = [n for n in blocos if n.startswith("conglomerado-canal-")]
-    if impressos:
-        opcoes = [n for n in blocos if _muda_a_copia(n)]
-        if opcoes:
-            raise ValueError("o bloco '%s' copia a líder da forma do canal sem a opção '%s' e conta o TRANSOPA 09 e o "
-                             "USUREMOT por outra regra: grave o bloco `conglomerado` depois dos blocos da líder (ou "
-                             "gere a cópia com `bcb6209_blocos.py conglomerado`)" % (impressos[0], opcoes[0]))
     comuns = [n for n in blocos if not BLOCOS[n]["derivado"]]
     texto = _emendar(referencia, comuns, {n: bloco(n) for n in comuns}, respostas)
     texto = _instrucao_da_montagem(texto, comuns)
@@ -2330,14 +2293,16 @@ def main(argv=None):
             sys.stderr.write("bloco desconhecido: %s\n" % argv[1])
             return 2
         return 0
-    if len(argv) >= 3 and argv[0] == "conglomerado":
+    if len(argv) == 4 and argv[0] == "conglomerado":
         try:
-            sys.stdout.write(conglomerado_na_largura(argv[3:], argv[1], argv[2]))
-        except (KeyError, ValueError) as erro:
-            sys.stderr.write("%s\n" % (erro.args[0] if erro.args else erro))
+            lider = Path(argv[1]).read_text(encoding="utf-8")
+            sys.stdout.write(_na_largura(conglomerado(lider, argv[2], argv[3])))
+        except (OSError, ValueError, yaml.YAMLError) as erro:
+            sys.stderr.write("%s\n" % erro)
             return 2
         return 0
-    sys.stderr.write("uso: bcb6209_blocos.py lista | bloco <nome> | conglomerado <organization_id> <sufixo> [bloco...]\n")
+    sys.stderr.write("uso: bcb6209_blocos.py lista | bloco <nome> | conglomerado <mapeamento-da-lider.yaml> "
+                     "<organization_id> <sufixo>\n")
     return 2
 
 

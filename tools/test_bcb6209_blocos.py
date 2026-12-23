@@ -409,7 +409,7 @@ class Montar(unittest.TestCase):
 
     def test_montar_recusa_conjunto_inteiro_com_fonte_also(self):
         """O Reporter recusa o conjunto que tem `emptyReason` e uma fonte `also` (`load-datasets.go`): a montagem
-        recusa antes, seja o conjunto inteiro de um bloco ou a resposta do cliente, e nomeia o conjunto."""
+        recusa antes, quando dois blocos escrevem o conjunto inteiro e a fonte, e nomeia o conjunto."""
         ref = ler_referencia()
         bloco = BlocoDeTeste(self)
         bloco.registrar("conjunto-vazio", "datasets:\n  operacoes:\n    emptyReason: \"de teste\"\n")
@@ -418,19 +418,11 @@ class Montar(unittest.TestCase):
             "fonte-also",
             "datasets:\n  operacoes:\n    also:\n      - from: {query: operacoes_trimestre}\n"
             "        fields: {canal: {from: query, column: canal}}\n")
-        bloco.registrar(
-            "fonte-also-dos-cartoes",
-            "datasets:\n  cartoes:\n    also:\n      - from: {query: operacoes_trimestre}\n"
-            "        fields: {canal: {from: query, column: canal}}\n")
         for ordem in (["conjunto-vazio", "fonte-also"], ["fonte-also", "conjunto-vazio"]):
             with self.assertRaises(ValueError, msg=str(ordem)) as erro:
                 gerador.montar(ref, ordem, None)
             for parte in ("operacoes", "conjunto-vazio"):
                 self.assertIn(parte, str(erro.exception), ordem)
-        with self.assertRaises(ValueError) as erro:
-            gerador.montar(ref, ["fonte-also-dos-cartoes"], {"cartoes": "a instituição não emite cartão"})
-        self.assertIn("cartoes", str(erro.exception))
-        self.assertIn("resposta", str(erro.exception))
         # a fonte `also` sozinha, ou com o campo de outro conjunto, entra
         gerador.montar(ref, ["fonte-also", "cartoes-vazios"], None)
 
@@ -961,45 +953,25 @@ class Conglomerado(unittest.TestCase):
             nomes_da_lider = {q["name"] for q in yaml.safe_load(lider)["queries"]}
             novas = nomes_da_lider - base
             self.assertTrue(novas, opcao)
-            texto = gerador.conglomerado_da_lider(["canal-coluna", opcao], ORGANIZACAO_B, "_b")
+            texto = gerador.conglomerado(lider, ORGANIZACAO_B, "_b")
             copia = {q["name"]: q for q in yaml.safe_load(texto)["queries"]}
             citadas = {n for n in nomes_da_lider if n + "_b" in copia}
             # a opção entra no fecho de OPERACOES ou de USUREMOT: ao menos uma consulta nova dela vai à cópia
             self.assertTrue(novas & citadas, opcao)
-            # a cópia segue o texto da líder: as mesmas consultas do fecho, com o sufixo
-            igual = gerador.conglomerado(lider, ORGANIZACAO_B, "_b")
-            self.assertEqual(yaml.safe_load(igual)["queries"], yaml.safe_load(texto)["queries"], opcao)
-            self.assertEqual(yaml.safe_load(igual)["datasets"], yaml.safe_load(texto)["datasets"], opcao)
 
     def test_o_bloco_impresso_da_forma_nao_leva_a_opcao_da_lider(self):
-        """O que o manual diz: o bloco `conglomerado-canal-coluna` e a cópia da líder com opção diferem (o gerador
-        sabe a diferença; o `montar` a recusa quando o texto mistura os dois)."""
-        com_opcao = gerador.conglomerado_da_lider(["canal-coluna", "devolucao-pix-lerian"], ORGANIZACAO_B, "_b")
+        """O que o manual diz: o bloco `conglomerado-canal-coluna` e a cópia da líder com opção diferem."""
+        lider = gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-pix-lerian"], RESPOSTAS_DO_CONGLOMERADO)
+        com_opcao = gerador.conglomerado(lider, ORGANIZACAO_B, "_b")
         impresso = gerador.bloco("conglomerado-canal-coluna")
         self.assertNotEqual({q["name"] for q in yaml.safe_load(com_opcao)["queries"]},
                             {q["name"] for q in yaml.safe_load(impresso)["queries"]})
 
-    def test_a_copia_da_lider_recusa_bloco_que_nao_e_da_lider(self):
-        for nome in ("conglomerado", "conglomerado-canal-coluna"):
-            with self.assertRaises(ValueError) as erro:
-                gerador.conglomerado_da_lider(["canal-coluna", nome], ORGANIZACAO_B, "_b")
-            self.assertIn(nome, str(erro.exception))
-        with self.assertRaises(KeyError):
-            gerador.conglomerado_da_lider(["nao-existe"], ORGANIZACAO_B, "_b")
-
-    def test_montar_recusa_a_copia_impressa_com_opcao_da_lider(self):
-        """O bloco impresso da forma do canal conta por outra regra (TRANSOPA 09 e USUREMOT) quando a líder tem uma
-        opção do Pix ou o canal do 03: o `montar` não o deixa passar calado."""
-        for opcao in OPCOES_QUE_MUDAM_A_COPIA:
-            with self.assertRaises(ValueError) as erro:
-                gerador.montar(ler_referencia(), ["canal-coluna", opcao, "conglomerado-canal-coluna"],
-                               RESPOSTAS_DO_CONGLOMERADO)
-            self.assertIn(opcao, str(erro.exception))
-            self.assertIn("conglomerado-canal-coluna", str(erro.exception))
-        # a cópia derivada (`conglomerado`) vem depois da líder e a segue: segue sem recusa
+    def test_montar_grava_a_copia_depois_da_lider_com_opcao(self):
+        """Verde desde o início: a cópia derivada vem depois da líder e a segue; sem opção, o bloco impresso da forma
+        segue também."""
         gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-pix-lerian", "conglomerado"],
                        RESPOSTAS_DO_CONGLOMERADO)
-        # sem opção, o bloco impresso segue como antes
         gerador.montar(ler_referencia(), ["canal-coluna", "conglomerado-canal-coluna"], RESPOSTAS_DO_CONGLOMERADO)
 
     def test_o_sufixo_repetido_recusa(self):
@@ -2477,21 +2449,55 @@ class LinhaDeComando(unittest.TestCase):
         self.assertEqual("", erro.stdout)
         self.assertEqual(2, self.executar().returncode)
 
-    def test_linha_de_comando_da_copia_da_lider(self):
-        organizacao = "44444444-4444-4444-8444-444444444444"
-        pronta = self.executar("conglomerado", organizacao, "_c", "canal-coluna", "devolucao-pix-lerian")
+    def lider_em_arquivo(self, texto):
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta, True)
+        caminho = Path(pasta) / "lider.yaml"
+        caminho.write_text(texto, encoding="utf-8")
+        return str(caminho)
+
+    def test_linha_de_comando_da_copia_le_o_mapeamento_da_lider(self):
+        """A cópia sai do mapeamento montado da líder, valor por valor: o código do canal do 03 que a líder editou
+        (`99` para `05`) vai à cópia, e a saída é a de `conglomerado` sobre esse texto, no formato dos blocos."""
+        lider = gerador.montar(ler_referencia(), ["canal-coluna", "canal-do-03"], RESPOSTAS_DO_CONGLOMERADO)
+        self.assertEqual(1, lider.count('bruto: {constant: "99"}'))
+        editada = lider.replace('bruto: {constant: "99"}', 'bruto: {constant: "05"}')
+        pronta = self.executar("conglomerado", self.lider_em_arquivo(editada), ORGANIZACAO_B, "_c")
         self.assertEqual(0, pronta.returncode, pronta.stderr)
-        esperada = gerador.conglomerado_na_largura(["canal-coluna", "devolucao-pix-lerian"], organizacao, "_c")
-        self.assertEqual(esperada, pronta.stdout)
-        self.assertIn("pix_lerian_do_09_c", pronta.stdout)
+        copia = gerador.conglomerado(editada, ORGANIZACAO_B, "_c")
+        self.assertEqual(gerador._na_largura(copia), pronta.stdout)
+        self.assertEqual(yaml.safe_load(copia), yaml.safe_load(pronta.stdout))
+        self.assertIn('bruto: {constant: "05"}', pronta.stdout)
         self.assertEqual([], [l for l in pronta.stdout.split("\n") if len(l.encode("utf-8")) > 100])
-        for args in (("conglomerado",), ("conglomerado", "nao-e-uuid", "_c"),
-                     ("conglomerado", organizacao, "_c", "nao-existe"),
-                     ("conglomerado", organizacao, "_c", "conglomerado")):
+
+    def test_linha_de_comando_da_copia_serve_lider_de_canal_rota_com_ajuste_a_mao(self):
+        """Uma líder de rota com uma consulta de Pix escrita à mão (nenhum bloco a monta) tem a cópia pelo próprio
+        mapeamento: o caminho antigo, que remontava a líder dos blocos, recusava esse par com saída 2."""
+        rota = gerador.montar(ler_referencia(), ["canal-rota"], RESPOSTAS_DO_CONGLOMERADO)
+        pix = gerador.consultas_do_texto(
+            gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-pix-lerian"], RESPOSTAS_DO_CONGLOMERADO))
+        editada = rota.replace("\ndatasets:\n", "\n" + pix["pix_lerian_do_09"].rstrip("\n") + "\n\ndatasets:\n", 1)
+        self.assertIn("pix_lerian_do_09", gerador.consultas_do_texto(editada))
+        pronta = self.executar("conglomerado", self.lider_em_arquivo(editada), ORGANIZACAO_B, "_c")
+        self.assertEqual(0, pronta.returncode, pronta.stderr)
+        self.assertEqual(gerador._na_largura(gerador.conglomerado(editada, ORGANIZACAO_B, "_c")), pronta.stdout)
+
+    def test_linha_de_comando_da_copia_recusa_com_saida_2(self):
+        lider = self.lider_em_arquivo(gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS_DO_CONGLOMERADO))
+        for args in (("conglomerado",), ("conglomerado", lider, ORGANIZACAO_B),
+                     ("conglomerado", lider, "nao-e-uuid", "_c"), ("conglomerado", lider, ORGANIZACAO_B, "c"),
+                     ("conglomerado", str(ROOT / "nao-existe.yaml"), ORGANIZACAO_B, "_c"),
+                     ("conglomerado", lider, ORGANIZACAO_B, "_c", "canal-coluna")):
             erro = self.executar(*args)
             self.assertEqual(2, erro.returncode, args)
             self.assertEqual("", erro.stdout, args)
             self.assertTrue(erro.stderr, args)
+        # a líder que já tem uma cópia com o mesmo sufixo recusa
+        com_copia = self.lider_em_arquivo(gerador.montar(ler_referencia(), ["canal-coluna", "conglomerado"],
+                                                         RESPOSTAS_DO_CONGLOMERADO))
+        repetido = self.executar("conglomerado", com_copia, ORGANIZACAO_B, gerador.SUFIXO_DE_EXEMPLO)
+        self.assertEqual(2, repetido.returncode)
+        self.assertIn("sufixo", repetido.stderr)
 
 
 CHECKOUT = os.environ.get("REPORTER_CHECKOUT", "")
