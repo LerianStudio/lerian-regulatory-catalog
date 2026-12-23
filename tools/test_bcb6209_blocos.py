@@ -2289,6 +2289,27 @@ class Manual(unittest.TestCase):
     def blocos_do_manual(self, texto):
         return [(m.group(2), m.group(1)) for m in self.PADRAO.finditer(texto)]
 
+    def test_a_instrucao_de_scheme_nomeia_as_leituras_que_leem_a_coluna(self):
+        """A instrução `sub_type` -> `scheme` de todo bloco que a leva nomeia exatamente as consultas do bloco que leem
+        `sub_type` (a do comentário e as que a frase lista): a leitura por transação dos blocos de devolução de Pix e a metadata da liberação na forma do Lender
+        mudam a lista do bloco `canal-coluna`."""
+        vistos = 0
+        for nome in gerador.BLOCOS:
+            texto = gerador.bloco(nome)
+            if "troque `sub_type` por `scheme`" not in texto:
+                continue
+            vistos += 1
+            plano = re.sub(r"\s+", " ", re.sub(r"(?m)^\s*#", "", texto))
+            clausula = plano.split("troque `sub_type` por `scheme` aqui, em ", 1)[1]
+            clausula = re.split(r" \(|, e no bloco|\. ", clausula, 1)[0]
+            nomeadas = set(re.findall(r"`(\w+)`", clausula))
+            # o comentário fica em cima da consulta a que o "aqui" se refere
+            nomeadas.add(re.search(r"^  - name: (\S+)", texto[texto.index("troque `sub_type`"):], re.M).group(1))
+            consultas = {q["name"]: q for q in yaml.safe_load(texto)["queries"]}
+            leem = {n for n, q in consultas.items() if re.search(r"\bsub_type\b", yaml.dump(q))}
+            self.assertEqual(leem, nomeadas, nome)
+        self.assertGreaterEqual(vistos, 7)
+
     def test_blocos_do_manual_iguais_ao_gerador(self):
         texto = MANUAL.read_text(encoding="utf-8")
         achados = self.blocos_do_manual(texto)

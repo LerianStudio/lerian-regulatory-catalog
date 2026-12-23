@@ -535,17 +535,35 @@ def _comentario_do_caso(coluna):
         "      # e a coluna `%s`.\n" % coluna)
 
 
+# A instrução de `scheme` do bloco `canal-coluna`, e as duas que a trocam onde a forma lê o canal de outro jeito: nos
+# blocos de devolução de Pix a leitura da coluna é `lancamentos_por_transacao` (`liberacoes_lidas` fica no bloco
+# `canal-coluna`), e na forma do Lender `liberacoes_lidas` lê a metadata.
+_AJUDA_DA_COLUNA = (
+    "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as\n"
+    "  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de `uso_lido`, de\n"
+    "  # `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`.\n")
+_AJUDA_DA_COLUNA_NO_PIX = (
+    "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em\n"
+    "  # `uso_lido`, e no bloco `canal-coluna`, em `liberacoes_lidas` (as três leituras leem a coluna). Escreva os\n"
+    "  # valores em maiúscula no `case` de `lancamentos_por_transacao`, de `uso_lido` e de `uso_por_mes`, e, no bloco\n"
+    "  # `canal-coluna`, no de `operacoes_por_mes`, de `liberacoes_trimestre` e de `uso_de_liberacoes`.\n")
+_AJUDA_DA_COLUNA_NO_LENDER = (
+    "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos` e em `uso_lido` (as duas\n"
+    "  # leituras da coluna; `liberacoes_lidas` lê a metadata) e escreva os valores em maiúscula no `case` de\n"
+    "  # `lancamentos`, de `uso_lido`, de `operacoes_por_mes` e de `uso_por_mes`. No de `liberacoes_lidas`, de\n"
+    "  # `liberacoes_trimestre` e de `uso_de_liberacoes` valem os valores da metadata.\n")
+
+
 def _corpo_canal_coluna(pares):
     c = _consultas_da_referencia()
     caso = _caso("canal", "canalBruto", pares)
     saida = OrderedDict()
 
     # a leitura do valor cru: `sub_type` (minúscula) ou `scheme` (maiúscula) da transação
-    ajuda_da_coluna = (
-        "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
-        "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as\n"
-        "  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de `uso_lido`, de\n"
-        "  # `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`.\n")
+    ajuda_da_coluna = _AJUDA_DA_COLUNA
     for nome in ("lancamentos", "liberacoes_lidas", "uso_lido"):
         # as leituras que agrupam trazem o valor cru como `canalCru` e o preenchem em `canalBruto` antes do agrupamento
         crua = "canalBruto" if nome == "liberacoes_lidas" else "canalCru"
@@ -876,6 +894,14 @@ _FORMAS_DA_COPIA = OrderedDict([
 
 def _conglomerado_na_forma(blocos_do_canal):
     lider = montar(REFERENCIA.read_text(encoding="utf-8"), blocos_do_canal, {"acessoAtm": "04"})
+    if "canal-lender" in blocos_do_canal:
+        # o texto da líder já saiu na largura de cem bytes: acha a instrução pelas palavras, ignorando as quebras
+        palavras = re.sub(r"(?m)^\s*#\s?", "", _AJUDA_DA_COLUNA).split()
+        padrao = r"\s+(?:#\s+)?".join(re.escape(p) for p in palavras)
+        if len(re.findall(padrao, lider)) != 1:
+            raise ValueError("a referência mudou: a instrução de `scheme` do canal-coluna não aparece uma vez só")
+        nova = re.sub(r"(?m)^\s*#\s?", "", _AJUDA_DA_COLUNA_NO_LENDER).replace("\n", " ").strip()
+        lider = re.sub(padrao, lambda _: nova, lider)
     return (
         "# Esta cópia segue a forma do canal da líder (%s): as consultas do canal da cópia e o `also` com `canal`,\n"
         "# `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da líder (aqui, 04): escreva o dela.\n"
@@ -1369,9 +1395,10 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     A junção deixa a marca vazia na transação sem documento ou sem a chave, e o agrupamento do motor recusa chave de
     grupo sem valor. Por isso a marca crua (`<coluna>Crua`) não entra em nenhum `groupBy`: uma composição entre a
     junção e o agrupamento preenche `<coluna>` com um `case` cujo `otherwise` é a constante `semMarca` (que nenhuma
-    marca real tem), e o agrupamento usa `<coluna>`. O produto 09 com marca que a cadeia não lista, ou sem marca,
-    continua recusando mais abaixo, em `<trilho>_do_09` e na consulta que lê a marca."""
-    comentarios, corpo = _comentarios_e_corpo(base["lancamentos"])
+    marca real tem), e o agrupamento usa `<coluna>`. Sem `so_devolucoes`, o produto 09 com marca que a cadeia não lista,
+    ou sem marca, continua recusando mais abaixo, em `<trilho>_do_09`. Com `so_devolucoes` (o Pix Lerian) nada recusa
+    ali: a linha do 09 sem etiqueta é o Pix enviado comum e passa, e só a etiqueta `devolucao` tira a linha do 09."""
+    comentarios, corpo = _comentarios_e_corpo(_trocar(base["lancamentos"], _AJUDA_DA_COLUNA, _AJUDA_DA_COLUNA_NO_PIX))
     leitura = _renomear("\n".join(corpo), "lancamentos", "lancamentos_por_transacao")
     leitura = _trocar(leitura, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
                       "groupBy: [mes, rotaTransacao, route_id, canalBruto, transaction_id, type, direction]")

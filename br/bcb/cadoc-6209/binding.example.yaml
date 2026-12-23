@@ -514,7 +514,7 @@ queries:
   - name: operacoes_por_perna
     from: partes_por_produto
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case: {column: produto, when: {"03": {column: linhasDaPerna}}, otherwise: {column: transacoesDoProduto}}
   - name: operacoes_por_mes

@@ -157,10 +157,12 @@ mapeamento, do contrato e do motor.
   tarifa. Uma tarifa diferida que o cliente paga em partes, ou que o Midaz quita em depósitos
   seguintes, tem um crédito por pagamento: o primeiro pagamento e cada quitação são créditos
   separados. A quitação é escrita (`FEE_SETTLEMENT`) pela transação do depósito e não nomeia
-  a tarifa de origem. Por isso o 09 conta cada um como uma cobrança, e uma tarifa paga em
-  duas partes soma 2. Isto é leitura nossa do código do Midaz v4.7.0. Confira a quantidade
-  da 09 na prévia de `lancamentos_de_tarifa` antes de aprovar, se a instituição usa tarifa
-  diferida.
+  a tarifa de origem. Por isso o 09 conta cada um como uma cobrança, e uma tarifa paga em duas
+  partes soma 2. Contar cada pagamento como uma cobrança é escolha de contagem nossa; do código
+  do Midaz v4.7.0 vem só o fato de a quitação não nomear a tarifa de origem. Se a instituição
+  usa tarifa diferida, veja na prévia de `lancamentos_de_tarifa` quantas cobranças ela gera.
+  Quando a contagem por pagamento não serve, leve a dúvida ao Banco Central e entregue a contagem
+  deste manual até a resposta.
 - O mês e o trimestre de uma perna seguem o `REPORT_TIMEZONE` do Reporter (padrão
   `America/Sao_Paulo`), que vale para todos os tenants da instalação. Para o 6209 ele deve
   ser `America/Sao_Paulo`: então 31/03 às 23h30 é do primeiro trimestre. Com `UTC`, essa perna
@@ -776,19 +778,22 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
 - `retencao`: o valor retido na liberação de um empréstimo, o imposto retido (IOF e outro)
   e a tarifa do empréstimo. Vale para toda liberação, do Lender ou não. A parte do
   empréstimo, adiante, explica o uso.
-- `fora`: a rota de operação que não conta em lugar nenhum. É o caso do imposto fora de uma
-  liberação e da ponte entre ledgers. O imposto retido numa liberação não é `fora`: é
-  `retencao`. Com `liquido`, o imposto marcado `fora` deixa o 08 maior que o valor líquido,
-  sem recusa. Não marque `fora` a rota que leva o crédito que conta: a rota do cliente e a
-  da conta externa são `principal`, mesmo quando também levam débitos. O papel é da rota. O
-  débito de uma rota que não é `tarifa` nunca conta, qualquer que seja o papel: o Reporter o
-  descarta pelo sentido da perna. Só o débito de uma rota `tarifa` age: ele subtrai o valor
-  da OPEINTRA 09 (o estorno) e não muda a quantidade. Uma rota da conta externa ou da
-  contraparte marcada `fora` zera o TRANSOPA 03, 04, 09 e 10 dos fluxos de saída (TED, Pix e
-  pagamento de conta enviados, Pix Saque), porque o crédito deles cai nela. Uma rota do
-  cliente marcada `fora` zera os créditos entre contas de clientes da instituição (a
-  transferência entre clientes, a folha e o Pix entre clientes), no TRANSOPA e na
-  OPEINTRA. A geração não recusa, porque `fora` é um valor válido.
+- `fora`: a rota de operação que não conta em lugar nenhum. É o caso da rota de um imposto que
+  nenhuma liberação usa e da ponte entre ledgers. A rota do imposto que a liberação retém não
+  é `fora`: é `retencao`, e o papel vale onde quer que a rota apareça. Para o imposto que também
+  se cobra fora da liberação, use outra rota. Com `liquido`, o imposto marcado `fora` deixa o 08
+  maior que o valor líquido, sem recusa. Não marque `fora` a rota que leva o crédito que conta: a
+  rota do cliente e a da conta externa são `principal`, mesmo quando também levam débitos. O
+  papel é da rota. Nas contagens e nos valores do TRANSOPA e da OPEINTRA, o débito de uma rota que
+  não é `tarifa` nunca conta, qualquer que seja o papel: o Reporter o descarta pelo sentido da
+  perna. O USUREMOT lê a perna de débito, porque o pagador dela é quem passa a usuário. Só o
+  débito de uma rota `tarifa` age: ele subtrai o valor da OPEINTRA 09 (o estorno) e não muda a
+  quantidade. Uma rota da conta externa ou da contraparte marcada `fora` zera o TRANSOPA 03, 04, 09
+  e 10 dos fluxos de saída (TED, Pix e pagamento de conta enviados, Pix Saque), porque o crédito
+  deles cai nela. Uma rota do cliente marcada `fora` zera os créditos que caem na conta de um
+  cliente da instituição (a transferência entre clientes, a folha, o Pix entre clientes, o
+  depósito em espécie e o resgate), no TRANSOPA e na OPEINTRA. A geração não recusa, porque
+  `fora` é um valor válido.
 
 A rota de operação de ponte entre ledgers (a da rota de transação que tem a entrada
 `crossLedger` em `accountingEntries`) leva sempre `fora`. Marcada `principal`, a perna de
@@ -875,13 +880,15 @@ lança na rota do Pix enviado a devolução que a instituição envia, o bloquei
 efetivado e o débito da liberação. Com a rota igual à do Pix enviado, o 09 conta essas linhas
 como Pix enviado, e o USUREMOT faz usuário do canal o titular que essas linhas debitam: a
 devolução e a liberação são transações recebidas, e quem só recebe um Pix não usa o canal.
-As
-duas leituras classificam pela rota da transação, e por isso o erro é o mesmo nas duas.
+As duas leituras classificam pela rota da transação, e por isso o erro é o mesmo nas duas.
 
 A pré-condição é esta: a devolução e a liberação têm rotas de transação distintas da rota
-do Pix enviado, e cada uma leva `fora`. Com elas, a mesma rota tira as linhas do 09 e do
-USUREMOT. A instituição que não tem essas rotas usa os blocos `devolucao-pix-btg-*` da seção
-"Canal": cada bloco lê a marca `transferType` e a aplica ao 09 e ao USUREMOT juntos.
+do Pix enviado. Cada uma leva `fora` quando a devolução não conta no 09 (a opção do bloco
+`devolucao-pix-btg-fora`): a mesma rota tira as linhas do 09 e do USUREMOT. Quando a instituição
+conta a devolução no 09 (a opção do bloco `devolucao-pix-btg-conta`), a rota da devolução leva
+o produto 09, e o titular que ela debita vira usuário do canal; a rota da liberação segue `fora`.
+A instituição que não tem essas rotas usa os blocos `devolucao-pix-btg-*` da seção "Canal":
+cada bloco lê a marca `transferType` e a aplica ao 09 e ao USUREMOT juntos.
 
 **As pernas sem rota.** O plugin Pix BTG, na forma `/v1` do Midaz, grava algumas pernas sem rota
 de operação (leitura nossa do código do plugin): o crédito de tarifa do Pix recebido, o débito
@@ -1130,9 +1137,10 @@ saída de cada caminho que ela cai:
    rota diferente da rota da liberação. Sem ele, use esquemas ou um seletor que a liberação
    não atende. Uma conta de origem com plano já fica fora dos pacotes.
 
-Quando a liberação cai num caminho, a geração recusa (`tarifas_em_emprestimo`) e a saída
-está nesta lista. Uma tarifa de empréstimo cobrada à parte, em outra transação, o 08 não
-desconta, embora a FAQ 6.4.20 peça o valor líquido. Ela entra na folha de correções do 08
+Quando a liberação cai num caminho, a perna de tarifa dela recusa a geração: com rota de papel
+`tarifa`, pela guarda `tarifas_em_emprestimo`; sem rota, pela guarda `lancamentos_sem_rota`. A
+saída está nesta lista. Uma tarifa de empréstimo cobrada à parte, em outra transação, o 08
+não desconta, embora a FAQ 6.4.20 peça o valor líquido. Ela entra na folha de correções do 08
 (linha (d)), adiante.
 
 ### O Lender: papel, eventos e pré-condições
@@ -1170,7 +1178,9 @@ muda. Uma conta de IOF por modo separa os modos na rota de transação, nestas c
 Um produto com os dois modos grava a âncora na metadata da liberação, por PATCH. O mapeamento de
 referência não lê essa âncora, e o PATCH não muda nenhum número do 6209: o modo vale só pela
 chave `cadoc6209Emprestimo` da rota (`bruto` ou `liquido`), que o cliente escreve. A âncora na
-metadata serve a quem confere o modo contra a rota. No consignado, o Lender não sabe o modo: o
+metadata serve a quem confere o modo contra a rota. Uma rota de transação que serve aos dois modos
+tem uma chave só e dá o número errado num deles, sem recusa: a saída é separar os modos na
+rota, pela conta de IOF por modo, nas condições acima. No consignado, o Lender não sabe o modo: o
 cliente o declara por produto, conforme a plataforma do convênio. Com o time do Lender, diga
 "âncora". "IOF financiado" é outra coisa no Lender: o IOF complementar que uma repactuação
 financia.
@@ -1427,21 +1437,20 @@ qualquer transação do TRANSOPA. Os outros tomadores, quando não fizeram outra
 canal, vão em `usuariosDeclarados`. A conta do empréstimo não é conta usada no canal.
 
 **Quem a transação faz usuário.** A transação de produto contado faz usuário o pagador (a
-conta
-da perna de origem) quando a transação tem uma perna de crédito de rota de operação com papel
-`principal`. A transação só de tarifa ou de retenção, a recebida e a de rota de papel `fora`
-(como a devolução de Pix numa rota própria de papel `fora`) não fazem ninguém usuário, como
-no TRANSOPA. A perna sem rota de operação também conta: é a ponte de uma transferência entre
-ledgers num ledger que não valida rotas, e as guardas já recusam toda outra perna sem rota.
-A ponte de um ledger que valida rotas leva a rota `fora`, e o pagador do grupo conta do mesmo
-modo (leitura nossa): a consulta `rotas_de_ponte` lê as rotas das pernas da conta externa de
-um grupo, e a lista `rotas_sem_papel_principal` não as leva. A exceção é da perna, não da
-rota. Duas consultas leem, por perna, o crédito que não é de ponte e usa uma rota de ponte de
-papel `retencao`, `tarifa` ou `fora`: o da conta externa fora de grupo (a devolução de Pix na
-rota da ponte) e o de outra conta (a tarifa). `uso_lido` os tira pelo `id` da perna. Esses
-créditos não fazem usuário, e o pagador da ponte conta. O resultado é o mesmo nos dois modos
-do ledger, mesmo que a rota da ponte sirva a outro crédito. Se a rota da ponte tem papel
-`principal`, nada sai: o papel já é do crédito que conta.
+conta da perna de origem) quando a transação tem uma perna de crédito de rota de operação com
+papel `principal`. A transação só de tarifa ou de retenção, a recebida e a de rota de papel
+`fora` (como a devolução de Pix numa rota própria de papel `fora`) não fazem ninguém usuário,
+como no TRANSOPA. A perna sem rota de operação também conta: é a ponte de uma transferência
+entre ledgers num ledger que não valida rotas, e as guardas já recusam toda outra perna sem rota.
+A ponte de um ledger que valida rotas leva a rota `fora`, e o pagador do grupo conta do mesmo modo
+(leitura nossa): a consulta `rotas_de_ponte` lê as rotas das pernas da conta externa de um grupo, e
+a lista `rotas_sem_papel_principal` não as leva. A exceção é da perna, não da rota. Duas
+consultas leem, por perna, o crédito que não é de ponte e usa uma rota de ponte de papel
+`retencao`, `tarifa` ou `fora`: o da conta externa fora de grupo (a devolução de Pix na rota da
+ponte) e o de outra conta (a tarifa). `uso_lido` os tira pelo `id` da perna. Esses créditos não
+fazem usuário, e o pagador da ponte conta. O resultado é o mesmo nos dois modos do ledger, mesmo
+que a rota da ponte sirva a outro crédito. Se a rota da ponte tem papel `principal`, nada sai: o
+papel já é do crédito que conta.
 
 **As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e os campos de
 Home e de Office Banking contam a PJ por conta ("pelo menos uma operação por conta PJ",
@@ -2894,7 +2903,8 @@ metadado. O que o PATCH faz com o canal depende do corpo:
 
 Um SDK que escreve um mapa nulo como `null` cai no segundo caso. Por isso todo PATCH posterior
 reenvia a metadata inteira. A geração seguinte a um apagamento recusa (RPT-0285), porque a
-transação do empréstimo ficou sem canal.
+transação de produto contado ficou sem canal: vale para a de todo produto, e a liberação do
+empréstimo é um caso. A tarifa e o Pix recebido geram sem canal.
 
 ### O Lender e o canal
 
@@ -3104,8 +3114,8 @@ citadas. Aplicá-las ao razão é leitura nossa.
   processos internos e as "rotinas sistêmicas". Ela parece chocar com a FAQ 6.4.13, que
   tira a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a
   rotina automática fica fora do TRANSOPA (leitura nossa).
-- A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA (FAQ
-  6.4.13, M p.32; FAQ 6.4.19, M p.33).
+- A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA
+  (FAQ 6.4.13, M p.32; FAQ 6.4.19, M p.33).
 
 Um arquivo enviado a partir de 01/04/2027 usa a tabela nova também para os fatos de 2023 a 2026.
 Isso é leitura nossa: o manual não diz.
@@ -3259,12 +3269,13 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
-  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
-  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
-  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
-  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
-  # cada uma e `lancamentos` a junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em
+  # `uso_lido`, e no bloco `canal-coluna`, em `liberacoes_lidas` (as três leituras leem a coluna).
+  # Escreva os valores em maiúscula no `case` de `lancamentos_por_transacao`, de `uso_lido` e de
+  # `uso_por_mes`, e, no bloco `canal-coluna`, no de `operacoes_por_mes`, de `liberacoes_trimestre`
+  # e de `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix
+  # recebido não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a
+  # marca de cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -3566,7 +3577,7 @@ queries:
   - name: operacoes_por_perna
     from: pix_btg_classificado
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -3662,12 +3673,13 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
-  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
-  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
-  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
-  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
-  # cada uma e `lancamentos` a junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em
+  # `uso_lido`, e no bloco `canal-coluna`, em `liberacoes_lidas` (as três leituras leem a coluna).
+  # Escreva os valores em maiúscula no `case` de `lancamentos_por_transacao`, de `uso_lido` e de
+  # `uso_por_mes`, e, no bloco `canal-coluna`, no de `operacoes_por_mes`, de `liberacoes_trimestre`
+  # e de `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix
+  # recebido não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a
+  # marca de cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -3969,7 +3981,7 @@ queries:
   - name: operacoes_por_perna
     from: pix_btg_classificado
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -4062,12 +4074,13 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
-  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
-  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
-  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
-  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
-  # cada uma e `lancamentos` a junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em
+  # `uso_lido`, e no bloco `canal-coluna`, em `liberacoes_lidas` (as três leituras leem a coluna).
+  # Escreva os valores em maiúscula no `case` de `lancamentos_por_transacao`, de `uso_lido` e de
+  # `uso_por_mes`, e, no bloco `canal-coluna`, no de `operacoes_por_mes`, de `liberacoes_trimestre`
+  # e de `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix
+  # recebido não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a
+  # marca de cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -4418,7 +4431,7 @@ queries:
   - name: operacoes_por_perna
     from: pix_jd_classificado
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -4540,12 +4553,13 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
-  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
-  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
-  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
-  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
-  # cada uma e `lancamentos` a junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em
+  # `uso_lido`, e no bloco `canal-coluna`, em `liberacoes_lidas` (as três leituras leem a coluna).
+  # Escreva os valores em maiúscula no `case` de `lancamentos_por_transacao`, de `uso_lido` e de
+  # `uso_por_mes`, e, no bloco `canal-coluna`, no de `operacoes_por_mes`, de `liberacoes_trimestre`
+  # e de `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix
+  # recebido não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a
+  # marca de cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -4826,7 +4840,7 @@ queries:
   - name: operacoes_por_perna
     from: pix_lerian_classificado
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -5249,8 +5263,7 @@ do Banco Central define".
   todo agrupamento, o canal vazio ou não listado vira `semCanal`, e o `case` do canal, depois do
   filtro de produto, recusa `semCanal`. A transação que o filtro de produto tira, como a tarifa e
   o Pix recebido, não tem canal e gera: sem o preenchimento, uma só transação sem canal pararia
-  a
-  geração inteira, porque o motor recusa chave de grupo vazia (RPT-0143).
+  a geração inteira, porque o motor recusa chave de grupo vazia (RPT-0143).
 - A forma por rota com rotas por fluxo não recusa, e por isso está errada: ela põe todo Pix no
   mesmo canal.
 
@@ -5286,14 +5299,14 @@ Grave o bloco da forma da líder uma vez por empresa, depois do bloco do canal. 
 `conglomerado` não leva canal: a cópia dele deixa `canal`, `acessoAtm` e `canalRemoto`, que o
 contrato exige, sem mapeamento, e o mapeamento da cópia não se aprova até você os escrever. Os
 quatro blocos com canal já ligam essas três colunas ao `also`. Neles, o código de `acessoAtm` é
-o
-da resposta da líder (o exemplo usa 04): escreva o dela. Os valores crus do canal e os
+o da resposta da líder (o exemplo usa 04): escreva o dela. Os valores crus do canal e os
 códigos que eles levam, em cada `case` da cópia, são os do exemplo da forma: escreva os da
 empresa. A única outra entrada da empresa é o `organization_id` dela. O sufixo `_b` dos nomes
 muda de empresa para empresa (`_c` na segunda, e assim por diante); repetir um sufixo de uma
 cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organização de exemplo. Eles
-se diferenciam só nas consultas do canal e nos três campos do `also`: as outras consultas são
-as mesmas.
+se diferenciam nas consultas que leem o canal ou agrupam por ele (as leituras dos lançamentos
+e das liberações, `uso_*`, `operacoes_*`, `usuarios_*`, `cotitulares_por_canal`, e as próprias
+de cada forma) e nos três campos do `also`. As outras consultas são as mesmas.
 
 **A líder com opção do Pix ou com `canal-do-03`.** Os blocos impressos cobrem só a forma do
 canal. Se a líder também grava um bloco de devolução de Pix (`devolucao-pix-lerian`,
@@ -5902,7 +5915,7 @@ queries:
   - name: operacoes_por_perna_b
     from: partes_por_produto_b
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -6911,7 +6924,7 @@ queries:
   - name: operacoes_por_perna_b
     from: partes_por_produto_b
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -7930,7 +7943,7 @@ queries:
   - name: operacoes_por_perna_b
     from: partes_por_produto_b
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -9150,7 +9163,7 @@ queries:
   - name: operacoes_por_perna_b
     from: partes_por_produto_b
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -9752,11 +9765,12 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas_b` e em `uso_lido_b` (as
-  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos_b`,
-  # de `uso_lido_b`, de `operacoes_por_mes_b`, de `liberacoes_trimestre_b`, de `uso_por_mes_b` e de
-  # `uso_de_liberacoes_b`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
-  # não têm canal e precisam gerar.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_b` e em `uso_lido_b` (as duas
+  # leituras da coluna; `liberacoes_lidas_b` lê a metadata) e escreva os valores em maiúscula no
+  # `case` de `lancamentos_b`, de `uso_lido_b`, de `operacoes_por_mes_b` e de `uso_por_mes_b`. No de
+  # `liberacoes_lidas_b`, de `liberacoes_trimestre_b` e de `uso_de_liberacoes_b` valem os valores da
+  # metadata. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido não têm
+  # canal e precisam gerar.
   - name: lancamentos_b
     description: Os lançamentos do trimestre, somados por rota.
     dataSource: midaz_transaction
@@ -10196,7 +10210,7 @@ queries:
   - name: operacoes_por_perna_b
     from: partes_por_produto_b
     compute:
-      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
       - as: quantidadeDoProduto
         case:
           column: produto
@@ -10780,8 +10794,7 @@ O que a cópia leva, lido do bloco:
   `transaction` do MongoDB) ficam como estão, porque não têm organização.
 - **As junções das guardas.** A cópia repete as junções das guardas da líder, com os mesmos
   mapas de colunas, menos a do arquivo de partições. Não escreva uma junção de guarda à mão
-  na
-  cópia: copie o bloco.
+  na cópia: copie o bloco.
 
 O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não entra por aqui.
 
@@ -10811,14 +10824,18 @@ novo esvazia a consulta, e a comparação acha os mesmos registros.
 adicional, e a implantação prova esse caminho com os números de uma segunda empresa. Se a cópia
 do TRANSOPA de uma outra empresa não se prova, declare o TRANSOPA dessa empresa em
 `operacoesDeclaradas`, já corrigido pela folha do 08 dela e com a empresa em `origem`, e deixe
-na cópia só a cadeia do USUREMOT: `usuarios_trimestre` e as 29 consultas de que ela depende,
+na cópia só a cadeia do USUREMOT: `usuarios_trimestre` e as consultas de que ela depende,
 direta ou indiretamente (a classificação das rotas, `lancamentos`, as leituras e os papéis das
 liberações, `lancamentos_de_tarifa`, `papel_da_perna`, as `uso_*`, `contas_ativas`, `titular`,
-`usuarios_titulares` e as consultas dos cotitulares). Saem as 12 do TRANSOPA e das guardas:
+`usuarios_titulares` e as consultas dos cotitulares). A conta depende da forma do canal da
+cópia: são 33 dependências na cópia sem canal, 34 na da coluna e na da rota, 37 na do Lender
+e 39 na do metadado. Em toda forma saem as 12 do TRANSOPA e das guardas:
 `liberacoes_trimestre`, `lancamentos_sem_rota`, `pernas_externas_sem_rota`,
 `lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`, `partes`,
 `partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`, `operacoes_com_liberacoes` e
-`operacoes_trimestre`. Sem `lancamentos_sem_rota` e `pernas_externas_sem_rota`, nada recusa
+`operacoes_trimestre`. Na cópia do metadado a cadeia não lê `lancamentos` nem
+`lancamentos_com_canal`, e os dois saem também. Sem `lancamentos_sem_rota` e
+`pernas_externas_sem_rota`, nada recusa
 mais uma perna sem rota nessa empresa, e a leitura do USUREMOT a conta sem recusa: uma perna de
 crédito sem rota (a devolução intrabancária simples do BTG, por exemplo) faz do pagador debitado
 um usuário. Confira por conta própria, na prévia da empresa, se alguma perna sem rota existe
