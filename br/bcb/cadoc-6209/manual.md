@@ -945,7 +945,9 @@ Nos dois casos, o que a proposta não cobre se acrescenta à mão:
    efetivação. Por isso o crédito conta na data da efetivação, com e sem `validateRoutes`.
    O 08 segue o mesmo dia: um empréstimo ainda pendente na geração entra no trimestre em que
    for efetivado. O débito de uma operação de duas fases com `validateRoutes` tem a data da
-   retenção e não entra em conta nenhuma do documento. Isto é leitura nossa do Midaz. Por
+   retenção e não entra em conta nenhuma do documento, salvo a perna de origem do USUREMOT: ela
+   lê esse débito, sem filtro de data (seção "Tomadores sem uso do canal remoto"). Isto é
+   leitura nossa do Midaz. Por
    analogia, o manual conta o agendamento "somente quando da sua efetivação mediante o débito
    na conta do cliente" (M p.14).
 4. **Lançamento com data passada.** O Midaz aceita data passada numa transação direta e
