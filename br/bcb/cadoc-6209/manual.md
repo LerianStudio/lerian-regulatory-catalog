@@ -215,6 +215,12 @@ nela com o padrão. Para aplicar um bloco, veja a seção "Canal".
 Os dois blocos abaixo trocam a cadeia do padrão. Cada um traz, no comentário, a lista das
 consultas que o mapeamento apaga.
 
+Nenhum dos dois blocos dá uma OPEINTRA 03 maior que a do padrão. Toda transferência que o padrão
+chama de mesma titularidade (o mesmo `holder_id` ou o mesmo conjunto de titulares) também é de
+mesma titularidade nos dois blocos. A OPEINTRA 03 com um bloco sai igual ou menor. O comentário
+de cada bloco diz "leitura estrita" e "maior": nesse comentário, "leitura estrita" é o padrão, e
+a direção certa é a deste parágrafo.
+
 ```yaml
 # bloco mesma-titular-comum
 # Critério desta cadeia: o titular comum: as duas contas têm ao menos uma pessoa em comum. Quem é
