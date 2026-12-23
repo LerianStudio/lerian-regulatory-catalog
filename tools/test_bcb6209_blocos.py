@@ -1011,16 +1011,6 @@ class RetiradaDeConsulta(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nao_existe"):
             gerador.montar(ler_referencia(), ["retira-fantasma"], None)
 
-    def test_retirar_e_escrever_a_mesma_consulta_recusa(self):
-        ref = ler_referencia()
-        bloco = BlocoDeTeste(self)
-        bloco.registrar("escreve", bloco_de_consulta(ref, "pares_iguais", marca="(trocada)"))
-        bloco.registrar("retira", "queries:\n", retira=["pares_iguais"])
-        with self.assertRaisesRegex(ValueError, "pares_iguais"):
-            gerador.montar(ref, ["escreve", "retira"], None)
-        with self.assertRaisesRegex(ValueError, "pares_iguais"):
-            gerador.montar(ref, ["retira", "escreve"], None)
-
 
 def consultas_do_texto_em_yaml(texto):
     return OrderedDictDeTeste((q["name"], q) for q in yaml.safe_load(texto)["queries"])

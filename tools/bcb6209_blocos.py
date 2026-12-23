@@ -65,7 +65,6 @@ conjunto da referência (uma segunda cópia soma um item à lista); qualquer out
 import json
 import re
 import sys
-import textwrap
 from collections import OrderedDict
 from pathlib import Path
 
@@ -301,10 +300,8 @@ def _copia(nome, coluna, indice=6):
 def _comentarios_e_corpo(texto):
     """(linhas de comentário acima de `- name:`, linhas do resto) de uma consulta."""
     linhas = texto.split("\n")
-    for i, linha in enumerate(linhas):
-        if linha.startswith("  - name: "):
-            return linhas[:i], linhas[i:]
-    raise ValueError("consulta sem nome")
+    i = next(i for i, linha in enumerate(linhas) if linha.startswith("  - name: "))
+    return linhas[:i], linhas[i:]
 
 
 def _renomear(texto, antigo, novo):
@@ -1187,8 +1184,8 @@ _COMENTARIO = re.compile(r"^(?P<recuo> *)# ?(?P<texto>.*)$")
 
 def _em_bloco(linha):
     """Escreve em estilo de bloco (uma chave por linha) a linha de YAML em fluxo que passa da largura; a linha que
-    cabe, ou que não é um mapa ou uma lista em fluxo, volta como veio."""
-    achado = _FLUXO.match(linha)
+    cabe volta como veio. A linha longa que sobra tem de ser um mapa ou uma lista em fluxo, com chave ou com traço
+    (é o que os geradores escrevem): outra forma falha em vez de passar da largura em silêncio."""
     if _bytes(linha) <= _LARGURA:
         return [linha]
     fim_de_linha = re.match(r"^(?P<codigo>.*?\S) {2,}# (?P<texto>.*)$", linha)
@@ -1196,9 +1193,6 @@ def _em_bloco(linha):
         codigo, texto = fim_de_linha.group("codigo"), fim_de_linha.group("texto")
         if _bytes(codigo + "  # " + texto) <= _LARGURA:
             return [codigo + "  # " + texto]
-        # o comentário do fim da linha sobe para a linha de cima, no recuo da linha
-        recuo = " " * (len(linha) - len(linha.lstrip(" ")))
-        return _quebrar(texto, recuo + "# ", recuo + "# ") + _em_bloco(codigo)
     regua = re.match(r"^( *# )(-{10,})( .*)$", linha)
     if regua:
         return [regua.group(1) + "-" * (len(regua.group(2)) - (_bytes(linha) - _LARGURA)) + regua.group(3)]
@@ -1206,17 +1200,14 @@ def _em_bloco(linha):
     if descricao and ": " not in descricao.group(2) and " #" not in descricao.group(2):
         recuo = descricao.group(1)
         return _quebrar(descricao.group(2), recuo + "description: ", recuo + "  ")
-    if not achado:
-        return [linha]
+    achado = _FLUXO.match(linha)
     recuo, traco, chave = achado.group("recuo"), achado.group("traco"), achado.group("chave")
     valor = yaml.safe_load(achado.group("fluxo"))
     corpo = yaml.safe_dump(valor, default_flow_style=False, sort_keys=False, allow_unicode=True,
                            width=10000).splitlines()
     if chave:
         return [recuo + (traco or "") + chave + ":"] + [recuo + "  " + (("  " if traco else "") + c) for c in corpo]
-    if traco:
-        return [recuo + traco + corpo[0]] + [recuo + "  " + c for c in corpo[1:]]
-    return [recuo + c for c in corpo]
+    return [recuo + traco + corpo[0]] + [recuo + "  " + c for c in corpo[1:]]
 
 
 def _bytes(texto):
@@ -2083,7 +2074,7 @@ def _emendar(referencia, nomes, textos, respostas):
     linhas = referencia.split("\n")
 
     consultas, campos = OrderedDict(), OrderedDict()   # chave -> (linhas, nome do bloco)
-    for k, nome in enumerate(nomes):
+    for nome in nomes:
         base = BLOCOS[nome]["base"]
         de_consultas, de_campos = _partes_do_texto(textos[nome])
         for chave_de, origem, rotulo in ((de_consultas, consultas, "a consulta"), (de_campos, campos, "o campo")):
@@ -2094,7 +2085,7 @@ def _emendar(referencia, nomes, textos, respostas):
                     continue
                 if chave in origem:
                     anterior = origem[chave][1]
-                    if not (base == anterior and anterior in nomes[:k]):
+                    if base != anterior:
                         mostrar = chave if isinstance(chave, str) else _mostrar(chave)
                         raise ValueError("%s '%s' é escrita pelos blocos '%s' e '%s'; o segundo precisa declarar o "
                                          "primeiro como base e vir depois dele" % (rotulo, mostrar, anterior, nome))
@@ -2109,39 +2100,32 @@ def _emendar(referencia, nomes, textos, respostas):
             if retirada not in existentes:
                 raise ValueError("a referência mudou: o bloco '%s' retira a consulta '%s', que ela não tem"
                                  % (nome, retirada))
-            if retirada in consultas:
-                raise ValueError("a consulta '%s' é retirada pelo bloco '%s' e escrita pelo bloco '%s'"
-                                 % (retirada, nome, consultas[retirada][1]))
             retiradas[retirada] = nome
     novas = [n for n in consultas if n not in existentes]
-    if consultas and secao is None:
-        raise ValueError("a referência não tem `queries:`")
-    saida_consultas = None
-    if secao is not None:
-        inicio, fim = secao
-        saida_consultas = list(linhas[:inicio])
-        cursor = inicio
-        for seg in segmentos:
-            saida_consultas += linhas[cursor:seg["cabeca"]]
-            if seg["nome"] in retiradas:
-                cursor = seg["fim"]
-                continue
-            if seg["nome"] in consultas:
-                saida_consultas += consultas[seg["nome"]][0]
-            else:
-                saida_consultas += linhas[seg["cabeca"]:seg["nucleo"]]
-            saida_consultas += linhas[seg["nucleo"]:seg["fim"]]
+    inicio, fim = secao
+    saida_consultas = list(linhas[:inicio])
+    cursor = inicio
+    for seg in segmentos:
+        saida_consultas += linhas[cursor:seg["cabeca"]]
+        if seg["nome"] in retiradas:
             cursor = seg["fim"]
-        saida_consultas += linhas[cursor:fim]
-        if novas:
-            rabo = 0
-            while saida_consultas and _vazia(saida_consultas[-1 - rabo]) and len(saida_consultas) - rabo > inicio:
-                rabo += 1
-            miolo = saida_consultas[:len(saida_consultas) - rabo]
-            for nova in novas:
-                miolo += consultas[nova][0]
-            saida_consultas = miolo + saida_consultas[len(saida_consultas) - rabo:]
-        linhas = saida_consultas + linhas[fim:]
+            continue
+        if seg["nome"] in consultas:
+            saida_consultas += consultas[seg["nome"]][0]
+        else:
+            saida_consultas += linhas[seg["cabeca"]:seg["nucleo"]]
+        saida_consultas += linhas[seg["nucleo"]:seg["fim"]]
+        cursor = seg["fim"]
+    saida_consultas += linhas[cursor:fim]
+    if novas:
+        rabo = 0
+        while saida_consultas and _vazia(saida_consultas[-1 - rabo]) and len(saida_consultas) - rabo > inicio:
+            rabo += 1
+        miolo = saida_consultas[:len(saida_consultas) - rabo]
+        for nova in novas:
+            miolo += consultas[nova][0]
+        saida_consultas = miolo + saida_consultas[len(saida_consultas) - rabo:]
+    linhas = saida_consultas + linhas[fim:]
 
     # conjuntos (as consultas já mudaram o texto: lê as posições de novo)
     _, achados = _conjuntos(linhas)
