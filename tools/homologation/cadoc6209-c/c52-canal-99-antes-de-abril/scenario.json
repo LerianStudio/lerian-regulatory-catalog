@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Geração em 31/03/2027 do 4T2026 com uma linha declarada no canal 99: recusa. Até 31/03/2027 vale a tabela de canal da M p.16, sem o 99, e a nota 1 manda usar o 05; a tabela com o 99 é a da M p.17, a partir de 01/04/2027. Que a data de geração, e não a data-base, escolha a tabela é leitura nossa: o manual não diz qual das duas vale (VCRD0029, M p.27).",
+  "description": "Sintético. Geração em 31/03/2027 do 4T2026 com uma linha declarada no canal 99: recusa. Até 31/03/2027 vale a tabela de canal da M p.16, sem o 99, e a nota 1 manda usar o 05; a tabela com o 99 é a da M p.17, a partir de 01/04/2027. O manual não diz se a tabela de canais segue a data de geração ou a data-base; que a data de geração a escolha é leitura nossa. O VCRD0029 (M p.27) escolhe o leiaute pela data-base, então um 99 numa data-base até 2026-12 pode ser rejeitado, e o conferidor independente avisa.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],

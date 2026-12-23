@@ -844,7 +844,7 @@ cadoc6209-c/<cenario>/
 | `c11-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade`, linha 1, 13 caracteres | quantidade de 13 dígitos; o campo tem 12 (M p.15) |
 | `c12-valor-16-digitos` | recusa: `RPT-0138` em `valor`, linha 1, 17 caracteres | valor acima de 15 posições (M p.15) |
 | `c13-soma-passa-do-campo` | recusa: a soma passa do campo | cada linha cabe, a soma do lido com o declarado não (M p.15) |
-| `c14-soma-no-limite` | gera | a soma do lido com o declarado no limite do TRANSOPA, do OPEINTRA e do USUREMOT; ESTATCRT e ESTATATM, uma linha só no limite da largura (M p.7-8, p.10, p.12, p.15, p.20). Um dígito a mais só se prova no TRANSOPA (c11, c12, c13) |
+| `c14-soma-no-limite` | gera | a soma do lido com o declarado no limite do TRANSOPA, do OPEINTRA e do USUREMOT; ESTATCRT e ESTATATM, uma linha só no limite da largura (M p.7-8, p.10, p.12, p.15, p.20). Um dígito a mais se prova no TRANSOPA (c11, c12, c13) e fora dele em c60 (ESTATCRT, quantidade), c61 (OPEINTRA, quantidade) e c62 (OPEINTRA, valor) |
 | `c15-devolucao-maior-que-a-tarifa` | recusa: `RPT-0138` em `valor` de `intrabancarias` | 09 negativa: o campo não tem sinal (FAQ 6.5.6, M p.34; M p.20); a saída declara a 09 e tira do lido a 09 que o mapeamento lê |
 | `c16-centavo-fracionado` | gera | 1,005 dá 1,01 e 2,675 dá 2,68 (aritmética decimal; campo com duas casas, M p.15) |
 | `c17-cartao-saque-bandeira-01` | recusa: `cartoes-saque-bandeira-00` | função S só com bandeira 00 (M p.10) |
@@ -878,7 +878,7 @@ cadoc6209-c/<cenario>/
 | `c33e-office-pf-lido` | recusa: `usuarios-office-so-pj` | office de PF no lido |
 | `c34-cnpj-alfanumerico-sem-ispb` | gera | sem ISPB, o cabeçalho leva os 8 primeiros caracteres do CNPJ alfanumérico (M p.6); a líder pela raiz; o código do participante é ISPB no manual, e os 8 caracteres do CNPJ ali são decisão do catálogo |
 | `c35-usuario-zero-declarado` | gera | canal com zero uso escreve o registro, com zeros (M p.8, nota 1) |
-| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99: a tabela com o 99 vale desde 01/04/2027 (M p.17), o gabarito recusa o 99 antes dessa data de geração e manda usar o 05 (M p.16, nota 1), e este cenário é gerado em 15/04/2027, então o gabarito o aceita; o conferidor independente avisa o 99 com data-base até 2026-12, e usá-lo no 2T2026 é leitura nossa; o Banco Central sobrescreve o trimestre já aceito (M p.26, item 11 e seção 4.1) |
+| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99: a tabela com o 99 vale desde 01/04/2027 (M p.17), o template recusa o 99 antes dessa data de geração e manda usar o 05 (M p.16, nota 1), e este cenário é gerado em 15/04/2027, então o template o aceita; o manual não diz se a tabela segue a data de geração ou a data-base (VCRD0029, M p.27, escolhe o leiaute pela data-base), e o conferidor independente avisa o 99 com data-base até 2026-12; usá-lo no 2T2026 é leitura nossa; o Banco Central sobrescreve o trimestre já aceito (M p.26, item 11 e seção 4.1) |
 | `c37-canal-vazio-numa-linha` | recusa: `RPT-0138` em `canal`, linha 2 | canal obrigatório (M p.14) |
 | `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
 | `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição: regra do motor (conferência do declarante), não do manual |
@@ -899,7 +899,7 @@ cadoc6209-c/<cenario>/
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
 | `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o manual aceita o ISPB ou a raiz do CNPJ no cabeçalho (M p.6) e o catálogo leva o ISPB; a líder do CONGLOME, na primeira linha (M p.6), é a de mesmo ISPB do cabeçalho (M p.25, item 4) |
-| `c52-canal-99-antes-de-abril` | recusa: canal 99 até 31/03/2027 | geração em 31/03/2027 com um declarado no canal 99: até essa data vale a tabela da M p.16, sem o 99 (a da M p.17 vale a partir de 01/04/2027); que a data de geração escolha a tabela é leitura nossa (VCRD0029, M p.27) |
+| `c52-canal-99-antes-de-abril` | recusa: canal 99 até 31/03/2027 | geração em 31/03/2027 com um declarado no canal 99: até essa data vale a tabela da M p.16, sem o 99 (a da M p.17 vale a partir de 01/04/2027); o manual não diz se a tabela segue a data de geração ou a data-base, e que a data de geração a escolha é leitura nossa; o VCRD0029 (M p.27) escolhe o leiaute pela data-base, então um 99 numa data-base até 2026-12 pode ser rejeitado, e o conferidor independente avisa |
 | `c53-canal-99-no-primeiro-dia` | gera | geração em 01/04/2027 com um declarado no canal 99: o TRANSOPA leva o 99 (M p.17); a data de geração um dia depois do fim do trimestre passa |
 | `c54-conglomerado-so-declarante` | recusa: só a própria instituição em participantes | participantes só com o ISPB do cabeçalho: a M p.6, nota 1, pede só o cabeçalho fora de conglomerado, e a nota 2 pede todas as instituições autorizadas; instituição sozinha não é conglomerado para este arquivo (leitura nossa) |
 | `c55-geracao-no-fim-do-trimestre` | recusa: geração antes de fechar o trimestre | geração em 31/03/2027 do 1T2027, o último dia do trimestre: a data de geração vem depois do fim do trimestre (leitura nossa; VCRD5001, M p.27, só diz que a data é o dia do envio) |
@@ -967,7 +967,7 @@ gabarito por outro caminho. Monte o zip na pasta do gabarito e rode da raiz do c
 
 Saída 0: sem erro. Saída 1: com erro. Saída 2: o conferidor não leu o zip, ou a chamada está errada (argumento ausente ou inválido), ou a pasta de `--esperado` não existe ou lhe falta um dos oito TXT. Todo gabarito
 desta família dá `0 erro(s)`. Os avisos são esperados: o zip montado aqui não se chama
-BACEN.ZIP, a data de geração do cabeçalho (15/04/2027) não é a de hoje, e o TRANSOPA ou o
+BACEN.ZIP, a data de geração do cabeçalho (15/04/2027, ou 01/04/2027 no c53) não é a de hoje, e o TRANSOPA ou o
 USUREMOT sem registro dá um aviso. Há ainda avisos de um cenário só, como o acesso ATM 02 ou 03
 do TRANSOPA sem terminal de compartilhamento no ESTATATM, o cargo com palavra em minúscula e o
 identificador do cabeçalho com letras num conglomerado. A coluna Avisos conta o que a chamada

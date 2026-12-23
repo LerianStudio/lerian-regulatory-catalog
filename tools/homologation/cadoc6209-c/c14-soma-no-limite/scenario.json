@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. A soma do lido com o declarado no limite da largura passa: TRANSOPA e OPEINTRA com quantidade de 12 dígitos e valor de 15 (M p.15, p.20) e USUREMOT com 9 dígitos (M p.7-8). ESTATCRT (12, 12 e 15, M p.10) e ESTATATM (9, M p.12) não são somas: cada um tem uma linha só, de um conjunto único, já no limite da largura. Um dígito a mais recusa só no TRANSOPA: quantidade de 13 dígitos numa linha (c11), valor de 16 dígitos numa linha (c12) e soma do valor que passa das 15 posições (c13). Nenhum cenário prova um dígito a mais nos outros arquivos.",
+  "description": "Sintético. A soma do lido com o declarado no limite da largura passa: TRANSOPA e OPEINTRA com quantidade de 12 dígitos e valor de 15 (M p.15, p.20) e USUREMOT com 9 dígitos (M p.7-8). ESTATCRT (12, 12 e 15, M p.10) e ESTATATM (9, M p.12) não são somas: cada um tem uma linha só, de um conjunto único, já no limite da largura. Um dígito a mais recusa no TRANSOPA: quantidade de 13 dígitos numa linha (c11), valor de 16 dígitos numa linha (c12) e soma do valor que passa das 15 posições (c13). Fora do TRANSOPA, c60 prova os 13 dígitos da quantidade no ESTATCRT, c61 os 13 dígitos da quantidade no OPEINTRA e c62 os 16 dígitos do valor no OPEINTRA.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],

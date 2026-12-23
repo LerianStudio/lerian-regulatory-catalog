@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Quantidade de transações de cartão com 13 dígitos numa linha lida: recusa, com o campo, o conjunto, a linha e o tamanho do valor. O campo tem 12 posições (M p.10), e o contrato aceita de 1 a 12 dígitos.",
+  "description": "Sintético. Quantidade de transações de cartão com 13 dígitos numa linha declarada: recusa, com o campo, o conjunto, a linha e o tamanho do valor. O campo tem 12 posições (M p.10), e o contrato aceita de 1 a 12 dígitos.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
