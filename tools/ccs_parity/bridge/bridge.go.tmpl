@@ -58,6 +58,7 @@ type request struct {
 	} `json:"holders"`
 	Aliases []struct {
 		ID             string  `json:"id"`
+		Org            string  `json:"org"`
 		HolderID       string  `json:"holderID"`
 		AccountID      string  `json:"accountID"`
 		HolderDocument string  `json:"holderDocument"`
@@ -171,7 +172,8 @@ type partyWire struct {
 
 // crmServer is the CRM's list routes over the request's aliases and holders: the instruments filtered by the exact
 // stored account (banking_details_account), by holder (holder_id) or by related party (related_party_document), and
-// the holders by document. A document matches however it is punctuated, as in the CRM's search.
+// the holders by document. A document matches however it is punctuated, as in the CRM's search. The routes are the
+// organization's (/v2/organizations/{org}/instruments): an instrument is served only under the organization it is in.
 type crmServer struct{ req *request }
 
 func (c crmServer) serve(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +181,7 @@ func (c crmServer) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case strings.HasSuffix(r.URL.Path, "/instruments"):
-		items = c.instruments(r.URL.Query())
+		items = c.instruments(organizationOfPath(r.URL.Path), r.URL.Query())
 	case strings.HasSuffix(r.URL.Path, "/holders"):
 		items = c.holders(r.URL.Query().Get("document"))
 	default:
@@ -209,11 +211,24 @@ func (c crmServer) holders(document string) []holderWire {
 	return out
 }
 
-func (c crmServer) instruments(q url.Values) []instrumentWire {
+// organizationOfPath is the organization a CRM route names: the segment after "organizations".
+func organizationOfPath(path string) string {
+	segments := strings.Split(strings.Trim(path, "/"), "/")
+
+	for i, s := range segments[:len(segments)-1] {
+		if s == "organizations" {
+			return segments[i+1]
+		}
+	}
+
+	return ""
+}
+
+func (c crmServer) instruments(org string, q url.Values) []instrumentWire {
 	out := []instrumentWire{}
 
 	for _, a := range c.req.Aliases {
-		if !c.matches(a.HolderID, a.Account, a.Parties, q) {
+		if a.Org != org || !c.matches(a.HolderID, a.Account, a.Parties, q) {
 			continue
 		}
 
