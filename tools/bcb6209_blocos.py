@@ -341,8 +341,8 @@ def _leituras_por_transacao(c, saida, pares, liberacoes_so=False):
     """As consultas de cada leitura: a leitura por transação, `canal_da_transacao` (uma só, para as três), a
     composição que junta o valor cru (`canalCru`) e a que o preenche (`canalBruto`, com `semCanal` onde falta). O
     agrupamento do motor recusa chave de grupo vazia, e o documento ausente deixa o valor cru vazio: nenhum
-    `groupBy` lê `canalCru`. A composição que preenche ocupa o nome da leitura de antes (ou, onde a leitura agrupa,
-    uma composição de agrupamento volta ao grão de antes), e a cadeia de baixo segue como estava. O `case` do código
+    `groupBy` lê `canalCru`. A composição que preenche ocupa o nome da leitura de antes (onde a leitura agrupa, ela
+    agrupa na mesma consulta e volta ao grão de antes), e a cadeia de baixo segue como estava. O `case` do código
     não fica aqui: fica depois do filtro de produto."""
     if not liberacoes_so:
         # lancamentos: a leitura ganha `transaction_id` no grão; a composição volta ao grão de antes, com o canal
@@ -358,21 +358,15 @@ def _leituras_por_transacao(c, saida, pares, liberacoes_so=False):
             + leitura)
         saida["lancamentos_com_canal"] = (
             "\n".join(comentarios) + "\n"
-            "  # Junta o valor cru do canal. A junção o deixa vazio na transação sem documento: o preenchimento fica na\n"
-            "  # consulta de baixo, e o agrupamento, depois dela.\n"
+            "  # Junta o valor cru do canal. A junção o deixa vazio na transação sem documento: o preenchimento e o\n"
+            "  # agrupamento ficam na consulta de baixo.\n"
             "  - name: lancamentos_com_canal\n"
             "    description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.\n"
             "    from: lancamentos_por_transacao\n" + _JUNTA_O_CANAL.rstrip("\n"))
-        saida["lancamentos_preenchidos"] = _preenche_o_canal("lancamentos_preenchidos", "lancamentos_com_canal", pares,
-                                                             "Os lançamentos por transação com o canal preenchido em toda linha.")
-        saida["lancamentos"] = (
-            "  # Volta ao grão de antes, agrupando pelo canal preenchido, nunca pelo cru. O `case` do código não fica aqui.\n"
-            "  - name: lancamentos\n"
-            "    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.\n"
-            "    from: lancamentos_preenchidos\n"
-            "    aggregate:\n"
-            "      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]\n"
-            "      measures:\n"
+        saida["lancamentos"] = _preenche_e_agrupa(
+            "lancamentos", "lancamentos_com_canal", pares,
+            "Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.",
+            "[mes, rotaTransacao, route_id, canalBruto, type, direction]",
             "        - {as: transacoes, fn: sum, of: transacoes}\n"
             "        - {as: linhas, fn: sum, of: linhas}\n"
             "        - {as: valor, fn: sum, of: valor}")
@@ -391,8 +385,8 @@ def _leituras_por_transacao(c, saida, pares, liberacoes_so=False):
 
 
 def _preenche_o_canal(nome, de, pares, descricao):
-    """A composição que preenche `canalBruto` a partir de `canalCru` (a de baixo agrupa ou aplica o `case` do código).
-    Um `case` por composição: a que junta não calcula, e a que calcula não junta."""
+    """A composição que preenche `canalBruto` a partir de `canalCru` (a de baixo aplica o `case` do código). Um `case`
+    por composição: a que junta não calcula, e a que calcula não junta."""
     return (
         "  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que ela não lista\n"
         "  # vira `%(s)s`. Troque os valores pelos mesmos do `case` do código (a lista é a mesma). O `case` do código,\n"
@@ -402,6 +396,23 @@ def _preenche_o_canal(nome, de, pares, descricao):
         "    from: %(de)s\n"
         "    compute:\n%(c)s" % {"s": SEM_CANAL, "n": nome, "d": descricao, "de": de,
                                   "c": _caso_preenchido("canalBruto", "canalCru", pares)})
+
+
+def _preenche_e_agrupa(nome, de, pares, descricao, agrupa_por, medidas, depois=""):
+    """A composição que preenche `canalBruto` e agrupa pelo canal preenchido na mesma consulta: o motor calcula antes
+    de agrupar, e o agrupamento nunca vê o canal cru. Ela não junta (a de cima junta)."""
+    return (
+        "  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição lista fica, e o\n"
+        "  # canal vazio ou que ela não lista vira `%(s)s`. Troque os valores pelos mesmos do `case` do código (a lista\n"
+        "  # é a mesma). O `case` do código recusa `%(s)s` depois do filtro de produto.%(o)s\n"
+        "  - name: %(n)s\n"
+        "    description: %(d)s\n"
+        "    from: %(de)s\n"
+        "    compute:\n%(c)s"
+        "    aggregate:\n"
+        "      groupBy: %(g)s\n"
+        "      measures:\n%(m)s" % {"s": SEM_CANAL, "n": nome, "d": descricao, "de": de, "o": depois, "g": agrupa_por,
+                                    "m": medidas, "c": _caso_preenchido("canalBruto", "canalCru", pares)})
 
 
 _LEITURAS_DEPOIS = (("{query: lancamentos, ", "{query: lancamentos_por_transacao, "),
@@ -432,21 +443,16 @@ def _usos_por_transacao(c, saida, pares):
         + leitura)
     saida["uso_com_canal"] = (
         "\n".join(comentarios) + "\n"
-        "  # O valor cru do canal entra aqui, como em `lancamentos_com_canal`; o preenchimento fica na consulta de baixo.\n"
+        "  # O valor cru do canal entra aqui, como em `lancamentos_com_canal`; o preenchimento e o agrupamento ficam\n"
+        "  # na consulta de baixo.\n"
         "  - name: uso_com_canal\n"
         "    description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.\n"
         "    from: uso_por_transacao\n" + _JUNTA_O_CANAL.rstrip("\n"))
-    saida["uso_preenchido"] = _preenche_o_canal("uso_preenchido", "uso_com_canal", pares,
-                                                "Os créditos do trimestre por transação com o canal preenchido.")
-    saida["uso_lido"] = (
-        "  # Agrupa pelo canal preenchido, nunca pelo cru; o `case` do código fica em `uso_por_mes`.\n"
-        "  - name: uso_lido\n"
-        "    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.\n"
-        "    from: uso_preenchido\n"
-        "    aggregate:\n"
-        "      groupBy: [contaCliente, rotaTransacao, canalBruto, mes]\n"
-        "      measures:\n"
-        "        - {as: transacoes, fn: sum, of: transacoes}")
+    saida["uso_lido"] = _preenche_e_agrupa(
+        "uso_lido", "uso_com_canal", pares,
+        "Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.",
+        "[contaCliente, rotaTransacao, canalBruto, mes]", "        - {as: transacoes, fn: sum, of: transacoes}",
+        " O `case` do código fica em `uso_por_mes`.")
 
 
 def _cadeia_do_canal(c, saida, caso, comentario_do_caso):
@@ -588,9 +594,9 @@ def _corpo_canal_metadado(pares):
     _cadeia_do_canal(c, saida, caso, _comentario_do_caso("canalBruto"))
     return _texto_do_canal(saida, (
         "# O canal vem da metadata da transação: `metadata.%s`, na coleção `transaction` de\n"
-        "# `midaz_transaction_mongodb`. Cada leitura vira quatro consultas: a leitura por transação, a composição que\n"
-        "# junta o valor de `canal_da_transacao`, a que preenche o canal (`semCanal` onde falta) e, onde a leitura\n"
-        "# agrupa, a que agrupa. Marque a coleção `transaction` como compartilhada no\n"
+        "# `midaz_transaction_mongodb`. Cada leitura vira três consultas: a leitura por transação, a composição que\n"
+        "# junta o valor de `canal_da_transacao` e a que preenche o canal (`semCanal` onde falta) e, onde a\n"
+        "# leitura agrupa, agrupa. Marque a coleção `transaction` como compartilhada no\n"
         "# escopo da instituição (ela não tem organização). Serve até cerca de um milhão de transações no trimestre.\n"
         % CHAVE_DO_CANAL))
 

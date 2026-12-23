@@ -652,30 +652,31 @@ class Variantes(unittest.TestCase):
         self.assertTrue(gerador.BLOCOS["canal-metadado"]["canal"])
         self.assertIsNone(gerador.BLOCOS["canal-metadado"]["base"])
         q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
-        # por leitura: a leitura por transação, o canal da transação, a composição que junta o valor cru
-        # (`canalCru`) e a que o preenche em `canalBruto`; onde a leitura agrupa, uma composição agrupa por último
-        for leitura, nome_da_leitura, junta, preenche, agrupa in (
-                ("lancamentos", "lancamentos_por_transacao", "lancamentos_com_canal", "lancamentos_preenchidos", True),
-                ("liberacoes_lidas", "liberacoes_por_transacao", "liberacoes_com_canal", "liberacoes_lidas", False),
-                ("uso_lido", "uso_por_transacao", "uso_com_canal", "uso_preenchido", True)):
+        # por leitura: a leitura por transação, o canal da transação e a composição que junta o valor cru
+        # (`canalCru`); a consulta de baixo o preenche em `canalBruto` e, onde a leitura agrupa, agrupa na mesma
+        # consulta (o motor calcula antes de agrupar): nenhuma composição só de preenchimento
+        for leitura, nome_da_leitura, junta, agrupa in (
+                ("lancamentos", "lancamentos_por_transacao", "lancamentos_com_canal", True),
+                ("liberacoes_lidas", "liberacoes_por_transacao", "liberacoes_com_canal", False),
+                ("uso_lido", "uso_por_transacao", "uso_com_canal", True)):
             por_transacao = q[nome_da_leitura]
             self.assertIn("table", por_transacao)
             self.assertEqual(por_transacao["name"], q[junta]["from"])
             self.assertEqual([{"query": "canal_da_transacao", "match": {"transaction_id": "transacaoDoCanal"}}],
                              q[junta]["join"])
-            for n in (junta, preenche, leitura):
+            for n in (junta, leitura):
                 self.assertNotIn("table", q[n])
             # a que junta não calcula, e a que calcula não junta
             self.assertNotIn("compute", q[junta])
-            self.assertNotIn("join", q[preenche])
-            self.assertEqual(junta, q[preenche]["from"])
-            self.assertEqual(["canalBruto"], [c["as"] for c in q[preenche]["compute"]])
-            self.assertEqual("canalCru", q[preenche]["compute"][0]["case"]["column"])
+            self.assertNotIn("join", q[leitura])
+            self.assertEqual(junta, q[leitura]["from"])
+            self.assertEqual(["canalBruto"], [c["as"] for c in q[leitura]["compute"]])
+            self.assertEqual("canalCru", q[leitura]["compute"][0]["case"]["column"])
+            self.assertEqual(agrupa, "aggregate" in q[leitura])
             if agrupa:
-                self.assertEqual(preenche, q[leitura]["from"])
                 self.assertIn("canalBruto", q[leitura]["aggregate"]["groupBy"])
                 self.assertNotIn("canalCru", q[leitura]["aggregate"]["groupBy"])
-                self.assertNotIn("compute", q[leitura])
+        self.assertEqual([], [n for n in q if n.endswith("_preenchidos") or n.endswith("_preenchido")])
         canal = q["canal_da_transacao"]
         self.assertEqual("midaz_transaction_mongodb", canal["dataSource"])
         self.assertEqual("transaction", canal["table"])

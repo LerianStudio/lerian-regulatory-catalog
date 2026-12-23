@@ -1999,10 +1999,10 @@ datasets:
 ```yaml
 # bloco canal-metadado
 # O canal vem da metadata da transação: `metadata.canal`, na coleção `transaction` de
-# `midaz_transaction_mongodb`. Cada leitura vira quatro consultas: a leitura por transação, a
-# composição que junta o valor de `canal_da_transacao`, a que preenche o canal (`semCanal` onde
-# falta) e, onde a leitura agrupa, a que agrupa. Marque a coleção `transaction` como compartilhada
-# no escopo da instituição (ela não tem organização). Serve até cerca de um milhão de
+# `midaz_transaction_mongodb`. Cada leitura vira três consultas: a leitura por transação, a
+# composição que junta o valor de `canal_da_transacao` e a que preenche o canal (`semCanal` onde
+# falta) e, onde a leitura agrupa, agrupa. Marque a coleção `transaction` como compartilhada no
+# escopo da instituição (ela não tem organização). Serve até cerca de um milhão de
 # transações no trimestre.
 queries:
   # Uma linha por transação: a metadata de cada uma é lida por `canal_da_transacao` e juntada em
@@ -2048,20 +2048,20 @@ queries:
         - {as: valor, fn: sum, of: amount}
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
-  # junção o deixa vazio na transação sem documento: o preenchimento fica na consulta de baixo,
-  # e o agrupamento, depois dela.
+  # junção o deixa vazio na transação sem documento: o preenchimento e o agrupamento ficam na
+  # consulta de baixo.
   - name: lancamentos_com_canal
     description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.
     from: lancamentos_por_transacao
     join:
       - query: canal_da_transacao
         match: {transaction_id: transacaoDoCanal}
-  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
-  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
-  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
-  # tarifa e o Pix recebido seguem sem canal.
-  - name: lancamentos_preenchidos
-    description: Os lançamentos por transação com o canal preenchido em toda linha.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
     from: lancamentos_com_canal
     compute:
       - as: canalBruto
@@ -2071,11 +2071,6 @@ queries:
             "app": {column: canalCru}
             "internet": {column: canalCru}
           otherwise: {constant: semCanal}
-  # Volta ao grão de antes, agrupando pelo canal preenchido, nunca pelo cru. O `case` do código
-  # não fica aqui.
-  - name: lancamentos
-    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
-    from: lancamentos_preenchidos
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]
       measures:
@@ -2216,19 +2211,20 @@ queries:
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
   # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
   # alguma linha, e a ponte não tem rota. O valor cru do canal entra aqui, como em
-  # `lancamentos_com_canal`; o preenchimento fica na consulta de baixo.
+  # `lancamentos_com_canal`; o preenchimento e o agrupamento ficam na consulta de baixo.
   - name: uso_com_canal
     description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.
     from: uso_por_transacao
     join:
       - query: canal_da_transacao
         match: {transaction_id: transacaoDoCanal}
-  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
-  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
-  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
-  # tarifa e o Pix recebido seguem sem canal.
-  - name: uso_preenchido
-    description: Os créditos do trimestre por transação com o canal preenchido.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto. O `case` do código fica em `uso_por_mes`.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
     from: uso_com_canal
     compute:
       - as: canalBruto
@@ -2238,11 +2234,6 @@ queries:
             "app": {column: canalCru}
             "internet": {column: canalCru}
           otherwise: {constant: semCanal}
-  # Agrupa pelo canal preenchido, nunca pelo cru; o `case` do código fica em `uso_por_mes`.
-  - name: uso_lido
-    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
-      rota e mês.
-    from: uso_preenchido
     aggregate:
       groupBy: [contaCliente, rotaTransacao, canalBruto, mes]
       measures:
@@ -7377,7 +7368,7 @@ datasets:
 # `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
 # `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
 # menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 56 consultas por empresa.
+# como esta, com a organização dela e outro sufixo: são 54 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -7509,11 +7500,21 @@ queries:
     select: [entity_id, metadata.cadoc6209Emprestimo]
     filters:
       - {field: metadata.cadoc6209Emprestimo, operator: in, values: [bruto, liquido]}
-  # Volta ao grão de antes, agrupando pelo canal preenchido, nunca pelo cru. O `case` do código
-  # não fica aqui.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto.
   - name: lancamentos_b
     description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
-    from: lancamentos_preenchidos_b
+    from: lancamentos_com_canal_b
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]
       measures:
@@ -7976,11 +7977,22 @@ queries:
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
-  # Agrupa pelo canal preenchido, nunca pelo cru; o `case` do código fica em `uso_por_mes_b`.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto. O `case` do código fica em `uso_por_mes_b`.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
-    from: uso_preenchido_b
+    from: uso_com_canal_b
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     aggregate:
       groupBy: [contaCliente, rotaTransacao, canalBruto, mes]
       measures:
@@ -8304,29 +8316,14 @@ queries:
         - {as: valor, fn: sum, of: amount}
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
-  # junção o deixa vazio na transação sem documento: o preenchimento fica na consulta de baixo,
-  # e o agrupamento, depois dela.
+  # junção o deixa vazio na transação sem documento: o preenchimento e o agrupamento ficam na
+  # consulta de baixo.
   - name: lancamentos_com_canal_b
     description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.
     from: lancamentos_por_transacao_b
     join:
       - query: canal_da_transacao_b
         match: {transaction_id: transacaoDoCanal}
-  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
-  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
-  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
-  # tarifa e o Pix recebido seguem sem canal.
-  - name: lancamentos_preenchidos_b
-    description: Os lançamentos por transação com o canal preenchido em toda linha.
-    from: lancamentos_com_canal_b
-    compute:
-      - as: canalBruto
-        case:
-          column: canalCru
-          when:
-            "app": {column: canalCru}
-            "internet": {column: canalCru}
-          otherwise: {constant: semCanal}
   # ------------------------------------------------------- liberações do empréstimo (produto 08)
   # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
   # `lancamentos_b`. É leitura de tabela para que a lista de contas ativas possa filtrar por
@@ -8447,28 +8444,13 @@ queries:
   # O filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
   # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
   # alguma linha, e a ponte não tem rota. O valor cru do canal entra aqui, como em
-  # `lancamentos_com_canal_b`; o preenchimento fica na consulta de baixo.
+  # `lancamentos_com_canal_b`; o preenchimento e o agrupamento ficam na consulta de baixo.
   - name: uso_com_canal_b
     description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.
     from: uso_por_transacao_b
     join:
       - query: canal_da_transacao_b
         match: {transaction_id: transacaoDoCanal}
-  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
-  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
-  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
-  # tarifa e o Pix recebido seguem sem canal.
-  - name: uso_preenchido_b
-    description: Os créditos do trimestre por transação com o canal preenchido.
-    from: uso_com_canal_b
-    compute:
-      - as: canalBruto
-        case:
-          column: canalCru
-          when:
-            "app": {column: canalCru}
-            "internet": {column: canalCru}
-          otherwise: {constant: semCanal}
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
@@ -10778,7 +10760,7 @@ O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não 
 
 **O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz. Sem canal,
 são 46 consultas por empresa. Com a forma por coluna, são 47 consultas por empresa; por
-metadata, são 56 consultas por empresa; por rota, são 47 consultas por empresa; com o bloco
+metadata, são 54 consultas por empresa; por rota, são 47 consultas por empresa; com o bloco
 misto do Lender, são 50 consultas por empresa. A cópia lê as pernas e as contas da empresa
 inteira: meça o tempo da geração no volume do conglomerado antes de entregar. Os números são
 os dos blocos, e mudam se o bloco mudar.
