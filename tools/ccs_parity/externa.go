@@ -298,7 +298,7 @@ func externalScenarios() []scenario {
 				externalLink("v2", "m1", "p-maria", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
 
 		externalScenario("hw-titular-consultado-com-a-conta-do-midaz-fora-do-periodo-sem-linha-propria-na-base-externa",
-			"Sintetico. O controle do cenario hv: Maria e a pessoa consultada e a titular da conta (agencia 0001, 12345-6) do Midaz, de id m1, encerrada em 2025-06-30, e a base externa tem a mesma conta (m1) so com o vinculo de titular de Maria, sem linha dela de procuradora. O BDV da copia nao sai no periodo e nada da outra fonte sairia da resposta de qualquer modo: a geracao nao e recusada, e a resposta e 02.",
+			"Sintetico. O controle do cenario hv: Maria e a pessoa consultada e a titular da conta (agencia 0001, 12345-6) do Midaz, de id m1, encerrada em 2025-06-30, e a base externa tem a mesma conta (m1) so com o vinculo de titular de Maria, vigente, sem linha dela de procuradora. Vale a linha de `contas` da primeira fonte, a do Midaz (`fonte`, as datas do titular e o encerramento sao `first`), e o vinculo de titular vigente que so a base externa tem e descartado: a copia do Midaz nao cai no periodo de 2026, a resposta e 02, e a geracao nao e recusada.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", "2025-06-30", "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
@@ -307,7 +307,7 @@ func externalScenarios() []scenario {
 		// The controls of the rule: a repeated id refuses only for a row that would come out of the answer, and only for a
 		// repeated id. Both accounts of the base have another branch and number.
 		externalScenario("hx-id-repetido-com-partes-da-base-externa-encerradas-antes-do-periodo",
-			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem outra conta, de id m1 tambem (agencia 0002, 77777-7), da qual Maria foi representante legal e Pedro procurador ate 2015-12-31, antes do periodo, sem vinculo de titular lido: nenhuma das duas linhas sairia da resposta, e a geracao nao e recusada. O arquivo traz um BDV so, o da conta de Maria no Midaz, sem Pedro.",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem uma conta de id m1 tambem (agencia 0002, 77777-7), da qual Maria foi representante legal e Pedro procurador ate 2015-12-31, antes do periodo, sem vinculo de titular lido: nenhuma das duas linhas sairia da resposta, e a geracao nao e recusada. O arquivo traz um BDV so, o da conta de Maria no Midaz, sem Pedro.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
@@ -322,9 +322,8 @@ func externalScenarios() []scenario {
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-pedro", "PRIMARY_HOLDER", "2026-01-01", "2026-03-31", "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
 
-		// The id repeated by two different accounts, with the holder of the account base read: the union of `contas`
-		// gets two rows of the same id whose branch, number or holder differ, and its consolidation refuses before any
-		// template runs.
+		// The same id with the holder of the account base read: the union of `contas` gets two rows of that id, and when
+		// their branch, number or holder differ its consolidation refuses before any template runs.
 		externalScenario("hc-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-agencia-diferente",
 			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e tambem da conta 12345-6 da agencia 0002 da base externa, de id m1 tambem: as duas linhas de `contas` tem o mesmo id e a agencia diferente, e a consolidacao recusa a geracao.",
 			docMaria,

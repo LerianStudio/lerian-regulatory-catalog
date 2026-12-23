@@ -402,10 +402,10 @@ func TestTheHoldersOwnRowOnlyInTheAccountBaseRefusesWhenTheBDVOfTheMidazCopyIsNo
 	}
 }
 
-// What the union does when two different accounts have the same id and the account base holder is read: the rows of
-// `contas` of the two sources meet on the id, and the consolidation refuses whichever of the branch, the number and the
-// holder differs. That is the engine, before any template runs, and it is the same refusal whichever document asks.
-func TestTwoDifferentAccountsWithTheSameIdAndTheAccountBaseHolderReadAreRefusedByTheConsolidation(t *testing.T) {
+// With the holder of the account base read, the rows of `contas` of the two sources meet on the id, and the consolidation
+// refuses when the branch, the number or the holder of the two rows differs. That is the engine, before any template runs,
+// and it is the same refusal whichever document asks.
+func TestTheSameIdWithAnotherBranchNumberOrHolderInTheContasRowsIsRefusedByTheConsolidation(t *testing.T) {
 	cases := map[string]string{
 		"hc-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-agencia-diferente": "consolidation.agencia must be the same in every source",
 		"he-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-numero-diferente":  "consolidation.conta must be the same in every source",
