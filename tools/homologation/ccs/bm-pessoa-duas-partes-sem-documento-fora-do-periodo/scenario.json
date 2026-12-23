@@ -9,7 +9,7 @@
       "from": "binding.example.yaml"
     }
   },
-  "description": "Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio, ambas encerradas antes do periodo: nenhuma sai, e o arquivo de hoje as ignora e segue. O catalogo recusa a geracao, porque as duas tem a mesma chave da parte (agencia, conta, documento vazio, papel e inicio) e a uniao das fontes nao as distingue; o produto ainda nao aprovou a recusa.",
+  "description": "Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio, ambas encerradas antes do periodo: nenhuma sai, e o arquivo de hoje as ignora e segue. O catalogo faz o mesmo: o id de cada parte as distingue na chave, e a geracao nao recusa.",
   "documents": [
     "br/bcb/ccs/ccs0002",
     "br/bcb/ccs/accs005"
