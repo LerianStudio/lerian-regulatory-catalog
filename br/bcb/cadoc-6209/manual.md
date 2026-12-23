@@ -5216,6 +5216,16 @@ cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organizaç
 se diferenciam só nas consultas do canal e nos três campos do `also`: as outras consultas são
 as mesmas.
 
+**Os blocos da cópia não seguem a opção do Pix nem o `canal-do-03`.** Os blocos impressos
+cobrem só a forma do canal. Se a líder também grava um bloco de devolução de Pix
+(`devolucao-pix-lerian`, `devolucao-pix-jd`, `devolucao-pix-btg-fora`,
+`devolucao-pix-btg-conta` ou `devolucao-pix-revert-conta`) ou `canal-do-03`, nenhum bloco
+impresso serve de cópia certa. A cópia da empresa leria só a rota: a devolução de Pix dela
+contaria como 09, e as consultas de USUREMOT dela não leriam a marca do Pix. O Reporter não
+recusa esse mapeamento, e o número sai errado sem aviso. Nesse caso, escreva a cópia a partir
+das consultas da própria líder, uma por consulta, com o sufixo e o `organization_id` da
+empresa, e não use o bloco impresso.
+
 **Bloco `conglomerado`.**
 
 ```yaml
