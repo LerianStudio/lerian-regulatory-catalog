@@ -161,8 +161,11 @@ mapeamento, do contrato e do motor.
   duas partes soma 2. Isto é leitura nossa do código do Midaz v4.7.0. Confira a quantidade
   da 09 na prévia de `lancamentos_de_tarifa` antes de aprovar, se a instituição usa tarifa
   diferida.
-- O mês e o trimestre são de São Paulo: 31/03 às 23h30 é do primeiro trimestre. É o fuso do
-  contrato (seção "As datas").
+- O mês e o trimestre de uma perna seguem o `REPORT_TIMEZONE` do Reporter (padrão
+  `America/Sao_Paulo`), que vale para todos os tenants da instalação. Para o 6209 ele deve
+  ser `America/Sao_Paulo`: então 31/03 às 23h30 é do primeiro trimestre. Com `UTC`, essa perna
+  iria para o segundo, seja qual for o contrato. O fuso do contrato só escreve as datas no
+  arquivo (seção "As datas").
 - Um valor com mais de duas casas decimais é arredondado para o centavo. É o arredondamento do
   motor, que vale para todo documento.
 
@@ -231,9 +234,7 @@ Quando todo titular tem cadastro e documento no CRM, nenhum dos dois blocos dá 
 maior que a do padrão. Toda transferência que o padrão chama de mesma titularidade (o mesmo
 `holder_id` ou o mesmo conjunto de titulares) também é de mesma titularidade nos dois blocos.
 A OPEINTRA 03 com um bloco sai igual ou menor. Com titular sem cadastro ou sem documento, o
-bloco pode sair maior, pela exceção acima. O comentário
-de cada bloco diz "leitura estrita" e "maior": nesse comentário, "leitura estrita" é o padrão, e
-a direção certa é a deste parágrafo.
+bloco pode sair maior, pela exceção acima. O comentário de cada bloco diz o mesmo.
 
 ```yaml
 # bloco mesma-titular-comum
@@ -297,8 +298,10 @@ queries:
         - {as: contas, fn: count, of: id}
   # Critério desta cadeia: o titular comum: as duas contas têm ao menos uma pessoa em comum. A
   # pessoa é o documento do CRM (o titular do `holder_id` e os cotitulares das contas conjuntas).
-  # Esta é a nossa leitura: as fontes não definem o termo para conta conjunta, e a OPEINTRA 03
-  # pode sair maior do que a leitura estrita. A TRANSOPA 03 continua com toda transferência.
+  # Esta é a nossa leitura: as fontes não definem o termo para conta conjunta. Com todo titular
+  # cadastrado no CRM e com documento, a OPEINTRA 03 sai igual ou menor que a do padrão; um titular
+  # sem cadastro ou sem documento não é pessoa e pode fazê-la sair maior. A TRANSOPA 03 continua
+  # com toda transferência.
   # -------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
   - name: titulares_com_varias_contas
     description: As pessoas com mais de uma conta; o filtro está na coluna `contas`, que a
@@ -526,9 +529,10 @@ queries:
         - {as: contas, fn: count, of: id}
   # Critério desta cadeia: o sentido da transferência: toda pessoa da conta pagadora é pessoa da
   # conta que recebe. A pessoa é o documento do CRM (o titular do `holder_id` e os cotitulares das
-  # contas conjuntas). Esta é a nossa leitura: as fontes não definem o termo para conta conjunta,
-  # e a OPEINTRA 03 pode sair maior do que a leitura estrita. A TRANSOPA 03 continua com toda
-  # transferência.
+  # contas conjuntas). Esta é a nossa leitura: as fontes não definem o termo para conta conjunta.
+  # Com todo titular cadastrado no CRM e com documento, a OPEINTRA 03 sai igual ou menor que a do
+  # padrão; um titular sem cadastro ou sem documento não é pessoa e pode fazê-la sair maior. A
+  # TRANSOPA 03 continua com toda transferência.
   # -------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
   - name: titulares_com_varias_contas
     description: As pessoas com mais de uma conta; o filtro está na coluna `contas`, que a
@@ -991,12 +995,13 @@ Nos dois casos, o que a proposta não cobre se acrescenta à mão:
 3. **Operação de duas fases.** O Midaz grava o crédito de uma operação de duas fases só na
    efetivação. Por isso o crédito conta na data da efetivação, com e sem `validateRoutes`.
    Por analogia, o manual conta o agendamento "somente quando da sua efetivação mediante o
-   débito na conta do cliente" (M p.14): a data que vale é a da efetivação, e não a da
-   retenção. O 08 segue o mesmo dia: um empréstimo ainda pendente na geração entra no
-   trimestre em que for efetivado. O débito de uma operação de duas fases com `validateRoutes`
-   tem a data da retenção, que a analogia não adota, e não entra em conta nenhuma do
-   documento, salvo a perna de origem do USUREMOT: ela lê esse débito, sem filtro de data
-   (seção "Tomadores sem uso do canal remoto"). Isto é leitura nossa do Midaz.
+   débito na conta do cliente" (M p.14). Sem `validateRoutes`, isso apoia a data da
+   efetivação. Com `validateRoutes`, o débito do cliente tem a data da retenção, e a analogia
+   não apoia a data da efetivação: usá-la é leitura nossa. O 08 segue o mesmo dia: um
+   empréstimo ainda pendente na geração entra no trimestre em que for efetivado. Esse débito
+   de duas fases com `validateRoutes` não entra em conta nenhuma do documento, salvo a perna
+   de origem do USUREMOT: ela lê esse débito, sem filtro de data (seção "Tomadores sem uso do
+   canal remoto"). Isto é leitura nossa do Midaz.
 4. **Lançamento com data passada.** O Midaz aceita data passada numa transação direta e
    grava `created_at` com a data recebida. O Lender data cada lançamento às 00:00 do dia do
    fato, usa a data de pagamento do trilho na liberação do consignado e lança as linhas
@@ -1311,15 +1316,16 @@ Central responder de outro modo, o que muda depende da resposta:
   crescer. A folha só subtrai, e nenhuma linha dela soma. Muda a classificação das rotas: a
   instituição passa a marcar essas aberturas como `bruto` ou `liquido`.
 - Se o Banco Central manda tratar de outro modo o desfazimento depois da entrega (item 4), a
-  saída é retificar o trimestre da liberação, ou descontar no trimestre do desfazimento. Um
-  trimestre já enviado só muda por retificação, e nunca por linha da folha.
+  saída é retificar o trimestre da liberação. Um trimestre já enviado só muda por
+  retificação, e nunca por linha da folha.
 - Se o Banco Central manda contar cada parte do consignado em partes no trimestre em que ela
   é paga, reclassifique as rotas das partes seguintes e tire o `below` da primeira parte do
   08, por mapeamento ou por linha da folha.
 - Se o Banco Central decide de outro modo o resto cancelado depois da liberação (item 5),
-  muda a linha (b) da folha, e a mesma saída do item 4 vale. Isto vale também para a troca que
-  o Lender recusa desfazer (a regra do razão, fora dos cinco itens): se ela deve sair do 08, o
-  ajuste é uma linha nova, assinada pelo cliente.
+  muda a linha (b) da folha, e a mesma saída do item 4 vale. A troca que o Lender recusa
+  desfazer (a regra do razão, fora dos cinco itens) não tem linha na folha: a linha (c) cobre só
+  a liberação desfeita no razão. Se o Banco Central mandar tirá-la do 08, a saída é
+  retificar o trimestre da liberação.
 
 ### A folha de correções do 08
 
@@ -1439,7 +1445,7 @@ do ledger, mesmo que a rota da ponte sirva a outro crédito. Se a rota da ponte 
 
 **As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e os campos de
 Home e de Office Banking contam a PJ por conta ("pelo menos uma operação por conta PJ",
-M p.7). Essas regras contam contas.
+M p.8). Essas regras contam contas.
 Para o tomador sem conta no canal, a decisão de 20/12/2026 é leitura nossa:
 
 1. Leitura literal: o tomador sem conta no canal conta zero.
@@ -1526,10 +1532,12 @@ tira, não têm canal e geram.
   cria as próprias transações. Ela agrupa no PostgreSQL e custa o mesmo que a leitura sem canal.
 - **Metadado** (bloco `canal-metadado`). O valor está em `metadata.canal` da transação, na
   coleção `transaction` do MongoDB do Midaz (`midaz_transaction_mongodb`). Serve até cerca de um
-  milhão de transações no trimestre, mas só com o teto de linhas da fonte subido: a leitura traz
-  uma linha por transação, e acima do teto (padrão 150.000, `DATASOURCE_DEFAULT_ROW_CEILING`,
-  ou `rowCeiling` da fonte) a geração recusa com RPT-0161. A coleção `transaction` não tem
-  organização: marque-a
+  milhão de transações no trimestre, mas só com o teto de linhas da fonte subido. A leitura do
+  PostgreSQL traz uma linha por grupo de perna: no mínimo duas por transação (débito e
+  crédito), três com uma perna de tarifa. O teto conta essas linhas. Acima dele (padrão 150.000,
+  `DATASOURCE_DEFAULT_ROW_CEILING`, ou `rowCeiling` da fonte) a geração recusa com RPT-0161. No
+  padrão, isso dá cerca de 75.000 transações de duas pernas. Dimensione o teto por esse número.
+  A coleção `transaction` não tem organização: marque-a
   como compartilhada no escopo da instituição. A junção por `transaction_id` e `entity_id`
   mantém a leitura dentro da organização. Troque `canal` pelo nome da chave que a instituição
   grava.
@@ -2868,6 +2876,11 @@ datasets:
    consulta com `running` só para leitura.
 4. Um bloco que diz partir de outro (`canal-lender`, `canal-do-03` e os blocos `devolucao-pix-*`) se
    monta depois do bloco de que parte: o canal primeiro.
+5. `canal-lender` e `devolucao-pix-revert-conta` imprimem, cada um, a consulta `contas_ativas`
+   inteira, e as duas têm de existir numa só. O `montar` as junta: monte `canal-lender` antes,
+   e o segundo bloco acrescenta `uso_revertidas` à lista do `in`. À mão, grave uma só
+   `contas_ativas`, a do `canal-lender`, com `uso_revertidas` (coluna `contaCliente`) na lista
+   `values` do filtro `id`, depois de `uso_lido`.
 
 ### Escrever o canal no Midaz
 
@@ -3111,7 +3124,7 @@ exemplo o 99, com o bloco abaixo. O bloco muda só o 03 de uma rota de emprésti
 # `liquido`. O canal de toda outra linha segue o contrato, e o 08 também. É a nossa leitura da
 # regra. Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro): o `case` do
 # canal passa a `canalDoContrato` e o canal final sai da composição de baixo. O motor carrega e
-# planeja este bloco; o cenário de homologação desta opção o executa sobre lançamentos.
+# planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.
 queries:
   # O canal do contrato, como em `canal-coluna`, e a chave do empréstimo limitada ao produto 03. O
   # filtro de produto vem antes do `case` do canal: o `case` só age nas linhas que o filtro
@@ -10805,9 +10818,14 @@ liberações, `lancamentos_de_tarifa`, `papel_da_perna`, as `uso_*`, `contas_ati
 `liberacoes_trimestre`, `lancamentos_sem_rota`, `pernas_externas_sem_rota`,
 `lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`, `partes`,
 `partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`, `operacoes_com_liberacoes` e
-`operacoes_trimestre`. As guardas deixam de recusar nessa empresa. As linhas da folha e a
-contagem das liberações dessa empresa só montam a linha declarada: ficam fora da conferência da
-contagem e da subtração do 08, que valem só para as organizações cujo 08 o motor lê.
+`operacoes_trimestre`. Sem `lancamentos_sem_rota` e `pernas_externas_sem_rota`, nada recusa
+mais uma perna sem rota nessa empresa, e a leitura do USUREMOT a conta sem recusa: uma perna de
+crédito sem rota (a devolução intrabancária simples do BTG, por exemplo) faz do pagador debitado
+um usuário. Confira por conta própria, na prévia da empresa, se alguma perna sem rota existe
+antes de aprovar. As guardas que o USUREMOT ainda lê na cadeia, como `liberacoes_entre_ledgers`,
+seguem recusando. As linhas da folha e a contagem das liberações dessa empresa só montam a
+linha declarada: ficam fora da conferência da contagem e da subtração do 08, que valem só
+para as organizações cujo 08 o motor lê.
 
 ### As rotinas da implantação, por empresa
 

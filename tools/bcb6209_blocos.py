@@ -1007,8 +1007,9 @@ _PESSOAS = r"""  - name: contas_do_titular
         - {as: contas, fn: count, of: id}
   # Critério desta cadeia: %(criterio)s
   # A pessoa é o documento do CRM (o titular do `holder_id` e os cotitulares das contas conjuntas). Esta é a nossa
-  # leitura: as fontes não definem o termo para conta conjunta, e a OPEINTRA 03 pode sair maior do que a leitura
-  # estrita. A TRANSOPA 03 continua com toda transferência.
+  # leitura: as fontes não definem o termo para conta conjunta. Com todo titular cadastrado no CRM e com documento,
+  # a OPEINTRA 03 sai igual ou menor que a do padrão; um titular sem cadastro ou sem documento não é pessoa e pode
+  # fazê-la sair maior. A TRANSOPA 03 continua com toda transferência.
   # ---------------------------------------------------------------- mesma titularidade (sai da OPEINTRA 03)
   - name: %(primeira)s
     description: As pessoas com mais de uma conta; o filtro está na coluna `contas`, que a composição calculou.
@@ -1974,7 +1975,7 @@ def _canal_do_03(pares, codigo):
         "# linha segue o contrato, e o 08 também. É a nossa leitura da regra. Este bloco parte do bloco `canal-coluna`\n"
         "# (monte os dois, o canal primeiro): o `case` do canal passa a `canalDoContrato` e o canal final sai da\n"
         "# composição de baixo.\n"
-        "# O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre lançamentos.\n"
+        "# O motor carrega e planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.\n"
         % codigo))
 
 

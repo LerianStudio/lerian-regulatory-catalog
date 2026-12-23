@@ -1307,8 +1307,9 @@ class MesmaTitularidade(unittest.TestCase):
         base = q["membros_por_credito"]
         self.assertEqual({"tamanho", "achados"}, set(m["as"] for m in base["aggregate"]["measures"]))
         self.assertTrue(all(m["fn"] == "count" for m in base["aggregate"]["measures"]))
-        # a titular comum não compara contagens: basta um achado. O livro `titular-comum` executa só esta cadeia: o
-        # filtro de coluna contra coluna do `por-sentido` é provado ao carregar e planejar, não por uma rodada de ledger
+        # a titular comum não compara contagens: basta um achado. O livro `titular-comum` roda a cadeia padrão; esta
+        # cadeia roda só numa cópia com a variante trocada, e nenhuma rodada executa o filtro de coluna contra coluna
+        # do `por-sentido`: ele é provado ao carregar e planejar
         comum = self.bloco("mesma-titular-comum")["credito_com_membro_comum"]
         self.assertEqual([{"field": "achados", "operator": "gt", "values": ["0"]}], comum["filters"])
 
@@ -2228,8 +2229,9 @@ class OpcoesDoMapeamento(unittest.TestCase):
         self.assertTrue(texto.startswith("# bloco canal-do-03\n"))
         self.assertEqual("canal-coluna", gerador.BLOCOS["canal-do-03"]["base"])
         self.assertFalse(gerador.BLOCOS["canal-do-03"]["canal"])
-        self.assertIn("O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre "
+        self.assertIn("O motor carrega e planeja este bloco; nenhum cenário de homologação o executa sobre "
                       "lançamentos", corrido(texto))
+        self.assertNotIn("o cenário de homologação desta opção o executa", corrido(texto))
         # a chave do empréstimo só se lê nas linhas do 03; o resto do produto leva `naoTed`, o produto que não está
         # na lista recusa
         limite = [c for c in q["operacoes_com_canal"]["compute"] if c["as"] == "emprestimoDo03"][0]["case"]
