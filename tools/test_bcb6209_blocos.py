@@ -2179,6 +2179,11 @@ class Manual(unittest.TestCase):
                                "conglomerado-canal-rota", "conglomerado-canal-lender")]
         self.assertEqual(esperados, ditos)
 
+    def test_prosa_do_manual_cabe_em_cem_bytes(self):
+        longas = [(n, len(l.encode("utf-8"))) for n, l in
+                  enumerate(MANUAL.read_text(encoding="utf-8").split("\n"), 1) if len(l.encode("utf-8")) > 100]
+        self.assertEqual([], longas)
+
     def test_bloco_do_manual_cabe_em_cem_bytes(self):
         for nome in gerador.BLOCOS:
             linhas = gerador.bloco(nome).split("\n")

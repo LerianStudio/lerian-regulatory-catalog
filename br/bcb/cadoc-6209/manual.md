@@ -868,7 +868,8 @@ O plugin Pix BTG, sem as configurações `MIDAZ_CASHOUT_REFUND_*` e `MIDAZ_CASHI
 lança na rota do Pix enviado a devolução que a instituição envia, o bloqueio cautelar já
 efetivado e o débito da liberação. Com a rota igual à do Pix enviado, o 09 conta essas linhas
 como Pix enviado, e o USUREMOT faz usuário do canal o titular que essas linhas debitam: a
-devolução e a liberação são transações recebidas, e quem só recebe um Pix não usa o canal. As
+devolução e a liberação são transações recebidas, e quem só recebe um Pix não usa o canal.
+As
 duas leituras classificam pela rota da transação, e por isso o erro é o mesmo nas duas.
 
 A pré-condição é esta: a devolução e a liberação têm rotas de transação distintas da rota
@@ -1177,7 +1178,8 @@ operação, empréstimo.
   `liquido` (ou `bruto`, conforme o modo do IOF).
 - `disbursement` sem a conta do principal é a parte seguinte de um consignado em partes. Ela
   tem rota de transação própria, com o mesmo título: `fora`, `fora` e `fora`. Senão, cada parte
-  contaria como outro empréstimo. É leitura nossa e provisória. A prévia de `rotas_de_operacao_do_trimestre` mostra quais
+  contaria como outro empréstimo. É leitura nossa e provisória. A prévia de
+  `rotas_de_operacao_do_trimestre` mostra quais
   rotas de operação cada rota de transação usa.
 - `compensating_adjustment`, `cancellation_disbursement_reversal`,
   `refinance_disbursement_reversal` e `refinance_payoff_reversal`: `fora`, `fora` e `fora`.
@@ -1416,7 +1418,8 @@ liberação que credita uma conta de cliente faz o titular dessa conta usuário 
 qualquer transação do TRANSOPA. Os outros tomadores, quando não fizeram outra transação no
 canal, vão em `usuariosDeclarados`. A conta do empréstimo não é conta usada no canal.
 
-**Quem a transação faz usuário.** A transação de produto contado faz usuário o pagador (a conta
+**Quem a transação faz usuário.** A transação de produto contado faz usuário o pagador (a
+conta
 da perna de origem) quando a transação tem uma perna de crédito de rota de operação com papel
 `principal`. A transação só de tarifa ou de retenção, a recebida e a de rota de papel `fora`
 (como a devolução de Pix numa rota própria de papel `fora`) não fazem ninguém usuário, como
@@ -3189,7 +3192,8 @@ Cada trilho de Pix da Lerian grava a devolução de um jeito, e cada forma tem o
 Cada bloco lê a marca do trilho só nas linhas do produto 09 e deixa toda outra linha passar sem
 mudança. O USUREMOT segue a mesma marca, no mesmo lugar: uma perna que o bloco tira do 09
 (`fora`) também sai do USUREMOT, e o titular que ela debita não vira usuário do canal; uma perna
-que o bloco conta no 09 (`conta`) faz do titular debitado um usuário do canal. Nos blocos do Pix BTG e do Pix JD, uma linha do 09 sem a marca recusa a geração: a
+que o bloco conta no 09 (`conta`) faz do titular debitado um usuário do canal. Nos blocos do Pix
+BTG e do Pix JD, uma linha do 09 sem a marca recusa a geração: a
 instituição confere então o trilho desse Pix. O bloco do Pix Lerian tira só as devoluções
 marcadas. Os comentários de cada bloco dizem como ele se confere antes do uso.
 
@@ -5171,7 +5175,8 @@ do Banco Central define".
 - Uma transação de produto sem canal recusa do mesmo jeito (RPT-0285), nas três formas. Antes de
   todo agrupamento, o canal vazio ou não listado vira `semCanal`, e o `case` do canal, depois do
   filtro de produto, recusa `semCanal`. A transação que o filtro de produto tira, como a tarifa e
-  o Pix recebido, não tem canal e gera: sem o preenchimento, uma só transação sem canal pararia a
+  o Pix recebido, não tem canal e gera: sem o preenchimento, uma só transação sem canal pararia
+  a
   geração inteira, porque o motor recusa chave de grupo vazia (RPT-0143).
 - A forma por rota com rotas por fluxo não recusa, e por isso está errada: ela põe todo Pix no
   mesmo canal.
@@ -5202,12 +5207,13 @@ escolheu, e por isso o manual imprime um bloco por forma:
 | a coluna da transação (`canal-coluna`) | `conglomerado-canal-coluna` |
 | a metadata da transação (`canal-metadado`) | `conglomerado-canal-metadado` |
 | a rota da transação (`canal-rota`) | `conglomerado-canal-rota` |
-| a coluna e o bloco misto do Lender (`canal-coluna` e `canal-lender`) | `conglomerado-canal-lender` |
+| a coluna e o misto do Lender (`canal-coluna` e `canal-lender`) | `conglomerado-canal-lender` |
 
 Grave o bloco da forma da líder uma vez por empresa, depois do bloco do canal. O bloco
 `conglomerado` não leva canal: a cópia dele deixa `canal`, `acessoAtm` e `canalRemoto`, que o
 contrato exige, sem mapeamento, e o mapeamento da cópia não se aprova até você os escrever. Os
-quatro blocos com canal já ligam essas três colunas ao `also`. Neles, o código de `acessoAtm` é o
+quatro blocos com canal já ligam essas três colunas ao `also`. Neles, o código de `acessoAtm` é
+o
 da resposta da líder (o exemplo usa 04): escreva o dela. Os valores crus do canal e os
 códigos que eles levam, em cada `case` da cópia, são os do exemplo da forma: escreva os da
 empresa. A única outra entrada da empresa é o `organization_id` dela. O sufixo `_b` dos nomes
@@ -10386,7 +10392,8 @@ O que a cópia leva, lido do bloco:
   filtro `organization_id` da empresa. As tabelas compartilhadas (as rotas e a coleção
   `transaction` do MongoDB) ficam como estão, porque não têm organização.
 - **As junções das guardas.** A cópia repete as junções das guardas da líder, com os mesmos
-  mapas de colunas, menos a do arquivo de partições. Não escreva uma junção de guarda à mão na
+  mapas de colunas, menos a do arquivo de partições. Não escreva uma junção de guarda à mão
+  na
   cópia: copie o bloco.
 
 O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não entra por aqui.
@@ -10470,7 +10477,8 @@ A variante lê o trimestre inteiro de uma tabela da instituição. Use-a para um
 razão não consegue contar:
 
 - um trimestre sem rotas, em que `lancamentos_sem_rota` recusa o trimestre inteiro;
-- um trimestre com transação de produto sem canal gravado, em que a forma do canal recusa (RPT-0285);
+- um trimestre com transação de produto sem canal gravado, em que a forma do canal recusa
+  (RPT-0285);
 - um trimestre com uma lacuna que a implantação achou na escrita do razão.
 
 O trimestre sai **inteiro** da tabela, nunca uma parte do razão e outra da tabela: a guarda lê
@@ -10837,7 +10845,8 @@ roda para cada organização que o mapeamento lê, e cada linha leva a organiza�
    `rotas_de_operacao_do_trimestre` mostram o que falta. A geração recusa sem elas (RPT-0285).
 2. **As pernas sem rota.** A guarda `lancamentos_sem_rota` acha as pernas sem rota de operação,
    fora a conta externa. A guarda `pernas_externas_sem_rota` acha as da conta externa fora de
-   um grupo entre ledgers; ela fica em `partes_da_rota`, e a cópia de cada empresa a leva. A conferência as lista com a origem de cada uma: a cobrança de
+   um grupo entre ledgers; ela fica em `partes_da_rota`, e a cópia de cada empresa a leva. A
+   conferência as lista com a origem de cada uma: a cobrança de
    manutenção ou a tarifa avulsa (`billingChargeId` ou `feeChargeId` na metadata da transação)
    ou o Lender. Ela lista também as pernas de tarifa (`metadata.feeLeg` igual a `"true"`, em
    texto, nunca o booleano) sem rota, e todas as pernas de tarifa por título da rota de
