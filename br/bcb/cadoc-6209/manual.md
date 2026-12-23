@@ -1605,9 +1605,15 @@ própria rota (só se as rotas forem separadas por canal). Um valor fixo serve s
 instituição que tem um canal. O canal remoto dos usuários segue a mesma regra. A tabela de
 canais (01 a 08 e 99, em vigor a partir de 01/04/2027, M p.17) está no contrato.
 
-O acesso ATM depende do canal: é 04 fora do caixa eletrônico, e é 01, 02 ou 03 no canal 06.
-Quando o canal 06 tem mais de um tipo de acesso, declare essas operações em
-`operacoesDeclaradas`.
+O acesso ATM depende do canal (M p.19): é 04 em todo canal fora do caixa eletrônico, e é 01,
+02 ou 03 no canal 06. Com um bloco de canal, a consulta `operacoes_trimestre` calcula o
+acesso de cada linha pelo canal dela: o canal 06 leva o código de acesso da instituição, e
+todo outro canal leva 04. Troque o valor de fábrica `ESCREVA-O-ACESSO-ATM` pelo código da
+instituição (01, 02 ou 03), uma vez só. Enquanto ele não muda, a geração recusa a linha do
+canal 06; sem linha no canal 06, ela gera. Um código só para todas as linhas do canal 06 é
+leitura nossa: se o canal 06 tem mais de um tipo de acesso, declare essas operações em
+`operacoesDeclaradas`. Sem bloco de canal, `acessoAtm` é uma resposta, com um valor para todas
+as linhas: serve só se toda operação entra pelo mesmo canal.
 
 ### As três formas do canal
 
@@ -1922,10 +1928,22 @@ queries:
             column: valor
   - name: operacoes_trimestre
     from: operacoes_com_liberacoes
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -2087,6 +2105,7 @@ datasets:
   operacoes:
     fields:
       canal: {from: query, column: canal}
+      acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     fields:
       canalRemoto: {from: query, column: canalRemoto}
@@ -2530,10 +2549,22 @@ queries:
             column: valor
   - name: operacoes_trimestre
     from: operacoes_com_liberacoes
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -2695,6 +2726,7 @@ datasets:
   operacoes:
     fields:
       canal: {from: query, column: canal}
+      acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     fields:
       canalRemoto: {from: query, column: canalRemoto}
@@ -2790,10 +2822,22 @@ queries:
             column: valor
   - name: operacoes_trimestre
     from: operacoes_com_liberacoes
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -2955,6 +2999,7 @@ datasets:
   operacoes:
     fields:
       canal: {from: query, column: canal}
+      acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     fields:
       canalRemoto: {from: query, column: canalRemoto}
@@ -5389,18 +5434,19 @@ escolheu, e por isso o manual imprime um bloco por forma:
 Grave o bloco da forma da líder uma vez por empresa, depois do bloco do canal. O bloco
 `conglomerado` não leva canal: a cópia dele deixa `canal`, `acessoAtm` e `canalRemoto`, que o
 contrato exige, sem mapeamento, e o mapeamento da cópia não se aprova até você os escrever. Os
-quatro blocos com canal já ligam essas três colunas ao `also`. Neles, o código de `acessoAtm` é
-o da resposta da líder (o exemplo usa 04): escreva o dela. Os valores crus do canal e os
-códigos que eles levam, em cada `case` da cópia, são os do exemplo da forma: escreva os da
-empresa. A única outra entrada da empresa é o `organization_id` dela. O sufixo `_b` dos nomes
-muda de empresa para empresa (`_c` na segunda, e assim por diante); repetir um sufixo de uma
-cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organização de exemplo. Eles
-se diferenciam nas consultas que leem o canal ou agrupam por ele (as leituras dos lançamentos
-e das liberações, `uso_*`, `operacoes_*`, `usuarios_*`, `cotitulares_por_canal`, e as próprias
-de cada forma), nas que filtram pela leitura por transação (`pernas_classificadas` e
-`contas_ativas`, que trocam a leitura de onde filtram) e nos três campos do `also`. Cada forma
-muda só algumas delas: compare o bloco com o bloco
-`conglomerado`. As outras consultas são as mesmas.
+quatro blocos com canal já ligam essas três colunas ao `also`. Neles, o `acessoAtm` sai da
+consulta da cópia, linha a linha: no canal 06 a cópia leva o código de acesso da instituição
+(o valor de fábrica `ESCREVA-O-ACESSO-ATM`, que você troca), e fora dele leva 04. Os valores
+crus do canal e os códigos que eles levam, em cada `case` da cópia, são os do exemplo da forma:
+escreva os da empresa. A única outra entrada da empresa é o `organization_id` dela. O sufixo
+`_b` dos nomes muda de empresa para empresa (`_c` na segunda, e assim por diante); repetir um
+sufixo de uma cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organização
+de exemplo. Eles se diferenciam nas consultas que leem o canal ou agrupam por ele (as leituras dos
+lançamentos e das liberações, `uso_*`, `operacoes_*`, `usuarios_*`, `cotitulares_por_canal`, e
+as próprias de cada forma), nas que filtram pela leitura por transação (`pernas_classificadas`
+e `contas_ativas`, que trocam a leitura de onde filtram) e nos três campos do `also`. Cada forma
+muda só algumas delas: compare o bloco com o bloco `conglomerado`. As outras consultas são as
+mesmas.
 
 **A líder com opção do Pix ou com `canal-do-03`.** Os blocos impressos cobrem só a forma do
 canal. Se a líder também grava um bloco de devolução de Pix (`devolucao-pix-lerian`,
@@ -5422,7 +5468,7 @@ canal, as respostas e as constantes que a líder tem, e é a mesma que o bloco i
 para uma líder sem opção.
 
 Depois de copiar, revise para a empresa tudo o que a cópia herda da líder: o código de
-`acessoAtm` (o da resposta da líder, e o dela para a empresa só se a resposta for a mesma),
+`acessoAtm` do canal 06 (o da líder, e o dela para a empresa só se o código for o mesmo),
 os valores crus do canal em cada `case`, os ids de `rotaTransacao` (são os das rotas da
 líder) e toda constante das opções da líder, como o código do canal do 03 de `canal-do-03` e
 o canal declarado de `devolucao-pix-revert-conta` (`ESCREVA-O-CANAL`).
@@ -6407,14 +6453,16 @@ datasets:
 ```yaml
 # bloco conglomerado-canal-coluna
 # Esta cópia segue a forma do canal da líder (canal-coluna): as consultas do canal da cópia e o
-# `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da
-# líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles levam, são os
-# do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
-# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
-# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
-# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
-# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 47 consultas por empresa.
+# `also` com `canal`, `acessoAtm` e `canalRemoto`. O `acessoAtm` sai da consulta da cópia, como o
+# da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor de fábrica,
+# que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal, e os
+# códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
+# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
+# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
+# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
+# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 47
+# consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -7097,10 +7145,22 @@ queries:
             column: valor
   - name: operacoes_trimestre_b
     from: operacoes_com_liberacoes_b
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -7492,7 +7552,7 @@ datasets:
           quantidade: {from: query, column: quantidade}
           valor: {from: query, column: valor}
           canal: {from: query, column: canal}
-          acessoAtm: {from: constant, value: "04"}
+          acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     also:
       - from: {query: usuarios_trimestre_b}
@@ -7508,14 +7568,16 @@ datasets:
 ```yaml
 # bloco conglomerado-canal-metadado
 # Esta cópia segue a forma do canal da líder (canal-metadado): as consultas do canal da cópia e o
-# `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da
-# líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles levam, são os
-# do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
-# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
-# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
-# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
-# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 54 consultas por empresa.
+# `also` com `canal`, `acessoAtm` e `canalRemoto`. O `acessoAtm` sai da consulta da cópia, como o
+# da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor de fábrica,
+# que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal, e os
+# códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
+# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
+# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
+# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
+# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 54
+# consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -8119,10 +8181,22 @@ queries:
             column: valor
   - name: operacoes_trimestre_b
     from: operacoes_com_liberacoes_b
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -8665,7 +8739,7 @@ datasets:
           quantidade: {from: query, column: quantidade}
           valor: {from: query, column: valor}
           canal: {from: query, column: canal}
-          acessoAtm: {from: constant, value: "04"}
+          acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     also:
       - from: {query: usuarios_trimestre_b}
@@ -8681,14 +8755,16 @@ datasets:
 ```yaml
 # bloco conglomerado-canal-rota
 # Esta cópia segue a forma do canal da líder (canal-rota): as consultas do canal da cópia e o
-# `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da
-# líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles levam, são os
-# do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
-# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
-# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
-# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
-# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 47 consultas por empresa.
+# `also` com `canal`, `acessoAtm` e `canalRemoto`. O `acessoAtm` sai da consulta da cópia, como o
+# da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor de fábrica,
+# que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal, e os
+# códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
+# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
+# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
+# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
+# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 47
+# consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -9344,10 +9420,22 @@ queries:
             column: valor
   - name: operacoes_trimestre_b
     from: operacoes_com_liberacoes_b
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -9722,7 +9810,7 @@ datasets:
           quantidade: {from: query, column: quantidade}
           valor: {from: query, column: valor}
           canal: {from: query, column: canal}
-          acessoAtm: {from: constant, value: "04"}
+          acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     also:
       - from: {query: usuarios_trimestre_b}
@@ -9738,14 +9826,16 @@ datasets:
 ```yaml
 # bloco conglomerado-canal-lender
 # Esta cópia segue a forma do canal da líder (canal-coluna + canal-lender): as consultas do canal
-# da cópia e o `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da
-# resposta da líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles
-# levam, são os do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
-# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
-# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
-# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
-# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 50 consultas por empresa.
+# da cópia e o `also` com `canal`, `acessoAtm` e `canalRemoto`. O `acessoAtm` sai da consulta da
+# cópia, como o da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor
+# de fábrica, que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal,
+# e os códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
+# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
+# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
+# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
+# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 50
+# consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -10394,10 +10484,22 @@ queries:
             column: valor
   - name: operacoes_trimestre_b
     from: operacoes_com_liberacoes_b
+    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
+    # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
+    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
+    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
+    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    compute:
+      - as: acessoAtm
+        case:
+          column: canal
+          when:
+            "06": {constant: ESCREVA-O-ACESSO-ATM}
+          otherwise: {constant: "04"}
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
     aggregate:
-      groupBy: [canal, produto]
+      groupBy: [canal, acessoAtm, produto]
       measures:
         - {as: quantidade, fn: sum, of: quantidadeAcumulada}
         - {as: valor, fn: sum, of: valorAcumulado}
@@ -10876,7 +10978,7 @@ datasets:
           quantidade: {from: query, column: quantidade}
           valor: {from: query, column: valor}
           canal: {from: query, column: canal}
-          acessoAtm: {from: constant, value: "04"}
+          acessoAtm: {from: query, column: acessoAtm}
   usuarios:
     also:
       - from: {query: usuarios_trimestre_b}

@@ -264,6 +264,26 @@ def _caso_preenchido(nome, coluna, pares):
     return "\n".join(linhas) + "\n"
 
 
+# O acesso ATM de cada linha do TRANSOPA (M p.19): o canal 06 dá o código da instituição (01, 02 ou 03) e todo outro
+# canal dá 04. O valor de fábrica do 06 não é código nenhum (como `CANAL_A_DECLARAR`): a geração recusa a linha do
+# canal 06 até a instituição escrever o código dela, e sem linha no canal 06 ela gera com o valor de fábrica.
+ACESSO_ATM_A_DECLARAR = "ESCREVA-O-ACESSO-ATM"
+
+_COMENTARIO_DO_ACESSO_ATM = (
+    "    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da instituição, e todo\n"
+    "    # outro canal leva 04. Troque `%s` pelo código da instituição (01, 02 ou 03), uma vez só: se o canal 06\n"
+    "    # tem mais de um tipo de acesso, declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de\n"
+    "    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.\n" % ACESSO_ATM_A_DECLARAR)
+
+
+def _caso_do_acesso_atm():
+    """O item de `compute` do acesso ATM, na consulta de fim do TRANSOPA: lê o `canal` (coluna da consulta de baixo)."""
+    e = " " * 6
+    return ("%s- as: acessoAtm\n%s  case:\n%s    column: canal\n%s    when:\n%s      %s: {constant: %s}\n"
+            "%s    otherwise: {constant: \"04\"}\n"
+            % (e, e, e, e, e, _json("06"), ACESSO_ATM_A_DECLARAR, e))
+
+
 def _caso_do_remoto():
     return _caso("canalRemoto", "canal", [(c, CANAL_REMOTO.get(c, "fora")) for c in CODIGOS_DO_CANAL])
 
@@ -480,7 +500,9 @@ def _cadeia_do_canal(c, saida, caso, comentario_do_caso):
         "  # O console mostra uma consulta com `running` só para leitura: grave este bloco pela API do mapeamento,\n"
         "  # nunca pelo editor.\n"))
 
-    saida["operacoes_trimestre"] = _trocar(c["operacoes_trimestre"], "groupBy: [produto]", "groupBy: [canal, produto]")
+    saida["operacoes_trimestre"] = _trocar(
+        _com_calculo(c["operacoes_trimestre"], _caso_do_acesso_atm(), "    filters:", _COMENTARIO_DO_ACESSO_ATM),
+        "groupBy: [produto]", "groupBy: [canal, acessoAtm, produto]")
 
     # USUREMOT
     saida["uso_por_mes"] = _trocar(
@@ -528,6 +550,7 @@ def _texto_do_canal(saida, cabecalho):
     return (cabecalho + "queries:\n" + texto +
             "\ndatasets:\n"
             "  operacoes:\n    fields:\n      canal: {from: query, column: canal}\n"
+            "      acessoAtm: {from: query, column: acessoAtm}\n"
             "  usuarios:\n    fields:\n      canalRemoto: {from: query, column: canalRemoto}\n")
 
 
@@ -882,7 +905,7 @@ registrar("conglomerado",
 
 # A cópia que segue a forma do canal da líder: o bloco se escreve sobre a referência já montada com a forma, e leva o
 # canal das cópias e, no `also`, as colunas `canal`, `acessoAtm` e `canalRemoto` (campos de preenchimento obrigatório).
-# `acessoAtm` leva o código 04 (fora do caixa eletrônico) da resposta de exemplo da líder.
+# `acessoAtm` sai da consulta da cópia, linha a linha, como o da líder: o canal 06 leva o código da instituição.
 _FORMAS_DA_COPIA = OrderedDict([
     ("coluna", ["canal-coluna"]),
     ("metadado", ["canal-metadado"]),
@@ -892,10 +915,11 @@ _FORMAS_DA_COPIA = OrderedDict([
 
 
 def _conglomerado_na_forma(blocos_do_canal):
-    lider = montar(REFERENCIA.read_text(encoding="utf-8"), blocos_do_canal, {"acessoAtm": "04"})
+    lider = montar(REFERENCIA.read_text(encoding="utf-8"), blocos_do_canal, None)
     return (
         "# Esta cópia segue a forma do canal da líder (%s): as consultas do canal da cópia e o `also` com `canal`,\n"
-        "# `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da líder (aqui, 04): escreva o dela.\n"
+        "# `acessoAtm` e `canalRemoto`. O `acessoAtm` sai da consulta da cópia, como o da líder: no canal 06 a cópia leva\n"
+        "# o código de acesso da instituição (o valor de fábrica, que a geração recusa, e que você troca), e fora dele 04.\n"
         "# Os valores crus do canal, e os códigos que eles levam, são os do exemplo da forma: escreva os da empresa.\n"
         % " + ".join(blocos_do_canal)) + conglomerado(lider, ORGANIZACAO_DE_EXEMPLO, SUFIXO_DE_EXEMPLO)
 

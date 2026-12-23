@@ -35,7 +35,6 @@ CONTRATO = DOC / "contract.yaml"
 RESPOSTAS = {
     "conferidoEm": "2027-03",
     "ispb": None,
-    "acessoAtm": "04",
     "operacoesDeclaradas": "a instituição não tem outras operações não financeiras",
     "intrabancariasDeclaradas": "a instituição não tem crédito rotativo",
     "usuariosDeclarados": "a instituição não tem usuário que a base não mostre",
@@ -50,6 +49,10 @@ RESPOSTAS = {
     ],
 }
 
+# Sem bloco de canal o campo `acessoAtm` é uma resposta (um valor para todas as linhas); com um bloco de canal ele sai
+# da consulta, linha a linha, e a montagem recusa a resposta dele.
+RESPOSTAS_SEM_CANAL = dict(RESPOSTAS, acessoAtm="04")
+
 # A variante com cópia de outra empresa não diz que a instituição não é de conglomerado: a líder e a outra empresa
 # entram em `participantes`, e o OPEINTRA da outra empresa, que a cópia não traz, se declara.
 RESPOSTAS_DO_CONGLOMERADO = dict(
@@ -61,6 +64,8 @@ RESPOSTAS_DO_CONGLOMERADO = dict(
 # A variante de tabela escreve ela mesma os três conjuntos declarados que lê da tabela do cliente, e esvazia
 # `operacoes` inteiro: o `acessoAtm` fica numa coluna de `operacoesDeclaradas`, e a resposta dele não tem onde entrar
 # (a montagem recusa a resposta de um campo do conjunto que um bloco escreve inteiro).
+RESPOSTAS_DO_CONGLOMERADO_SEM_CANAL = dict(RESPOSTAS_DO_CONGLOMERADO, acessoAtm="04")
+
 RESPOSTAS_SEM_OS_TRES_DECLARADOS = {k: v for k, v in RESPOSTAS.items()
                                     if k not in ("operacoesDeclaradas", "intrabancariasDeclaradas",
                                                  "usuariosDeclarados", "acessoAtm")}
@@ -89,7 +94,8 @@ LACUNAS_DA_REFERENCIA = {
         "quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
     ),
     "operacoes.acessoAtm": (
-        "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Se o canal 06 tem mais de um tipo "
+        "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código "
+        "sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Se o canal 06 tem mais de um tipo "
         "de acesso, declare essas operações em `operacoesDeclaradas`"
     ),
     "operacoes.canal": (
@@ -125,7 +131,7 @@ VARIANTES = {
     "cliente-rota": {"blocos": ["canal-rota"], "respostas": RESPOSTAS, "lacunas": []},
     "cliente-lender": {"blocos": ["canal-coluna", "canal-lender"], "respostas": RESPOSTAS, "lacunas": []},
     # a cópia de uma outra empresa: sem bloco de canal, ficam as duas lacunas do canal; com a coluna, nenhuma
-    "conglomerado": {"blocos": ["conglomerado"], "respostas": RESPOSTAS_DO_CONGLOMERADO,
+    "conglomerado": {"blocos": ["conglomerado"], "respostas": RESPOSTAS_DO_CONGLOMERADO_SEM_CANAL,
                      "lacunas": ["operacoes.canal", "usuarios.canalRemoto"]},
     "conglomerado-coluna": {"blocos": ["canal-coluna", "conglomerado"], "respostas": RESPOSTAS_DO_CONGLOMERADO,
                             "lacunas": []},
@@ -253,7 +259,7 @@ class Lacunas(unittest.TestCase):
 
     def test_respostas_deixam_so_o_canal(self):
         ref = ler_referencia()
-        saida = gerador.montar(ref, [], RESPOSTAS)
+        saida = gerador.montar(ref, [], RESPOSTAS_SEM_CANAL)
         self.assertEqual(["operacoes.canal", "usuarios.canalRemoto"], gerador.lacunas(saida))
         dados = yaml.safe_load(saida)
         self.assertEqual("04", dados["datasets"]["operacoes"]["fields"]["acessoAtm"]["value"])
@@ -528,6 +534,59 @@ class Variantes(unittest.TestCase):
         esperado = {c: {"constant": "mobile" if c == "01" else "internet" if c == "03" else "fora"}
                     for c in ["01", "02", "03", "04", "05", "06", "07", "08", "99"]}
         self.assertEqual(esperado, remoto["when"])
+
+    def test_acesso_atm_por_linha_do_canal(self):
+        """O acesso ATM se calcula por linha, na consulta que fecha o TRANSOPA: o canal 06 dá o código da instituição
+        (uma constante só, que o cliente escreve) e todo outro canal dá 04. Vale para toda montagem com bloco de canal e
+        para a cópia da outra empresa; o campo do conjunto lê a coluna da consulta."""
+        casos = 0
+        for nome, v in VARIANTES.items():
+            if not any(gerador.BLOCOS[b]["canal"] for b in v["blocos"]):
+                continue
+            dados = yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+            q = {x["name"]: x for x in dados["queries"]}
+            fechos = ["operacoes_trimestre"] + [n for n in q if n.startswith("operacoes_trimestre_")]
+            for fecho in fechos:
+                item = [c for c in q[fecho]["compute"] if c["as"] == "acessoAtm"]
+                self.assertEqual(1, len(item), (nome, fecho))
+                caso = item[0]["case"]
+                self.assertEqual("canal", caso["column"], (nome, fecho))
+                self.assertEqual(["06"], list(caso["when"]), (nome, fecho))
+                self.assertEqual({"constant": "04"}, caso["otherwise"], (nome, fecho))
+                self.assertNotIn(caso["when"]["06"]["constant"], ["01", "02", "03", "04"], (nome, fecho))
+                self.assertEqual(["canal", "acessoAtm", "produto"], q[fecho]["aggregate"]["groupBy"], (nome, fecho))
+                casos += 1
+            campo = dados["datasets"]["operacoes"]["fields"]["acessoAtm"]
+            self.assertEqual({"from": "query", "column": "acessoAtm"}, campo, nome)
+        self.assertGreaterEqual(casos, 20)
+
+    def test_cenario_do_canal_01_e_do_canal_06_na_mesma_leitura(self):
+        """Duas linhas lidas no mesmo trimestre, uma do canal 01 e uma do canal 06, saem com o acesso certo cada uma:
+        04 e o código da instituição. A leitura avalia o `case` do canal e o do acesso, que o motor aplica em ordem."""
+        pares = [("app", "01"), ("caixa", "06")]
+        antigo = gerador.BLOCOS["canal-coluna"]["pares"]
+        gerador.BLOCOS["canal-coluna"]["pares"] = pares
+        try:
+            dados = yaml.safe_load(gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS))
+        finally:
+            gerador.BLOCOS["canal-coluna"]["pares"] = antigo
+        q = {x["name"]: x for x in dados["queries"]}
+        canal = [c for c in q["operacoes_por_mes"]["compute"] if c["as"] == "canal"]
+        acesso = [c for c in q["operacoes_trimestre"]["compute"] if c["as"] == "acessoAtm"]
+        mapa = {"queries": [{"name": "canal", "compute": canal}, {"name": "acesso", "compute": acesso}]}
+        saida, recusas = avaliar(mapa, ["canal", "acesso"], [{"canalBruto": "app"}, {"canalBruto": "caixa"}])
+        self.assertEqual([], recusas)
+        self.assertEqual(["01", "06"], [linha["canal"] for linha in saida])
+        a_escrever = acesso[0]["case"]["when"]["06"]["constant"]
+        self.assertEqual(["04", a_escrever], [linha["acessoAtm"] for linha in saida])
+        # o valor de fábrica do 06 não é código nenhum: a geração recusa até a instituição escrever o dela
+        self.assertNotIn(a_escrever, ["01", "02", "03", "04"])
+
+    def test_resposta_do_acesso_atm_nao_entra_com_bloco_de_canal(self):
+        for blocos in (["canal-coluna"], ["canal-metadado"], ["canal-rota"]):
+            with self.assertRaises(ValueError) as erro:
+                gerador.montar(ler_referencia(), blocos, RESPOSTAS_SEM_CANAL)
+            self.assertIn("acessoAtm", str(erro.exception), blocos)
 
     def test_variantes_tem_as_lacunas_esperadas(self):
         ref = ler_referencia()
@@ -1041,7 +1100,9 @@ class Conglomerado(unittest.TestCase):
         self.assertIn("canal", q["operacoes_trimestre_b"]["aggregate"]["groupBy"])
         self.assertEqual({"from": "query", "column": "canal"},
                          dados["datasets"]["operacoes"]["also"][0]["fields"]["canal"])
-        self.assertEqual({"from": "constant", "value": "04"},
+        # o acesso ATM sai da consulta da cópia, linha a linha, como o da líder
+        self.assertIn("acessoAtm", q["operacoes_trimestre_b"]["aggregate"]["groupBy"])
+        self.assertEqual({"from": "query", "column": "acessoAtm"},
                          dados["datasets"]["operacoes"]["also"][0]["fields"]["acessoAtm"])
         self.assertEqual({"from": "query", "column": "canalRemoto"},
                          dados["datasets"]["usuarios"]["also"][0]["fields"]["canalRemoto"])
