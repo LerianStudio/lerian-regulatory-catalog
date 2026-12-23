@@ -383,6 +383,33 @@ class Montar(unittest.TestCase):
             for parte in ("operacoes", "conjunto-inteiro", "campo-solto"):
                 self.assertIn(parte, mensagem, ordem)
 
+    def test_montar_recusa_conjunto_inteiro_com_fonte_also(self):
+        """O Reporter recusa o conjunto que tem `emptyReason` e uma fonte `also` (`load-datasets.go`): a montagem
+        recusa antes, seja o conjunto inteiro de um bloco ou a resposta do cliente, e nomeia o conjunto."""
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        bloco.registrar("conjunto-vazio", "datasets:\n  operacoes:\n    emptyReason: \"de teste\"\n")
+        bloco.registrar("cartoes-vazios", "datasets:\n  cartoes:\n    emptyReason: \"do bloco\"\n")
+        bloco.registrar(
+            "fonte-also",
+            "datasets:\n  operacoes:\n    also:\n      - from: {query: operacoes_trimestre}\n"
+            "        fields: {canal: {from: query, column: canal}}\n")
+        bloco.registrar(
+            "fonte-also-dos-cartoes",
+            "datasets:\n  cartoes:\n    also:\n      - from: {query: operacoes_trimestre}\n"
+            "        fields: {canal: {from: query, column: canal}}\n")
+        for ordem in (["conjunto-vazio", "fonte-also"], ["fonte-also", "conjunto-vazio"]):
+            with self.assertRaises(ValueError, msg=str(ordem)) as erro:
+                gerador.montar(ref, ordem, None)
+            for parte in ("operacoes", "conjunto-vazio"):
+                self.assertIn(parte, str(erro.exception), ordem)
+        with self.assertRaises(ValueError) as erro:
+            gerador.montar(ref, ["fonte-also-dos-cartoes"], {"cartoes": "a instituição não emite cartão"})
+        self.assertIn("cartoes", str(erro.exception))
+        self.assertIn("resposta", str(erro.exception))
+        # a fonte `also` sozinha, ou com o campo de outro conjunto, entra
+        gerador.montar(ref, ["fonte-also", "cartoes-vazios"], None)
+
     def test_montar_recusa_bloco_que_sobrepoe_uma_resposta(self):
         """A resposta do cliente e o bloco escrevem o mesmo campo ou conjunto, ou um o conjunto e o outro um campo
         dele: nenhum dos dois pode sumir sem erro (a regra da sobreposição vale também para as respostas)."""

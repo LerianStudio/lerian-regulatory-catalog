@@ -2040,11 +2040,11 @@ def _recusar_escritas_cruzadas(campos, respondidos):
     """Levanta `ValueError` quando dois escritores mexem no mesmo lugar dos conjuntos e um dos dois sumiria em
     silêncio: o mesmo campo (ou o mesmo conjunto), ou o conjunto inteiro de um e um campo dele do outro. `campos` é o
     que os blocos escrevem (chave -> (linhas, bloco)); `respondidos` é o que as respostas do cliente escrevem (chave
-    -> linhas). A fonte `also` acrescenta e não troca: não entra na conta."""
+    -> linhas). A fonte `also` conta como parte do conjunto: o conjunto inteiro (o `emptyReason` que o Reporter não
+    deixa ao lado de uma fonte adicional) e uma fonte `also` do mesmo conjunto se recusam como o campo solto."""
     escritores = OrderedDict()
     for chave, (_, nome) in campos.items():
-        if chave[1] != "also":
-            escritores[chave] = "pelo bloco '%s'" % nome
+        escritores[chave] = "pelo bloco '%s'" % nome
     for chave in respondidos:
         escritor = "pela resposta do cliente"
         if chave in escritores:
