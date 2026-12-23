@@ -1203,6 +1203,27 @@ class MesmaTitularidade(unittest.TestCase):
 
 # ---------------------------------------------------------------- avaliador das linhas de amostra
 
+def _confere_a_forma(nome, q):
+    """Recusa, antes de qualquer linha, a forma de `compute` e de `filters` que o avaliador não conhece: conferida só
+    quando uma linha a alcança, ela passaria calada com a amostra vazia ou com a linha que não chega até ela."""
+    for item in q.get("compute") or []:
+        if set(item) != {"as", "case"}:
+            raise ValueError("%s: o avaliador conhece só `compute` com `case`" % nome)
+        caso = item["case"]
+        if not {"column", "otherwise"} <= set(caso) <= {"column", "when", "otherwise"}:
+            raise ValueError("%s: forma de `case` que o avaliador não conhece" % nome)
+        respostas = list((caso.get("when") or {}).values()) + [caso["otherwise"]]
+        for resposta in respostas:
+            if resposta != "refuse" and (not isinstance(resposta, dict) or len(resposta) != 1
+                                         or next(iter(resposta)) not in ("constant", "column")):
+                raise ValueError("%s: resposta de `case` que o avaliador não conhece" % nome)
+    for f in q.get("filters") or []:
+        if any(not isinstance(v, (str, int, bool)) for v in f["values"]):
+            raise ValueError("%s: valor de filtro que o avaliador não conhece" % nome)
+        if f["operator"] not in ("eq", "in", "nin"):
+            raise ValueError("%s: operador '%s' que o avaliador não conhece" % (nome, f["operator"]))
+
+
 def avaliar(mapa, consultas, linhas):
     """Passa `linhas` (dicts) pelas consultas `consultas` do mapeamento já lido (`mapa`, dict), na ordem dada, e devolve
     `(linhas que saem, recusas)`; cada recusa é `(consulta, coluna)`. Conhece só o subconjunto que os blocos usam e
@@ -1220,15 +1241,12 @@ def avaliar(mapa, consultas, linhas):
         for chave in q:
             if chave not in ("name", "description", "from", "compute", "filters"):
                 raise ValueError("%s: o avaliador não conhece a chave '%s'" % (nome, chave))
+        _confere_a_forma(nome, q)
         marcadas = []
         for linha in atuais:
             nova, recusadas = dict(linha), []
             for item in q.get("compute") or []:
-                if set(item) != {"as", "case"}:
-                    raise ValueError("%s: o avaliador conhece só `compute` com `case`" % nome)
                 caso = item["case"]
-                if not set(caso) <= {"column", "when", "otherwise"} or "column" not in caso:
-                    raise ValueError("%s: forma de `case` que o avaliador não conhece" % nome)
                 valor = linha.get(caso["column"])
                 resposta = (caso.get("when") or {}).get(valor) if valor is not None else None
                 if resposta is None:
@@ -1236,28 +1254,22 @@ def avaliar(mapa, consultas, linhas):
                 if resposta == "refuse":
                     recusadas.append(item["as"])
                     continue
-                if set(resposta) == {"constant"}:
+                if "constant" in resposta:
                     nova[item["as"]] = resposta["constant"]
-                elif set(resposta) == {"column"}:
-                    nova[item["as"]] = linha.get(resposta["column"])
                 else:
-                    raise ValueError("%s: resposta de `case` que o avaliador não conhece" % nome)
+                    nova[item["as"]] = linha.get(resposta["column"])
             marcadas.append((nova, recusadas))
         mantidas = []
         for nova, recusadas in marcadas:
             ficou = True
             for f in q.get("filters") or []:
                 valor = nova.get(f["field"])
-                if any(not isinstance(v, (str, int, bool)) for v in f["values"]):
-                    raise ValueError("%s: valor de filtro que o avaliador não conhece" % nome)
                 if f["operator"] == "eq":
                     ficou = ficou and valor == f["values"][0]
                 elif f["operator"] == "in":
                     ficou = ficou and valor in f["values"]
-                elif f["operator"] == "nin":
-                    ficou = ficou and (valor is None or valor not in f["values"])
                 else:
-                    raise ValueError("%s: operador '%s' que o avaliador não conhece" % (nome, f["operator"]))
+                    ficou = ficou and (valor is None or valor not in f["values"])
             if ficou:
                 mantidas.append((nova, recusadas))
         atuais = []
@@ -1310,6 +1322,24 @@ queries:
         com_agregado = {"queries": [{"name": "q", "aggregate": {"groupBy": ["a"]}}]}
         with self.assertRaises(ValueError):
             avaliar(com_agregado, ["q"], [{}])
+
+    def test_forma_que_nenhuma_linha_alcanca_tambem_levanta(self):
+        # o avaliador confere a forma de cada consulta antes das linhas: a forma desconhecida que a amostra não
+        # alcança (ou uma amostra vazia) não passa calada
+        casos = {
+            "operador": "{name: q, filters: [{field: a, operator: gte, values: [1]}]}",
+            "valor de filtro": "{name: q, filters: [{field: a, operator: eq, values: [{column: b}]}]}",
+            "resposta listada": "{name: q, compute: [{as: v, case: {column: a, when: {A: {constant: a}, B: {fn: x}}, "
+                                "otherwise: refuse}}]}",
+            "otherwise": "{name: q, compute: [{as: v, case: {column: a, when: {A: {constant: a}}, "
+                         "otherwise: {fn: x}}}]}",
+        }
+        for nome, consulta in casos.items():
+            mapa = yaml.safe_load("queries:\n  - %s\n" % consulta)
+            for linhas in ([], [{"a": "A"}], [{"a": "Z"}]):
+                with self.subTest(forma=nome, linhas=linhas):
+                    with self.assertRaises(ValueError):
+                        avaliar(mapa, ["q"], linhas)
 
 
 class DevolucaoDePix(unittest.TestCase):
