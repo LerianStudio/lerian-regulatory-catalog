@@ -1417,6 +1417,9 @@ da perna de origem) quando a transação tem uma perna de crédito de rota de op
 (como a devolução de Pix numa rota própria de papel `fora`) não fazem ninguém usuário, como
 no TRANSOPA. A perna sem rota de operação também conta: é a ponte de uma transferência entre
 ledgers num ledger que não valida rotas, e as guardas já recusam toda outra perna sem rota.
+A ponte de um ledger que valida rotas leva a rota `fora`, e o pagador do grupo conta do mesmo
+modo: a consulta `rotas_de_ponte` lê as rotas das pernas da conta externa de um grupo, e a
+lista `rotas_sem_papel_principal` não as leva. O resultado é o mesmo nos dois modos do ledger.
 
 **As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e os campos de
 Home e de Office Banking contam a PJ por conta ("pelo menos uma operação por conta PJ",
@@ -5216,7 +5219,7 @@ as mesmas.
 # empresa do conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o
 # OPEINTRA das outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz
 # o filtro `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha.
-# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 42
+# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 43
 # consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
@@ -5245,9 +5248,36 @@ queries:
           column: route_id
         - query: lancamentos_de_tarifa_b
           column: route_id
+  # As rotas de operação que a perna de ponte de um grupo entre ledgers usa. Num ledger que valida
+  # rotas, a ponte leva a rota `fora`; o crédito dela é o da parte de origem, e o pagador do grupo
+  # conta no USUREMOT como se a ponte não tivesse rota (ledger que não valida rotas). Por isso a
+  # lista seguinte não a leva.
+  - name: rotas_de_ponte_b
+    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do
+      trimestre.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: route_id, operator: notNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [route_id]
+      measures:
+        - {as: pernas, fn: count, of: id}
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
   # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
-  # não entra na lista.
+  # não entra na lista. A rota da perna de ponte de um grupo entre ledgers também não entra: o
+  # pagador dela é usuário nos dois modos do ledger.
   - name: rotas_sem_papel_principal_b
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
       usuário.
@@ -5256,6 +5286,7 @@ queries:
     select: [entity_id, metadata.cadoc6209Papel]
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
   # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
   # `partes_da_rota_b`.
@@ -6101,7 +6132,7 @@ datasets:
 # `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
 # `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
 # menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 43 consultas por empresa.
+# como esta, com a organização dela e outro sufixo: são 44 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -6129,9 +6160,36 @@ queries:
           column: route_id
         - query: lancamentos_de_tarifa_b
           column: route_id
+  # As rotas de operação que a perna de ponte de um grupo entre ledgers usa. Num ledger que valida
+  # rotas, a ponte leva a rota `fora`; o crédito dela é o da parte de origem, e o pagador do grupo
+  # conta no USUREMOT como se a ponte não tivesse rota (ledger que não valida rotas). Por isso a
+  # lista seguinte não a leva.
+  - name: rotas_de_ponte_b
+    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do
+      trimestre.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: route_id, operator: notNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [route_id]
+      measures:
+        - {as: pernas, fn: count, of: id}
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
   # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
-  # não entra na lista.
+  # não entra na lista. A rota da perna de ponte de um grupo entre ledgers também não entra: o
+  # pagador dela é usuário nos dois modos do ledger.
   - name: rotas_sem_papel_principal_b
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
       usuário.
@@ -6140,6 +6198,7 @@ queries:
     select: [entity_id, metadata.cadoc6209Papel]
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
   # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
   # `partes_da_rota_b`.
@@ -7108,7 +7167,7 @@ datasets:
 # `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
 # `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
 # menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 52 consultas por empresa.
+# como esta, com a organização dela e outro sufixo: são 53 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -7136,9 +7195,36 @@ queries:
           column: route_id
         - query: lancamentos_de_tarifa_b
           column: route_id
+  # As rotas de operação que a perna de ponte de um grupo entre ledgers usa. Num ledger que valida
+  # rotas, a ponte leva a rota `fora`; o crédito dela é o da parte de origem, e o pagador do grupo
+  # conta no USUREMOT como se a ponte não tivesse rota (ledger que não valida rotas). Por isso a
+  # lista seguinte não a leva.
+  - name: rotas_de_ponte_b
+    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do
+      trimestre.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: route_id, operator: notNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [route_id]
+      measures:
+        - {as: pernas, fn: count, of: id}
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
   # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
-  # não entra na lista.
+  # não entra na lista. A rota da perna de ponte de um grupo entre ledgers também não entra: o
+  # pagador dela é usuário nos dois modos do ledger.
   - name: rotas_sem_papel_principal_b
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
       usuário.
@@ -7147,6 +7233,7 @@ queries:
     select: [entity_id, metadata.cadoc6209Papel]
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
   # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
   # `partes_da_rota_b`.
@@ -8194,7 +8281,7 @@ datasets:
 # `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
 # `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
 # menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 43 consultas por empresa.
+# como esta, com a organização dela e outro sufixo: são 44 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -8222,9 +8309,36 @@ queries:
           column: route_id
         - query: lancamentos_de_tarifa_b
           column: route_id
+  # As rotas de operação que a perna de ponte de um grupo entre ledgers usa. Num ledger que valida
+  # rotas, a ponte leva a rota `fora`; o crédito dela é o da parte de origem, e o pagador do grupo
+  # conta no USUREMOT como se a ponte não tivesse rota (ledger que não valida rotas). Por isso a
+  # lista seguinte não a leva.
+  - name: rotas_de_ponte_b
+    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do
+      trimestre.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: route_id, operator: notNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [route_id]
+      measures:
+        - {as: pernas, fn: count, of: id}
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
   # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
-  # não entra na lista.
+  # não entra na lista. A rota da perna de ponte de um grupo entre ledgers também não entra: o
+  # pagador dela é usuário nos dois modos do ledger.
   - name: rotas_sem_papel_principal_b
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
       usuário.
@@ -8233,6 +8347,7 @@ queries:
     select: [entity_id, metadata.cadoc6209Papel]
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
   # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
   # `partes_da_rota_b`.
@@ -9157,7 +9272,7 @@ datasets:
 # `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
 # `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
 # menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
-# como esta, com a organização dela e outro sufixo: são 46 consultas por empresa.
+# como esta, com a organização dela e outro sufixo: são 47 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -9185,9 +9300,36 @@ queries:
           column: route_id
         - query: lancamentos_de_tarifa_b
           column: route_id
+  # As rotas de operação que a perna de ponte de um grupo entre ledgers usa. Num ledger que valida
+  # rotas, a ponte leva a rota `fora`; o crédito dela é o da parte de origem, e o pagador do grupo
+  # conta no USUREMOT como se a ponte não tivesse rota (ledger que não valida rotas). Por isso a
+  # lista seguinte não a leva.
+  - name: rotas_de_ponte_b
+    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do
+      trimestre.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: route_id, operator: notNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [route_id]
+      measures:
+        - {as: pernas, fn: count, of: id}
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
   # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
-  # não entra na lista.
+  # não entra na lista. A rota da perna de ponte de um grupo entre ledgers também não entra: o
+  # pagador dela é usuário nos dois modos do ledger.
   - name: rotas_sem_papel_principal_b
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
       usuário.
@@ -9196,6 +9338,7 @@ queries:
     select: [entity_id, metadata.cadoc6209Papel]
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
   # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
   # `partes_da_rota_b`.
@@ -10234,9 +10377,9 @@ O que a cópia leva, lido do bloco:
 O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não entra por aqui.
 
 **O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz. Sem canal,
-são 42 consultas por empresa. Com a forma por coluna, são 43 consultas por empresa; por
-metadata, são 52 consultas por empresa; por rota, são 43 consultas por empresa; com o bloco
-misto do Lender, são 46 consultas por empresa. A cópia lê as pernas e as contas da empresa
+são 43 consultas por empresa. Com a forma por coluna, são 44 consultas por empresa; por
+metadata, são 53 consultas por empresa; por rota, são 44 consultas por empresa; com o bloco
+misto do Lender, são 47 consultas por empresa. A cópia lê as pernas e as contas da empresa
 inteira: meça o tempo da geração no volume do conglomerado antes de entregar. Os números são
 os dos blocos, e mudam se o bloco mudar.
 

@@ -40,8 +40,33 @@ queries:
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: route_id}, {query: lancamentos_de_tarifa, column: route_id}]}
 
+  # As rotas de operação que a perna de ponte de um grupo entre ledgers usa. Num ledger que valida rotas, a ponte leva a
+  # rota `fora`; o crédito dela é o da parte de origem, e o pagador do grupo conta no USUREMOT como se a ponte não tivesse
+  # rota (ledger que não valida rotas). Por isso a lista seguinte não a leva.
+  - name: rotas_de_ponte
+    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do trimestre.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: route_id, operator: notNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: notNull}
+    aggregate:
+      groupBy: [route_id]
+      measures:
+        - {as: pernas, fn: count, of: id}
+
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas. Uma rota usada sem a chave
-  # `cadoc6209Papel` continua recusada em `papel_da_perna`; aqui ela não entra na lista.
+  # `cadoc6209Papel` continua recusada em `papel_da_perna`; aqui ela não entra na lista. A rota da perna de ponte de um
+  # grupo entre ledgers também não entra: o pagador dela é usuário nos dois modos do ledger.
   - name: rotas_sem_papel_principal
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz usuário.
     dataSource: midaz_transaction_mongodb
@@ -49,6 +74,7 @@ queries:
     select: [entity_id, metadata.cadoc6209Papel]
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte, column: route_id}]}
 
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as transações de
   # empréstimo: uma rota usada que não tem a chave continua recusada em `partes_da_rota`.
