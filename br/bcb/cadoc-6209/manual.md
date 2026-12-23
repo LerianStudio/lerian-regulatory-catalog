@@ -1280,6 +1280,13 @@ liberação que credita uma conta de cliente faz o titular dessa conta usuário 
 qualquer transação do TRANSOPA. Os outros tomadores, quando não fizeram outra transação no
 canal, vão em `usuariosDeclarados`. A conta do empréstimo não é conta usada no canal.
 
+**Quem a transação faz usuário.** A transação de produto contado faz usuário o pagador (a conta
+da perna de origem) quando a transação tem uma perna de crédito de rota de operação com papel
+`principal`. A transação só de tarifa ou de retenção, a recebida e a de rota de papel `fora`
+(como a devolução de Pix numa rota própria de papel `fora`) não fazem ninguém usuário, como
+no TRANSOPA. A perna sem rota de operação também conta: é a ponte de uma transferência entre
+ledgers num ledger que não valida rotas, e as guardas já recusam toda outra perna sem rota.
+
 **As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e o campo conta
 a PJ por conta ("pelo menos uma operação por conta PJ", M p.8). Essas regras contam contas.
 Para o tomador sem conta no canal, a decisão de 20/12/2026 é leitura nossa:
@@ -1494,10 +1501,15 @@ queries:
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
   # empréstimo. O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em
-  # `uso_por_mes`. O crédito não é filtrado pela rota da operação: numa transferência entre
-  # ledgers, o crédito da parte de origem é o da ponte, que não tem rota de operação num ledger
-  # que não valida rotas. As guardas de `lancamentos_sem_rota` e de `pernas_externas_sem_rota` já
-  # recusam toda perna sem rota que não seja a ponte de um grupo.
+  # `uso_por_mes`. A transação conta pelo crédito da perna cuja rota de operação tem o papel
+  # `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem ninguém
+  # usuário (como em `partes_por_produto`). O filtro `route_id nin rotas_sem_papel_principal`
+  # exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a perna sem rota de operação:
+  # numa transferência entre ledgers, o crédito da parte de origem é o da ponte, que não tem
+  # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
+  # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
+  # papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e a
+  # ponte não tem rota.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -1528,17 +1540,13 @@ queries:
       - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
       - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
       - {field: situacao, operator: eq, values: [APPROVED]}
-      - field: type
-        operator: nin
-        values:
-        - ON_HOLD
-        - RELEASE
-        - BLOCK
-        - UNBLOCK
-        - FEE_SETTLEMENT
-        - FEE_REFUND
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal
+          column: entity_id
       - {field: type, operator: eq, values: [CREDIT]}
       - {field: tipoOrigem, operator: eq, values: [DEBIT]}
       - {field: ladoOrigem, operator: eq, values: [debit]}
@@ -1946,17 +1954,13 @@ queries:
       - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
       - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
       - {field: situacao, operator: eq, values: [APPROVED]}
-      - field: type
-        operator: nin
-        values:
-        - ON_HOLD
-        - RELEASE
-        - BLOCK
-        - UNBLOCK
-        - FEE_SETTLEMENT
-        - FEE_REFUND
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal
+          column: entity_id
       - {field: type, operator: eq, values: [CREDIT]}
       - {field: tipoOrigem, operator: eq, values: [DEBIT]}
       - {field: ladoOrigem, operator: eq, values: [debit]}
@@ -1968,11 +1972,16 @@ queries:
   # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
-  # empréstimo. O crédito não é filtrado pela rota da operação: numa transferência entre
-  # ledgers, o crédito da parte de origem é o da ponte, que não tem rota de operação num ledger
-  # que não valida rotas. As guardas de `lancamentos_sem_rota` e de `pernas_externas_sem_rota` já
-  # recusam toda perna sem rota que não seja a ponte de um grupo. O valor cru do canal entra aqui,
-  # como em `lancamentos`; o `case` fica em `uso_por_mes`.
+  # empréstimo. A transação conta pelo crédito da perna cuja rota de operação tem o papel
+  # `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem ninguém
+  # usuário (como em `partes_por_produto`). O filtro `route_id nin rotas_sem_papel_principal`
+  # exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a perna sem rota de operação:
+  # numa transferência entre ledgers, o crédito da parte de origem é o da ponte, que não tem
+  # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
+  # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
+  # papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e a
+  # ponte não tem rota. O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em
+  # `uso_por_mes`.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -4099,7 +4108,7 @@ bloco abaixo usa uma organização de exemplo.
 # empresa do conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o
 # OPEINTRA das outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz
 # o filtro `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha.
-# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 41
+# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 42
 # consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
@@ -4128,6 +4137,17 @@ queries:
           column: route_id
         - query: lancamentos_de_tarifa_b
           column: route_id
+  # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
+  # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
+  # não entra na lista.
+  - name: rotas_sem_papel_principal_b
+    description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
+      usuário.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
   # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
   # `partes_da_rota_b`.
@@ -4635,10 +4655,15 @@ queries:
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
   # empréstimo. A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da
-  # conta é só a conta. O crédito não é filtrado pela rota da operação: numa transferência
-  # entre ledgers, o crédito da parte de origem é o da ponte, que não tem rota de operação num
-  # ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
-  # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo.
+  # conta é só a conta. A transação conta pelo crédito da perna cuja rota de operação tem o
+  # papel `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem
+  # ninguém usuário (como em `partes_por_produto_b`). O filtro `route_id nin
+  # rotas_sem_papel_principal` exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a
+  # perna sem rota de operação: numa transferência entre ledgers, o crédito da parte de origem
+  # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de
+  # `lancamentos_sem_rota_b` e de `pernas_externas_sem_rota` já recusam toda perna sem rota que
+  # não seja a ponte de um grupo. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -4665,17 +4690,13 @@ queries:
       - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
       - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
       - {field: situacao, operator: eq, values: [APPROVED]}
-      - field: type
-        operator: nin
-        values:
-        - ON_HOLD
-        - RELEASE
-        - BLOCK
-        - UNBLOCK
-        - FEE_SETTLEMENT
-        - FEE_REFUND
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal_b
+          column: entity_id
       - {field: type, operator: eq, values: [CREDIT]}
       - {field: tipoOrigem, operator: eq, values: [DEBIT]}
       - {field: ladoOrigem, operator: eq, values: [debit]}
@@ -4870,7 +4891,8 @@ queries:
           when:
             PRIMARY_HOLDER:
               column: related_parties._id
-          otherwise: refuse
+          otherwise:
+            column: related_parties._id
     aggregate:
       groupBy: [vinculo]
       measures:
@@ -4889,14 +4911,16 @@ queries:
           when:
             PRIMARY_HOLDER:
               column: account_id
-          otherwise: refuse
+          otherwise:
+            column: account_id
       - as: pessoaDoVinculo
         case:
           column: related_parties.role
           when:
             PRIMARY_HOLDER:
               column: related_parties.document
-          otherwise: refuse
+          otherwise:
+            column: related_parties.document
     filters:
       - {field: encerrado, operator: isNull}
       - {field: related_parties.document, operator: nin, values: [{column: document}]}
@@ -4969,7 +4993,7 @@ O que a cópia leva, lido do bloco:
 
 O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não entra por aqui.
 
-**O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz: são 41
+**O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz: são 42
 consultas por empresa. A cópia lê as pernas e as contas da empresa inteira: meça o tempo da
 geração no volume do conglomerado antes de entregar. O número é o do bloco, e muda se o bloco
 mudar.

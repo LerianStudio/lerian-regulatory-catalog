@@ -40,6 +40,16 @@ queries:
     filters:
       - {field: entity_id, operator: in, values: [{query: lancamentos, column: route_id}, {query: lancamentos_de_tarifa, column: route_id}]}
 
+  # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas. Uma rota usada sem a chave
+  # `cadoc6209Papel` continua recusada em `papel_da_perna`; aqui ela não entra na lista.
+  - name: rotas_sem_papel_principal
+    description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz usuário.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as transações de
   # empréstimo: uma rota usada que não tem a chave continua recusada em `partes_da_rota`.
   - name: rotas_de_emprestimo
@@ -920,9 +930,13 @@ queries:
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de empréstimo.
   # A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da conta é só a conta.
-  # O crédito não é filtrado pela rota da operação: numa transferência entre ledgers, o crédito da parte de origem
-  # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota`
+  # A transação conta pelo crédito da perna cuja rota de operação tem o papel `principal`: a transação só de
+  # tarifa, a recebida e a de rota `fora` não fazem ninguém usuário (como em `partes_por_produto`). O filtro
+  # `route_id nin rotas_sem_papel_principal` exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a perna
+  # sem rota de operação: numa transferência entre ledgers, o crédito da parte de origem é o da ponte,
+  # que não tem rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota`
   # e de `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo.
+  # O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.
     dataSource: midaz_transaction
@@ -948,9 +962,9 @@ queries:
       - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
       - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
       - {field: situacao, operator: eq, values: [APPROVED]}
-      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
+      - {field: route_id, operator: nin, values: [{query: rotas_sem_papel_principal, column: entity_id}]}
       - {field: type, operator: eq, values: [CREDIT]}
       - {field: tipoOrigem, operator: eq, values: [DEBIT]}
       - {field: ladoOrigem, operator: eq, values: [debit]}
@@ -1101,7 +1115,7 @@ queries:
     from: vinculos_encerrados
     compute:
       - as: vinculo
-        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties._id}}, otherwise: refuse}
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties._id}}, otherwise: {column: related_parties._id}}
     aggregate:
       groupBy: [vinculo]
       measures:
@@ -1115,9 +1129,9 @@ queries:
     from: vinculos_do_trimestre
     compute:
       - as: contaConjunta
-        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: refuse}
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: account_id}}, otherwise: {column: account_id}}
       - as: pessoaDoVinculo
-        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties.document}}, otherwise: refuse}
+        case: {column: related_parties.role, when: {PRIMARY_HOLDER: {column: related_parties.document}}, otherwise: {column: related_parties.document}}
     filters:
       - {field: encerrado, operator: isNull}
       - {field: related_parties.document, operator: nin, values: [{column: document}]}

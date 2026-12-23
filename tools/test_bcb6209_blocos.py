@@ -585,7 +585,7 @@ class Conglomerado(unittest.TestCase):
     def test_a_copia_conta_as_consultas(self):
         texto = gerador.conglomerado(ler_referencia(), ORGANIZACAO_B, "_b")
         self.assertEqual(len(yaml.safe_load(texto)["queries"]), gerador.quantas_consultas(texto))
-        self.assertEqual(41, gerador.quantas_consultas(texto))
+        self.assertEqual(42, gerador.quantas_consultas(texto))
         # a forma por metadado traz mais consultas por empresa (a leitura por transação e a do canal)
         metadado = gerador.montar(ler_referencia(), ["canal-metadado"], None)
         mais = gerador.conglomerado(metadado, ORGANIZACAO_B, "_b")
@@ -618,7 +618,7 @@ class Conglomerado(unittest.TestCase):
         nomes = [q["name"] for q in dados["queries"]]
         original = [q["name"] for q in yaml.safe_load(ref)["queries"]]
         self.assertEqual(original, nomes[:len(original)])
-        self.assertEqual(41, len(nomes) - len(original))
+        self.assertEqual(42, len(nomes) - len(original))
         self.assertEqual("operacoes_trimestre_b", dados["datasets"]["operacoes"]["also"][0]["from"]["query"])
         self.assertNotIn("also", dados["datasets"]["intrabancarias"])
         # o que a montagem não troca fica byte a byte: a líder igual, com a cópia só no fim
@@ -639,7 +639,7 @@ class Conglomerado(unittest.TestCase):
         self.assertEqual(["usuarios_trimestre_b", "usuarios_trimestre_c"],
                          [a["from"]["query"] for a in duas["datasets"]["usuarios"]["also"]])
         # a cópia da outra empresa é a da primeira com o sufixo e a organização dela
-        self.assertEqual(82, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
+        self.assertEqual(84, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
 
     def test_a_copia_leva_o_canal_da_forma_escolhida(self):
         coluna = gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS)
@@ -1288,17 +1288,73 @@ class MarcaNuncaAgrupa(unittest.TestCase):
 
 
 class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
-    """USUREMOT conta o pagador de toda transação de produto contado, validando rotas ou não: o crédito da ponte de uma
-    transferência entre ledgers fica sem rota de operação num ledger que não valida rotas, e as guardas já recusam
-    a perna sem rota que não é de ponte de grupo."""
+    """USUREMOT faz usuário o pagador de uma transação por uma perna `principal` de rota de produto (FC10). A perna
+    sem rota de operação também conta: o crédito da ponte de uma transferência entre ledgers fica sem rota num ledger
+    que não valida rotas, e as guardas já recusam a perna sem rota que não é de ponte de grupo. A perna com rota
+    conta só quando o papel da rota de operação é `principal`: a transação só de tarifa, a recebida e a de rota
+    `fora` não fazem ninguém usuário."""
+
+    def consultas(self):
+        return {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}
 
     def test_uso_lido_nao_filtra_a_rota_da_operacao(self):
-        q = {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}
-        campos = [f["field"] for f in q["uso_lido"]["filters"]]
-        self.assertNotIn("route_id", campos)
+        filtros = self.consultas()["uso_lido"]["filters"]
+        campos = [f["field"] for f in filtros]
+        # nenhum filtro da rota da operação derruba a perna sem rota: só o `nin` do papel, que a mantém
+        self.assertEqual(["nin"], [f["operator"] for f in filtros if f["field"] == "route_id"])
         # o resto do filtro fica: o crédito da perna de origem, a transação viva e a que não foi desfeita
         for campo in ("type", "tipoOrigem", "ladoOrigem", "situacao", "estornaDe", "estornadaPor", "balance_affected"):
             self.assertIn(campo, campos)
+
+    def test_uso_lido_nao_tem_filtro_de_tipo_morto(self):
+        # `type eq CREDIT` já implica qualquer `type nin [...]` sobre a mesma coluna: o `nin` nunca exclui linha
+        filtros = [f for f in self.consultas()["uso_lido"]["filters"] if f["field"] == "type"]
+        self.assertEqual([{"field": "type", "operator": "eq", "values": ["CREDIT"]}], filtros)
+
+    def test_uso_lido_exclui_a_rota_de_operacao_sem_papel_principal(self):
+        # o `nin` mantém a perna sem rota de operação (a ponte entre ledgers) e tira a de papel não principal;
+        # o papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha
+        q = self.consultas()
+        filtros = [f for f in q["uso_lido"]["filters"] if f["field"] == "route_id"]
+        self.assertEqual([{"field": "route_id", "operator": "nin",
+                           "values": [{"query": "rotas_sem_papel_principal", "column": "entity_id"}]}], filtros)
+        self.assertNotIn("route_id", q["uso_lido"]["aggregate"]["groupBy"])
+        rotas = q["rotas_sem_papel_principal"]
+        self.assertEqual("operationroute", rotas["table"])
+        self.assertEqual([{"field": "metadata.cadoc6209Papel", "operator": "in",
+                           "values": ["retencao", "tarifa", "fora"]}], rotas["filters"])
+
+    def test_o_nin_do_uso_mantem_a_perna_sem_rota_e_tira_a_de_papel_fora(self):
+        # o avaliador espelha o `nin` do motor (`rows_compare.go:131-139`; no PostgreSQL, `connector_postgres.go:1080`):
+        # a perna sem rota (`route_id` ausente) fica; a de rota listada sai
+        f = [x for x in self.consultas()["uso_lido"]["filters"] if x["field"] == "route_id"][0]
+        mapa = {"queries": [{"name": "q", "filters": [{"field": "route_id", "operator": "nin", "values": ["fora-1"]}]}]}
+        saida, _ = avaliar(mapa, ["q"], [{"route_id": None}, {}, {"route_id": "principal-1"}, {"route_id": "fora-1"}])
+        self.assertEqual([None, None, "principal-1"], [x.get("route_id") for x in saida])
+        self.assertEqual("nin", f["operator"])
+
+    def test_o_cotitular_do_usuremot_nao_tem_recusa_morta(self):
+        # a leitura do CRM já guarda `related_parties.role eq PRIMARY_HOLDER` item a item (`crm.KeepTheItemsAsked`): o
+        # `case` de papel só renomeia, e uma recusa `otherwise: refuse` nunca dispararia
+        q = self.consultas()
+        for nome, coluna in (("vinculo_encerrado_antes", "related_parties._id"),
+                             ("cotitular_por_conta", "account_id"), ("cotitular_por_conta", "related_parties.document")):
+            casos = [c["case"] for c in q[nome]["compute"] if c["case"].get("when") == {"PRIMARY_HOLDER": {"column": coluna}}]
+            self.assertEqual(1, len(casos), "%s %s" % (nome, coluna))
+            self.assertEqual({"column": coluna}, casos[0]["otherwise"], "%s %s" % (nome, coluna))
+        for nome in ("titulares_conjuntos", "vinculos_encerrados"):
+            self.assertIn({"field": "related_parties.role", "operator": "eq", "values": ["PRIMARY_HOLDER"]},
+                          q[nome]["filters"], nome)
+
+    def test_o_produto_fora_continua_sem_usuario(self):
+        mapa = yaml.safe_load(ler_referencia())
+        for q in mapa["queries"]:
+            if q["name"] == "uso_por_mes":
+                del q["aggregate"]  # o avaliador não agrega: confere só o que a consulta deixa passar
+        saida, recusas = avaliar(mapa, ["uso_por_mes"], [{"metadata.cadoc6209Produto": "fora"},
+                                                          {"metadata.cadoc6209Produto": "09"}])
+        self.assertEqual([], recusas)
+        self.assertEqual(["09"], [x["produto"] for x in saida])
 
 
 class OpcoesDoMapeamento(unittest.TestCase):
