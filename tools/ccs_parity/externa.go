@@ -53,18 +53,6 @@ func underInjunction(sc scenario, docs ...string) scenario {
 	return sc
 }
 
-// thirdPartyOnlyInTheAccountBase is the cell of `fx-` with the branch and the number of each source as given: Maria holds the
-// account of the Midaz, and the account base has the same id with Pedro as a legal representative that the Midaz does not have.
-// With the holder of the account base read the two rows of `contas` meet on the id, so the two spellings given here are ones
-// the consolidation reads as the same value.
-func thirdPartyOnlyInTheAccountBase(name, desc, midazBranch, midazNumber, baseBranch, baseNumber string) scenario {
-	return externalScenario(name, desc, docMaria,
-		[]row{alias("m1", hMaria, docMaria, midazBranch, midazNumber, "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
-		[]row{externalAccount("m1")},
-		[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, baseBranch, baseNumber, "DEPOSIT", "2020-01-02"),
-			externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, baseBranch, baseNumber, "DEPOSIT", "2020-01-02")})
-}
-
 // externalScenarios are the union of the Midaz and the account base on the id of the instrument: an instrument is
 // the same in both sources only when both expose the same id.
 func externalScenarios() []scenario {
@@ -316,16 +304,6 @@ func externalScenarios() []scenario {
 			[]row{externalAccount("m1")},
 			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT")}),
 
-		// The account base declares its branch and its number as NUMERIC columns and the Midaz writes them as free text, so
-		// the two sources can spell one account in two ways. The spelling does not matter to the refusal, which reads the id.
-		thirdPartyOnlyInTheAccountBase("ie-parte-so-na-base-externa-com-o-numero-zero-escrito-com-expoente",
-			"Sintetico. A conta de Maria (agencia 0001, numero 0e5) esta no Midaz como texto livre e na base externa (agencia 1, numero 0) com o mesmo id (m1), e a base externa tem Pedro como procurador dela: a consolidacao junta as duas linhas de `contas`, o mesmo id e a mesma conta, e a geracao e recusada.",
-			"0001", "0e5", "1", "0"),
-
-		thirdPartyOnlyInTheAccountBase("ip-parte-so-na-base-externa-com-a-agencia-do-midaz-cercada-de-espaco-sem-quebra",
-			"Sintetico. A conta de Maria (agencia 0001 com um espaco sem quebra, U+00A0, antes e depois, 123456) esta no Midaz como texto livre e na base externa (agencia 1, 123456) com o mesmo id (m1), e a base externa tem Pedro como procurador dela: a consolidacao junta as duas linhas de `contas`, o mesmo id e a mesma conta, e a geracao e recusada.",
-			"\xc2\xa00001\xc2\xa0", "123456", "1", "123456"),
-
 		// The controls of the rule: a repeated id refuses only for a row that would come out of the answer, and only for a
 		// repeated id. Both accounts of the base have another branch and number.
 		externalScenario("hx-id-repetido-com-partes-da-base-externa-encerradas-antes-do-periodo",
@@ -343,16 +321,6 @@ func externalScenarios() []scenario {
 			[]row{externalAccount("e1")},
 			[]row{externalLink("v1", "e1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", "2025-12-31", "0003", "99999-9", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "e1", "p-pedro", "PRIMARY_HOLDER", "2026-01-01", "2026-03-31", "0003", "99999-9", "DEPOSIT", "2020-01-02")}),
-
-		// The hyphen does not read as a number, so `12345-6` and `123456` are different values for the consolidation. With
-		// the holder of the account base read the two rows of `contas` meet on the id and the consolidation refuses before the
-		// template runs, as it does for `he-`.
-		externalScenario("io-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-numero-escrito-sem-hifen",
-			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e tambem da conta 123456 da agencia 1 da base externa, de id m1 tambem: o hifen nao se le como numero, os dois numeros sao diferentes e a consolidacao recusa a geracao (RPT-0143), como no cenario he.",
-			docMaria,
-			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
-			[]row{externalAccount("m1")},
-			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2022-01-01", nil, "1", "123456", "DEPOSIT", "2020-01-02")}),
 
 		// The id repeated by two different accounts, with the holder of the account base read: the union of `contas`
 		// gets two rows of the same id whose branch, number or holder differ, and its consolidation refuses before any

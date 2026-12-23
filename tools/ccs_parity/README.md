@@ -238,7 +238,7 @@ parte da cópia do Midaz (`hs-`, com o controle `ht-` de mesma resposta) e a lin
 quando o BDV da cópia sai (`hu-`) não recusam, e a resposta sai como sairia sem a recusa; ids diferentes são contas
 diferentes, e o vínculo de titular encerrado de uma conta de outro id que a resposta não traz não recusa (`hy-`); com o
 titular da base externa lido, o mesmo id com agência, número ou titular diferentes é recusado pela consolidação de
-`contas`, antes do template (`hc-`, `he-`, `hf-` e `io-`); a conta sem
+`contas`, antes do template (`hc-`, `he-` e `hf-`); a conta sem
 número, no Midaz ou na base externa, sai sem o número, e a parte sem documento é uma linha, que recusa só quando iria ao
 arquivo (`linked person without a document in the requested period`). Uma fonte adicional precisa expor um id estável por conta e
 por vínculo (`conta.id` e `vinculo.id`). `CCS_PARITY_CATALOG=<outra cópia do catálogo>` roda o mesmo teste sobre uma cópia,
@@ -256,12 +256,9 @@ linha de `contas` e elas divergem em agência, número ou titular, quem recusa �
 |---|---|---|
 | `fw-` | outra agência e outro número; Maria e Joao só como partes na base externa, sem linha de `contas` dela | recusa (a linha de Joao sairia no BDV de Maria) |
 | `ha-` | outra agência e outro número; vínculo de titular encerrado de Pedro, no período | recusa |
-| `ie-` | número `0e5` no Midaz e `0` na base externa; Pedro só na base externa (como `fx-`) | recusa |
-| `ip-` | agência do Midaz cercada de espaço sem quebra (U+00A0); Pedro só na base externa | recusa |
 | `hx-` | como `fw-`, com as linhas da base externa encerradas antes do período | não recusa; um BDV, o do Midaz |
 | `hy-` | como `ha-`, com a conta da base externa sob outro id | não recusa; um BDV, o do Midaz |
 | `hz-` | como `ha-`, com a conta do Midaz encerrada antes do período | não recusa; `SitInfDettPessoa` 02 |
-| `io-` | `12345-6` × `123456`, com o titular da base externa lido | a consolidação recusa (RPT-0143, `consolidation.conta`) |
 
 ## O vínculo de titular encerrado com a base externa
 

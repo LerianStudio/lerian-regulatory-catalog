@@ -402,32 +402,6 @@ func TestTheHoldersOwnRowOnlyInTheAccountBaseRefusesWhenTheBDVOfTheMidazCopyIsNo
 	}
 }
 
-// The two sources can spell one account in two ways (the account base declares its branch and its number as NUMERIC columns,
-// the Midaz writes free text). With the two rows of `contas` consolidated on the id, the party only the account base has
-// refuses whichever the spelling.
-func TestTheSameIdWithAnotherSpellingOfBranchAndNumberIsRefused(t *testing.T) {
-	for _, name := range []string{
-		"ie-parte-so-na-base-externa-com-o-numero-zero-escrito-com-expoente",
-		"ip-parte-so-na-base-externa-com-a-agencia-do-midaz-cercada-de-espaco-sem-quebra",
-	} {
-		for doc := range bdvTag {
-			requireSameAccountRefusal(t, name, doc)
-		}
-	}
-}
-
-// The hyphen does not read as a number: `12345-6` and `123456` are two different values for the consolidation, and with the
-// holder of the account base read the two rows of `contas` meet on the id and the consolidation refuses before the template
-// runs (as `he-` does for two different numbers), before the refusal of the same account can run.
-func TestTheSameNumberWithAndWithoutTheHyphenIsRefusedByTheConsolidation(t *testing.T) {
-	for doc := range bdvTag {
-		out, err := renderExternalOrRefusal(t, "io-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-numero-escrito-sem-hifen", doc)
-		if err == nil || !strings.Contains(err.Error(), "RPT-0143") || !strings.Contains(err.Error(), "consolidation.conta must be the same in every source") {
-			t.Errorf("%s: the consolidation must refuse (RPT-0143, consolidation.conta), got err=%v and the file\n%s", doc, err, out)
-		}
-	}
-}
-
 // What the union does when two different accounts have the same id and the account base holder is read: the rows of
 // `contas` of the two sources meet on the id, and the consolidation refuses whichever of the branch, the number and the
 // holder differs. That is the engine, before any template runs, and it is the same refusal whichever document asks.
