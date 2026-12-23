@@ -868,7 +868,7 @@ cadoc6209-c/<cenario>/
 | `c28-nome-e-cargo-cortados` | gera | nome e cargo cortados em 50 caracteres, com letra acentuada antes do corte (M p.23) |
 | `c29-conglomerado-sem-lider` | recusa: líder fora de participantes | a líder vai na primeira linha (M p.6; M p.25, item 4) |
 | `c30-participante-repetido` | recusa: `participantes-ispb-unico` | cada instituição uma vez: regra do contrato; o BCB critica chave repetida (M p.26, item 7) |
-| `c31-nome-com-travessao` | recusa: fora do ISO-8859-1 | a recusa diz arquivo, linha e coluna (M p.25, item 2) |
+| `c31-nome-com-travessao` | recusa: `RPT-0138` em `nome` de `contatos` | o contrato recusa o travessão (U+2014) no próprio campo, antes da geração, e diz a posição do caractere; nenhum campo de texto do documento chega ao codificador ISO-8859-1 com caractere fora do Latin-1 (M p.25, item 2) |
 | `c32-declarada-repetida` | recusa: `RPT-0138` nos campos `canal, produto, acessoAtm` | chave repetida no declarado (M p.26, item 7) |
 | `c32b-intrabancaria-declarada-repetida` | recusa: `RPT-0138` no campo `operacao` | operação repetida no declarado |
 | `c33-home-pj` | recusa: `usuarios-declarados-home-so-pf` | home banking só PF (M p.8; p.9, nota 5) |
@@ -878,7 +878,7 @@ cadoc6209-c/<cenario>/
 | `c33e-office-pf-lido` | recusa: `usuarios-office-so-pj` | office de PF no lido |
 | `c34-cnpj-alfanumerico-sem-ispb` | gera | sem ISPB, o cabeçalho leva os 8 primeiros caracteres do CNPJ alfanumérico (M p.6); a líder pela raiz; o código do participante é ISPB no manual, e os 8 caracteres do CNPJ ali são decisão do catálogo |
 | `c35-usuario-zero-declarado` | gera | canal com zero uso escreve o registro, com zeros (M p.8, nota 1) |
-| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99, sem aviso: a tabela com o 99 vale desde 01/04/2027 (M p.17), e usá-lo no 2T2026 é leitura nossa; o Banco Central sobrescreve o trimestre já aceito (M p.26, item 11 e seção 4.1) |
+| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99: a tabela com o 99 vale desde 01/04/2027 (M p.17), o gabarito recusa o 99 antes dessa data de geração e manda usar o 05 (M p.16, nota 1), e este cenário é gerado em 15/04/2027, então o gabarito o aceita; o conferidor independente avisa o 99 com data-base até 2026-12, e usá-lo no 2T2026 é leitura nossa; o Banco Central sobrescreve o trimestre já aceito (M p.26, item 11 e seção 4.1) |
 | `c37-canal-vazio-numa-linha` | recusa: `RPT-0138` em `canal`, linha 2 | canal obrigatório (M p.14) |
 | `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
 | `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição: regra do motor (conferência do declarante), não do manual |
@@ -893,9 +893,9 @@ cadoc6209-c/<cenario>/
 | `c48b-teto-zero-sem-coluna` | recusa: teto de cotitulares, mobile PF | linha lida sem a coluna cotitulares: teto 0 |
 | `c48c-teto-zero-sem-linha` | recusa: teto de cotitulares, home PF | chave sem linha lida: teto 0 |
 | `c48d-teto-internet-pf` | recusa: teto de cotitulares, internet PF | declarado acima do teto: o texto nomeia a chave internet PF |
-| `c48e-teto-internet-pj` | recusa: teto de cotitulares, internet PJ | declarado acima do teto: o texto nomeia a chave internet PJ |
-| `c48f-teto-office-pj` | recusa: teto de cotitulares, office PJ | declarado acima do teto: o texto nomeia a chave office PJ |
-| `c48g-teto-mobile-pj` | recusa: teto de cotitulares, mobile PJ | declarado acima do teto: o texto nomeia a chave mobile PJ |
+| `c48e-teto-internet-pj` | recusa: cotitulares na chave internet PJ | cotitulares declarados na chave internet PJ: conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
+| `c48f-teto-office-pj` | recusa: cotitulares na chave office PJ | cotitulares declarados na chave office PJ: conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
+| `c48g-teto-mobile-pj` | recusa: cotitulares na chave mobile PJ | cotitulares declarados na chave mobile PJ: conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
 | `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o manual aceita o ISPB ou a raiz do CNPJ no cabeçalho (M p.6) e o catálogo leva o ISPB; a líder do CONGLOME, na primeira linha (M p.6), é a de mesmo ISPB do cabeçalho (M p.25, item 4) |
@@ -909,7 +909,7 @@ Os mutantes:
 | `produto só declarado some` | `c01-trimestre-cheio` | `template.tpl`: tira o laço das chaves só declaradas do TRANSOPA | TRANSOPA, linha 8, coluna 39 |
 | `acesso 04` | `c06-canal01-acesso01` | `contract.yaml`: a regra do acesso 04 fora do caixa eletrônico deixa passar o canal 01 | gera (`accepted`) |
 | `produto 07` | `c10-produto07-com-valor` | `template.tpl`: tira a recusa do produto 07 com valor | gera (`accepted`) |
-| `e-mail de 51` | `c26-email-51` | `contract.yaml`: o padrão de `email` vai a 51 caracteres | gera (`accepted`) |
+| `e-mail de 51` | `c26-email-51` | `contract.yaml`: a alternativa do padrão de `email` com 31 caracteres antes do arroba (a do e-mail do cenário) passa a aceitar 51 caracteres no total | gera (`accepted`) |
 | `conglomerado sem líder` | `c29-conglomerado-sem-lider` | `template.tpl`: tira a recusa da líder fora de `participantes` | gera (`accepted`) |
 | `soma usuarios.cotitulares ao campo` | `c47-cotitulares-dentro-do-teto` | `template.tpl`: soma o teto do CRM ao campo do USUREMOT | USUREMOT, linha 2, coluna 14 |
 | `tira a conferência do teto` | `c48-cotitulares-acima-do-teto` | `template.tpl`: tira a conferência do teto dos cotitulares | gera (`accepted`) |
@@ -967,7 +967,7 @@ desta família dá `0 erro(s)`. Os avisos são esperados: a data de geração do
 | `c28-nome-e-cargo-cortados` | 2027-03 | 12345678 | NÃO | 3 |
 | `c34-cnpj-alfanumerico-sem-ispb` | 2027-03 | 12ABC345 | SIM | 2 |
 | `c35-usuario-zero-declarado` | 2027-03 | 12345678 | NÃO | 2 |
-| `c36-retificacao-2t2026` | 2026-06 | 12345678 | NÃO | 2 |
+| `c36-retificacao-2t2026` | 2026-06 | 12345678 | NÃO | 4 |
 | `c40-conglomerado` | 2027-03 | 12345678 | SIM | 1 |
 | `c42-todas-as-chaves` | 2027-03 | 12345678 | NÃO | 2 |
 | `c43-texto-com-cara-de-numero` | 2027-03 | 12345678 | SIM | 3 |

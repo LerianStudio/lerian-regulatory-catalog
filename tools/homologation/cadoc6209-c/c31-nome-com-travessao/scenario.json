@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Nome com travessão (U+2014), que o ISO-8859-1 não tem: a geração recusa e diz o arquivo, a linha e a coluna. Os arquivos são ISO-8859-1 (M p.25, item 2).",
+  "description": "Sintético. Nome com travessão (U+2014), que o ISO-8859-1 não tem: o contrato recusa o caractere no próprio campo nome de contatos, antes da geração (RPT-0138, com o campo, a linha e a posição do caractere). Nenhum campo de texto do documento chega ao codificador com caractere fora do Latin-1. Os arquivos são ISO-8859-1 (M p.25, item 2).",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
@@ -13,10 +13,9 @@
   },
   "refused": {
     "br/bcb/cadoc-6209": [
-      "CONTATOS.TXT",
-      "iso-8859-1",
-      "line 2, column 13",
-      "U+2014"
+      "RPT-0138",
+      "Field 'nome' of set 'contatos' (row 1)",
+      "character 7 is U+2014"
     ]
   }
 }

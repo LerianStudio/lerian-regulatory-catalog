@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Cotitulares declarados acima do teto do CRM na chave office PJ (2 declarados, teto 1): recusa com o texto da chave office PJ. O teto é regra do catálogo, não do manual: o manual conta os titulares que usaram o canal (M p.8, nota 2).",
+  "description": "Sintético. Cotitulares declarados na chave office PJ (2 declarados): recusa com o texto da chave office PJ. Conta PJ conta uma vez, mesmo com mais de um usuário (M p.8, nota 3): cotitulares fica em zero, e em quantidade vai só a conta que a base não mostra.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
@@ -13,7 +13,7 @@
   },
   "refused": {
     "br/bcb/cadoc-6209": [
-      "Em usuariosDeclarados, a chave office PJ declara mais cotitulares (usuariosDeclarados.cotitulares) do que o CRM conta na mesma chave (usuarios.cotitulares, o teto; sem linha em usuarios, o teto é 0). O cotitular de conta que usuarios não contou vai em quantidade, com origem."
+      "Em usuariosDeclarados, a chave office PJ declara cotitulares (usuariosDeclarados.cotitulares). Conta PJ conta uma vez, mesmo com mais de um usuário (M p.8, nota 3): deixe cotitulares em zero. A base já conta as contas PJ que usaram o canal (usuarios.quantidade); em quantidade, declare só a conta que a base não mostra."
     ]
   }
 }
