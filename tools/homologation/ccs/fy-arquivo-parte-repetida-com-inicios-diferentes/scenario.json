@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. O cadastro de um instrumento de Maria traz o cotitular Joao tres vezes, com o mesmo papel: duas com o inicio de 2026-12-04 e uma com o de 2026-12-06, entre elas. O arquivo de hoje escreve Joao uma vez a partir de 2026-12-04, e o catalogo tambem.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

@@ -104,7 +104,7 @@ func linkedPeople() []scenario {
 			both, crm(personPlugin(docPedro, noBlock), baseHolders, instrument(openWithNoDocument()))),
 
 		person("bm-pessoa-duas-partes-sem-documento-fora-do-periodo",
-			"Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio, ambas encerradas antes do periodo: nenhuma sai, e o arquivo de hoje as ignora e segue. O catalogo recusa a geracao, porque as duas tem a mesma chave da parte (agencia, conta, documento vazio, papel e inicio) e a uniao das fontes nao as distingue; o produto ainda nao aprovou a recusa.",
+			"Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio, ambas encerradas antes do periodo: nenhuma sai, e o arquivo de hoje as ignora e segue. O catalogo faz o mesmo: o id de cada parte as distingue na chave, e a geracao nao recusa.",
 			both, crm(personPlugin(docMaria, noBlock), baseHolders, instrument(
 				partyWithoutDocument("p-sem-documento-1", "Sem Documento Um", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z"),
 				partyWithoutDocument("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-06-30T00:00:00Z")))),
