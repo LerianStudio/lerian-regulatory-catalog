@@ -799,8 +799,11 @@ A rota de operação de ponte entre ledgers (a da rota de transação que tem a 
 `crossLedger` em `accountingEntries`) leva sempre `fora`. Marcada `principal`, a perna de
 ponte da parte de origem contaria um crédito a mais no TRANSOPA 03 e uma conta creditada a
 mais na OPEINTRA 10, sem recusa.
-A mesma rota pode servir a outro crédito (a devolução de Pix na rota da ponte): a ponte
-é a perna da conta externa que pertence a um grupo, e o USUREMOT separa as duas pela perna.
+No Midaz, a rota de operação de ponte não leva outro lançamento contábil, e um ledger que
+valida rotas recusa toda outra perna nela (leitura nossa): a devolução de Pix e a tarifa
+usam as rotas delas, nunca a da ponte. Outro crédito só leva o id da rota da ponte num ledger
+que não valida rotas, e não é uma configuração normal. Nesse caso o USUREMOT separa os dois
+pela perna: a ponte é a perna da conta externa que pertence a um grupo.
 
 ### A tabela de classificação
 
@@ -1444,13 +1447,15 @@ como no TRANSOPA. A perna sem rota de operação também conta: é a ponte de um
 entre ledgers num ledger que não valida rotas, e as guardas já recusam toda outra perna sem rota.
 A ponte de um ledger que valida rotas leva a rota `fora`, e o pagador do grupo conta do mesmo modo
 (leitura nossa): a consulta `rotas_de_ponte` lê as rotas das pernas da conta externa de um grupo, e
-a lista `rotas_sem_papel_principal` não as leva. A exceção é da perna, não da rota. Duas
-consultas leem, por perna, o crédito que não é de ponte e usa uma rota de ponte de papel
-`retencao`, `tarifa` ou `fora`: o da conta externa fora de grupo (a devolução de Pix na rota da
-ponte) e o de outra conta (a tarifa). `uso_lido` os tira pelo `id` da perna. Esses créditos não
-fazem usuário, e o pagador da ponte conta. O resultado é o mesmo nos dois modos do ledger, mesmo
-que a rota da ponte sirva a outro crédito. Se a rota da ponte tem papel `principal`, nada sai: o
-papel já é do crédito que conta.
+a lista `rotas_sem_papel_principal` não as leva. A exceção é da perna, não da rota. No Midaz, a
+rota de ponte não leva outro lançamento contábil, e um ledger que valida rotas recusa toda outra
+perna nela (leitura nossa): ali as consultas da exceção não devolvem linha. Elas ficam para o
+ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte, e o resultado é
+o mesmo nos dois modos. Duas consultas leem, por perna, o crédito que não é de ponte e usa uma
+rota de ponte de papel `retencao`, `tarifa` ou `fora`: o da conta externa fora de grupo e o de outra
+conta. `uso_lido` os tira pelo `id` da perna. Esses créditos não fazem usuário, e o pagador da
+ponte conta. Se a rota da ponte tem papel `principal`, nada sai: o papel já é do crédito que
+conta.
 
 **As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e os campos de
 Home e de Office Banking contam a PJ por conta ("pelo menos uma operação por conta PJ",
@@ -1695,8 +1700,9 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -2226,9 +2232,10 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota. O valor cru do canal entra aqui, como em
-  # `lancamentos_com_canal`; o preenchimento e o agrupamento ficam na consulta de baixo.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota. O valor cru do canal entra aqui, como
+  # em `lancamentos_com_canal`; o preenchimento e o agrupamento ficam na consulta de baixo.
   - name: uso_com_canal
     description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.
     from: uso_por_transacao
@@ -3428,9 +3435,10 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota. Uma linha por transação: `marca_da_transacao` lê a
-  # marca de cada uma e `uso_com_rota` a junta.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota, transação e mês.
@@ -3832,9 +3840,10 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota. Uma linha por transação: `marca_da_transacao` lê a
-  # marca de cada uma e `uso_com_rota` a junta.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota, transação e mês.
@@ -4248,9 +4257,10 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota. Uma linha por transação: `marca_da_transacao` lê a
-  # marca de cada uma e `uso_com_rota` a junta.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota, transação e mês.
@@ -4710,9 +4720,10 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota. Uma linha por transação: `marca_da_transacao` lê a
-  # marca de cada uma e `uso_com_rota` a junta.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota, transação e mês.
@@ -5410,8 +5421,10 @@ queries:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
       - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
-  # perna que não é de ponte e usa uma delas (a devolução de Pix na rota da ponte, a tarifa)
-  # não faz usuário; as duas consultas abaixo as leem por perna.
+  # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
+  # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
+  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
+  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -5993,8 +6006,9 @@ queries:
   # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de
   # `lancamentos_sem_rota_b` e de `pernas_externas_sem_rota_b` já recusam toda perna sem rota que
   # não seja a ponte de um grupo. O filtro `id nin` tira a perna que não é de ponte e usa a rota
-  # de uma ponte de papel não principal. O papel não entra no `groupBy`: o motor recusa agrupar
-  # por coluna que falta em alguma linha, e a ponte não tem rota.
+  # de uma ponte de papel não principal. Num ledger que valida rotas ele não tira linha (o Midaz
+  # recusa essa perna); fica para o ledger que não valida rotas. O papel não entra no `groupBy`: o
+  # motor recusa agrupar por coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -6385,8 +6399,10 @@ queries:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
       - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
-  # perna que não é de ponte e usa uma delas (a devolução de Pix na rota da ponte, a tarifa)
-  # não faz usuário; as duas consultas abaixo as leem por perna.
+  # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
+  # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
+  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
+  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -7017,8 +7033,9 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
   # `pernas_externas_sem_rota_b` já recusam toda perna sem rota que não seja a ponte de um grupo.
   # O filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -7483,8 +7500,10 @@ queries:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
       - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
-  # perna que não é de ponte e usa uma delas (a devolução de Pix na rota da ponte, a tarifa)
-  # não faz usuário; as duas consultas abaixo as leem por perna.
+  # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
+  # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
+  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
+  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -8488,9 +8507,10 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
   # `pernas_externas_sem_rota_b` já recusam toda perna sem rota que não seja a ponte de um grupo.
   # O filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota. O valor cru do canal entra aqui, como em
-  # `lancamentos_com_canal_b`; o preenchimento e o agrupamento ficam na consulta de baixo.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota. O valor cru do canal entra aqui, como
+  # em `lancamentos_com_canal_b`; o preenchimento e o agrupamento ficam na consulta de baixo.
   - name: uso_com_canal_b
     description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.
     from: uso_por_transacao_b
@@ -8651,8 +8671,10 @@ queries:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
       - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
-  # perna que não é de ponte e usa uma delas (a devolução de Pix na rota da ponte, a tarifa)
-  # não faz usuário; as duas consultas abaixo as leem por perna.
+  # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
+  # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
+  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
+  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -9256,8 +9278,9 @@ queries:
   # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de
   # `lancamentos_sem_rota_b` e de `pernas_externas_sem_rota_b` já recusam toda perna sem rota que
   # não seja a ponte de um grupo. O filtro `id nin` tira a perna que não é de ponte e usa a rota
-  # de uma ponte de papel não principal. O papel não entra no `groupBy`: o motor recusa agrupar
-  # por coluna que falta em alguma linha, e a ponte não tem rota.
+  # de uma ponte de papel não principal. Num ledger que valida rotas ele não tira linha (o Midaz
+  # recusa essa perna); fica para o ledger que não valida rotas. O papel não entra no `groupBy`: o
+  # motor recusa agrupar por coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -9705,8 +9728,10 @@ queries:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
       - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte_b, column: route_id}]}
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
-  # perna que não é de ponte e usa uma delas (a devolução de Pix na rota da ponte, a tarifa)
-  # não faz usuário; as duas consultas abaixo as leem por perna.
+  # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
+  # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
+  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
+  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -10303,8 +10328,9 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
   # `pernas_externas_sem_rota_b` já recusam toda perna sem rota que não seja a ponte de um grupo.
   # O filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não
-  # principal. O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em
-  # alguma linha, e a ponte não tem rota.
+  # principal. Num ledger que valida rotas ele não tira linha (o Midaz recusa essa perna); fica
+  # para o ledger que não valida rotas. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
