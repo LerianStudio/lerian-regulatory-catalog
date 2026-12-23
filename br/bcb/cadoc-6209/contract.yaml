@@ -136,7 +136,7 @@ datasets:
         required: true
         format: {scale: 2, scaleIsExact: true}
         pattern: '^[0-9]{1,13}\.[0-9]{2}$'
-        description: Valor das operações no trimestre, em reais. Zero no produto 07 (M p.19).
+        description: Valor das operações no trimestre, em reais. Zero no produto 07 (M p.18).
 
   - name: operacoesDeclaradas
     description: Operações que a base não guarda, por canal, produto e acesso ATM. Somam-se às lidas da base (TRANSOPA).
@@ -170,7 +170,7 @@ datasets:
         required: true
         format: {scale: 2, scaleIsExact: true}
         pattern: '^[0-9]{1,13}\.[0-9]{2}$'
-        description: Valor que se soma ao lido da base, em reais. Zero no produto 07 (M p.19).
+        description: Valor que se soma ao lido da base, em reais. Zero no produto 07 (M p.18).
       - name: origem
         type: string
         required: true
