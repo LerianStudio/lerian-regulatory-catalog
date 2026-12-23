@@ -1270,21 +1270,21 @@ SEM_MARCA = "semMarca"
 
 def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     """A leitura da marca que o trilho grava na metadata da transação, escrita uma vez para todo bloco de devolução de
-    Pix. Parte do texto de `lancamentos` do bloco da base (a forma por coluna do canal): a leitura de tabela passa a
-    ter o grão da transação (`transaction_id` no `groupBy`), `marca_da_transacao` lê o valor cru de
-    `metadata.<chave>` na coleção `transaction` (sem `case`: o documento sem a marca não recusa nesta leitura) e a
-    composição `lancamentos` junta os dois e volta ao grão de antes, com as colunas das marcas. `marcas` é a lista de
-    pares (coluna, chave da metadata): o trilho que grava duas marcas lê as duas. Com `so_devolucoes` o par único é
-    (coluna da etiqueta, chave): a leitura guarda só as transações que têm a chave e dá a cada uma a etiqueta
-    `devolucao`. É uma etiqueta, não uma classificação, e só existe porque um `case` não testa presença. O nome da
-    chave da transação na leitura da marca não é `entity_id`: as junções de rota da cadeia já trazem esse nome. As
-    consultas de rota que filtravam pelos valores de `lancamentos` passam a filtrar pela leitura por transação.
-    `marcas` é a lista de ternas (coluna, chave, valores que a marca pode ter). A junção deixa a marca vazia na
-    transação sem documento ou sem a chave, e o agrupamento do motor recusa chave de grupo sem valor. Por isso a
-    marca crua (`<coluna>Crua`) não entra em nenhum `groupBy`: uma composição entre a junção e o agrupamento
-    preenche `<coluna>` com um `case` cujo `otherwise` é a constante `semMarca` (que nenhuma marca real tem), e o
-    agrupamento usa `<coluna>`. O produto 09 com marca que a cadeia não lista, ou sem marca, continua recusando
-    mais abaixo, em `<trilho>_do_09` e na consulta que lê a marca."""
+    Pix, para o 09 e para o USUREMOT. `marcas` é a lista de ternas (coluna, chave da metadata, valores que a marca
+    pode ter): o trilho que grava duas marcas lê as duas. Parte do texto de `lancamentos` do bloco da base (a forma
+    por coluna do canal): a leitura de tabela passa a ter o grão da transação (`transaction_id` no `groupBy`),
+    `marca_da_transacao` lê o valor cru de `metadata.<chave>` na coleção `transaction` (sem `case`: o documento sem a
+    marca não recusa nesta leitura) e a composição `lancamentos` junta os dois e volta ao grão de antes, com as
+    colunas das marcas. `_uso_da_marca` faz o mesmo com `uso_lido`. Com `so_devolucoes` o par único é (coluna da
+    etiqueta, chave): a leitura guarda só as transações que têm a chave e dá a cada uma a etiqueta `devolucao`. É uma
+    etiqueta, não uma classificação, e só existe porque um `case` não testa presença. O nome da chave da transação
+    na leitura da marca não é `entity_id`: as junções de rota da cadeia já trazem esse nome. As consultas de rota
+    que filtravam pelos valores de `lancamentos` passam a filtrar pela leitura por transação.
+    A junção deixa a marca vazia na transação sem documento ou sem a chave, e o agrupamento do motor recusa chave de
+    grupo sem valor. Por isso a marca crua (`<coluna>Crua`) não entra em nenhum `groupBy`: uma composição entre a
+    junção e o agrupamento preenche `<coluna>` com um `case` cujo `otherwise` é a constante `semMarca` (que nenhuma
+    marca real tem), e o agrupamento usa `<coluna>`. O produto 09 com marca que a cadeia não lista, ou sem marca,
+    continua recusando mais abaixo, em `<trilho>_do_09` e na consulta que lê a marca."""
     comentarios, corpo = _comentarios_e_corpo(base["lancamentos"])
     leitura = _renomear("\n".join(corpo), "lancamentos", "lancamentos_por_transacao")
     leitura = _trocar(leitura, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
@@ -1316,7 +1316,8 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
         "    dataSource: midaz_transaction_mongodb\n"
         "    table: transaction\n"
         "    filters:\n"
-        "      - {field: entity_id, operator: in, values: [{query: lancamentos_por_transacao, column: transaction_id}]}\n"
+        "      - {field: entity_id, operator: in, values: [{query: lancamentos_por_transacao, column: transaction_id}, "
+        "{query: uso_lido, column: transaction_id}]}\n"
         "%(filtro)s"
         "    compute:\n%(copias)s"
         "    select: [%(sel)s]" % {
@@ -1333,11 +1334,7 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
         "    join:\n"
         "      - query: marca_da_transacao\n"
         "        match: {transaction_id: transacaoDaMarca}\n")
-    calculos = ""
-    for coluna, _, valores in marcas:
-        quando = "".join("            %s: {constant: %s}\n" % (v, v) for v in valores)
-        calculos += ("      - as: %s\n        case:\n          column: %sCrua\n          when:\n%s"
-                     "          otherwise: {constant: %s}\n" % (coluna, coluna, quando, SEM_MARCA))
+    calculos = _preenche_a_marca(marcas)
     saida["lancamentos_marcados"] = (
         "  # Preenche a marca de toda linha: o valor que o bloco conhece fica, e a marca vazia ou que o bloco não\n"
         "  # conhece vira `%(s)s`. O produto 09 com `%(s)s` recusa mais abaixo; fora do 09 a marca não se lê.\n"
@@ -1359,11 +1356,76 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     c = _consultas_da_referencia()
     saida["pernas_classificadas"] = c["pernas_classificadas"].replace(
         "{query: lancamentos, ", "{query: lancamentos_por_transacao, ")
+    _uso_da_marca(base, saida, marcas)
+
+
+def _preenche_a_marca(marcas):
+    """Os itens de `compute` que preenchem cada marca a partir da crua: o valor que o bloco conhece fica, e o vazio ou
+    o que ele não conhece vira `semMarca`."""
+    calculos = ""
+    for coluna, _, valores in marcas:
+        quando = "".join("            %s: {constant: %s}\n" % (v, v) for v in valores)
+        calculos += ("      - as: %s\n        case:\n          column: %sCrua\n          when:\n%s"
+                     "          otherwise: {constant: %s}\n" % (coluna, coluna, quando, SEM_MARCA))
+    return calculos
+
+
+def _uso_da_marca(base, saida, marcas):
+    """A leitura da marca no USUREMOT, para que ele siga a marca que o bloco dá ao 09. `uso_lido` ganha a transação
+    no grão; `uso_com_rota` junta a rota e a marca crua; `uso_marcado` preenche a marca e calcula o produto da rota
+    (o mesmo `case` de `uso_por_mes` na referência, que sai de lá). A cadeia do trilho vem depois (`_cadeia_de_uso`)
+    e `uso_por_mes` lê o fim dela."""
+    comentarios, corpo = _comentarios_e_corpo(base["uso_lido"])
+    leitura = "\n".join(corpo)
+    leitura = _trocar(leitura, "groupBy: [contaCliente, rotaTransacao, canalBruto, mes]",
+                      "groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]")
+    leitura = _trocar(leitura, "da mesma transação, por rota e mês.", "da mesma transação, por rota, transação e mês.")
+    saida["uso_lido"] = (
+        "\n".join(comentarios) + "\n"
+        "  # Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.\n" + leitura)
+    saida["uso_com_rota"] = (
+        "  # Junta a rota (o produto) e a marca crua do trilho à linha de cada transação. A junção deixa a marca vazia\n"
+        "  # na transação sem documento ou sem a chave; `uso_marcado` a preenche, e nenhum agrupamento a lê.\n"
+        "  - name: uso_com_rota\n"
+        "    from: uso_lido\n"
+        "    join:\n"
+        "      - query: rotas_classificadas\n"
+        "        match: {rotaTransacao: entity_id}\n"
+        "      - query: marca_da_transacao\n"
+        "        match: {transaction_id: transacaoDaMarca}\n")
+    produto = re.search(r"      - as: produto\n.*?(?=      - as: canal\n)", base["uso_por_mes"], re.DOTALL).group(0)
+    saida["uso_marcado"] = (
+        "  # Preenche a marca de toda linha, como `lancamentos_marcados`, e calcula o produto da rota. A cadeia de baixo\n"
+        "  # lê a marca só nas linhas do produto 09.\n"
+        "  - name: uso_marcado\n"
+        "    description: Os créditos do trimestre por transação, com a marca preenchida e o produto da rota.\n"
+        "    from: uso_com_rota\n"
+        "    compute:\n" + _preenche_a_marca(marcas) + produto)
+
+
+def _cadeia_de_uso(base, saida, cadeia):
+    """A cadeia `cadeia` (nomes das composições do 09, em ordem), repetida sobre o USUREMOT com o prefixo `uso_`: a
+    mesma leitura da marca, a mesma resposta. A primeira parte de `uso_marcado`, e `uso_por_mes` lê a última e já não
+    calcula o produto. Uma perna que o bloco tira do 09 (`fora`) sai do USUREMOT, e uma que ele conta no 09 faz do
+    titular debitado um usuário do canal."""
+    for nome in cadeia:
+        texto = saida[nome].replace("  - name: %s\n" % nome, "  - name: uso_%s\n" % nome)
+        texto = texto.replace("    from: partes_por_produto\n", "    from: uso_marcado\n")
+        for outro in cadeia:
+            texto = texto.replace("    from: %s\n" % outro, "    from: uso_%s\n" % outro)
+        saida["uso_" + nome] = (
+            "  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui.\n" + texto)
+    texto = _trocar(base["uso_por_mes"], "    from: uso_com_rota\n", "    from: uso_%s\n" % cadeia[-1])
+    texto = re.sub(r"      - as: produto\n.*?(?=      - as: canal\n)", "", texto, flags=re.DOTALL)
+    texto = _trocar(texto, "  # Segundo passo: o produto da rota. A transação de produto `fora` (tarifa, Pix recebido) não faz usuário.\n",
+                    "  # O produto já vem da cadeia acima, com a marca do trilho: a transação de produto `fora` (tarifa, Pix\n"
+                    "  # recebido, a devolução que o bloco tira do 09) não faz usuário.\n")
+    saida["uso_por_mes"] = texto
 
 
 def _case_do_09(coluna_saida, coluna_marca):
     """O cálculo de A, escrito uma vez para todo bloco de devolução: `coluna_saida` = `case` em `produto`; `"09"`
-    leva a marca crua `coluna_marca`; todo outro produto que a coluna pode ter leva `naoPix`; o resto recusa."""
+    leva a marca preenchida `coluna_marca`; todo outro produto que a coluna pode ter leva `naoPix`; o resto recusa."""
     quando = "".join('            "%s": {constant: naoPix}\n' % p for p in _produtos_antes_da_marca()
                      ).replace('"fora"', "fora")
     return ("      - as: %s\n"
@@ -1431,6 +1493,7 @@ def _devolucao_pix_btg(valor):
         "  # um fato que a instituição precisa ver.\n" % (
             valor, "conta no 09" if conta else "fica fora do 09"))
     _cadeia_da_marca(saida, "pix_btg", respostas, comentario)
+    _cadeia_de_uso(base, saida, ["pix_btg_do_09", "pix_btg_classificado"])
     return _texto_do_canal_so_consultas(saida, (
         "# Devolução de Pix enviada pela instituição, no trilho Pix BTG, valor `%s`: %s. A marca é\n"
         "# `metadata.transferType` da transação. O bloco lê a marca só nas linhas do produto 09; as outras linhas\n"
@@ -1442,7 +1505,9 @@ def _devolucao_pix_btg(valor):
         "# Quando usar: com as rotas de fábrica, o trilho grava a devolução e a liberação na rota do Pix enviado, e só\n"
         "# a rota contaria tudo isso como Pix enviado. A instituição que separa as rotas de devolução e de liberação\n"
         "# (`MIDAZ_CASHOUT_REFUND_*` e `MIDAZ_CASHIN_RELEASE_*`) pode classificá-las pela rota e dispensar este bloco.\n"
-        "# O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre lançamentos.\n"
+        "# O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09 também deixa o titular debitado\n"
+        "# fora dos usuários do canal, e a que ele conta no 09 o faz usuário. Antes do uso, confira o bloco sobre os\n"
+        "# lançamentos da instituição: o motor só carrega e planeja o bloco, e nenhum cenário de homologação o executa.\n"
         % (valor, "a devolução conta no 09" if conta else "a devolução fica fora do 09")))
 
 
@@ -1461,8 +1526,9 @@ registrar("devolucao-pix-btg-conta", _corpo_devolucao_pix_btg_conta, base="canal
 def _comentario_da_documentacao(trilho):
     return (
         "# Atenção: a forma deste bloco vem da documentação do Midaz (o guia do agente), não do código do trilho %s.\n"
-        "# Ela precisa ser conferida sobre lançamentos reais antes do uso, e o cenário de homologação desta opção\n"
-        "# executa o bloco sobre lançamentos. O motor carrega e planeja o bloco.\n" % trilho)
+        "# Ela precisa ser conferida sobre lançamentos reais antes do uso: o motor carrega e planeja o bloco, e nenhum\n"
+        "# cenário de homologação o executa sobre lançamentos. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que\n"
+        "# o bloco tira do 09 também deixa o titular debitado fora dos usuários do canal.\n" % trilho)
 
 
 def _devolucao_pix_jd():
@@ -1514,6 +1580,7 @@ def _devolucao_pix_jd():
         "          otherwise: refuse\n")
     saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
                                            "    from: partes_por_produto\n", "    from: pix_jd_classificado\n")
+    _cadeia_de_uso(base, saida, ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado"])
     return _texto_do_canal_so_consultas(saida, (
         "# Devolução de Pix enviada pela instituição, no trilho Pix JD, valor `fora`: a devolução fica fora do 09.\n"
         "# As marcas são `metadata.flow` e `metadata.direction` da transação. O bloco lê as marcas só nas linhas do\n"
@@ -1546,6 +1613,7 @@ def _devolucao_pix_lerian():
         "      - {field: marcaDo09, operator: nin, values: [devolucao]}\n")
     saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
                                            "    from: partes_por_produto\n", "    from: pix_lerian_classificado\n")
+    _cadeia_de_uso(base, saida, ["pix_lerian_do_09", "pix_lerian_classificado"])
     return _texto_do_canal_so_consultas(saida, (
         "# Devolução de Pix enviada pela instituição, no trilho Pix Lerian, valor `fora`: a devolução fica fora do 09.\n"
         "# A marca é `metadata.refund_id` da transação: o trilho a grava nas duas devoluções, a recebida e a enviada, e\n"

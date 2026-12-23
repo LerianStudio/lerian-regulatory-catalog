@@ -1227,6 +1227,95 @@ class DevolucaoDePix(unittest.TestCase):
                 self.assertEqual([], saida, "%s %s" % (variante, linha))
                 self.assertEqual([("pix_btg_classificado", "produto")], recusas, "%s %s" % (variante, linha))
 
+    # A cadeia do USUREMOT, por variante: da composição que preenche a marca até `uso_por_mes`.
+    CADEIA_DE_USO = {
+        "pix-btg-fora": ["uso_marcado", "uso_pix_btg_do_09", "uso_pix_btg_classificado", "uso_por_mes"],
+        "pix-btg-conta": ["uso_marcado", "uso_pix_btg_do_09", "uso_pix_btg_classificado", "uso_por_mes"],
+        "pix-jd-fora": ["uso_marcado", "uso_pix_jd_do_09", "uso_pix_jd_marca", "uso_pix_jd_classificado", "uso_por_mes"],
+        "pix-lerian-fora": ["uso_marcado", "uso_pix_lerian_do_09", "uso_pix_lerian_classificado", "uso_por_mes"],
+    }
+
+    def linha_de_uso(self, variante, produto, marcas):
+        """Uma linha de `uso_lido` com a rota já junta: o produto da rota e as marcas cruas (`<coluna>Crua`)."""
+        linha = {"metadata.cadoc6209Produto": produto, "canalBruto": "app"}
+        linha.update({coluna + "Crua": valor for coluna, valor in marcas.items() if valor is not None})
+        return linha
+
+    def usa(self, mapa, variante, linha):
+        """(produtos que chegam ao agrupamento de `uso_por_mes`, recusas) da linha, pela cadeia do USUREMOT. O
+        agrupamento não é avaliado: a consulta entra sem ele, e o que sai dela é o que ele agruparia."""
+        mapa = yaml.safe_load(yaml.safe_dump(mapa))
+        for q in mapa["queries"]:
+            if q["name"] == "uso_por_mes":
+                q.pop("aggregate")
+        saida, recusas = avaliar(mapa, self.CADEIA_DE_USO[variante], [linha])
+        return [x["produto"] for x in saida], recusas
+
+    def test_o_usuremot_segue_a_marca_que_o_bloco_da_ao_09(self):
+        """Uma perna que o bloco tira do 09 (`fora`) sai do USUREMOT, e uma que ele conta no 09 faz o titular debitado
+        usuário do canal: o USUREMOT e o 09 leem a mesma marca, no mesmo lugar, com a mesma resposta."""
+        marcas = {
+            "pix-btg-fora": lambda m: {"marcaBruta": m},
+            "pix-btg-conta": lambda m: {"marcaBruta": m},
+            "pix-jd-fora": lambda m: {"marcaFluxo": m[0], "marcaDirecao": m[1]},
+            "pix-lerian-fora": lambda m: {"marcaDevolucao": m},
+        }
+        casos = {
+            "pix-btg-fora": [("CASHOUT", "09"), ("REFUND_CASHOUT", "fora"), ("CASHIN_CAUTELAR_HOLD", "fora"),
+                             ("CASHIN_RELEASE_DEBIT", "fora")],
+            "pix-btg-conta": [("CASHOUT", "09"), ("REFUND_CASHOUT", "09"), ("CASHIN_CAUTELAR_HOLD", "09"),
+                              ("CASHIN_RELEASE_DEBIT", "fora")],
+            "pix-jd-fora": [(("CASH_OUT", "OUT"), "09"), (("P2P", "OUT"), "09"), (("REFUND", "OUT"), "fora"),
+                            (("MED", "OUT"), "fora")],
+            "pix-lerian-fora": [(None, "09"), ("devolucao", "fora")],
+        }
+        for variante, lista in casos.items():
+            mapa = self.variante(variante)
+            for marca, esperado in lista:
+                linha = self.linha_de_uso(variante, "09", marcas[variante](marca))
+                produtos, recusas = self.usa(mapa, variante, linha)
+                self.assertEqual([], recusas, "%s %s" % (variante, marca))
+                # `fora` não chega ao agrupamento: o titular debitado não vira usuário
+                self.assertEqual([] if esperado == "fora" else ["09"], produtos, "%s %s" % (variante, marca))
+            # a marca que o bloco não lista, ou a falta dela, no 09: recusa, como no 09
+            for crua in ({}, ):
+                produtos, recusas = self.usa(mapa, variante, self.linha_de_uso(variante, "09", crua))
+                if variante == "pix-lerian-fora":
+                    self.assertEqual((["09"], []), (produtos, recusas), variante)
+                else:
+                    self.assertEqual(([], 1), (produtos, len(recusas)), variante)
+            # outro produto passa com o produto que a rota dá, qualquer que seja a marca
+            for produto in ("01", "02", "03", "04", "06", "10", "fora"):
+                for marca, _ in lista:
+                    linha = self.linha_de_uso(variante, produto, marcas[variante](marca))
+                    produtos, recusas = self.usa(mapa, variante, linha)
+                    self.assertEqual([], recusas, "%s %s %s" % (variante, produto, marca))
+                    self.assertEqual([] if produto == "fora" else [produto], produtos, "%s %s %s" % (variante, produto, marca))
+
+    def test_a_cadeia_do_usuremot_le_a_marca_por_transacao(self):
+        for variante in self.MARCAS_DO_TRILHO:
+            q = {x["name"]: x for x in self.variante(variante)["queries"]}
+            # a leitura de uso ganha a transação no grão, e a marca se junta uma vez a toda linha
+            self.assertIn("transaction_id", q["uso_lido"]["aggregate"]["groupBy"], variante)
+            self.assertEqual({"marca_da_transacao", "rotas_classificadas"},
+                             {j["query"] for j in q["uso_com_rota"]["join"]}, variante)
+            self.assertEqual("uso_lido", q["uso_com_rota"]["from"], variante)
+            self.assertEqual("uso_com_rota", q["uso_marcado"]["from"], variante)
+            self.assertNotIn("join", q["uso_marcado"], variante)
+            # `uso_por_mes` lê o fim da cadeia e já não calcula o produto da rota
+            self.assertNotIn("produto", [c["as"] for c in q["uso_por_mes"]["compute"]], variante)
+            ultima = self.CADEIA_DE_USO[variante][-2]
+            self.assertEqual(ultima, q["uso_por_mes"]["from"], variante)
+            self.assertEqual("uso_marcado", q[self.CADEIA_DE_USO[variante][1]]["from"], variante)
+            self.assertNotIn("produto", q["uso_por_mes"]["aggregate"]["groupBy"], variante)
+            # a leitura da marca guarda as transações das duas leituras
+            entradas = q["marca_da_transacao"]["filters"][0]["values"]
+            self.assertEqual([{"query": "lancamentos_por_transacao", "column": "transaction_id"},
+                              {"query": "uso_lido", "column": "transaction_id"}], entradas, variante)
+            # nenhuma consulta de baixo some: toda consulta que a cadeia lê existe, e `uso_com_rota` já não é só a rota
+            for nome in self.CADEIA_DE_USO[variante]:
+                self.assertIn(nome, q, variante)
+
     def test_a_marca_se_le_uma_vez_e_o_canal_fica(self):
         for variante in ("pix-btg-fora", "pix-btg-conta"):
             q = {x["name"]: x for x in self.variante(variante)["queries"]}
@@ -1264,11 +1353,13 @@ class DevolucaoDePix(unittest.TestCase):
 
     MARCAS_DO_TRILHO = {"pix-btg-fora": ["marcaBruta"], "pix-btg-conta": ["marcaBruta"],
                         "pix-jd-fora": ["marcaFluxo", "marcaDirecao"], "pix-lerian-fora": ["marcaDevolucao"]}
-    # As consultas que leem a marca por trilho: a do 09 (`<trilho>_do_09`), uma por cadeia.
-    CABECAS_DA_MARCA = {"pix-btg-fora": ["pix_btg_do_09"], "pix-btg-conta": ["pix_btg_do_09"],
-                        "pix-jd-fora": ["pix_jd_do_09"], "pix-lerian-fora": ["pix_lerian_do_09"]}
+    # As consultas que leem a marca por trilho: a do 09 (`<trilho>_do_09`) e a do USUREMOT (`uso_<trilho>_do_09`).
+    CABECAS_DA_MARCA = {"pix-btg-fora": ["pix_btg_do_09", "uso_pix_btg_do_09"],
+                        "pix-btg-conta": ["pix_btg_do_09", "uso_pix_btg_do_09"],
+                        "pix-jd-fora": ["pix_jd_do_09", "uso_pix_jd_do_09"],
+                        "pix-lerian-fora": ["pix_lerian_do_09", "uso_pix_lerian_do_09"]}
     # A leitura da marca crua e a consulta que a preenche: o único lugar em que um `case` lê `<coluna>Crua`.
-    PREENCHEDORAS = ("lancamentos_marcados",)
+    PREENCHEDORAS = ("lancamentos_marcados", "uso_marcado")
 
     def violacoes_da_marca(self, mapa, colunas, cabecas):
         """O que a estrutura do mapeamento montado diz sobre a leitura da marca, em toda consulta (junção, agregação e
@@ -1657,6 +1748,18 @@ class Manual(unittest.TestCase):
         # nenhuma linha `# bloco` fora de um bloco bem formado
         marcas = [l for l in texto.split("\n") if l.startswith("# bloco")]
         self.assertEqual(len(achados), len(marcas), "linha `# bloco` mal formada no manual")
+
+    def test_manual_diz_o_efeito_da_devolucao_de_pix_no_usuremot(self):
+        # os blocos de devolução de Pix tiram a perna do USUREMOT como a tiram do 09: o texto da pré-condição do Pix BTG
+        # e o da seção da devolução dizem isso, e dizem que a rota própria faz o mesmo por conta do produto dela
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+        base = texto[texto.index("### Pix BTG: o que a rota precisa ter"):]
+        base = corrido(base[:base.index("\n### ", 10)])
+        self.assertIn("USUREMOT", base)
+        self.assertIn("usuário", base)
+        secao = texto[texto.index("### A devolução de Pix enviada"):]
+        secao = corrido(secao[:secao.index("\n### ", 10)])
+        self.assertIn("USUREMOT", secao)
 
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
