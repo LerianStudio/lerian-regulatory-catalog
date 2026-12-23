@@ -11,8 +11,13 @@ pulado.
 
     REPORTER_CHECKOUT=~/reporter BRCCS_CHECKOUT=~/br-ccs tools/ccs_parity/run.sh          # a prova
     REPORTER_CHECKOUT=~/reporter tools/ccs_parity/run.sh test                             # go vet e testes da ferramenta
+    REPORTER_CHECKOUT=~/reporter BRCCS_CHECKOUT=~/br-ccs tools/ccs_parity/run.sh test     # o mesmo, com o teste da ponte
     REPORTER_CHECKOUT=~/reporter BRCCS_CHECKOUT=~/br-ccs python3 tools/test_ccs_parity.py # os dois, pelo unittest
 
+- O modo `test` sem `BRCCS_CHECKOUT` exportado **pula** `TestTheBridgeServesOnlyTheInstrumentsOfTheOrganizationInThePath`: ele
+  compila a ponte contra o checkout do br-ccs e prova que o CRM que a ponte serve responde pela organização do caminho da
+  requisição, e não serve o instrumento de outra organização, mesmo com a agência e a conta pedidas. Sem a variável a
+  execução sai verde sem tê-lo rodado.
 - `REPORTER_CHECKOUT` é o checkout do Reporter cujo motor renderiza o catálogo. `BRCCS_CHECKOUT` é o do br-ccs
   (`origin/develop`); ele é **só lido** (a ponte com o código interno do br-ccs entra por `go build -overlay`).
 - `CCS_PARITY_WORK` (padrão `~/.cache/ccs-parity`) guarda o `go.work` que une o módulo aos checkouts (o `go.mod` não
@@ -57,7 +62,14 @@ passar.
   que a ponte resolve e à linha derivada; é o `partOf` do br-ccs) ou, quando o pedido não nomeia nenhuma, a do instrumento
   que a agência e a conta consultadas nomeiam (a do emissor quando nenhum nomeia); o cenário
   `hr-conta-de-outro-participante-do-conglomerado-sem-instrumento` nomeia um participante que não é o emissor, sem
-  instrumento, e os dois lados respondem `SitCt` 2 para ele. As duas grafias da conta vêm de
+  instrumento, e os dois lados respondem `SitCt` 2 para ele. Cada instrumento da fixture está numa organização do CRM (a do emissor, salvo a
+  coluna `_organization` da linha dizer outra) e o pedido lê a do participante que nomeia, a do emissor quando não nomeia nenhum: o servidor de teste da ponte só serve o
+  instrumento da organização que o caminho da requisição nomeia (`/v2/organizations/{org}/instruments`), e o lado do catálogo lê os mesmos
+  instrumentos. Nenhum cenário da prova nomeia um participante e consulta a agência e a conta de outra organização: o isolamento é coberto só
+  pelos testes de unidade (`TestTheCatalogReadsOnlyTheInstrumentsOfTheOrganizationTheRequestReads` e
+  `TestTheScopeLookupOfTheCatalogDoesNotTakeTheParticipantFromAnotherOrganizationsInstrument`, no lado do catálogo, e
+  `TestTheBridgeServesOnlyTheInstrumentsOfTheOrganizationInThePath`, na ponte; ver "Como rodar"). Um cenário do
+  arquivo do dia não tem pedido de detalhe e lê todos. As duas grafias da conta vêm de
   `banking.AccountLookupKeys` e a raiz do CNPJ de `documents.CNPJ.Radical`, ambas do lib-br-validators; um documento
   do participante que não é um CNPJ não tem raiz, e fica a base do emissor.
 
@@ -209,11 +221,44 @@ A **união entre fontes** (o Midaz e a base externa, `binding.base-externa.examp
 de hoje lê só o Midaz. `externa.go` renderiza o lado do catálogo com a base externa ao lado do Midaz, e
 `externa_test.go` confere a união pelo id: o mesmo instrumento nas duas fontes (o mesmo id) é uma conta, e o mesmo número
 na mesma agência sob dois ids de fontes diferentes são duas contas (`eaa-`); a conta de pagamento sem agência com o mesmo id
-nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`) e da sua fonte: o `conta_id` que for o mesmo texto que o `_id` de um alias do Midaz não a liga à conta do Midaz (`fw-`), e com o mesmo id, a mesma agência e o mesmo número nas duas fontes a conta é a mesma nas duas bases, e a geração recusa quando a base externa tem para ela uma parte (`fx-`, `hd-`) ou um vínculo de titular encerrado (`hb-`) que sairia da resposta, em vez de os deixar fora dela em silêncio: a pessoa consultada fora de liminar, a linha no período e o BDV da conta no período pedido, ou a linha ser da própria pessoa consultada, que faria o BDV sair (`hm-`); a linha encerrada antes do período (`hi-`, `hk-`, `ho-`), a pessoa consultada sob liminar (`hj-`), a conta cujo BDV não sai no período (`hl-`) e a pessoa consultada sem linha no Midaz, cuja conta a leitura acha só pela base externa (`hn-`), não recusam, e a resposta sai como sairia sem a recusa; o vínculo de titular encerrado de uma conta da base externa de outra agência ou de outro número não é da conta do Midaz de mesmo id, e não recusa (`ha-`); com o titular da base externa lido, o mesmo id com agência, número ou titular diferentes é recusado pela consolidação de `contas`, antes do template (`hc-`, `he-` e `hf-`); a conta sem
+nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`) e da sua fonte, e a linha de uma fonte nunca é impressa na
+cópia da conta de outra. O mesmo id em fontes diferentes é tratado como a mesma conta, quaisquer que sejam a agência e o
+número (os cenários estão na seção seguinte): a geração recusa quando a base externa tem para ela uma parte (`fx-`, `hd-`,
+`fw-`) ou um vínculo de titular encerrado (`hb-`, `ha-`) que sairia da resposta, em vez de os deixar fora dela em silêncio:
+a pessoa consultada fora de liminar, a linha no período e um BDV da conta que a traria. No caso titular (a pessoa
+consultada é o titular da cópia) a parte de um terceiro sai no Grupo Vinculado quando o BDV da cópia sai no período pedido,
+e a linha da própria pessoa consultada nunca sai ali: com o BDV da cópia saindo ela é impressa uma vez, como titular
+(`hu-`), e com o BDV da cópia não saindo (o vínculo de titular da cópia fora do período) a linha dela é o que a resposta
+deixaria de fora, dizendo 02 para quem tem um vínculo no período, então recusa (`hv-`, com o controle `hw-`); no caso
+vinculado (a pessoa consultada é uma parte da cópia) o Grupo Vinculado leva só o titular, e só a linha da própria pessoa
+consultada conta, que faria o BDV sair (`hm-`). A linha encerrada antes do período (`hi-`, `hk-`, `ho-`, `hx-`), a pessoa
+consultada sob liminar (`hj-`), a conta cujo BDV não sai no período (`hl-`, `hz-`), a pessoa consultada sem linha no Midaz, cuja
+conta a leitura acha só pela base externa (`hn-`), o terceiro que só a base externa tem quando a pessoa consultada é uma
+parte da cópia do Midaz (`hs-`, com o controle `ht-` de mesma resposta) e a linha de parte do próprio titular consultado
+quando o BDV da cópia sai (`hu-`) não recusam, e a resposta sai como sairia sem a recusa; ids diferentes são contas
+diferentes, e o vínculo de titular encerrado de uma conta de outro id que a resposta não traz não recusa (`hy-`); com o
+titular da base externa lido, o mesmo id com agência, número ou titular diferentes é recusado pela consolidação de
+`contas`, antes do template (`hc-`, `he-` e `hf-`); a conta sem
 número, no Midaz ou na base externa, sai sem o número, e a parte sem documento é uma linha, que recusa só quando iria ao
 arquivo (`linked person without a document in the requested period`). Uma fonte adicional precisa expor um id estável por conta e
 por vínculo (`conta.id` e `vinculo.id`). `CCS_PARITY_CATALOG=<outra cópia do catálogo>` roda o mesmo teste sobre uma cópia,
 para ver um mutante reprovar.
+
+## O mesmo id nas duas bases é a mesma conta
+
+Os ids de conta do Midaz e da base externa são espaços diferentes. Com o mesmo id nas duas fontes o catálogo trata as duas
+linhas como a mesma conta, sem comparar a agência nem o número: vale a cópia de `contas` da primeira fonte (a do Midaz), e
+a linha de parte ou de vínculo de titular encerrado da outra fonte que sairia na resposta recusa a geração
+(`the same account appears in both account bases`, no template do CCS0002 e do ACCS005). Quando as duas fontes trazem a
+linha de `contas` e elas divergem em agência, número ou titular, quem recusa é a consolidação, antes do template.
+
+| Cenário | O que é | Resultado |
+|---|---|---|
+| `fw-` | outra agência e outro número; Maria e Joao só como partes na base externa, sem linha de `contas` dela | recusa (a linha de Joao sairia no BDV de Maria) |
+| `ha-` | outra agência e outro número; vínculo de titular encerrado de Pedro, no período | recusa |
+| `hx-` | como `fw-`, com as linhas da base externa encerradas antes do período | não recusa; um BDV, o do Midaz |
+| `hy-` | como `ha-`, com a conta da base externa sob outro id | não recusa; um BDV, o do Midaz |
+| `hz-` | como `ha-`, com a conta do Midaz encerrada antes do período | não recusa; `SitInfDettPessoa` 02 |
 
 ## O vínculo de titular encerrado com a base externa
 
@@ -275,7 +320,7 @@ o do br-ccs, e é ele que lê a abertura, o encerramento e as datas das partes e
 `-export <diretório> -only <cenário>` escreve o cenário de homologação (as linhas que cada consulta devolve, o arquivo que o
 motor gera e o `scenario.json`) de um cenário daqui, sem o br-ccs; o `expected` de `tools/homologation/ccs/` é esse arquivo, e
 o teste do Reporter confere os mesmos bytes. Os mutantes e o `binding-edits.json` ficam por conta de quem escreve o cenário: uma exportação nova cria o `binding-edits.json`
-com `[]` só quando ele não existe, e nunca sobrescreve o que uma pessoa escreveu. Como renderiza o binding sem edições, ela recusa, sem escrever nada, o cenário cujo `binding-edits.json` não é uma lista vazia: o `expected` não seria o que o teste do Reporter renderiza. A exportação também apaga, em `queries/<documento>/`, o `<consulta>.json` de uma consulta que a geração não lê mais, porque o teste do Reporter recusa as linhas de uma consulta que ninguém lê. Um documento que o cenário deixou de renderizar perde os `<consulta>.json` de `queries/<documento>/` e o `expected/<documento>.txt` da exportação anterior.
+com `[]` só quando ele não existe, e nunca sobrescreve o que uma pessoa escreveu. Como renderiza o binding sem edições, ela recusa, sem escrever nada, o cenário cujo `binding-edits.json` não é uma lista vazia (a conferência é de todos os cenários selecionados, antes de escrever o primeiro): o `expected` não seria o que o teste do Reporter renderiza. A exportação também apaga, em `queries/<documento>/`, o `<consulta>.json` de uma consulta que a geração não lê mais, porque o teste do Reporter recusa as linhas de uma consulta que ninguém lê. Um documento que o cenário deixou de renderizar perde os `<consulta>.json` de `queries/<documento>/` e o `expected/<documento>.txt` da exportação anterior.
 
 ## A abertura escrita com fração de segundo
 

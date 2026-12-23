@@ -846,7 +846,7 @@ Mesma forma do `scr/` (cenário com binding: `queries/<documento>/<consulta>.jso
 | `da-arquivo-abertura-escrita-com-fracao-em-virgula`, `da-pessoa-abertura-escrita-com-fracao-em-virgula`, `da-conta-abertura-escrita-com-fracao-em-virgula` | accs001, ccs0002 e accs005, ccs0004 | a abertura escrita com fração em vírgula (`2026-12-08T00:00:00,000Z`, que o `time.Parse` do Go lê): o dia escrito (2026-12-08) sai nos quatro documentos, como no arquivo de hoje |
 | `bg-conta-parte-sem-documento-fora-do-periodo` | ccs0004 | a conta tem o titular, um procurador no período e uma responsável sem documento fora dele: `SitCt` 1 com as duas pessoas do período, e a geração não recusa pela parte fora do período |
 
-Os cenários desta tabela que não citam mutante não têm `mutants.json`: o `expected` deles é o arquivo que a ferramenta da prova byte a byte (`tools/ccs_parity`, com `-export`) gera pelo mesmo motor, e a prova confere esse arquivo contra o template do br-ccs de hoje. O que impede de regravá-los às cegas é o `CASES` do teste Python, que tem um caso para cada arquivo esperado desses cenários, e o `ABSENT`, onde o cenário existe para que um valor da entrada não saia. Nos cenários `t-`, `u-`, `z-` e `cj-` e nos dois `ca-` e `da-` do ACCS001 o arquivo é o mesmo, byte a byte, o da conta comum: o caso pega a conta que some ou que se imprime duas vezes, e não distingue um cenário do outro.
+Os cenários desta tabela que não citam mutante não têm `mutants.json`: o `expected` deles é o arquivo que a ferramenta da prova byte a byte (`tools/ccs_parity`, com `-export`) gera pelo mesmo motor, e a prova confere esse arquivo contra o template do br-ccs de hoje. O que impede de regravá-los às cegas é o teste Python, em que cada arquivo esperado desses cenários está preso no `CASES`, que exige trechos do arquivo, ou no `SEQUENCES`; o `ABSENT` entra onde o cenário existe para que um valor da entrada não saia, e o `SEQUENCES`, onde o cenário existe para uma ordem ou uma repetição (`gd`, `gf` e `gh`, que só ele prende, e `cv`, que está nos dois): ele exige a lista inteira de valores de um elemento, na ordem do arquivo, e um `expected` regravado com as contas ou as partes trocadas, ou com a parte repetida impressa uma vez só, reprova. Nos cenários `t-`, `u-`, `z-` e `cj-` e nos dois `ca-` e `da-` do ACCS001 o arquivo é o mesmo, byte a byte, o da conta comum: o caso pega a conta que some ou que se imprime duas vezes, e não distingue um cenário do outro.
 
 Os casos em que o template sempre gera (negativa, `SitCt` 2 e 4, liminar total) são os de `c`, `d`, `e`, `h` e `j`.
 
@@ -859,7 +859,7 @@ GOWORK=off REGULATORY_CATALOG_HOMOLOGATION_DIR=<este catálogo> \
 python3 tools/test_ccs_xsd.py
 ```
 
-Mudou o template, o contrato ou o binding de um documento da família: gere o `expected` de novo com o motor, leia a diferença (`iconv`), confira os mutantes e o `CASES` do teste Python.
+Mudou o template, o contrato ou o binding de um documento da família: gere o `expected` de novo com o motor, leia a diferença (`iconv`), confira os mutantes e o `CASES`, o `ABSENT` e o `SEQUENCES` do teste Python.
 
 ## O que esta ferramenta já encontrou
 

@@ -5,8 +5,10 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -63,6 +65,65 @@ func TestExportRefusesAScenarioWhoseBindingEditsAreNotEmpty(t *testing.T) {
 		if got, err := os.ReadFile(expected); err != nil || string(got) != "stale" {
 			t.Errorf("edits %q: the refused export wrote the expected file: %q, %v", written, got, err)
 		}
+	}
+}
+
+// An export of several scenarios checks the edits of every one of them before it writes anything: the first scenario
+// is exportable and the second has edits, so the refusal comes with nothing written, and the folder of the first, which
+// an earlier export left, is not changed. A check inside the writing loop would overwrite the folders of the scenarios
+// before the one it refuses.
+func TestARefusedExportOfSeveralScenariosWritesNoneOfThem(t *testing.T) {
+	registerTags(t)
+
+	all := allScenarios()
+	first, second := all[0], all[1]
+	dir := t.TempDir()
+	c := settings{catalog: catalogRoot(t), export: dir}
+
+	kept := filepath.Join(dir, first.name, "expected", first.docs[0]+".txt")
+	edits := filepath.Join(dir, second.name, "binding-edits.json")
+
+	for path, content := range map[string]string{
+		kept:  "kept from an earlier export",
+		edits: `[{"query": "contas_da_conta", "old": "a", "new": "b"}]` + "\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := exportHomologation(c)
+	if err == nil || !strings.Contains(err.Error(), second.name) || !strings.Contains(err.Error(), "binding-edits.json") {
+		t.Fatalf("the export must be refused, naming the second scenario and its edits file, got %v", err)
+	}
+
+	if got, err := os.ReadFile(kept); err != nil || string(got) != "kept from an earlier export" {
+		t.Errorf("the refused export changed the folder of the first scenario: %q, %v", got, err)
+	}
+
+	var files []string
+
+	walked := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			files = append(files, path)
+		}
+
+		return err
+	})
+	if walked != nil {
+		t.Fatal(walked)
+	}
+
+	want := []string{edits, kept}
+	slices.Sort(want)
+	slices.Sort(files)
+
+	if !slices.Equal(files, want) {
+		t.Errorf("the refused export wrote files: got %v, want only the two it was given %v", files, want)
 	}
 }
 

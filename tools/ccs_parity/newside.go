@@ -266,12 +266,16 @@ func catalogStores(sc scenario) stores {
 		out[k] = v
 	}
 
+	// The catalog reads the CRM of the organization the request reads, as the CRM of today answers by the organization
+	// in the path of its request.
+	out["plugin_crm.aliases"] = readAliases(sc)
+
 	headers := sc.st["plugin_ccs.detail_request_header"]
 	queried := sc.st["plugin_ccs.detail_request_queried_party"]
 	attempts := sc.st["plugin_ccs.detail_request_attempt"]
 
 	if len(headers) == 1 && headers[0]["request_type"] == "by_account" && len(queried) == 1 && len(attempts) == 1 {
-		out["plugin_ccs.detail_scope_lookup"] = table{deriveScopeLookup(sc.st, headers[0], queried[0], attempts[0])}
+		out["plugin_ccs.detail_scope_lookup"] = table{deriveScopeLookup(readAliases(sc), headers[0], queried[0], attempts[0])}
 	}
 
 	return out
@@ -282,8 +286,9 @@ func catalogStores(sc scenario) stores {
 // instrument the queried account names is the one whose stored account is one of the keys, exactly, and whose
 // branch is the queried branch (sameBranch), and the participant base is the one the request names or, when it names
 // none, the root of that instrument's CNPJ (documents.CNPJ.Radical of the same lib). A participant document that is
-// not a CNPJ has no root: the issuer's base stays, as when no instrument is named.
-func deriveScopeLookup(st stores, header, queried, attempt row) row {
+// not a CNPJ has no root: the issuer's base stays, as when no instrument is named. The instruments are the ones the
+// request reads (readAliases), never every organization's.
+func deriveScopeLookup(aliases table, header, queried, attempt row) row {
 	account, _ := queried["queried_account"].(string)
 	branch, _ := queried["queried_branch"].(string)
 	base, _ := header["issuer_cnpj_base"].(string)
@@ -295,7 +300,7 @@ func deriveScopeLookup(st stores, header, queried, attempt row) row {
 	if named := asString(header["participant_cnpj_base"]); named != "" {
 		base = named
 	} else {
-		for _, a := range st["plugin_crm.aliases"] {
+		for _, a := range aliases {
 			if slices.Contains(keys, asString(a["banking_details.account"])) && sameBranch(asString(a["banking_details.branch"]), branch) {
 				if root := brdocuments.CNPJ(asString(a["regulatory_fields.participant_document"])).Radical(); root != "" {
 					base = root

@@ -126,7 +126,7 @@ func scopeLookup(account, branch string, aliases ...row) row {
 	header := row{"request_type": "by_account", "issuer_cnpj_base": "99999999", "period_start": "2026-01-01", "period_end": "2026-12-31"}
 	queried := row{"attempt_id": "att", "detail_request_id": "req", "queried_account": account, "queried_branch": branch}
 
-	return deriveScopeLookup(stores{"plugin_crm.aliases": table(aliases)}, header, queried, row{"movement_date": "2026-12-10"})
+	return deriveScopeLookup(table(aliases), header, queried, row{"movement_date": "2026-12-10"})
 }
 
 func TestTheScopeLookupWritesTheAccountInTheTwoSpellingsOfTheLib(t *testing.T) {
@@ -225,15 +225,43 @@ func TestTheScopeLookupAnswersForTheParticipantTheRequestNames(t *testing.T) {
 		h := maps.Clone(header)
 		h["participant_cnpj_base"] = c.named
 
-		if got := deriveScopeLookup(c.st, h, queried, attempt)["cnpj_base_part"]; got != c.want {
+		if got := deriveScopeLookup(c.st["plugin_crm.aliases"], h, queried, attempt)["cnpj_base_part"]; got != c.want {
 			t.Errorf("%s: base %q, want %q", name, got, c.want)
 		}
 	}
 
 	delete(header, "participant_cnpj_base")
 
-	if got := deriveScopeLookup(stores{}, header, queried, attempt)["cnpj_base_part"]; got != "99999999" {
+	if got := deriveScopeLookup(nil, header, queried, attempt)["cnpj_base_part"]; got != "99999999" {
 		t.Errorf("a header with no participant column: base %q, want the issuer's", got)
+	}
+}
+
+// A by-account request that names no participant is answered for the instrument its branch and account name, among the
+// instruments the request reads: those of the issuer's organization. An instrument of another organization on the same
+// branch and account is not read, so it does not set the participant the lookup answers for; the same instrument in the
+// issuer's organization (the control) does.
+func TestTheScopeLookupOfTheCatalogDoesNotTakeTheParticipantFromAnotherOrganizationsInstrument(t *testing.T) {
+	stored := alias("a2", hAna, docAna, "0001", "12345-6", "DEPOSIT", "2018-01-01", nil, "2018-01-01T12:00:00Z")
+	stored["regulatory_fields.participant_document"] = "87.654.321/0001-00"
+
+	baseOf := func(a row) string {
+		sc := account("x", "d", "0001", noBlock, a)
+		lookup := catalogStores(sc)["plugin_ccs.detail_scope_lookup"]
+
+		if len(lookup) != 1 {
+			t.Fatalf("want one lookup row, got %d", len(lookup))
+		}
+
+		return asString(lookup[0]["cnpj_base_part"])
+	}
+
+	if got := baseOf(maps.Clone(stored)); got != "87654321" {
+		t.Errorf("control, the instrument in the issuer's organization: base %q, want the base of its participant (87654321)", got)
+	}
+
+	if got := baseOf(with(maps.Clone(stored), "_organization", otherOrganization)); got != partBase {
+		t.Errorf("the instrument of another organization: base %q, want the issuer's (%s)", got, partBase)
 	}
 }
 

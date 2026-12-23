@@ -110,7 +110,7 @@ func linkedPeople() []scenario {
 				partyWithoutDocument("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-06-30T00:00:00Z")))),
 
 		person("bn-pessoa-duas-partes-sem-documento-uma-no-periodo",
-			"Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio: uma encerrada antes do periodo e outra aberta. O catalogo recusa a geracao pela mesma colisao de chave do bm (RPT-0138, a combinacao chegou mais de uma vez: as duas tem a mesma chave da parte, com a agencia, a conta, o documento vazio, o papel e o inicio), e nao junta as duas linhas; a recusa e da chave repetida, e nao de a segunda, que esta no periodo, ir sem documento ao arquivo.",
+			"Sintetico. A conta de Maria tem duas responsaveis sem documento, com o mesmo papel e o mesmo inicio: uma encerrada antes do periodo e outra aberta. O arquivo de hoje segue, e o catalogo recusa a geracao porque a segunda, que esta no periodo, iria sem documento ao arquivo (pessoa vinculada sem documento no periodo pedido); a primeira, fora do periodo, nao e impressa e nao recusa, e o id de cada parte as distingue na chave.",
 			both, crm(personPlugin(docMaria, noBlock), baseHolders, instrument(
 				partyWithoutDocument("p-sem-documento-1", "Sem Documento Um", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", "2025-12-31T00:00:00Z"),
 				partyWithoutDocument("p-sem-documento-2", "Sem Documento Dois", "RESPONSIBLE_PARTY", "2020-02-01T00:00:00Z", nil)))),

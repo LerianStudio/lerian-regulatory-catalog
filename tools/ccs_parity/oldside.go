@@ -222,6 +222,57 @@ func civilPtr(v any) *string {
 	return &c
 }
 
+// The CRM keeps its instruments by organization, and a request reads the organization of the participant it names (the
+// issuer's when it names none). The fixture models two: an instrument is in the issuer's organization unless its row
+// says another in `_organization`, and a participant other than the issuer is the member of the second.
+const (
+	organizationKey    = "_organization"
+	issuerOrganization = "organization-1"
+	memberOrganization = "organization-2"
+)
+
+// organizationOf is the organization an instrument of the fixture is in.
+func organizationOf(a row) string {
+	if org := asString(a[organizationKey]); org != "" {
+		return org
+	}
+
+	return issuerOrganization
+}
+
+// readOrganization is the organization a detail request reads: the one of the participant it names, the issuer's when
+// it names none (or names the issuer).
+func readOrganization(header row) string {
+	if named := asString(header["participant_cnpj_base"]); named != "" && named != partBase {
+		return memberOrganization
+	}
+
+	return issuerOrganization
+}
+
+// readAliases are the instruments a scenario's request reads: those of the organization it reads. A scenario with no
+// detail request (a day's file) reads them all.
+func readAliases(sc scenario) table {
+	all := sc.st["plugin_crm.aliases"]
+
+	headers := sc.st["plugin_ccs.detail_request_header"]
+	if len(headers) != 1 {
+		return all
+	}
+
+	org := readOrganization(headers[0])
+
+	var read table
+
+	for _, a := range all {
+		if organizationOf(a) == org {
+			read = append(read, a)
+		}
+	}
+
+	return read
+}
+
 // bridgeRequest builds what br-ccs's resolver reads for a detail request: the
 // target and the CRM, the mirror and the injunction portrait of the attempt.
 func bridgeRequest(sc scenario) map[string]any {
@@ -245,7 +296,7 @@ func bridgeRequest(sc scenario) map[string]any {
 			parties = append(parties, map[string]any{"document": p["document"], "start": p["start_date"], "end": ptr(p["end_date"])})
 		}
 
-		aliases = append(aliases, map[string]any{"id": a["_id"], "holderID": a["holder_id"], "accountID": a["account_id"],
+		aliases = append(aliases, map[string]any{"id": a["_id"], "org": organizationOf(a), "holderID": a["holder_id"], "accountID": a["account_id"],
 			"holderDocument": a["document"], "branch": asString(a["banking_details.branch"]), "account": asString(a["banking_details.account"]),
 			"opening": ptr(a["banking_details.opening_date"]), "closing": ptr(a["banking_details.closing_date"]), "parties": parties})
 	}
@@ -267,14 +318,14 @@ func bridgeRequest(sc scenario) map[string]any {
 	// The participant the request names is a member of the conglomerate and the one the answer is written for; a request
 	// that names none is answered for the issuer, the only member.
 	named := asString(header["participant_cnpj_base"])
-	members := []map[string]any{{"participant": partBase, "org": "organization-1"}}
+	members := []map[string]any{{"participant": partBase, "org": issuerOrganization}}
 	part := header["issuer_cnpj_base"]
 
 	if named != "" {
 		part = named
 
 		if named != partBase {
-			members = append(members, map[string]any{"participant": named, "org": "organization-2"})
+			members = append(members, map[string]any{"participant": named, "org": memberOrganization})
 		}
 	}
 
@@ -404,9 +455,10 @@ func renderOld(ctx context.Context, b *bridge, brccs string, sc scenario, doc st
 	return oldOutcome{Bytes: out, Path: path}, nil
 }
 
-// linkedTo reports whether the person is the holder or a related party of the instrument.
+// linkedTo reports whether the person is the holder or a related party of the instrument, in the organization the
+// request reads.
 func linkedTo(sc scenario, document, account string) bool {
-	for _, a := range sc.st["plugin_crm.aliases"] {
+	for _, a := range readAliases(sc) {
 		if asString(a["account_id"]) != account {
 			continue
 		}

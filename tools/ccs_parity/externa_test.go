@@ -163,29 +163,8 @@ func TestAPartOfTheAccountBaseLinksToTheAccountOfItsOwnId(t *testing.T) {
 	}
 }
 
-// The party of the account base joins the account of its own source. An id of the account base that is the same string
-// as the `_id` of an alias of the Midaz (a partial migration that kept the id, or two spaces of ids that meet) must not
-// make the people of the account base linked people of the Midaz account: their documents and names would reach the
-// answer of an account they are not linked to.
-func TestAPartOfTheAccountBaseWithTheIdOfAMidazInstrumentIsNotLinkedToTheMidazAccount(t *testing.T) {
-	for doc, tag := range bdvTag {
-		out, err := renderExternalOrRefusal(t, "fw-parte-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz", doc)
-		if err != nil {
-			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
-		}
-
-		if got := strings.Count(out, tag); got != 1 {
-			t.Errorf("%s: %d BDVs, want 1 (the account of Maria in the Midaz)\n%s", doc, got, out)
-		}
-
-		if strings.Contains(out, "Joao Souza") || strings.Contains(out, docJoao) {
-			t.Errorf("%s: a party of the account base came out linked to the account of the Midaz that has its id\n%s", doc, out)
-		}
-	}
-}
-
-// sameAccountRefusal is what the generation says when a party or a holder link of one source has the id, the branch and
-// the number of an account that stayed with the other source: the same account is in both bases.
+// sameAccountRefusal is what the generation says when a party or a holder link of one source has the id of an account that
+// stayed with the other source: the same id is the same account, and the account is in both bases.
 const sameAccountRefusal = "the same account appears in both account bases"
 
 func requireSameAccountRefusal(t *testing.T, name, doc string) {
@@ -215,11 +194,25 @@ func TestTheSameInstrumentInBothSourcesWithAPartyInEachIsRefused(t *testing.T) {
 	}
 }
 
-// A holder link that ended, of an account of the account base whose id is the one of an alias of the Midaz but whose
-// branch and number are other, is a link of its own source's account. The Midaz answer is not refused for it.
-func TestAHolderLinkEndedInTheAccountBaseIsNotOfTheMidazAccountThatHasItsId(t *testing.T) {
+// The same id in the two sources is the same account whatever branch and number each source writes. A party or a holder link
+// of the account base of another branch and number, in the requested period, would be left out of the BDV the answer prints
+// for the Midaz account, and the generation is refused.
+func TestTheSameIdWithAnotherBranchAndNumberIsRefusedWhenTheRowWouldComeOut(t *testing.T) {
+	for _, name := range []string{
+		"fw-parte-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz",
+		"ha-titular-encerrado-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz",
+	} {
+		for doc := range bdvTag {
+			requireSameAccountRefusal(t, name, doc)
+		}
+	}
+}
+
+// The accounts of two ids are two accounts: a holder link of the account base that ended in the period, of an account the
+// answer does not print, does not refuse for the Midaz account of another id.
+func TestAHolderLinkEndedInAnAccountOfAnotherIdDoesNotRefuse(t *testing.T) {
 	for doc, tag := range bdvTag {
-		out, err := renderExternalOrRefusal(t, "ha-titular-encerrado-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz", doc)
+		out, err := renderExternalOrRefusal(t, "hy-titular-encerrado-da-base-externa-em-conta-de-outro-id", doc)
 		if err != nil {
 			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
 		}
@@ -231,16 +224,16 @@ func TestAHolderLinkEndedInTheAccountBaseIsNotOfTheMidazAccountThatHasItsId(t *t
 }
 
 // With the branch and the number of the Midaz account too, the holder link that ended is of the same account in both
-// bases, and the generation is refused.
+// bases, and the generation is refused as well.
 func TestAHolderLinkEndedInTheAccountBaseOnTheSameAccountOfTheMidazIsRefused(t *testing.T) {
 	for doc := range bdvTag {
 		requireSameAccountRefusal(t, "hb-titular-encerrado-da-base-externa-na-mesma-conta-do-midaz", doc)
 	}
 }
 
-// The branch and the number are compared as the sources wrote them: a payment account with no branch (the marker on both
-// sides) and an account with no number (empty on both sides) are the same account in both bases as well.
-func TestTheSameAccountWithNoBranchOrNoNumberInBothBasesIsRefused(t *testing.T) {
+// The refusal reads the id only: a payment account with no branch (the marker) and an account with no number are judged
+// like any other.
+func TestTheSameIdWithNoBranchOrNoNumberInBothBasesIsRefused(t *testing.T) {
 	for _, name := range []string{
 		"hg-titular-encerrado-da-base-externa-em-conta-de-pagamento-do-midaz-sem-agencia",
 		"hh-titular-encerrado-da-base-externa-em-conta-sem-numero-do-midaz",
@@ -258,11 +251,14 @@ func TestARowOfTheOtherSourceOutsideThePeriodDoesNotRefuseTheSameAccountInBothBa
 	for _, name := range []string{
 		"hi-titular-encerrado-fora-do-periodo-na-mesma-conta-das-duas-bases",
 		"hk-parte-encerrada-antes-do-periodo-so-na-base-externa-da-mesma-conta",
+		"hx-id-repetido-com-partes-da-base-externa-encerradas-antes-do-periodo",
 	} {
 		for doc, tag := range bdvTag {
 			out, err := renderExternalOrRefusal(t, name, doc)
 			if err != nil {
-				t.Fatalf("%s %s: the generation must not be refused, got %v", name, doc, err)
+				t.Errorf("%s %s: the generation must not be refused, got %v", name, doc, err)
+
+				continue
 			}
 
 			if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<AgIF>0001</AgIF>") || strings.Contains(out, "Pedro Lima") {
@@ -288,15 +284,20 @@ func TestAPartOfTheOtherSourceDoesNotRefuseTheSameAccountWhenTheConsultedPersonI
 
 // The account is in the answer only when its BDV is printed: the account of the Midaz that closed before the period has
 // none, and nothing of the other source for it would come out of the answer, which is 02.
-func TestAPartOfTheOtherSourceDoesNotRefuseTheSameAccountWhenTheBDVOfTheAccountIsNotPrinted(t *testing.T) {
-	for doc, tag := range bdvTag {
-		out, err := renderExternalOrRefusal(t, "hl-parte-so-na-base-externa-de-conta-do-midaz-encerrada-antes-do-periodo", doc)
-		if err != nil {
-			t.Fatalf("%s: the generation must not be refused, got %v", doc, err)
-		}
+func TestARowOfTheOtherSourceDoesNotRefuseTheSameAccountWhenTheBDVOfTheAccountIsNotPrinted(t *testing.T) {
+	for _, name := range []string{
+		"hl-parte-so-na-base-externa-de-conta-do-midaz-encerrada-antes-do-periodo",
+		"hz-titular-encerrado-da-base-externa-com-a-conta-do-midaz-encerrada-antes-do-periodo",
+	} {
+		for doc, tag := range bdvTag {
+			out, err := renderExternalOrRefusal(t, name, doc)
+			if err != nil {
+				t.Fatalf("%s %s: the generation must not be refused, got %v", name, doc, err)
+			}
 
-		if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Contains(out, "Pedro Lima") {
-			t.Errorf("%s: want the one group of SitInfDettPessoa 02 and nobody named\n%s", doc, out)
+			if got := strings.Count(out, tag); got != 1 || !strings.Contains(out, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Contains(out, "Pedro Lima") {
+				t.Errorf("%s %s: want the one group of SitInfDettPessoa 02 and nobody named\n%s", name, doc, out)
+			}
 		}
 	}
 }
@@ -339,10 +340,73 @@ func TestThePartOfTheConsultedPersonOutsideThePeriodDoesNotRefuseTheSameAccountI
 	}
 }
 
-// What the union does when two different accounts have the same id and the account base holder is read: the rows of
-// `contas` of the two sources meet on the id, and the consolidation refuses whichever of the branch, the number and the
-// holder differs. That is the engine, before any template runs, and it is the same refusal whichever document asks.
-func TestTwoDifferentAccountsWithTheSameIdAndTheAccountBaseHolderReadAreRefusedByTheConsolidation(t *testing.T) {
+// The refusal of the same account in both bases is for a row that would come out of the answer, and what comes out is decided
+// by the Midaz copy of the account. With the consulted person as a party of the copy the BDV carries her link and the holder
+// only, so a third party that only the account base has is not printed and does not refuse: the answer is the one of the
+// control, the same account with no third party. (The same third party with the consulted person as the holder refuses:
+// `fx-`, in TestTheSameInstrumentInBothSourcesWithAPartyOnlyInTheAccountBaseIsRefused; her own row of the account base
+// with the copy of the Midaz that does not have her in the period refuses as well: `hm-`.)
+func TestAThirdPartyOnlyInTheAccountBaseDoesNotRefuseWhenTheConsultedPersonIsAPartyOfTheMidazCopy(t *testing.T) {
+	for doc, tag := range bdvTag {
+		control := renderExternal(t, "ht-pessoa-consultada-parte-da-copia-do-midaz-sem-terceiro-na-base-externa", doc)
+
+		if got := strings.Count(control, tag); got != 1 || !strings.Contains(control, "<TpVincBDV>3</TpVincBDV>") || !strings.Contains(control, "Maria Silva") || strings.Contains(control, "Pedro Lima") {
+			t.Fatalf("%s: the control must be one BDV with the link of Joao (TpVincBDV 3) and Maria as the linked holder\n%s", doc, control)
+		}
+
+		out, err := renderExternalOrRefusal(t, "hs-pessoa-consultada-parte-da-copia-do-midaz-e-terceiro-so-na-base-externa", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused (Pedro is never printed), got %v", doc, err)
+		}
+
+		if out != control {
+			t.Errorf("%s: the answer must be the one of the control, with no Pedro\n--- control\n%s\n--- got\n%s", doc, control, out)
+		}
+	}
+}
+
+// With the consulted person as the holder of the Midaz copy and the BDV of the copy printed, the Grupo Vinculado leaves the
+// holder out, so a row of the other source that is the holder's own is never printed: no refusal for it, and the answer is the
+// one without the row (`ea-`). With the BDV of the copy not printed the row is refused: the next test.
+func TestTheHoldersOwnRowOnlyInTheAccountBaseDoesNotRefuseWhenTheConsultedPersonIsTheHolderOfTheMidazCopy(t *testing.T) {
+	for doc, tag := range bdvTag {
+		control := renderExternal(t, "ea-mesma-conta-nas-duas-fontes", doc)
+
+		out, err := renderExternalOrRefusal(t, "hu-linha-do-titular-consultado-so-na-base-externa-de-conta-cujo-titular-e-ele", doc)
+		if err != nil {
+			t.Fatalf("%s: the generation must not be refused (the row of the holder is never printed), got %v", doc, err)
+		}
+
+		if got := strings.Count(out, tag); got != 1 || out != control {
+			t.Errorf("%s: %d BDVs, want the answer of ea- (one BDV, Maria once as the holder)\n--- control\n%s\n--- got\n%s", doc, got, control, out)
+		}
+	}
+}
+
+// The holder's own row is dropped only when it is not the answer's: with the BDV of the Midaz copy not printed (the holder
+// link of the copy is outside the period) nothing comes out for the consulted holder from the copy, and her own row of the
+// account base is the link of hers in the period that the answer would leave out, saying 02. The generation is refused. The
+// control is the same account with no row of hers besides the holder link: no refusal, and the answer is 02, although the
+// account base has her current holder link, which the `contas` row of the Midaz takes precedence over.
+func TestTheHoldersOwnRowOnlyInTheAccountBaseRefusesWhenTheBDVOfTheMidazCopyIsNotPrinted(t *testing.T) {
+	for doc, tag := range bdvTag {
+		control, err := renderExternalOrRefusal(t, "hw-titular-consultado-com-a-conta-do-midaz-fora-do-periodo-sem-linha-propria-na-base-externa", doc)
+		if err != nil {
+			t.Fatalf("%s: the control must not be refused, got %v", doc, err)
+		}
+
+		if got := strings.Count(control, tag); got != 1 || !strings.Contains(control, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Contains(control, "Maria Silva") {
+			t.Fatalf("%s: the control must be the one group of SitInfDettPessoa 02 and nobody named\n%s", doc, control)
+		}
+
+		requireSameAccountRefusal(t, "hv-linha-do-titular-consultado-so-na-base-externa-com-a-conta-do-midaz-fora-do-periodo", doc)
+	}
+}
+
+// With the holder of the account base read, the rows of `contas` of the two sources meet on the id, and the consolidation
+// refuses when the branch, the number or the holder of the two rows differs. That is the engine, before any template runs,
+// and it is the same refusal whichever document asks.
+func TestTheSameIdWithAnotherBranchNumberOrHolderInTheContasRowsIsRefusedByTheConsolidation(t *testing.T) {
 	cases := map[string]string{
 		"hc-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-agencia-diferente": "consolidation.agencia must be the same in every source",
 		"he-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-numero-diferente":  "consolidation.conta must be the same in every source",

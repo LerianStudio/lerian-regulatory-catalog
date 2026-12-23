@@ -8507,7 +8507,7 @@ class CcsFamily(unittest.TestCase):
             found.append("o template imprime a agência sem tirar o marcador: `<AgIF>-</AgIF>` iria ao arquivo")
         if "not c.agencia" in template or "{%- if c.agencia %}" in template:
             found.append("o template confere a agência sem tirar o marcador: a conta sem agência passaria como se tivesse")
-        if re.search(r"\b[a-z]\.(agencia|conta) == [a-z]\.(agencia|conta)\b", template.replace(self.SAME_ACCOUNT_MACRO, "").replace(self.CONSULTED_PARTY_MACRO, "")):
+        if re.search(r"\b[a-z]\.(agencia|conta) [!=]= [a-z]\.(agencia|conta)\b", template):
             found.append("uma parte se liga à conta pela agência ou pelo número: duas contas de mesmo número trocariam as partes")
         if template.count("p.instrumentoId == c.instrumentoId") == 0:
             found.append("o template não liga a parte à conta pelo id do instrumento")
@@ -10322,31 +10322,43 @@ class CcsFamily(unittest.TestCase):
 
     INSTRUMENT_COMPARISON = re.compile(r"\b(\w+)\.instrumentoId\s*==\s*(\w+)\.instrumentoId")
     SAME_ACCOUNT_REFUSAL = "the same account appears in both account bases"
-    # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id, a agência e o número de
-    # uma conta que ficou com a outra fonte. A agência e o número só dizem que é a mesma conta (a regra de `equal` da
-    # consolidação de `contas`); a ligação da linha à conta é o id e a fonte. A macro devolve o BDV dessa conta no período,
-    # e a recusa só vale quando ele sai.
+    # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id de uma conta que ficou com
+    # a outra fonte. A conta é o id do instrumento: com a fonte diferente e o mesmo id é a mesma conta, e a agência e o número
+    # não entram na decisão. A macro devolve o BDV dessa conta no período, e a recusa só vale quando ele sai.
     SAME_ACCOUNT_MACRO_HEAD = "{%- macro bdv_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
     SAME_ACCOUNT_MACRO = (
         "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
-        "and c.agencia == x.agencia and c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
-    # A parte da própria pessoa consultada que a outra fonte tem para a mesma conta é a linha que faria o BDV da conta sair
-    # (a cópia da outra fonte ainda não o traz): descartada, a resposta diria 02 para quem tem um vínculo no período.
-    CONSULTED_PARTY_MACRO_HEAD = "{%- macro consulted_party_of_the_same_account_in_other_source(x, cd) -%}"
-    CONSULTED_PARTY_MACRO = (
-        "{%- if cd and x.documento == cd %}{% for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
-        "and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}{% endfor %}{% endif -%}")
+        "%}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
+    # O que a cópia da conta da outra fonte imprimiria para a linha de `partes` (e, sem BDV da cópia, a linha do titular que a resposta perderia). No caso
+    # titular (a pessoa consultada é o titular da cópia, `as_holder`) a linha de um terceiro é impressa no Grupo Vinculado quando o
+    # BDV da cópia sai (o filtro `pd != hd`), e a do próprio titular nunca: com o BDV saindo ele é impresso uma vez, como titular, e
+    # com o BDV não saindo nada dele sai da cópia, e a linha dele é o vínculo no período que a resposta deixaria de fora, dizendo
+    # 02. No caso vinculado só a linha da própria pessoa consultada sai (o vínculo dela no BDV), e a de um terceiro nunca é
+    # impressa. A linha da pessoa consultada é a que faria o BDV sair (a cópia da outra fonte ainda não o traz): descartada, a
+    # resposta diria 02 para quem tem um vínculo no período.
+    PRINTED_PARTY_MACRO_HEAD = "{%- macro printed_party_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
+    PRINTED_PARTY_MACRO = (
+        "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
+        "%}"
+        "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}"
+        "{% if bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}"
+        "{% if x.documento != c.titularDocumento %}s{% endif %}"
+        "{% elif x.documento == c.titularDocumento %}s{% endif %}"
+        "{% elif x.documento == cd %}s{% endif %}{% endif %}{% endfor -%}")
     # A recusa só vale quando a linha SAIRIA da resposta: a pessoa consultada fora de liminar, a linha no período pedido (a
-    # parte pelas datas dela; o vínculo encerrado pelas condições da recusa do vínculo encerrado) e o BDV da conta que sai,
-    # ou, na parte, a linha ser da própria pessoa consultada.
+    # parte pelas datas dela; o vínculo encerrado pelas condições da recusa do vínculo encerrado) e, na parte, a cópia da conta
+    # a imprimiria (a macro acima); no vínculo encerrado, o BDV da conta que sai.
     SAME_ACCOUNT_PARTY_GATES = (
         "{% if under_injunction(cd)|length == 0 and party_in_period(p, from, ref)|length != 0 "
-        "and (bdv_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 "
-        "or consulted_party_of_the_same_account_in_other_source(p, cd)|length != 0) %}")
+        "and printed_party_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 %}")
     SAME_ACCOUNT_LINK_GATES = (
         '{% if under_injunction(cd)|length == 0 and (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) '
         'and (former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) '
         "and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}")
+
+    BRANCH_OR_NUMBER = re.compile(r"\.(agencia|conta)\b")
+    BRANCH_OR_NUMBER_IN_THE_DECISION = ("a decisão de mesma conta entre as fontes olha a agência ou o número: a conta é o id do "
+                                        "instrumento, e só ele")
 
     def _detector_span(self, template: str) -> range:
         """Onde ficam as macros do detector da mesma conta nas duas bases, o único lugar em que a fonte se compara com `!=`."""
@@ -10354,7 +10366,7 @@ class CcsFamily(unittest.TestCase):
         if head < 0:
             return range(0)
         end = template.find("{%- endmacro -%}", head)
-        second = template.find(self.CONSULTED_PARTY_MACRO_HEAD, end)
+        second = template.find(self.PRINTED_PARTY_MACRO_HEAD, end)
         if second >= 0 and template.find("{%- macro ", end + 1) == second:
             end = template.find("{%- endmacro -%}", second)
         return range(head, end)
@@ -10432,7 +10444,7 @@ class CcsFamily(unittest.TestCase):
                 inverted += 1
             if doc in self.PERSON_DOCS:
                 in_detector = [m for m in self.INSTRUMENT_COMPARISON.finditer(template) if m.start() in detector]
-                self.assertEqual(2, len(in_detector), f"{doc}: o detector da mesma conta tem duas comparações de id (o BDV e a pessoa consultada)")
+                self.assertEqual(2, len(in_detector), f"{doc}: o detector da mesma conta tem duas comparações de id (o BDV e a parte impressa)")
                 self.assertEqual(2, template.count("c.fonte != x.fonte and c.instrumentoId == x.instrumentoId"))
             self.assertEqual([], self._instrument_comparison_findings(template), f"{doc}: o detector, com `!=`, não é reprovado")
         self.assertGreater(inverted, 0, "nenhuma ligação por id e fonte achada: a guarda não olha nada")
@@ -10441,16 +10453,22 @@ class CcsFamily(unittest.TestCase):
         """A mesma conta nas duas bases recusa só o que sairia da resposta, antes da recusa do vínculo encerrado."""
         found: list[str] = []
         if self.SAME_ACCOUNT_MACRO not in template or self.SAME_ACCOUNT_MACRO_HEAD not in template:
-            found.append("o template não tem a macro bdv_of_the_same_account_in_other_source: a fonte diferente, o mesmo id, a mesma agência "
-                         "e o mesmo número, e o BDV da conta no período")
-        if self.CONSULTED_PARTY_MACRO not in template or self.CONSULTED_PARTY_MACRO_HEAD not in template:
-            found.append("o template não tem a macro consulted_party_of_the_same_account_in_other_source: a linha da pessoa consultada, e a "
-                         "mesma conta (a fonte diferente, o mesmo id, a mesma agência e o mesmo número) na outra fonte")
+            found.append("o template não tem a macro bdv_of_the_same_account_in_other_source: a fonte diferente e o mesmo id, e o BDV da "
+                         "conta no período")
+        if self.PRINTED_PARTY_MACRO not in template or self.PRINTED_PARTY_MACRO_HEAD not in template:
+            found.append("o template não tem a macro printed_party_of_the_same_account_in_other_source: a mesma conta (a fonte diferente, o "
+                         "mesmo id) na outra fonte, e o que a cópia dela imprimiria para a linha (no caso "
+                         "titular, a linha de um terceiro com o BDV da cópia saindo e a do próprio titular com ele não saindo; no caso vinculado, "
+                         "só a linha da pessoa consultada)")
+        span = self._detector_span(template)
+        decision = template[span.start:span.stop] + "".join(line for line in template.split("\n") if self.SAME_ACCOUNT_REFUSAL in line)
+        if self.BRANCH_OR_NUMBER.search(decision):
+            found.append(self.BRANCH_OR_NUMBER_IN_THE_DECISION)
         for dataset, var, gates in (("partes", "p", self.SAME_ACCOUNT_PARTY_GATES), ("titularesEncerrados", "v", self.SAME_ACCOUNT_LINK_GATES)):
             loop = f"{{%- for {var} in {dataset} %}}{gates}{{% fail \"{self.SAME_ACCOUNT_REFUSAL}"
             if loop not in template:
                 found.append(f"o template não recusa a linha de {dataset} que é da mesma conta que ficou com a outra fonte só quando ela sairia "
-                             f"da resposta: fora de liminar, no período pedido e com o BDV da conta")
+                             f"da resposta: fora de liminar, no período pedido e, na parte, só o que a cópia da conta imprimiria")
         if template.count(self.SAME_ACCOUNT_REFUSAL) != 2:
             found.append(f"o template não recusa com '{self.SAME_ACCOUNT_REFUSAL}' exatamente duas vezes (partes e vínculos encerrados)")
         main = template.find("consulted person was the holder through a holder link that ended")
@@ -10478,9 +10496,10 @@ class CcsFamily(unittest.TestCase):
         mutations = {
             "a fonte diferente removida": lambda t: t.replace("c.fonte != x.fonte and ", "", 1),
             "a mesma fonte, que recusaria o caminho de uma fonte só": lambda t: t.replace("c.fonte != x.fonte", "c.fonte == x.fonte", 1),
-            "o id removido": lambda t: t.replace("c.instrumentoId == x.instrumentoId and ", "", 1),
-            "a agência removida": lambda t: t.replace(" and c.agencia == x.agencia", "", 1),
-            "o número removido": lambda t: t.replace(" and c.conta == x.conta", "", 1),
+            "o id removido no BDV da conta": lambda t: t.replace(
+                " and c.instrumentoId == x.instrumentoId %}{{ bdv_in_period", " %}{{ bdv_in_period", 1),
+            "o id removido na parte impressa": lambda t: t.replace(
+                " and c.instrumentoId == x.instrumentoId %}{% if as_holder(", " %}{% if as_holder(", 1),
             "a recusa das partes removida": lambda t: t.replace(
                 "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if false and ", 1),
             "a recusa dos vínculos encerrados removida": lambda t: t.replace(
@@ -10491,30 +10510,39 @@ class CcsFamily(unittest.TestCase):
             "a recusa dos vínculos encerrados sob liminar": lambda t: t.replace(
                 "{%- for v in titularesEncerrados %}{% if under_injunction(cd)|length == 0 and ", "{%- for v in titularesEncerrados %}{% if ", 1),
             "a parte fora do período": lambda t: t.replace(
-                "party_in_period(p, from, ref)|length != 0 and (bdv_of_the_same", "(bdv_of_the_same", 1),
+                "party_in_period(p, from, ref)|length != 0 and printed_party_of_the_same", "printed_party_of_the_same", 1),
             "o vínculo encerrado antes do período": lambda t: t.replace(
                 '(former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) and bdv_of_the_same', "bdv_of_the_same", 1),
             "o vínculo encerrado que começa depois do período": lambda t: t.replace(
                 '(v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) and ', "", 1),
-            "a parte sem o BDV da conta": lambda t: t.replace(
-                " and (bdv_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 "
-                "or consulted_party_of_the_same_account_in_other_source(p, cd)|length != 0) %}", " %}", 1),
+            "a parte sem o que a cópia da conta imprimiria": lambda t: t.replace(
+                " and printed_party_of_the_same_account_in_other_source(p, cd, from, ref)|length != 0 %}", " %}", 1),
             "a parte sem a linha da pessoa consultada": lambda t: t.replace(
-                " or consulted_party_of_the_same_account_in_other_source(p, cd)|length != 0)", ")", 1),
+                "{% elif x.documento == cd %}s{% endif %}", "{% endif %}", 1),
             "a linha da pessoa consultada de qualquer pessoa": lambda t: t.replace(
-                "{%- if cd and x.documento == cd %}{% for c in contas %}", "{%- if cd %}{% for c in contas %}", 1),
-            "a linha da pessoa consultada sem a pessoa consultada": lambda t: t.replace(
-                "{%- if cd and x.documento == cd %}", "{%- if x.documento == cd %}", 1),
-            "a linha da pessoa consultada na mesma fonte": lambda t: t.replace(
-                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}",
-                "{% if c.fonte == x.fonte and c.instrumentoId == x.instrumentoId and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}", 1),
-            "a linha da pessoa consultada sem o id": lambda t: t.replace(
-                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}",
-                "{% if c.fonte != x.fonte and c.agencia == x.agencia and c.conta == x.conta %}s{% endif %}", 1),
+                "{% elif x.documento == cd %}s{% endif %}", "{% else %}s{% endif %}", 1),
+            "a parte sem o caso titular da cópia": lambda t: t.replace(
+                "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}{% if bdv_in_period(",
+                "{% if true %}{% if bdv_in_period(", 1),
+            "a parte do caso titular que é a do próprio titular, impressa": lambda t: t.replace(
+                "{% if x.documento != c.titularDocumento %}s{% endif %}{% elif", "s{% elif", 1),
+            "a parte do caso titular sem o BDV da cópia": lambda t: t.replace(
+                "{% if bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}{% if x.documento != c.titularDocumento %}s{% endif %}"
+                "{% elif x.documento == c.titularDocumento %}s{% endif %}",
+                "{% if x.documento != c.titularDocumento %}s{% elif bdv_in_period(c, c.titularDocumento, cd, from, ref)|length == 0 %}s{% endif %}", 1),
+            "a linha do próprio titular sem o BDV da cópia, que não recusa": lambda t: t.replace(
+                "{% elif x.documento == c.titularDocumento %}s{% endif %}{% elif x.documento == cd %}", "{% endif %}{% elif x.documento == cd %}", 1),
+            "a linha de um terceiro sem o BDV da cópia, que recusa": lambda t: t.replace(
+                "{% elif x.documento == c.titularDocumento %}s{% endif %}{% elif x.documento == cd %}", "{% else %}s{% endif %}{% elif x.documento == cd %}", 1),
+            "o caso titular julgado pelo documento da parte": lambda t: t.replace(
+                "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}", "{% if as_holder(c, x.documento, cd, from, ref)|length != 0 %}", 1),
+            "a parte impressa na mesma fonte": lambda t: t.replace(
+                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId %}{% if as_holder(",
+                "{% if c.fonte == x.fonte and c.instrumentoId == x.instrumentoId %}{% if as_holder(", 1),
             "o vínculo encerrado sem o BDV da conta": lambda t: t.replace(
                 " and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}", " %}", 1),
             "o BDV da conta sem a regra do período": lambda t: t.replace(
-                "c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}", "c.conta == x.conta %}s", 1),
+                "x.instrumentoId %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}", "x.instrumentoId %}s", 1),
             "a recusa de outra frase": lambda t: t.replace(self.SAME_ACCOUNT_REFUSAL, "outra frase", 1),
             "a recusa depois da do vínculo encerrado": lambda t: self._move_same_account_loops_after_the_ended_holder_refusal(t),
         }
@@ -10525,6 +10553,17 @@ class CcsFamily(unittest.TestCase):
                     mutated = mutate(template)
                     self.assertNotEqual(template, mutated)
                     self.assertNotEqual([], self._same_account_findings(mutated))
+
+    def test_the_branch_or_the_number_back_in_the_decision_of_the_same_account_is_caught(self) -> None:
+        for doc in self.PERSON_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for after in ("{{ bdv_in_period", "{% if as_holder("):
+                for column in ("agencia", "conta"):
+                    with self.subTest(doc=doc, macro=after, column=column):
+                        mutated = template.replace(f" and c.instrumentoId == x.instrumentoId %}}{after}",
+                                                   f" and c.instrumentoId == x.instrumentoId and c.{column} == x.{column} %}}{after}", 1)
+                        self.assertNotEqual(template, mutated)
+                        self.assertIn(self.BRANCH_OR_NUMBER_IN_THE_DECISION, self._same_account_findings(mutated))
 
     # --- a pessoa com dois vínculos na mesma conta, e o titular sem início (só a base externa) ---
 
@@ -11501,8 +11540,8 @@ class CcsFamily(unittest.TestCase):
     CITED_LINES = {
         "ccs0002": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:122": "@documentoConsultado", "contract.yaml:198": "@documento",
-            "contract.yaml:284": "@titularDocumento", "contract.yaml:415": "@documento",
+            "contract.yaml:115": "@documentoConsultado", "contract.yaml:191": "@documento",
+            "contract.yaml:276": "@titularDocumento", "contract.yaml:406": "@documento",
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
@@ -11521,8 +11560,8 @@ class CcsFamily(unittest.TestCase):
         },
         "accs005": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:117": "@documentoConsultado", "contract.yaml:192": "@documento",
-            "contract.yaml:278": "@titularDocumento", "contract.yaml:409": "@documento",
+            "contract.yaml:110": "@documentoConsultado", "contract.yaml:185": "@documento",
+            "contract.yaml:270": "@titularDocumento", "contract.yaml:400": "@documento",
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",

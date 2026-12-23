@@ -300,7 +300,7 @@ func goldenControls(c settings, b *bridge) []control {
 			"target": map[string]any{"configID": config, "byAccount": byAccount, "document": "12345678901", "documentHash": "x",
 				"branch": "0001", "account": "123456", "periodStart": "2026-01-01T00:00:00Z", "periodEnd": "2026-12-31T00:00:00Z"},
 			"now": "2026-12-10T15:00:00Z", "attempt": "01900000-0000-7000-8000-0000000000a1",
-			"members": []map[string]any{{"participant": partBase, "org": "organization-1"}},
+			"members": []map[string]any{{"participant": partBase, "org": issuerOrganization}},
 			"header": map[string]any{"numCtrlIF": fields["NumCtrlIF"], "issuer": fields["CNPJBaseEntRespons"], "numCtrlCCSOr": fields["NumCtrlCCSOr"],
 				"destinatario": fields["IdentdDestinatario"], "nuop": fields["NUOp"], "movement": fields["DtMovto"] + "T00:00:00Z"},
 			"part": fields["CNPJBasePart"],

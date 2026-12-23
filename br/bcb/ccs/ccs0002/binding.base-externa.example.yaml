@@ -30,21 +30,15 @@
 # porque ext_conta a lê pelo id.
 #
 # SEM CONTA DUPLICADA. A conta migrada para o Midaz (migrada_em preenchida) e a conta lançada por engano (excluida_em
-# preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A consolidação do contrato une pelo id do
-# instrumento (instrumentoId): o `conta.id` da base externa, que o Midaz não conhece, é outro id, e a mesma conta nas
-# duas fontes sairia como duas contas. A premissa é que uma conta vive numa base só, e o filtro acima a garante. A parte
-# se liga à conta da própria fonte: `partes` leva `fonte`, como `contas`, e o template liga a parte à conta pelo id do
-# instrumento E pela fonte. O id da base externa que for o mesmo texto que o `_id` de um alias do Midaz não faz da parte
-# da base externa uma vinculada da conta do Midaz, nem faz o vínculo de titular encerrado dela (`titularesEncerrados`
-# leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a mesma agência e o mesmo número nas duas fontes a
-# conta é a mesma nas duas bases, o que a premissa não admite: uma parte ou um vínculo de titular encerrado da base
-# externa para ela recusa a geração (`the same account appears in both account bases`), em vez de sair da resposta em
-# silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, o
-# BDV da conta sai no período pedido (ou a linha é da própria pessoa consultada) e a linha cai no período (a parte pelas
-# datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado). Fora disso a resposta sai
-# como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01 e a
-# conta cujo BDV não sai não leva linha de quem não é a pessoa consultada. O mesmo id com outra agência, outro número ou
-# outro titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
+# preenchida) não são lidas desta base: a conta migrada vem só do Midaz. A conta é o id do instrumento
+# (instrumentoId), e os ids das duas fontes são espaços diferentes (o `conta.id` da base externa não é o `_id` do
+# Midaz): a mesma conta com ids diferentes sai como duas contas. A premissa é que uma conta vive numa base só, e o
+# filtro acima a garante. O mesmo id em fontes diferentes é tratado como a mesma conta: vale a cópia de `contas` da
+# primeira fonte (a do Midaz), a consolidação recusa quando as duas linhas de `contas` divergem em agência, número ou
+# titular, e o template recusa (`the same account appears in both account bases`) quando uma linha de parte ou de
+# vínculo de titular encerrado da outra fonte sairia na resposta, qualquer que seja a agência e o número que ela
+# traga. A linha da outra fonte nunca é impressa na conta mantida: o template liga a parte à conta pelo id do
+# instrumento E pela fonte (`titularesEncerrados` também).
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,
 # porque o vínculo do titular foi encerrado (a conta encerrada junto com o titular, ou o titular que saiu sem
@@ -79,8 +73,8 @@
 # data, e contas guarda um titular por conta.
 #
 # O pedido não traz número de conta: a conta é achada só pelo id do vínculo da pessoa. numero_conta é
-# NUMERIC e chega como texto de dígitos; o Midaz pode gravar o número com hífen, e duas grafias do mesmo
-# número não são a mesma conta aqui: a conta é o id do instrumento (chave-de-conta-entre-fontes, no contrato).
+# NUMERIC e chega como texto de dígitos. O número não identifica a conta: a conta é o id do instrumento
+# (chave-de-conta-entre-fontes, no contrato).
 #
 # OS IDS. Cada leitura da base externa expõe o id da conta (`conta.id`, instrumentoId) e, nas partes, o id do
 # vínculo (`vinculo.id`, parteId): são a identidade da conta e da parte, como o `_id` do instrumento e o `_id` da parte
@@ -98,7 +92,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.ccs.ccs0002
-contractVersion: 0.2.0
+contractVersion: 0.2.1
 
 queries:
   - name: alvo
