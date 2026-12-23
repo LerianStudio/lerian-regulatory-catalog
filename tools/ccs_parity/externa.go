@@ -242,6 +242,40 @@ func externalScenarios() []scenario {
 			[]row{externalLink("v1", "m1", "p-maria", "PRIMARY_HOLDER", "2020-01-02", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02"),
 				externalLink("v2", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2010-01-01")}),
 
+		// What the answer prints for a row of the other source is decided by the Midaz copy of the account. With the consulted
+		// person as a party of the copy (the "linked" case) the BDV carries her own link and the holder, and no third party:
+		// a third party that only the account base has for the account is never printed, so it does not refuse. The control
+		// (`ht-`) is the same account with no third party, and the answer of `hs-` is its answer.
+		externalScenario("hs-pessoa-consultada-parte-da-copia-do-midaz-e-terceiro-so-na-base-externa",
+			"Sintetico. Joao e a pessoa consultada. A conta de Maria (agencia 0001, 12345-6) esta no Midaz e na base externa com o mesmo id (m1). No Midaz, Joao e responsavel dela desde 2022-01-01, no periodo, e o BDV sai com o vinculo dele (TpVincBDV 3) e so Maria como vinculada. Na base externa, o vinculo de Joao terminou em 2015-12-31 (traz a conta para a leitura) e Pedro e procurador dela desde 2022-01-01, no periodo, so nessa copia: o BDV de Joao nunca leva Pedro, e a geracao nao e recusada, com a resposta do controle ht.",
+			docJoao,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
+				party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2022-01-01T00:00:00Z", nil))},
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
+				externalLink("v2", "m1", "p-joao", "RESPONSIBLE_PARTY", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2020-01-02"),
+				externalLink("v3", "m1", "p-pedro", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("ht-pessoa-consultada-parte-da-copia-do-midaz-sem-terceiro-na-base-externa",
+			"Sintetico. O controle do cenario hs: Joao e a pessoa consultada e e responsavel pela conta de Maria (agencia 0001, 12345-6) no Midaz desde 2022-01-01, e a base externa tem a mesma conta (m1) com o vinculo de Joao encerrado em 2015-12-31 e sem Pedro. O BDV de Joao sai com o vinculo dele (TpVincBDV 3) e so Maria como vinculada.",
+			docJoao,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP(),
+				party(docJoao, "Joao Souza", "RESPONSIBLE_PARTY", "2022-01-01T00:00:00Z", nil))},
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
+				externalLink("v2", "m1", "p-joao", "RESPONSIBLE_PARTY", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// With the consulted person as the holder of the Midaz copy (the "holder" case) the Grupo Vinculado lists every person
+		// linked in the period except the holder, so a row of the other source that is the holder's own is never printed: the
+		// holder comes out once, as the holder. The control is `ea-`, the same account with no row of Maria besides her holder link.
+		externalScenario("hu-linha-do-titular-consultado-so-na-base-externa-de-conta-cujo-titular-e-ele",
+			"Sintetico. Maria e a pessoa consultada e a titular da conta (agencia 0001, 12345-6) do Midaz, de id m1. A base externa tem a mesma conta com o mesmo id, com o vinculo de titular de Maria e mais uma linha dela como procuradora desde 2022-01-01, no periodo, que o Midaz nao tem: o BDV, no caso titular, traz Maria uma vez, como titular, e nao imprime a linha dela de parte. A geracao nao e recusada, com a resposta do cenario ea.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
+				externalLink("v2", "m1", "p-maria", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
 		// The id repeated by two different accounts, with the holder of the account base read: the union of `contas`
 		// gets two rows of the same id whose branch, number or holder differ, and its consolidation refuses before any
 		// template runs.
