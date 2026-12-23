@@ -33,7 +33,7 @@ apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentBinding
 
 contract: br.bcb.ccs.accs005
-contractVersion: 0.2.0
+contractVersion: 0.2.1
 
 queries:
   - name: alvo

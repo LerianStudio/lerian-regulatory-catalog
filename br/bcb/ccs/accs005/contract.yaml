@@ -59,7 +59,7 @@ metadata:
     Arquivo de resposta do participante a um pedido de detalhamento por CPF/CNPJ (CCS0001) cuja resposta não
     cabe na mensagem CCS0002: os bens, direitos e valores da pessoa consultada no período pedido, como
     titular ou como vinculada, com os vinculados de cada um.
-  version: 0.2.0
+  version: 0.2.1
   status: draft
   output: xml
   # Dia UTC dos instantes: exceção temporária, aceita por paridade com o arquivo de hoje do br-ccs, não o
