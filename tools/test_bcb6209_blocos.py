@@ -2158,27 +2158,31 @@ ENTRADAS = ("CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTR
 TAMANHO_DO_REGISTRO = {"TRANSOPA": 38, "OPEINTRA": 34, "USUREMOT": 59}
 
 # O que cada cenário de ledger conta, por rodada: TRANSOPA por produto e OPEINTRA por operação, como
-# (quantidade, "valor"). Copiado da tabela dos casos de ledger; o teste nunca lê fora do repositório.
+# (quantidade, "valor"), e `USUREMOT` pelo número de registros do arquivo. Copiado da tabela dos casos de ledger; o teste
+# nunca lê fora do repositório.
 NUMEROS = {
     "referencia": {
         "2027-03-tipos": {
             "TRANSOPA": {"03": (1, "1000.00"), "09": (1, "100.00")},
             "OPEINTRA": {"09": (1, "2.00")},
+            "USUREMOT": 1,
         },
     },
     "titular-comum": {
         "2027-03": {
             "TRANSOPA": {"03": (2, "140.00")},
             "OPEINTRA": {"03": (2, "140.00")},
+            "USUREMOT": 1,
         },
     },
     "t-pix-ted": {
         "2027-03": {
             "TRANSOPA": {"03": (4, "3990.00"), "09": (5, "205.00"), "10": (1, "200.00")},
             "OPEINTRA": {"09": (3, "12.00")},
+            "USUREMOT": 1,
         },
-        "2026-12": {"TRANSOPA": {"09": (1, "8.00")}, "OPEINTRA": {}},
-        "2027-06": {"TRANSOPA": {"03": (1, "500.00"), "09": (1, "2.00")}, "OPEINTRA": {}},
+        "2026-12": {"TRANSOPA": {"09": (1, "8.00")}, "OPEINTRA": {}, "USUREMOT": 1},
+        "2027-06": {"TRANSOPA": {"03": (1, "500.00"), "09": (1, "2.00")}, "OPEINTRA": {}, "USUREMOT": 1},
     },
     "t-contas": {
         "2027-03": {
@@ -2187,17 +2191,20 @@ NUMEROS = {
             "OPEINTRA": {"01": (1, "150.00"), "02": (2, "135.00"), "03": (4, "455.00"), "04": (2, "1300.00"),
                          "05": (4, "5300.00"), "06": (1, "45.00"), "07": (1, "75.00"), "08": (1, "66.00"),
                          "09": (1, "1.00"), "10": (1, "3000.00")},
+            "USUREMOT": 1,
         },
     },
     "t-tarifas-emprestimos": {
         "2027-03": {
             "TRANSOPA": {"02": (1, "500.00"), "03": (1, "5000.00"), "08": (3, "20200.00"), "09": (1, "10.00")},
             "OPEINTRA": {"09": (4, "15.34"), "10": (2, "14900.00")},
+            "USUREMOT": 1,
         },
-        "2026-12": {"TRANSOPA": {}, "OPEINTRA": {"09": (1, "15.00")}},
+        # sem registro de USUREMOT: a resposta à mão de FC10 (ver o ledger.yaml da rodada)
+        "2026-12": {"TRANSOPA": {}, "OPEINTRA": {"09": (1, "15.00")}, "USUREMOT": 0},
     },
     "t25b-bruto": {
-        "2027-03": {"TRANSOPA": {"08": (1, "5000.00")}, "OPEINTRA": {"10": (1, "4900.00")}},
+        "2027-03": {"TRANSOPA": {"08": (1, "5000.00")}, "OPEINTRA": {"10": (1, "4900.00")}, "USUREMOT": 1},
     },
 }
 
@@ -2435,10 +2442,11 @@ class Gabaritos(unittest.TestCase):
                 geracao = parametros["dataGeracao"].replace("-", "")
                 base = parametros["dataBase"]
                 tri = "%s%d" % (base[:4], int(base[5:]) // 3)
-                self.assertEqual(sorted(ENTRADAS), sorted(p.stem for p in pasta.iterdir()))
+                # os nomes inteiros, com a extensão e a caixa: no macOS, que não distingue a caixa, o nome errado
+                # abriria do mesmo jeito, e só o Linux do CI o recusaria
+                self.assertEqual(sorted(e + ".TXT" for e in ENTRADAS), sorted(p.name for p in pasta.iterdir()))
                 for entrada in ENTRADAS:
                     arquivo = pasta / (entrada + ".TXT")
-                    self.assertEqual(entrada + ".TXT", arquivo.name)
                     bruto = arquivo.read_bytes()
                     texto = bruto.decode("iso-8859-1")
                     self.assertFalse(texto.endswith("\r\n"), "%s termina com CR LF" % arquivo)
@@ -2462,9 +2470,13 @@ class Gabaritos(unittest.TestCase):
         for cenario in ENTREGUES:
             self.assertIn(cenario, NUMEROS)
             self.assertTrue((LEDGER / cenario / "expected").is_dir(), "falta a pasta de gabaritos de %s" % cenario)
-        for pasta in sorted(LEDGER.glob("*/expected")) if LEDGER.is_dir() else []:
-            self.assertIn(pasta.parent.name, NUMEROS, "o cenário %s tem gabaritos e nenhuma linha em NUMEROS"
-                          % pasta.parent.name)
+        # todo gabarito tem a linha dele em NUMEROS: a rodada que entra sem linha escaparia da tabela e da soma
+        for pasta in gabaritos_do_ledger():
+            cenario = pasta.parent.parent.name
+            with self.subTest(gabarito="%s/%s" % (cenario, pasta.name)):
+                self.assertIn(cenario, NUMEROS, "o cenário %s tem gabaritos e nenhuma linha em NUMEROS" % cenario)
+                self.assertIn(pasta.name, NUMEROS[cenario], "o gabarito %s/%s não tem linha em NUMEROS"
+                              % (cenario, pasta.name))
         for cenario, rodadas in NUMEROS.items():
             if not (LEDGER / cenario).is_dir():
                 continue
@@ -2476,6 +2488,8 @@ class Gabaritos(unittest.TestCase):
                     for entrada in ("TRANSOPA", "OPEINTRA"):
                         self.assertEqual(como_decimal(numeros[entrada]), lido[entrada], "%s/%s %s"
                                          % (cenario, rodada, entrada))
+                    self.assertEqual(numeros["USUREMOT"], len(ler_entrada(pasta, "USUREMOT")) - 1,
+                                     "%s/%s: registros do USUREMOT" % (cenario, rodada))
 
     def test_cenarios_t_completos(self):
         # As pastas de caso da família: as que não são nem a referência, nem a mesma titularidade comum, nem as
