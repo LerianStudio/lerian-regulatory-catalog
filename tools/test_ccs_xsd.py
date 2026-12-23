@@ -144,10 +144,7 @@ for _doc in ("ccs0002", "accs005"):
         "<TpBDV>6</TpBDV>", "<CtPgto>123456</CtPgto>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>", "<DtIni>2020-01-02</DtIni>", "<DtIni>2021-03-04</DtIni>"]
     CASES[("gc-pessoa-conta-apagada-e-cadastrada-de-novo-com-o-mesmo-numero", _doc)] = [
         "<AgIF>0001</AgIF>", "<CtCli>123456</CtCli>", "<TpVinc>2</TpVinc>", "<DtIni>2026-12-08</DtIni>"]
-    CASES[("gd-pessoa-parte-vinculada-repetida-na-conta", _doc)] = ["<CNPJ_CPFPessoaVincd>33333333333</CNPJ_CPFPessoaVincd>", "<TpVinc>3</TpVinc>"]
-    CASES[("gf-pessoa-contas-lidas-fora-da-ordem-dos-ids", _doc)] = ["<CtCli>100011</CtCli>", "<CtCli>200022</CtCli>", "<TpVinc>2</TpVinc>", "<TpVinc>3</TpVinc>"]
-    CASES[("gh-pessoa-partes-com-ids-fora-da-ordem-da-lista", _doc)] = [
-        "<CNPJ_CPFPessoaVincd>33333333333</CNPJ_CPFPessoaVincd>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
+    # `gd-`, `gf-` e `gh-` não estão aqui: o que elas dizem é uma repetição e uma ordem, e `SEQUENCES` (abaixo) as prende.
     CASES[("bm-pessoa-duas-partes-sem-documento-fora-do-periodo", _doc)] = ["<TpVinc>3</TpVinc>", "<CNPJ_CPFPessoaVincd>44444444444</CNPJ_CPFPessoaVincd>"]
 
 # O que o caso NÃO pode imprimir: o número da conta que não há, a agência que não há, e o marcador dela.
@@ -199,7 +196,7 @@ for _doc in ("ccs0002", "accs005"):
 CASES[("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002")] = [
     "<CNPJ_CPFPessoaVincd>12ABC34501DE35</CNPJ_CPFPessoaVincd>", "<NomPessoaVincd>Empresa Alfa Ltda</NomPessoaVincd>"]
 ABSENT[("cw-pessoa-parte-sem-liminar-gravada-em-minusculas", "ccs0002")] = [LOWER, "<SitInfDettVincd>"]
-CASES[("cv-conta-parte-repetida-gravada-de-duas-formas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Pedro Lima</NomPessoa>"]
+CASES[("cv-conta-parte-repetida-gravada-de-duas-formas", "ccs0004")] = ["<SitCt>1</SitCt>"]  # a repetição de Pedro: `SEQUENCES`
 CASES[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["<SitCt>1</SitCt>", "<NomPessoa>Maria Silva</NomPessoa>"]
 ABSENT[("cq-conta-parte-sob-liminar-em-minusculas", "ccs0004")] = ["Empresa Alfa", LOWER]
 for _name in ("cr-conta-parte-sob-liminar-com-tab-e-nbsp", "cs-conta-parte-sob-liminar-com-sublinhado"):
@@ -230,6 +227,32 @@ def _group(op: str, document: str, start: str, end: str | None = None) -> str:
 
 def _groups(*groups: str) -> str:
     return _GROUP_BREAK.join(groups)
+
+
+# O que o caso diz com a ORDEM e a REPETIÇÃO de um elemento: (cenário, documento) -> [(elemento, valores na ordem em que o
+# arquivo os escreve)]. É a lista inteira do elemento no arquivo, não trechos soltos (que passam com a ordem trocada e com a
+# repetição colapsada): as contas lidas fora da ordem dos ids saem na ordem dos ids, as partes fora da ordem da lista saem na
+# ordem dos ids, e a mesma pessoa ligada duas vezes à mesma conta (ou escrita de duas formas) sai duas vezes.
+SEQUENCES = {}
+for _doc in ("ccs0002", "accs005"):
+    SEQUENCES[("gf-pessoa-contas-lidas-fora-da-ordem-dos-ids", _doc)] = [
+        ("CtCli", ["200022", "100011"]), ("TpVinc", ["2", "3"]), ("CNPJ_CPFPessoaVincd", [_JOAO, _PEDRO])]
+    SEQUENCES[("gh-pessoa-partes-com-ids-fora-da-ordem-da-lista", _doc)] = [
+        ("CNPJ_CPFPessoaVincd", [_JOAO, _PEDRO]), ("NomPessoaVincd", ["Joao Souza", "Pedro Lima"])]
+    SEQUENCES[("gd-pessoa-parte-vinculada-repetida-na-conta", _doc)] = [
+        ("CNPJ_CPFPessoaVincd", [_JOAO, _JOAO]), ("NomPessoaVincd", ["Joao Souza", "Joao Souza"]), ("TpVinc", ["3", "3"])]
+SEQUENCES[("cv-conta-parte-repetida-gravada-de-duas-formas", "ccs0004")] = [
+    ("CNPJ_CPFPessoa", [_MARIA, _PEDRO, _PEDRO]), ("NomPessoa", ["Maria Silva", "Pedro Lima", "Pedro Lima"]), ("TpVincBDV", ["1", "3", "3"])]
+
+
+def sequence_problems(text: str, sequences: list[tuple[str, list[str]]]) -> list[str]:
+    """O que difere, por elemento, entre os valores que o arquivo escreve (na ordem) e os que o caso exige."""
+    problems = []
+    for tag, wanted in sequences:
+        found = re.findall(rf"<{tag}>([^<]*)</{tag}>", text)
+        if found != wanted:
+            problems.append(f"<{tag}>: o arquivo escreve {found}, o caso exige {wanted}")
+    return problems
 
 
 # Um instrumento sem número, ou dois de mesmo número, ou dois sem número, e o de participante vazio de quem está no espelho:
@@ -393,6 +416,28 @@ class CcsExpectedAgainstXsd(unittest.TestCase):
                 for snippet in wanted:
                     self.assertIn(snippet, text)
         self.assertEqual(set(CASES), seen, "um caso listado aqui não tem expected")
+
+    def test_each_case_keeps_the_order_and_the_repetition_it_is_named_for(self) -> None:
+        seen = set()
+        for scenario, document, path in self.files:
+            wanted = SEQUENCES.get((scenario, document))
+            if wanted is None:
+                continue
+            seen.add((scenario, document))
+            with self.subTest(f"{scenario}/{document}"):
+                text = path.read_bytes()[2:].decode("utf-16-be")
+                self.assertEqual([], sequence_problems(text, wanted))
+        self.assertEqual(set(SEQUENCES), seen, "um caso listado aqui não tem expected")
+
+    def test_the_sequence_check_sees_a_swap_and_a_collapse(self) -> None:
+        # Controle do próprio teste: a ordem trocada e a repetição colapsada são problemas, e o arquivo verdadeiro não.
+        file = "<CtCli>200022</CtCli><CtCli>100011</CtCli><NomPessoa>Pedro</NomPessoa><NomPessoa>Pedro</NomPessoa>"
+        true_sequences = [("CtCli", ["200022", "100011"]), ("NomPessoa", ["Pedro", "Pedro"])]
+        self.assertEqual([], sequence_problems(file, true_sequences))
+        swapped = file.replace("200022", "@").replace("100011", "200022").replace("@", "100011")
+        self.assertEqual(1, len(sequence_problems(swapped, true_sequences)))
+        collapsed = file.replace("<NomPessoa>Pedro</NomPessoa>", "", 1)
+        self.assertEqual(1, len(sequence_problems(collapsed, true_sequences)))
 
     def test_each_case_leaves_out_what_it_must_not_print(self) -> None:
         seen = set()
