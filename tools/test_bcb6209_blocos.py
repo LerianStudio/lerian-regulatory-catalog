@@ -1922,7 +1922,7 @@ class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
         """As pernas que `uso_lido` mantém, com os filtros e as listas de valores do mapeamento de referência: cada
         `{query, column}` é lido da consulta que o nomeia (a lista de rotas lê `operationroute`; as pernas lêem
         `operation`). As linhas já trazem as colunas juntas; os filtros de data e de transação viva, que as linhas do
-        teste cumprem todas, não são avaliados. Não é o motor: o motor roda no caso de ledger `t-usuremot`."""
+        teste cumprem todas, não são avaliados. Não é o motor: o motor roda no livro de ledger `usuremot-ponte`."""
         q = self.consultas()
         tabelas = {"operation": pernas, "operationroute": rotas}
 
