@@ -5,7 +5,7 @@ O 6209 traz as estatísticas de canais de atendimento e de pagamentos de varejo,
 Título na capa (página 1): "Elaboração e Remessa de Informações Relativas a Pagamentos de Varejo e a Canais de Atendimento", Versão 2.0.8, Decem.
 Nome oficial do arquivo: `Elaboração e Remessa de Informações Relativas a Pagamentos de Varejo e a Canais de Atendimento - Doc 6209 - v. 2.0.8.pdf`
 Página de origem: https://www.bcb.gov.br/estabilidadefinanceira/leiautedocumentoscrd
-(a IN BCB 793, art. 1º, diz que a v2.0.8 está ali; em 20/12/2026 a página ainda servia a v2.0.7).
+(a IN BCB 793/2026, art. 1º, diz que a v2.0.8 está ali; em 20/12/2026 a página ainda servia a v2.0.7, e em 23/12/2026 serve a v2.0.8, o mesmo arquivo desta cópia).
 Baixado em 2026-12-20. URL do arquivo:
 `https://www.bcb.gov.br/content/estabilidadefinanceira/arranjos/Elabora%C3%A7%C3%A3o%20e%20Remessa%20de%20Informa%C3%A7%C3%B5es%20Relativas%20a%20Pagamentos%20de%20Varejo%20e%20a%20Canais%20de%20Atendimento%20-%20Doc%206209%20-%20v.%202.0.8.pdf`
 
