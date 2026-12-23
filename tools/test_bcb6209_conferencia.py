@@ -682,6 +682,9 @@ class DatasECanalTest(unittest.TestCase):
                 report = conf.conferir(com(data, base="202703"), hoje=date(2027, 4, 15))
                 self.assertTrue(self.says(report.errors, "não passa do último dia do trimestre"), report.errors)
                 self.assertTrue(self.says(report.errors, "VCRD5001"), report.errors)
+                self.assertTrue(self.says(report.errors, "da data-base; o VCRD5001 (M p.27) cobre só"), report.errors)
+                self.assertFalse(self.says(report.errors, " ;"), report.errors)
+                self.assertTrue(self.says(report.errors, "dia do envio; que ela venha depois"), report.errors)
 
     def test_data_de_geracao_no_dia_seguinte_ao_trimestre_passa(self) -> None:
         report = conf.conferir(com("20270401", base="202703"), hoje=date(2027, 4, 1))
@@ -806,6 +809,18 @@ class CrossRulesTest(unittest.TestCase):
         self.assertIn("FAQ 6.4.21", aviso)
         self.assertIn("outsourcing", aviso)
         self.assertIn("FAQ 6.3.4", aviso)
+        self.assertIn("entra no ESTATATM", aviso)
+
+    def test_aviso_do_estatatm_vazio_nomeia_o_primeiro_registro_do_canal_06(self) -> None:
+        d = certo()
+        d["USUREMOT.TXT"] = arquivo("USUREMOT")
+        d["ESTATATM.TXT"] = arquivo("ESTATATM")
+        # O registro 1 falhou na largura e o 2 é o primeiro lido no canal 06.
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_1[:-1], self.atm("01"))
+        report = conf.conferir(d, hoje=HOJE)
+        aviso = [t for t in report.warnings if "ESTATATM.TXT: não tem registro" in t]
+        self.assertEqual(1, len(aviso), report.warnings)
+        self.assertIn("TRANSOPA.TXT registro 2", aviso[0])
 
     def test_aviso_do_acesso_aberto_nomeia_o_registro_do_transopa(self) -> None:
         d = certo()

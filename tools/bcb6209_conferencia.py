@@ -44,21 +44,21 @@ AVISO (quem aprova decide):
   * TRANSOPA sem registro (pode ser erro de escopo do mapeamento; confirme que não houve operação no trimestre);
   * USUREMOT só com o cabeçalho, que a nota 1 da M p.8 reserva para quem não oferece o canal
     ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01 ou 03 (o 08,
-    API, não é canal de atendimento da instituição ao cliente, leitura nossa: o canal 08 é o de um parceiro
-    que chama a instituição, e o usuário do BaaS não tem posição no registro);
+    API, leitura nossa: o canal 08 é o do sistema de um parceiro, não o canal remoto da instituição para o
+    USUREMOT, e o usuário do BaaS não tem posição no registro);
   * TRANSOPA com quantidade no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, nota 5)
     sem terminal de compartilhamento 02 ou 03 com quantidade no ESTATATM (M p.13); a nota 5 só remete à tabela
     "Tipo de Compartilhamento", que chama o 02 de "Acesso Aberto" e descreve o 03 como terminais abertos a
     não-clientes por acordo bilateral; contar o 03 como aberto é leitura nossa;
   * ESTATATM sem registro quando o TRANSOPA tem quantidade no canal 06 (a rede pode ter fechado antes do
     fim do trimestre, FAQ 6.3.1; o saque em rede de terceiros não entra no TRANSOPA, FAQ 6.4.21, mas o
-    terminal de terceiros sob outsourcing e não aberto entra, FAQ 6.3.4);
+    terminal de terceiros sob outsourcing e não aberto entra no ESTATATM, FAQ 6.3.4);
   * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o BCB
     não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
   * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
     ISPB da líder (M p.25, item 4);
   * entrada do zip sem compressão (FAQ do STA, item 2.4), e arquivo com nome diferente de BACEN.ZIP,
-    sem distinguir maiúscula de minúscula (o nome vem da M p.25, item 1; o FAQ 2.4 pede só o final .zip);
+    sem distinguir maiúscula de minúscula (o nome vem da M p.25, item 1; o FAQ do STA, item 2.4, pede só o final .zip);
   * CONTATOS com nome ou cargo que tem uma palavra começando com minúscula (iniciais em maiúsculas,
     M p.23), fora os artigos e as preposições a, o, as, os, e, em, no, na, nos, nas, para, por, com,
     ao, aos, à, às, de, da, do, das e dos (leitura nossa: o manual não lista exceções);
@@ -283,8 +283,8 @@ def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str
         else:
             end = (date(year, month + 1, 1) - timedelta(days=1)).strftime("%Y%m%d")
         if sent <= end:
-            report.error("BACEN.ZIP: a data de geração dos cabeçalhos não passa do último dia do trimestre da data-base "
-                         "; o VCRD5001 (M p.27) cobre só o cabeçalho do DATABASE.TXT e diz que a data nele é o dia do envio; que ela venha depois "
+            report.error("BACEN.ZIP: a data de geração dos cabeçalhos não passa do último dia do trimestre da data-base; "
+                         "o VCRD5001 (M p.27) cobre só o cabeçalho do DATABASE.TXT e diz que a data nele é o dia do envio; que ela venha depois "
                          "do fim do trimestre, e em todos os cabeçalhos, é leitura nossa")
     transopa = headers.get("TRANSOPA")
     if transopa and _valid_date(transopa[0]):
@@ -420,10 +420,13 @@ def _cross_rules(parsed: dict[str, list[dict[str, str] | None]], report: Report)
     if "ESTATATM" in parsed and not parsed["ESTATATM"] and any(
             v["canal"] == "06" and v["quantidade"].strip("0") for v in transopa):
         vazio_avisado = True
-        report.warn("ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06 (caixa eletrônico); "
+        primeiro = next(n for n, v in enumerate(parsed["TRANSOPA"], 1)
+                        if v is not None and v["canal"] == "06" and v["quantidade"].strip("0"))
+        report.warn(f"ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06 (caixa eletrônico; "
+                    f"primeiro registro: TRANSOPA.TXT registro {primeiro}); "
                     "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1); o saque em rede de terceiros "
                     "não entra no TRANSOPA, e quem informa é o dono do terminal (FAQ 6.4.21), mas o terminal de "
-                    "terceiros contratado sob outsourcing, se não é aberto, entra (nota 4 da M p.19; FAQ 6.3.4)")
+                    "terceiros contratado sob outsourcing, se não é aberto, entra no ESTATATM (FAQ 6.3.4; nota 4 da M p.19)")
     abertos = [n for n, v in enumerate(parsed.get("TRANSOPA", []), 1)
                if v is not None and v["acesso"] in ("02", "03") and v["quantidade"].strip("0")]
     # Com o ESTATATM vazio e o canal 06 no TRANSOPA, o aviso acima já disse o que falta: um aviso só.
