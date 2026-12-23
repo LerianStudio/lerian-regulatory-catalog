@@ -511,7 +511,7 @@ class ConferenciaTest(unittest.TestCase):
                 self.assert_says(report.warnings, "o TRANSOPA tem quantidade no canal 01 ou 03")
 
     def test_transopa_no_canal_08_sem_usuremot_nao_da_o_aviso_forte(self) -> None:
-        # Leitura nossa: o 08 (API) é o canal de um parceiro, não o da instituição ao cliente; o usuário do BaaS fica sem posição no USUREMOT.
+        # Leitura nossa: o 08 (API) é o canal do sistema de um parceiro, não o canal remoto da instituição para o USUREMOT; o usuário do BaaS fica sem posição no USUREMOT.
         d = certo()
         d["TRANSOPA.TXT"] = arquivo("TRANSOPA", "20271080904" + "0" * 11 + "1" + "0" * 15)
         d["USUREMOT.TXT"] = arquivo("USUREMOT")
@@ -562,6 +562,7 @@ class ConferenciaTest(unittest.TestCase):
         self.assertEqual([], report.errors)
         self.assertEqual(1, len(report.warnings))
         self.assert_says(report.warnings, "não é a de hoje")
+        self.assert_says(report.warnings, "a data de geração do cabeçalho deve ser a data do envio")
         d = certo()
         d["USUREMOT.TXT"] = d["USUREMOT.TXT"].replace(b(DATA), b"20270416")
         report = conf.conferir(d, hoje=date(2027, 4, 17))

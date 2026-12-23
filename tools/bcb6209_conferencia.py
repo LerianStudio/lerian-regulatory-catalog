@@ -43,9 +43,9 @@ ERRO (não envie):
 AVISO (quem aprova decide):
   * TRANSOPA sem registro (pode ser erro de escopo do mapeamento; confirme que não houve operação no trimestre);
   * USUREMOT só com o cabeçalho, que a nota 1 da M p.8 reserva para quem não oferece o canal
-    ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01 ou 03 (o 08,
-    API, leitura nossa: o canal 08 é o do sistema de um parceiro, não o canal remoto da instituição para o
-    USUREMOT, e o usuário do BaaS não tem posição no registro);
+    ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01 ou 03 (leitura nossa: o 08,
+    API, é o canal do sistema de um parceiro, não o canal remoto da instituição para o USUREMOT; o usuário
+    do BaaS não tem posição no registro);
   * TRANSOPA com quantidade no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, nota 5)
     sem terminal de compartilhamento 02 ou 03 com quantidade no ESTATATM (M p.13); a nota 5 só remete à tabela
     "Tipo de Compartilhamento", que chama o 02 de "Acesso Aberto" e descreve o 03 como terminais abertos a
