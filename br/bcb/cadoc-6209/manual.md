@@ -54,8 +54,9 @@ impede a aprovação.
 1. **O canal e o acesso ATM.** O Midaz não guarda por onde a operação entrou. Veja a seção
    "Canal".
 2. **As rotas.** A instituição classifica as rotas no Midaz: três chaves em cada rota de
-   transação e o papel em cada rota de operação. O mapeamento não muda e não nomeia rotas.
-   Veja "Classificar as rotas".
+   transação e o papel em cada rota de operação. Na classificação, o mapeamento de referência
+   não nomeia rotas. Só o cliente que escolhe o canal por rota (`canal-rota`) escreve ids de
+   rota no mapeamento. Veja "Classificar as rotas".
 3. **Os tipos de conta.** A instituição lista em `contas_ativas` cada tipo de conta do ledger
    como `cliente` ou `fora`. Isto não é uma lacuna do rascunho: sem a lista, a geração recusa
    (seção "Implantação").
@@ -131,7 +132,7 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
   - Quem só consulta ou só recebe alerta por SMS, e todo usuário de home e de office banking,
     vão em `usuariosDeclarados`.
 
-## Como o Reporter conta (leitura nossa)
+## Como o Reporter conta
 
 Salvo onde o texto cita o manual do Banco Central, estas regras são escolhas da Lerian: do
 mapeamento, do contrato e do motor.
@@ -147,9 +148,9 @@ mapeamento, do contrato e do motor.
   dos créditos são nossos.
 - Na cobrança de tarifa (OPEINTRA 09), as pernas são as de papel `tarifa`. Cada cobrança conta
   1 e soma o valor no trimestre dela. Um estorno só subtrai o valor, no trimestre do estorno, e
-  a quantidade não muda. O Banco Central manda subtrair o estorno do valor da operação 09 (FAQ
-  6.5.6, M p.34). Contar 1 por cobrança para toda tarifa é leitura nossa, por analogia com a
-  FAQ 6.5.13 (M p.35), que fixa "uma operação por evento de cobrança" só para os juros do
+  a quantidade não muda. O Banco Central manda subtrair o estorno do valor da operação 09
+  (FAQ 6.5.6, M p.34). Contar 1 por cobrança para toda tarifa é leitura nossa, por analogia com
+  a FAQ 6.5.13 (M p.35), que fixa "uma operação por evento de cobrança" só para os juros do
   crédito rotativo.
 - **O que é uma cobrança de tarifa.** Cada cobrança de uma tarifa é um crédito na perna de
   tarifa. Uma tarifa diferida que o cliente paga em partes, ou que o Midaz quita em depósitos
@@ -207,17 +208,29 @@ contam os titulares das duas contas.
   conjunta de A e B, sim. Da conta conjunta de A e B para a conta individual de A, não. Uma conta
   pagadora sem titular nenhum nunca é de mesma titularidade.
 
-Com o valor padrão, menos transferências contam como mesma titularidade. Por isso a OPEINTRA 03
-pode sair maior do que com os outros dois valores. Exemplo: a transferência da conta individual de
-A para a conta conjunta de A e B sai da OPEINTRA 03 com "titular comum" e com "por sentido", e fica
-nela com o padrão. Para aplicar um bloco, veja a seção "Canal".
+Com o valor padrão, menos transferências contam como mesma titularidade, com uma exceção. Por
+isso a OPEINTRA 03 pode sair maior do que com os outros dois valores. Exemplo: a transferência
+da conta individual de A para a conta conjunta de A e B sai da OPEINTRA 03 com "titular comum" e
+com "por sentido", e fica nela com o padrão. A exceção: os dois blocos leem a pessoa pelo
+documento do CRM, e um titular sem cadastro no CRM, ou sem documento, não é pessoa nenhuma. A
+transferência entre duas contas individuais desse titular é de mesma titularidade no padrão (o
+mesmo `holder_id`), e não nos blocos. Para aplicar um bloco, veja a seção "Canal".
 
 Os dois blocos abaixo trocam a cadeia do padrão. Cada um traz, no comentário, a lista das
 consultas que o mapeamento apaga.
 
-Nenhum dos dois blocos dá uma OPEINTRA 03 maior que a do padrão. Toda transferência que o padrão
-chama de mesma titularidade (o mesmo `holder_id` ou o mesmo conjunto de titulares) também é de
-mesma titularidade nos dois blocos. A OPEINTRA 03 com um bloco sai igual ou menor. O comentário
+**O limite de volume.** O comentário de cada bloco fala do custo das contas todas. É também um
+limite. Os dois blocos leem toda conta com titular e todo titular do CRM, e não só os titulares
+com mais de uma conta. Uma leitura de tabela que passa do teto de linhas da fonte recusa a
+geração com RPT-0161. O teto padrão é 150.000 linhas (`DATASOURCE_DEFAULT_ROW_CEILING`, ou
+`rowCeiling` da fonte). Uma instituição com mais contas que o teto sobe o teto da fonte, ou fica
+com o padrão.
+
+Quando todo titular tem cadastro e documento no CRM, nenhum dos dois blocos dá uma OPEINTRA 03
+maior que a do padrão. Toda transferência que o padrão chama de mesma titularidade (o mesmo
+`holder_id` ou o mesmo conjunto de titulares) também é de mesma titularidade nos dois blocos.
+A OPEINTRA 03 com um bloco sai igual ou menor. Com titular sem cadastro ou sem documento, o
+bloco pode sair maior, pela exceção acima. O comentário
 de cada bloco diz "leitura estrita" e "maior": nesse comentário, "leitura estrita" é o padrão, e
 a direção certa é a deste parágrafo.
 
@@ -721,8 +734,9 @@ queries:
 
 ## Classificar as rotas
 
-O mapeamento de referência é o mesmo para todo cliente e não nomeia rotas. A instituição
-classifica as suas rotas no Midaz, na metadata de cada rota. O mapeamento lê essa
+O mapeamento de referência é o mesmo para todo cliente e não nomeia rotas. Só a forma de
+canal por rota (`canal-rota`, seção "Canal") põe ids de rota no mapeamento de quem a escolhe.
+A instituição classifica as suas rotas no Midaz, na metadata de cada rota. O mapeamento lê essa
 classificação. Este texto é a leitura nossa do que o Banco Central pede, aplicada às rotas.
 
 ### As chaves
@@ -760,11 +774,15 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
   liberação e da ponte entre ledgers. O imposto retido numa liberação não é `fora`: é
   `retencao`. Com `liquido`, o imposto marcado `fora` deixa o 08 maior que o valor líquido,
   sem recusa. Não marque `fora` a rota que leva o crédito que conta: a rota do cliente e a
-  da conta externa são `principal`, mesmo quando também levam débitos. O papel é da rota, e
-  o débito nunca conta, qualquer que seja o papel: o Reporter o descarta pelo sentido da
-  perna. Uma rota do cliente ou da contraparte marcada `fora` zera o TRANSOPA 03, 04, 09 e
-  10 dos fluxos de saída (TED, Pix e pagamento de conta enviados, Pix Saque), e a geração
-  não recusa, porque `fora` é um valor válido.
+  da conta externa são `principal`, mesmo quando também levam débitos. O papel é da rota. O
+  débito de uma rota que não é `tarifa` nunca conta, qualquer que seja o papel: o Reporter o
+  descarta pelo sentido da perna. Só o débito de uma rota `tarifa` age: ele subtrai o valor
+  da OPEINTRA 09 (o estorno) e não muda a quantidade. Uma rota da conta externa ou da
+  contraparte marcada `fora` zera o TRANSOPA 03, 04, 09 e 10 dos fluxos de saída (TED, Pix e
+  pagamento de conta enviados, Pix Saque), porque o crédito deles cai nela. Uma rota do
+  cliente marcada `fora` zera os créditos entre contas de clientes da instituição (a
+  transferência entre clientes, a folha e o Pix entre clientes), no TRANSOPA e na
+  OPEINTRA. A geração não recusa, porque `fora` é um valor válido.
 
 A rota de operação de ponte entre ledgers (a da rota de transação que tem a entrada
 `crossLedger` em `accountingEntries`) leva sempre `fora`. Marcada `principal`, a perna de
@@ -793,7 +811,7 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | Folha de pagamento | `03` | `05` |
 | `BOLETO_IN` (liquidação recebida) | `fora` | `fora` |
 | `PAYMENT_OUT` (boleto pago) | `04` | `fora` |
-| `DARF_OUT` (tributo pago) | `04` | `06` |
+| `DARF_OUT` (tributo pago por convênio) | `04` | `06` |
 | Saque em espécie | `01` | `fora` |
 | Depósito em espécie | `02` | `fora` |
 | Aplicação a pedido do cliente | `06` | `fora` |
@@ -814,15 +832,21 @@ Como ler a tabela:
   "só o Pix enviado" é leitura nossa. O OPEINTRA 03 não recebe o Pix (M p.21).
 - **Devolução de Pix.** O Pix original continua contado. A devolução que a instituição envia
   é uma opção do mapeamento, descrita em "Canal", e o padrão é `fora`.
-- **TED.** A TED enviada vai ao 03. A recebida não é uma ordem da instituição: `fora`. A
+- **TED.** A TED enviada vai ao 03: o produto é a ordem de transferência de crédito, e o
+  manual cita a TED (M p.18). A recebida não é uma ordem da instituição: `fora`. A
   devolução que o trilho lança pela rota de envio conta como 03 se nada a separa. O número
   sai maior, e o declarado não o subtrai. Onde o trilho permite uma rota própria para a
   devolução, use-a com `fora`.
-- **Boleto e tributo.** O TRANSOPA 04 sai certo com uma rota para o boleto próprio, o de
-  outro banco e a concessionária. As operações 02, 06 e 07 do OPEINTRA só se separam com
-  rotas separadas. Quando o provedor é o cobrador, elas ficam vazias, e isso está certo
-  (leitura nossa). Na `BOLETO_IN`, o cliente recebe e não faz a operação: `fora` é leitura
-  nossa. Um tributo que sai pela mensageria do SPB leva `fora` nas duas chaves.
+- **Boleto e tributo.** O TRANSOPA 04 é o boleto de pagamento e os convênios de arrecadação, com
+  o DARF, o IPVA, o INSS e o FGTS (M p.18). Ele sai certo com uma rota para o boleto próprio, o
+  de outro banco e a concessionária. As operações 02, 06 e 07 do OPEINTRA só se separam com
+  rotas separadas. A 06 é a arrecadação de tributos "em virtude de convênios firmados entre a
+  instituição e as entidades governamentais", sem débito automático nem Pix (M p.21). Por isso
+  só o `DARF_OUT` de um convênio assim leva `06`. Um tributo que sai pela mensageria do SPB, sem
+  convênio, leva `fora` nas duas chaves: o manual manda considerar só as arrecadações feitas nos
+  canais da instituição (FAQ 6.4.16, M p.32). Quando o provedor é o cobrador, as operações 02,
+  06 e 07 ficam vazias, e isso está certo (leitura nossa). Na `BOLETO_IN`, o cliente recebe e
+  não faz a operação: `fora` é leitura nossa.
 - **Aplicação automática.** O produto 06 conta só as operações "realizadas ou solicitadas
   pelos clientes da instituição, excluindo-se as operações automatizadas" (FAQ 6.4.19,
   M p.33). Por isso a aplicação automática é `fora`, e a feita a pedido do cliente é `06`.
@@ -849,6 +873,15 @@ A pré-condição é esta: a devolução e a liberação têm rotas de transaç�
 do Pix enviado, e cada uma leva `fora`. Com elas, a mesma rota tira as linhas do 09 e do
 USUREMOT. A instituição que não tem essas rotas usa os blocos `devolucao-pix-btg-*` da seção
 "Canal": cada bloco lê a marca `transferType` e a aplica ao 09 e ao USUREMOT juntos.
+
+**As pernas sem rota.** O plugin Pix BTG, na forma `/v1` do Midaz, grava algumas pernas sem rota
+de operação (leitura nossa do código do plugin): o crédito de tarifa do Pix recebido, o débito
+da conta de tarifa na devolução completa e o crédito do pagador original na devolução
+intrabancária simples. A guarda `lancamentos_sem_rota` recusa a geração do trimestre que tem uma
+perna assim (RPT-0285) e nomeia a consulta. As rotas distintas da pré-condição acima não a
+resolvem: elas valem para as pernas que já têm rota. Antes da primeira geração, confira na
+prévia de `lancamentos_sem_rota` se o Pix BTG da instituição grava essas pernas, e peça ao time
+do plugin a versão e as configurações que lhes dão rota.
 
 ### Os caminhos da tarifa no Midaz v4.7.0
 
@@ -883,10 +916,12 @@ ele ligado, o Midaz recusa a transação sem rota. Por isso, antes de ligar:
 
 ### A leitura `lancamentos_de_tarifa`
 
-A consulta `lancamentos_de_tarifa` lê as pernas de tarifa do trimestre. Ela lê também as
-pernas `FEE_SETTLEMENT` (a quitação da dívida de tarifa) e `FEE_REFUND` (a devolução). Ela não
-tem a anti-junção do estorno: uma tarifa de uma transação desfeita continua na leitura, e a
-devolução só subtrai o valor no trimestre dela.
+A consulta `lancamentos_de_tarifa` lê toda perna com rota de operação do trimestre, de
+qualquer papel, menos `ON_HOLD`, `RELEASE`, `BLOCK`, `UNBLOCK` e `OVERDRAFT`: ela não
+filtra pelo papel `tarifa`. O papel só entra depois, na composição. Ela lê assim as pernas
+das tarifas, as `FEE_SETTLEMENT` (a quitação da dívida de tarifa) e as `FEE_REFUND` (a
+devolução). Ela não tem a anti-junção do estorno: uma tarifa de uma transação desfeita
+continua na leitura, e a devolução só subtrai o valor no trimestre dela.
 
 As colunas são `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. Elas não mudam.
 Quem copia a consulta para a prévia da instituição pode contar com esses nomes.
@@ -928,7 +963,8 @@ Uma tabela lida sem marca e sem filtro recusa a geração com RPT-0181. A recusa
 Reporter, antes da leitura. Antes da primeira geração, confira esta lista contra as
 consultas do mapeamento.
 
-`ProposeMidazInstitutions` propõe o escopo da parte do PostgreSQL. Ela serve só onde
+A rota `GET /v1/institutions/proposals?dataSources=midaz_onboarding,midaz_transaction`
+propõe o escopo da parte do PostgreSQL. Ela serve só onde
 `midaz_transaction` e `midaz_onboarding` são fontes registradas, isto é, no BYOC de um
 tenant só. Ela filtra toda tabela que tem `organization_id` e deixa fora
 `partition_archive_unit`. Ela recusa uma fonte de módulo (built-in), um nome desconhecido e
@@ -949,13 +985,13 @@ Nos dois casos, o que a proposta não cobre se acrescenta à mão:
 2. **Data da perna.** Cada perna conta na data do seu `created_at`.
 3. **Operação de duas fases.** O Midaz grava o crédito de uma operação de duas fases só na
    efetivação. Por isso o crédito conta na data da efetivação, com e sem `validateRoutes`.
-   O 08 segue o mesmo dia: um empréstimo ainda pendente na geração entra no trimestre em que
-   for efetivado. O débito de uma operação de duas fases com `validateRoutes` tem a data da
-   retenção e não entra em conta nenhuma do documento, salvo a perna de origem do USUREMOT: ela
-   lê esse débito, sem filtro de data (seção "Tomadores sem uso do canal remoto"). Isto é
-   leitura nossa do Midaz. Por
-   analogia, o manual conta o agendamento "somente quando da sua efetivação mediante o débito
-   na conta do cliente" (M p.14).
+   Por analogia, o manual conta o agendamento "somente quando da sua efetivação mediante o
+   débito na conta do cliente" (M p.14): a data que vale é a da efetivação, e não a da
+   retenção. O 08 segue o mesmo dia: um empréstimo ainda pendente na geração entra no
+   trimestre em que for efetivado. O débito de uma operação de duas fases com `validateRoutes`
+   tem a data da retenção, que a analogia não adota, e não entra em conta nenhuma do
+   documento, salvo a perna de origem do USUREMOT: ela lê esse débito, sem filtro de data
+   (seção "Tomadores sem uso do canal remoto"). Isto é leitura nossa do Midaz.
 4. **Lançamento com data passada.** O Midaz aceita data passada numa transação direta e
    grava `created_at` com a data recebida. O Lender data cada lançamento às 00:00 do dia do
    fato, usa a data de pagamento do trilho na liberação do consignado e lança as linhas
@@ -979,8 +1015,11 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
    297/2023. O manual v2.0.8 ainda traz a nota.
 3. Analogia: a regra da nota vale para o lote de folha. Cada crédito do lote conta uma vez
    no TRANSOPA 03.
-4. Leitura nossa: cada Pix é uma transação do Midaz, e o 09 conta por transação. Um lote
-   de Pix conta no 09 uma vez por Pix. Esta é uma premissa, e não uma regra do manual.
+4. Leitura nossa: o 09 conta por transação do Midaz. Um lote de Pix conta uma vez por Pix
+   só se o provedor grava cada Pix do lote como uma transação própria. Esta é uma premissa,
+   e não uma regra do manual. Se o provedor grava o lote inteiro numa só transação, o 09
+   conta o lote uma vez e o número sai menor, sem recusa. Confira a quantidade do 09 contra
+   a contagem de Pix do provedor antes de aprovar.
 
 **Consulta de saldo e de extrato.**
 
@@ -1047,8 +1086,8 @@ Seis regras valem para as duas chaves `bruto` e `liquido`:
    empréstimo na sua transação: uma liberação em lote conta 1.
 3. O repasse do dinheiro ao tomador nunca é `bruto` nem `liquido`. O 08 contaria o empréstimo
    duas vezes. Quando o cliente lança o repasse em transação própria, as chaves são: produto
-   `fora`, operação `10` e empréstimo `fora`, para uma conta da casa; produto `03`, operação
-   `fora` e empréstimo `fora`, para uma TED.
+   `fora`, operação `10` e empréstimo `fora`, para uma conta do tomador na própria
+   instituição; produto `03`, operação `fora` e empréstimo `fora`, para uma TED.
 4. A rota de operação da ponte entre ledgers leva sempre `fora`, como diz "O papel de cada
    perna".
 5. A liberação fica no ledger do empréstimo. O Midaz divide um pedido entre ledgers em uma
@@ -1056,6 +1095,8 @@ Seis regras valem para as duas chaves `bruto` e `liquido`:
    duas partes contariam: 2, e o dobro do valor. Por isso a geração recusa a transação que
    tem `group_id` (`liberacoes_entre_ledgers`). Quem leva o dinheiro a outro ledger libera
    numa conta da casa, no ledger do empréstimo, e repassa em transação própria (regra 3).
+   "Conta da casa" quer dizer, neste texto, a conta interna da instituição, sem titular
+   cliente. A conta do tomador é outra coisa.
 6. Uma perna de papel `tarifa` dentro de uma liberação recusa a geração
    (`tarifas_em_emprestimo`). A tarifa do empréstimo é uma perna de papel `retencao`, numa
    rota de operação só dela. Nunca troque uma rota `tarifa` para `retencao`: as outras
@@ -1116,10 +1157,13 @@ muda. Uma conta de IOF por modo separa os modos na rota de transação, nestas c
 3. Toda liberação tem perna de IOF, ou outra conta também difere. Com IOF zero, a perna
    opcional some.
 
-Um produto com os dois modos grava a âncora na metadata da liberação, por PATCH. No
-consignado, o Lender não sabe o modo: o cliente o declara por produto, conforme a plataforma
-do convênio. Com o time do Lender, diga "âncora". "IOF financiado" é outra coisa no Lender: o
-IOF complementar que uma repactuação financia.
+Um produto com os dois modos grava a âncora na metadata da liberação, por PATCH. O mapeamento de
+referência não lê essa âncora, e o PATCH não muda nenhum número do 6209: o modo vale só pela
+chave `cadoc6209Emprestimo` da rota (`bruto` ou `liquido`), que o cliente escreve. A âncora na
+metadata serve a quem confere o modo contra a rota. No consignado, o Lender não sabe o modo: o
+cliente o declara por produto, conforme a plataforma do convênio. Com o time do Lender, diga
+"âncora". "IOF financiado" é outra coisa no Lender: o IOF complementar que uma repactuação
+financia.
 
 **Os eventos e as três chaves.** O Lender cria a rota de transação no primeiro uso, com o
 título do evento e a metadata vazia. Uma rota nova de transação do Lender chega sem as três
@@ -1227,32 +1271,46 @@ transação do Midaz não leva o motivo. Só um motivo tira valor do que foi lib
   dois. O template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
 
 **Decisão de 20/12/2026: refinanciamento e empréstimo desfeito.** Esta decisão não é regra do
-Banco Central. Os cinco itens são a leitura nossa e são provisórios:
+Banco Central. Os cinco itens são as cinco dúvidas que fizemos ao Banco Central, e nenhuma
+fonte do 6209 responde a nenhuma delas. Os cinco são leitura nossa e provisórios, o quinto (o
+resto cancelado) também:
 
-1. A liberação desfeita pelo Midaz sai do 08, e a desfeita pelo Lender fica.
-2. O refinanciamento e a portabilidade recebida contam pelo valor inteiro da liberação do
+1. A liberação desfeita no mesmo trimestre: a desfeita pelo Midaz sai do 08, e a desfeita pelo
+   Lender fica.
+2. A abertura de contrato sem liberação de dinheiro (por conversão, por aquisição ou por
+   renegociação) não libera dinheiro pelo canal. Ela não conta.
+3. O refinanciamento e a portabilidade recebida contam pelo valor inteiro da liberação do
    contrato novo.
-3. A abertura por conversão, por aquisição ou por renegociação não libera dinheiro pelo canal.
-   Ela não conta.
-4. Uma troca que o Dataprev desfaz depois da entrega mantém o número entregue. "Depois" se
-   mede pela hora em que o lançamento entrou no Midaz, e nunca pela data que o Lender põe nele.
-5. Uma troca que o Dataprev desfaz e o Lender recusa desfazer (cessão, refinanciamento
-   posterior, contrato mudado depois da liberação) fica no razão, e o 6209 segue o razão.
+4. Um desfazimento que cai num trimestre seguinte não retifica o trimestre da liberação. Uma
+   troca que o Dataprev desfaz depois da entrega mantém o número entregue. "Depois" se mede
+   pela hora em que o lançamento entrou no Midaz, e nunca pela data que o Lender põe nele.
+5. O resto de consignado cancelado num trimestre seguinte também não retifica o trimestre da
+   liberação. A linha (b) da folha, de um trimestre já enviado, é um fato posterior: ela vai
+   à lista de retificação, com o motivo, e nunca à folha do trimestre gerado.
+
+Fora dos cinco itens, uma regra do razão: uma troca que o Dataprev desfaz e o Lender recusa
+desfazer (cessão, refinanciamento posterior, contrato mudado depois da liberação) fica no
+razão, e o 6209 segue o razão.
+
+**A regra de não retificar.** Nos itens 4 e 5, o trimestre enviado não se gera de novo. O
+fato posterior (uma linha (b) ou (c) da folha) entra na lista de retificação, e só uma
+resposta do Banco Central pode mudar isso. A seção "A lista de retificação" tem a lista.
 
 O caso mais frágil é o pagamento que o trilho devolve com o contrato cancelado. Se o Banco
 Central responder de outro modo, o que muda depende da resposta:
 
 - Se a liberação desfeita não conta (item 1), muda a linha (c) da folha de correções do 08.
-- Se o refinanciamento conta só o troco (item 2), muda a linha (e) da folha.
-- Se a abertura por conversão, por aquisição ou por renegociação conta (item 3), o 08 precisa
+- Se o refinanciamento conta só o troco (item 3), muda a linha (e) da folha.
+- Se a abertura por conversão, por aquisição ou por renegociação conta (item 2), o 08 precisa
   crescer. A folha só subtrai, e nenhuma linha dela soma. Muda a classificação das rotas: a
   instituição passa a marcar essas aberturas como `bruto` ou `liquido`.
-- Se o Banco Central manda tratar de outro modo a troca desfeita depois da entrega (item 4),
-  a saída é retificar o trimestre da liberação, ou descontar no trimestre do desfazimento.
-  Um trimestre já enviado só muda por retificação, e nunca por linha da folha.
-- Se o Banco Central decide de outro modo o resto cancelado depois da liberação, muda a linha
-  (b) da folha. Isto vale também para a troca que o Lender recusa desfazer (item 5): se ela
-  deve sair do 08, o ajuste é uma linha nova, assinada pelo cliente.
+- Se o Banco Central manda tratar de outro modo o desfazimento depois da entrega (item 4), a
+  saída é retificar o trimestre da liberação, ou descontar no trimestre do desfazimento. Um
+  trimestre já enviado só muda por retificação, e nunca por linha da folha.
+- Se o Banco Central decide de outro modo o resto cancelado depois da liberação (item 5),
+  muda a linha (b) da folha, e a mesma saída do item 4 vale. Isto vale também para a troca que
+  o Lender recusa desfazer (a regra do razão, fora dos cinco itens): se ela deve sair do 08, o
+  ajuste é uma linha nova, assinada pelo cliente.
 
 ### A folha de correções do 08
 
@@ -1260,9 +1318,11 @@ O motor conta o 08 pelo razão, e algumas liberações pedem um ajuste que o Rep
 calcula. A folha de correções lista esses ajustes. Ela é um trabalho da implantação, por
 canal, a cada trimestre. A geração não a calcula, e a prévia não a mostra.
 
-Toda linha da folha tem `quantidade` e `valor` positivos, canal, organização e origem. Quem
-aprova subtrai a folha no rascunho: **08 do rascunho = 08 do motor − folha**. As correções
-possíveis estão em "O que se corrige no rascunho": `quantidade` e `valor`. Cada linha vale no
+Toda linha da folha tem `valor` positivo, `quantidade` (0 ou 1), canal, organização e origem.
+Só a linha (c) tem `quantidade` 1: as linhas (a), (b), (d) e (e) têm `quantidade` 0, e só
+corrigem o valor. Quem aprova subtrai a folha no rascunho:
+**08 do rascunho = 08 do motor − folha**. As correções possíveis estão em "O que se corrige
+no rascunho": `quantidade` e `valor`. Cada linha vale no
 trimestre da liberação que ela corrige. Uma linha cuja liberação está num trimestre já enviado
 vai à lista de retificação daquele trimestre, e nunca à folha do trimestre gerado.
 
@@ -1291,7 +1351,7 @@ lançado e não entra.
 
 - A consulta falha, e nomeia a linha, quando um ajuste com recibo ou com histórico `posted`
   não tem transação no Midaz. Ela falha também quando a transação não debita a conta
-  `below` do ajuste e não credita a conta `suspense` dele.
+  `below` do ajuste ou não credita a conta `suspense` dele: basta faltar um dos dois.
 - Num ajuste de antes da migração 000302, a conta `suspense` não está gravada. O crédito vale
   na designação `suspense` do tenant, ou em `suspensao-brl` quando a API responde 404, ou na
   conta de outro ajuste do mesmo contrato. Senão a consulta falha, e quem aprova revisa a
@@ -1358,8 +1418,9 @@ da perna de origem) quando a transação tem uma perna de crédito de rota de op
 no TRANSOPA. A perna sem rota de operação também conta: é a ponte de uma transferência entre
 ledgers num ledger que não valida rotas, e as guardas já recusam toda outra perna sem rota.
 
-**As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e o campo conta
-a PJ por conta ("pelo menos uma operação por conta PJ", M p.8). Essas regras contam contas.
+**As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e os campos de
+Home e de Office Banking contam a PJ por conta ("pelo menos uma operação por conta PJ",
+M p.7). Essas regras contam contas.
 Para o tomador sem conta no canal, a decisão de 20/12/2026 é leitura nossa:
 
 1. Leitura literal: o tomador sem conta no canal conta zero.
@@ -1446,7 +1507,10 @@ tira, não têm canal e geram.
   cria as próprias transações. Ela agrupa no PostgreSQL e custa o mesmo que a leitura sem canal.
 - **Metadado** (bloco `canal-metadado`). O valor está em `metadata.canal` da transação, na
   coleção `transaction` do MongoDB do Midaz (`midaz_transaction_mongodb`). Serve até cerca de um
-  milhão de transações no trimestre. A coleção `transaction` não tem organização: marque-a
+  milhão de transações no trimestre, mas só com o teto de linhas da fonte subido: a leitura traz
+  uma linha por transação, e acima do teto (padrão 150.000, `DATASOURCE_DEFAULT_ROW_CEILING`,
+  ou `rowCeiling` da fonte) a geração recusa com RPT-0161. A coleção `transaction` não tem
+  organização: marque-a
   como compartilhada no escopo da instituição. A junção por `transaction_id` e `entity_id`
   mantém a leitura dentro da organização. Troque `canal` pelo nome da chave que a instituição
   grava.
@@ -1460,7 +1524,6 @@ canal, ou usa outra forma.
 
 Cada bloco abaixo troca as consultas que ele traz. Os comentários dizem o que a instituição
 escreve: os valores crus da coluna, o nome da chave ou os ids das rotas.
-
 
 **Bloco `canal-coluna`.**
 
@@ -2769,7 +2832,6 @@ datasets:
       canalRemoto: {from: query, column: canalRemoto}
 ```
 
-
 ### Aplicar um bloco
 
 1. O dono do mapeamento grava o bloco pela rota `PUT /v1/regulatory/subscriptions/{id}/binding`
@@ -2780,7 +2842,6 @@ datasets:
    consulta com `running` só para leitura.
 4. Um bloco que diz partir de outro (`canal-lender`, `canal-do-03` e os blocos `devolucao-pix-*`) se
    monta depois do bloco de que parte: o canal primeiro.
-
 
 ### Escrever o canal no Midaz
 
@@ -2795,7 +2856,6 @@ metadado. O que o PATCH faz com o canal depende do corpo:
 Um SDK que escreve um mapa nulo como `null` cai no segundo caso. Por isso todo PATCH posterior
 reenvia a metadata inteira. A geração seguinte a um apagamento recusa (RPT-0285), porque a
 transação do empréstimo ficou sem canal.
-
 
 ### O Lender e o canal
 
@@ -2987,7 +3047,6 @@ queries:
     select: [metadata.canal]
 ```
 
-
 ### Que canal vale para cada fato
 
 A tabela abaixo diz qual canal o mapeamento dá a cada fato. As respostas do Banco Central estão
@@ -3002,13 +3061,15 @@ citadas. Aplicá-las ao razão é leitura nossa.
 
 - A operação que um empregado faz a pedido do cliente vai no canal "Outros" (99) (FAQ 6.4.14, M
   p.32). A v2.0.8 mudou essa resposta de 05 para 99. O canal 99 também recebe o pagamento de
-  obrigação da própria instituição (M p.17).
+  obrigação da própria instituição (M p.17). A mesma linha da p.17 põe no 99 também os
+  processos internos e as "rotinas sistêmicas". Ela parece chocar com a FAQ 6.4.13, que
+  tira a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a
+  rotina automática fica fora do TRANSOPA (leitura nossa).
 - A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA (FAQ
   6.4.13, M p.32; FAQ 6.4.19, M p.33).
 
 Um arquivo enviado a partir de 01/04/2027 usa a tabela nova também para os fatos de 2023 a 2026.
 Isso é leitura nossa: o manual não diz.
-
 
 ### O canal do 03 da TED que libera um empréstimo
 
@@ -3086,7 +3147,6 @@ queries:
         - {as: quantidade, fn: sum, of: quantidadeDoProduto}
         - {as: valor, fn: sum, of: valorDoProduto}
 ```
-
 
 ### A devolução de Pix enviada
 
@@ -5089,14 +5149,12 @@ queries:
     select: [id, holder_id]
 ```
 
-
 ### O canal remoto dos usuários
 
 O `usuarios.canalRemoto` sai do canal: `01` vira `mobile`, `03` vira `internet`, e os outros (`02`,
 `04` a `08` e `99`) viram `fora`. Um valor fora dessa lista recusa a geração. Os blocos do canal
 já trazem essa ligação. Os cotitulares seguem a regra do Banco Central de "Contagens que o manual
 do Banco Central define".
-
 
 ### As recusas do canal
 
@@ -10198,12 +10256,19 @@ só então, a geração. Gerar de novo sem refazer a linha não a muda e esconde
 novo esvazia a consulta, e a comparação acha os mesmos registros.
 
 **A saída de reserva.** A cópia do TRANSOPA passa por um `running` com abertura numa fonte
-adicional, e a implantação prova esse caminho com os números de uma segunda empresa. Se a
-cópia do TRANSOPA de uma outra empresa não se prova, declare o TRANSOPA dessa empresa em
+adicional, e a implantação prova esse caminho com os números de uma segunda empresa. Se a cópia
+do TRANSOPA de uma outra empresa não se prova, declare o TRANSOPA dessa empresa em
 `operacoesDeclaradas`, já corrigido pela folha do 08 dela e com a empresa em `origem`, e deixe
-na cópia só a cadeia do USUREMOT. As linhas da folha e a contagem das liberações dessa empresa
-só montam a linha declarada: ficam fora da conferência da contagem e da subtração do 08, que
-valem só para as organizações cujo 08 o motor lê.
+na cópia só a cadeia do USUREMOT: `usuarios_trimestre` e as 29 consultas de que ela depende,
+direta ou indiretamente (a classificação das rotas, `lancamentos`, as leituras e os papéis das
+liberações, `lancamentos_de_tarifa`, `papel_da_perna`, as `uso_*`, `contas_ativas`, `titular`,
+`usuarios_titulares` e as consultas dos cotitulares). Saem as 12 do TRANSOPA e das guardas:
+`liberacoes_trimestre`, `lancamentos_sem_rota`, `pernas_externas_sem_rota`,
+`lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`, `partes`,
+`partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`, `operacoes_com_liberacoes` e
+`operacoes_trimestre`. As guardas deixam de recusar nessa empresa. As linhas da folha e a
+contagem das liberações dessa empresa só montam a linha declarada: ficam fora da conferência da
+contagem e da subtração do 08, que valem só para as organizações cujo 08 o motor lê.
 
 ### As rotinas da implantação, por empresa
 
@@ -10429,7 +10494,7 @@ e confere o dia. Num bucket da Lerian, só daquele tenant, o operador envia.
    o dia e a revisão que a geração leu.
 
 Uma entrega real da tabela vem antes de toda geração pela variante: uma geração antes dela
-recusa (RPT-0195). Mantenha a tabela em dia a cada mês, e refaça a final depois que o Lender
+recusa (RPT-0244). Mantenha a tabela em dia a cada mês, e refaça a final depois que o Lender
 fecha o mês do fim do trimestre. Se a fonte ou a função falha e a falha não se corrige no
 mesmo dia, escreva as linhas da tabela assinada como linhas declaradas da variante, no próprio
 mapeamento (`PUT` com `If-Match`, uma linha por chave, com `origem`), e quem aprova as confere
@@ -10456,13 +10521,13 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
 - Uma linha (a) ou (d) da folha de um trimestre já enviado **retifica** esse trimestre, dentro
   da janela do Banco Central, pelo caminho em que ele saiu:
   - pelo razão: "Gerar este período de novo", com a folha aplicada;
-  - pela variante (de 1T2023 a 4T2026, ou um trimestre de 2027 que saiu por ela): uma entrega
+  - pela variante (um trimestre que saiu por ela): uma entrega
     nova da tabela acumulada, com a linha já somada nela, sem subtrair a folha de novo,
     buscada e conferida como acima. A assinatura troca para a variante só para essa geração e
     volta à cópia guardada depois.
-- Uma linha (b) ou (c) registra um fato posterior e **não retifica** (seção "Liberações fora
-  da regra do 08"). Um ajuste de liberação de um trimestre anterior entra aqui, e nunca na
-  folha.
+- Uma linha (b) ou (c) registra um fato posterior e **não retifica** (itens 4 e 5 da decisão de
+  20/12/2026, seção "Liberações fora da regra do 08"). Um ajuste de liberação de um
+  trimestre anterior entra aqui, e nunca na folha.
 - Uma linha (e) só existe para uma liberação do trimestre gerado, e nunca chega à lista.
 - Toda linha que não retifica fica na lista, com o motivo, guardada com a aprovação.
 
@@ -10629,8 +10694,8 @@ roda para cada organização que o mapeamento lê, e cada linha leva a organiza�
    empréstimo dentro de um grupo (`group_id`), e a conferência lista os grupos por título da
    rota de transação. A rota de ponte de cada grupo leva sempre o papel `fora`.
 5. **O arquivo das partições.** Uma guarda lê `partition_archive_unit`, as unidades que o
-   Midaz apagou (estado `sealed`, `dropped` ou `done`) e que passam do início do trimestre. Ela é a
-   `trimestre_arquivado`. A geração recusa, em vez de ler um trimestre vazio.
+   Midaz apagou (estado `sealed`, `dropped` ou `done`) e que passam do início do trimestre.
+   Ela é a `trimestre_arquivado`. A geração recusa, em vez de ler um trimestre vazio.
 6. **As contas.** As prévias de `tipos_de_conta` e de `contas_sem_titular`, e a cobertura do
    canal na forma que o cliente escolheu.
 7. **O Lender.** As rotas de `disbursement` de cada produto contra o modo do IOF que o cliente
@@ -10659,8 +10724,9 @@ roda para cada organização que o mapeamento lê, e cada linha leva a organiza�
     quarentena do Midaz. Uma linha achada depois da geração manda gerar de novo ou retificar
     (seção "Retificação"). Gerar de novo sem refazer a linha esconde o sinal.
 
-Quem lê um resultado limpo sabe só isto: o que o Midaz tinha aplicado até a hora C já estava no
-PostgreSQL quando o Reporter leu. A consulta dos tardios cobre o que veio depois.
+Quem lê um resultado limpo sabe só isto: o que o Midaz tinha aplicado até o instante
+I (a hora C menos 10 minutos) já estava no PostgreSQL quando o Reporter leu. O que veio entre I
+e C não tem essa garantia. A consulta dos tardios cobre o que veio depois.
 
 ### A prévia
 
@@ -10694,20 +10760,23 @@ Recomeçar pela referência troca o mapeamento pelo da referência e leva junto 
 escreveu. A classificação das rotas mora no Midaz, na metadata das rotas, e por isso o recomeço
 a **mantém**. Isto vale para o que o Reporter guarda:
 
-- **Fica:** os contatos, o `ispb`, o `conferidoEm` e os outros campos preenchidos à mão. Ficam
-  também as linhas escritas à mão num conjunto que a referência ainda deixa para escrever,
-  quando o contrato da versão aceita toda linha (campos, obrigatórios, valores e grão). Ficam
-  as fontes adicionais do conglomerado e as consultas que só elas leem (as cópias da seção
-  "Conglomerado"), quando a referência tem o conjunto para recebê-las. Ficam com elas as
-  guardas da cópia (`lancamentos_sem_rota_b`, `pernas_externas_sem_rota_b` e as duas dos
-  empréstimos) e a forma do canal que a cópia tem; a cópia fica como estava, e a opção que a
-  líder trocou depois (outra forma do canal, uma cadeia de mesma titularidade, a marca do Pix)
-  não chega a ela. Se a referência nova traz uma consulta com o nome de uma cópia, o recomeço
-  recusa e diz o nome: renomeie a cópia.
-- **Volta como pendência:** a ligação do canal, porque o recomeço traz a consulta de canal da
-  referência. Voltam também os conjuntos declarados vazios e o conjunto cujas linhas o contrato
-  não aceita mais: cada um mostra de novo o motivo que falta. O rascunho mostra essas
-  pendências e não pode ser aprovado antes de resolvê-las.
+- **Fica:** os contatos, o `ispb`, o `conferidoEm` e os outros campos preenchidos à mão. O canal
+  de valor fixo é um desses campos, e por isso fica: o recomeço não o devolve como pendência.
+  Ficam também as linhas escritas à mão num conjunto que a referência ainda deixa para escrever,
+  quando o contrato da versão aceita toda linha (campos, obrigatórios, valores e grão). Ficam as
+  fontes adicionais do conglomerado e as consultas que só elas leem (as cópias da seção
+  "Conglomerado"), quando a referência tem o conjunto para recebê-las. Ficam com elas as guardas
+  da cópia (`lancamentos_sem_rota_b`, `pernas_externas_sem_rota_b` e as duas dos empréstimos) e
+  a forma do canal que a cópia tem; a cópia fica como estava, e a opção que a líder trocou
+  depois (outra forma do canal, uma cadeia de mesma titularidade, a marca do Pix) não chega a
+  ela. Se a referência nova traz uma consulta com o nome de uma cópia, o recomeço recusa e diz o
+  nome: renomeie a cópia.
+- **Volta como pendência:** a ligação do canal que vem de consulta (coluna, metadado, rota ou o
+  bloco misto do Lender). A referência não tem consulta de canal: ela deixa `canal` e
+  `canalRemoto` como lacuna, e o recomeço traz essa lacuna de volta. Voltam também os conjuntos
+  declarados vazios e o conjunto cujas linhas o contrato não aceita mais: cada um mostra de novo
+  o motivo que falta. O rascunho mostra essas pendências e não pode ser aprovado antes de
+  resolvê-las.
 - **Volta sem pendência, e a geração recusa:** a lista padrão de tipos de conta em
   `contas_ativas`. Isto não é uma lacuna do rascunho. A geração recusa até a instituição
   listar os tipos de novo.
@@ -10735,8 +10804,10 @@ O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
 - **Compactação.** Toda entrada do zip leva Deflate convencional. O FAQ do STA, item 2.4, pede
   Deflate convencional, e não Deflate64.
 - **Data das entradas.** Toda entrada do zip leva a data DOS 1980-01-01 00:00. É uma escolha da
-  Lerian: os mesmos dados dão os mesmos bytes, e o arquivo guardado tem sempre o mesmo
-  checksum.
+  Lerian: nada no arquivo vem do instante ou da máquina, e os mesmos arquivos TXT dão os
+  mesmos bytes do zip na mesma versão do Reporter. O fluxo comprimido é o do Go e pode mudar
+  entre versões do Go. O arquivo já guardado não muda, e a proveniência congela o checksum
+  dele.
 
 ### O que se confere antes e no primeiro envio
 
