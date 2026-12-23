@@ -364,8 +364,9 @@ func TestAThirdPartyOnlyInTheAccountBaseDoesNotRefuseWhenTheConsultedPersonIsAPa
 	}
 }
 
-// With the consulted person as the holder of the Midaz copy the Grupo Vinculado leaves the holder out, so a row of the other
-// source that is the holder's own is never printed: no refusal for it, and the answer is the one without the row (`ea-`).
+// With the consulted person as the holder of the Midaz copy and the BDV of the copy printed, the Grupo Vinculado leaves the
+// holder out, so a row of the other source that is the holder's own is never printed: no refusal for it, and the answer is the
+// one without the row (`ea-`). With the BDV of the copy not printed the row is refused: the next test.
 func TestTheHoldersOwnRowOnlyInTheAccountBaseDoesNotRefuseWhenTheConsultedPersonIsTheHolderOfTheMidazCopy(t *testing.T) {
 	for doc, tag := range bdvTag {
 		control := renderExternal(t, "ea-mesma-conta-nas-duas-fontes", doc)
@@ -378,6 +379,25 @@ func TestTheHoldersOwnRowOnlyInTheAccountBaseDoesNotRefuseWhenTheConsultedPerson
 		if got := strings.Count(out, tag); got != 1 || out != control {
 			t.Errorf("%s: %d BDVs, want the answer of ea- (one BDV, Maria once as the holder)\n--- control\n%s\n--- got\n%s", doc, got, control, out)
 		}
+	}
+}
+
+// The holder's own row is dropped only when it is not the answer's: with the BDV of the Midaz copy not printed (the holder
+// link of the copy is outside the period) nothing comes out for the consulted holder from the copy, and her own row of the
+// account base is the link of hers in the period that the answer would leave out, saying 02. The generation is refused. The
+// control is the same account with no row of hers besides the holder link: no refusal, and the answer is 02.
+func TestTheHoldersOwnRowOnlyInTheAccountBaseRefusesWhenTheBDVOfTheMidazCopyIsNotPrinted(t *testing.T) {
+	for doc, tag := range bdvTag {
+		control, err := renderExternalOrRefusal(t, "hw-titular-consultado-com-a-conta-do-midaz-fora-do-periodo-sem-linha-propria-na-base-externa", doc)
+		if err != nil {
+			t.Fatalf("%s: the control must not be refused, got %v", doc, err)
+		}
+
+		if got := strings.Count(control, tag); got != 1 || !strings.Contains(control, "<SitInfDettPessoa>02</SitInfDettPessoa>") || strings.Contains(control, "Maria Silva") {
+			t.Fatalf("%s: the control must be the one group of SitInfDettPessoa 02 and nobody named\n%s", doc, control)
+		}
+
+		requireSameAccountRefusal(t, "hv-linha-do-titular-consultado-so-na-base-externa-com-a-conta-do-midaz-fora-do-periodo", doc)
 	}
 }
 

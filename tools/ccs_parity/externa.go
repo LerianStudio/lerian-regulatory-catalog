@@ -265,9 +265,11 @@ func externalScenarios() []scenario {
 			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
 				externalLink("v2", "m1", "p-joao", "RESPONSIBLE_PARTY", "2010-01-01", "2015-12-31", "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
 
-		// With the consulted person as the holder of the Midaz copy (the "holder" case) the Grupo Vinculado lists every person
-		// linked in the period except the holder, so a row of the other source that is the holder's own is never printed: the
-		// holder comes out once, as the holder. The control is `ea-`, the same account with no row of Maria besides her holder link.
+		// With the consulted person as the holder of the Midaz copy (the "holder" case) and the BDV of the copy printed, the Grupo
+		// Vinculado lists every person linked in the period except the holder, so a row of the other source that is the holder's
+		// own is never printed: the holder comes out once, as the holder. The control is `ea-`, the same account with no row of
+		// Maria besides her holder link. (With the BDV of the copy not printed her own row is what the answer would leave out:
+		// `hv-`.)
 		externalScenario("hu-linha-do-titular-consultado-so-na-base-externa-de-conta-cujo-titular-e-ele",
 			"Sintetico. Maria e a pessoa consultada e a titular da conta (agencia 0001, 12345-6) do Midaz, de id m1. A base externa tem a mesma conta com o mesmo id, com o vinculo de titular de Maria e mais uma linha dela como procuradora desde 2022-01-01, no periodo, que o Midaz nao tem: o BDV, no caso titular, traz Maria uma vez, como titular, e nao imprime a linha dela de parte. A geracao nao e recusada, com a resposta do cenario ea.",
 			docMaria,
@@ -275,6 +277,25 @@ func externalScenarios() []scenario {
 			[]row{externalAccount("m1")},
 			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
 				externalLink("v2", "m1", "p-maria", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		// The same consulted holder when the BDV of the Midaz copy is not printed: the holder link of the copy is outside the
+		// requested period, so nothing comes out for her from the copy, and her own row of the account base is the only link
+		// of hers in the period. Dropped, the answer would be 02 for a person the other source shows linked in the period, so
+		// the generation is refused. The control (`hw-`) is the same account with no row of her besides the holder link.
+		externalScenario("hv-linha-do-titular-consultado-so-na-base-externa-com-a-conta-do-midaz-fora-do-periodo",
+			"Sintetico. Maria e a pessoa consultada e a titular da conta (agencia 0001, 12345-6) do Midaz, de id m1, encerrada em 2025-06-30: o vinculo de titular dela nao cai no periodo de 2026 e o BDV da copia do Midaz nao sai. A base externa tem a mesma conta com o mesmo id, com o vinculo de titular de Maria e mais uma linha dela como procuradora desde 2022-01-01, em aberto, no periodo, que o Midaz nao tem: a linha sairia da resposta, e a resposta sairia 02 com um vinculo dela no periodo. A mesma conta esta nas duas bases, e a geracao e recusada.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", "2025-06-30", "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT"),
+				externalLink("v2", "m1", "p-maria", "LEGAL_REPRESENTATIVE", "2022-01-01", nil, "0001", "12345-6", "DEPOSIT", "2020-01-02")}),
+
+		externalScenario("hw-titular-consultado-com-a-conta-do-midaz-fora-do-periodo-sem-linha-propria-na-base-externa",
+			"Sintetico. O controle do cenario hv: Maria e a pessoa consultada e a titular da conta (agencia 0001, 12345-6) do Midaz, de id m1, encerrada em 2025-06-30, e a base externa tem a mesma conta (m1) so com o vinculo de titular de Maria, sem linha dela de procuradora. O BDV da copia nao sai no periodo e nada da outra fonte sairia da resposta de qualquer modo: a geracao nao e recusada, e a resposta e 02.",
+			docMaria,
+			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", "2025-06-30", "2020-01-02T12:00:00Z", titularP())},
+			[]row{externalAccount("m1")},
+			[]row{holder("v1", "m1", "0001", "12345-6", "DEPOSIT")}),
 
 		// The id repeated by two different accounts, with the holder of the account base read: the union of `contas`
 		// gets two rows of the same id whose branch, number or holder differ, and its consolidation refuses before any
