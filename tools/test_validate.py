@@ -7186,7 +7186,7 @@ class ValidatorSuite(unittest.TestCase):
         self.assertEqual(code, 0, f"gt contra o start deveria validar:\n{out}")
 
     def test_gt_against_the_start_loads_beside_what_is_not_the_same_column_and_parameter(self) -> None:
-        """A regra da mesma coluna é estreita: outro parâmetro, `gte` com `lt` e os membros de um anyOf carregam."""
+        """A regra da mesma coluna é estreita: outro parâmetro, `gte` com `lt`, outra coluna e os membros de um anyOf carregam."""
         def across_any_of(bundle: dict) -> dict:
             return an_unread_query(bundle, filters=[{"anyOf": [
                 {"field": "data_mov", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
