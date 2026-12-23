@@ -5282,15 +5282,23 @@ cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organizaç
 se diferenciam só nas consultas do canal e nos três campos do `also`: as outras consultas são
 as mesmas.
 
-**Os blocos da cópia não seguem a opção do Pix nem o `canal-do-03`.** Os blocos impressos
-cobrem só a forma do canal. Se a líder também grava um bloco de devolução de Pix
-(`devolucao-pix-lerian`, `devolucao-pix-jd`, `devolucao-pix-btg-fora`,
-`devolucao-pix-btg-conta` ou `devolucao-pix-revert-conta`) ou `canal-do-03`, nenhum bloco
-impresso serve de cópia certa. A cópia da empresa leria só a rota: a devolução de Pix dela
-contaria como 09, e as consultas de USUREMOT dela não leriam a marca do Pix. O Reporter não
-recusa esse mapeamento, e o número sai errado sem aviso. Nesse caso, escreva a cópia a partir
-das consultas da própria líder, uma por consulta, com o sufixo e o `organization_id` da
-empresa, e não use o bloco impresso.
+**A líder com opção do Pix ou com `canal-do-03`.** Os blocos impressos cobrem só a forma do
+canal. Se a líder também grava um bloco de devolução de Pix (`devolucao-pix-lerian`,
+`devolucao-pix-jd`, `devolucao-pix-btg-fora`, `devolucao-pix-btg-conta` ou
+`devolucao-pix-revert-conta`) ou `canal-do-03`, nenhum bloco impresso serve de cópia certa: a
+cópia leria só a rota, a devolução de Pix dela contaria como 09 e o USUREMOT dela não leria a
+marca do Pix. O `montar` recusa o bloco impresso ao lado dessas opções. Para a cópia certa,
+rode o gerador com os blocos que a líder grava, na ordem dela:
+
+```
+python3 tools/bcb6209_blocos.py conglomerado <organization_id> <sufixo> <bloco-da-lider>...
+```
+
+Por exemplo, com `canal-coluna` e `devolucao-pix-lerian` na líder, o comando escreve as
+consultas da cópia com o sufixo e o filtro da empresa, e o `also` dos dois conjuntos. Grave a
+saída uma vez por empresa, no lugar do bloco impresso. O código de `acessoAtm` e os valores
+crus do canal seguem a regra dos blocos acima: escreva os da empresa. Quem monta por
+`montar` grava o bloco `conglomerado` depois dos blocos da líder, e a cópia os segue.
 
 **Bloco `conglomerado`.**
 

@@ -160,7 +160,28 @@ VARIANTES = {
                             "respostas": RESPOSTAS, "lacunas": [],
                             "a_declarar": ["devolucoes_pix_por_mes", "uso_revertidas_por_mes"]},
     "canal-do-03-99": {"blocos": ["canal-coluna", "canal-do-03"], "respostas": RESPOSTAS, "lacunas": []},
+    # a líder com uma opção do Pix ou o canal do 03, e a cópia de outra empresa montada sobre essa líder: a cópia leva as
+    # consultas da opção, com o sufixo (o motor carrega e planeja a líder e a cópia juntas)
+    "copia-pix-lerian": {"blocos": ["canal-coluna", "devolucao-pix-lerian", "conglomerado"],
+                         "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-jd": {"blocos": ["canal-coluna", "devolucao-pix-jd", "conglomerado"],
+                     "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-btg-fora": {"blocos": ["canal-coluna", "devolucao-pix-btg-fora", "conglomerado"],
+                           "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-btg-conta": {"blocos": ["canal-coluna", "devolucao-pix-btg-conta", "conglomerado"],
+                            "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-revert-conta": {"blocos": ["canal-coluna", "devolucao-pix-revert-conta", "conglomerado"],
+                               "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": [],
+                               "a_declarar": ["devolucoes_pix_por_mes", "devolucoes_pix_por_mes_b",
+                                              "uso_revertidas_por_mes", "uso_revertidas_por_mes_b"]},
+    "copia-canal-do-03": {"blocos": ["canal-coluna", "canal-do-03", "conglomerado"],
+                          "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
 }
+
+# As opções da líder que mudam as consultas que a cópia lê (a devolução de Pix e o canal do 03): a cópia só sai certa
+# sobre uma líder que as tem.
+OPCOES_QUE_MUDAM_A_COPIA = ("devolucao-pix-lerian", "devolucao-pix-jd", "devolucao-pix-btg-fora",
+                            "devolucao-pix-btg-conta", "devolucao-pix-revert-conta", "canal-do-03")
 
 
 def corrido(texto: str) -> str:
@@ -930,6 +951,56 @@ class Conglomerado(unittest.TestCase):
         sem_canal = yaml.safe_load(gerador.bloco("conglomerado"))["datasets"]
         self.assertEqual({"canal", "acessoAtm"}, obrigatorios["operacoes"] - set(sem_canal["operacoes"]["also"][0]["fields"]))
         self.assertEqual({"canalRemoto"}, obrigatorios["usuarios"] - set(sem_canal["usuarios"]["also"][0]["fields"]))
+
+    def test_a_copia_da_lider_com_opcao_leva_as_consultas_da_opcao(self):
+        """A líder com uma opção do Pix ou o canal do 03 tem a cópia que leva as consultas da opção, com o sufixo e o
+        filtro da organização. O bloco impresso da forma do canal não as leva (lê só a referência da forma)."""
+        base = {q["name"] for q in yaml.safe_load(gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS))["queries"]}
+        for opcao in OPCOES_QUE_MUDAM_A_COPIA:
+            lider = gerador.montar(ler_referencia(), ["canal-coluna", opcao], RESPOSTAS_DO_CONGLOMERADO)
+            nomes_da_lider = {q["name"] for q in yaml.safe_load(lider)["queries"]}
+            novas = nomes_da_lider - base
+            self.assertTrue(novas, opcao)
+            texto = gerador.conglomerado_da_lider(["canal-coluna", opcao], ORGANIZACAO_B, "_b")
+            copia = {q["name"]: q for q in yaml.safe_load(texto)["queries"]}
+            citadas = {n for n in nomes_da_lider if n + "_b" in copia}
+            # a opção entra no fecho de OPERACOES ou de USUREMOT: ao menos uma consulta nova dela vai à cópia
+            self.assertTrue(novas & citadas, opcao)
+            # a cópia segue o texto da líder: as mesmas consultas do fecho, com o sufixo
+            igual = gerador.conglomerado(lider, ORGANIZACAO_B, "_b")
+            self.assertEqual(yaml.safe_load(igual)["queries"], yaml.safe_load(texto)["queries"], opcao)
+            self.assertEqual(yaml.safe_load(igual)["datasets"], yaml.safe_load(texto)["datasets"], opcao)
+
+    def test_o_bloco_impresso_da_forma_nao_leva_a_opcao_da_lider(self):
+        """O que o manual diz: o bloco `conglomerado-canal-coluna` e a cópia da líder com opção diferem (o gerador
+        sabe a diferença; o `montar` a recusa quando o texto mistura os dois)."""
+        com_opcao = gerador.conglomerado_da_lider(["canal-coluna", "devolucao-pix-lerian"], ORGANIZACAO_B, "_b")
+        impresso = gerador.bloco("conglomerado-canal-coluna")
+        self.assertNotEqual({q["name"] for q in yaml.safe_load(com_opcao)["queries"]},
+                            {q["name"] for q in yaml.safe_load(impresso)["queries"]})
+
+    def test_a_copia_da_lider_recusa_bloco_que_nao_e_da_lider(self):
+        for nome in ("conglomerado", "conglomerado-canal-coluna"):
+            with self.assertRaises(ValueError) as erro:
+                gerador.conglomerado_da_lider(["canal-coluna", nome], ORGANIZACAO_B, "_b")
+            self.assertIn(nome, str(erro.exception))
+        with self.assertRaises(KeyError):
+            gerador.conglomerado_da_lider(["nao-existe"], ORGANIZACAO_B, "_b")
+
+    def test_montar_recusa_a_copia_impressa_com_opcao_da_lider(self):
+        """O bloco impresso da forma do canal conta por outra regra (TRANSOPA 09 e USUREMOT) quando a líder tem uma
+        opção do Pix ou o canal do 03: o `montar` não o deixa passar calado."""
+        for opcao in OPCOES_QUE_MUDAM_A_COPIA:
+            with self.assertRaises(ValueError) as erro:
+                gerador.montar(ler_referencia(), ["canal-coluna", opcao, "conglomerado-canal-coluna"],
+                               RESPOSTAS_DO_CONGLOMERADO)
+            self.assertIn(opcao, str(erro.exception))
+            self.assertIn("conglomerado-canal-coluna", str(erro.exception))
+        # a cópia derivada (`conglomerado`) vem depois da líder e a segue: segue sem recusa
+        gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-pix-lerian", "conglomerado"],
+                       RESPOSTAS_DO_CONGLOMERADO)
+        # sem opção, o bloco impresso segue como antes
+        gerador.montar(ler_referencia(), ["canal-coluna", "conglomerado-canal-coluna"], RESPOSTAS_DO_CONGLOMERADO)
 
     def test_o_sufixo_repetido_recusa(self):
         uma = gerador.montar(ler_referencia(), ["conglomerado"], None)
@@ -2314,6 +2385,22 @@ class LinhaDeComando(unittest.TestCase):
         self.assertIn("nao-existe", erro.stderr)
         self.assertEqual("", erro.stdout)
         self.assertEqual(2, self.executar().returncode)
+
+    def test_linha_de_comando_da_copia_da_lider(self):
+        organizacao = "44444444-4444-4444-8444-444444444444"
+        pronta = self.executar("conglomerado", organizacao, "_c", "canal-coluna", "devolucao-pix-lerian")
+        self.assertEqual(0, pronta.returncode, pronta.stderr)
+        esperada = gerador.conglomerado_na_largura(["canal-coluna", "devolucao-pix-lerian"], organizacao, "_c")
+        self.assertEqual(esperada, pronta.stdout)
+        self.assertIn("pix_lerian_do_09_c", pronta.stdout)
+        self.assertEqual([], [l for l in pronta.stdout.split("\n") if len(l.encode("utf-8")) > 100])
+        for args in (("conglomerado",), ("conglomerado", "nao-e-uuid", "_c"),
+                     ("conglomerado", organizacao, "_c", "nao-existe"),
+                     ("conglomerado", organizacao, "_c", "conglomerado")):
+            erro = self.executar(*args)
+            self.assertEqual(2, erro.returncode, args)
+            self.assertEqual("", erro.stdout, args)
+            self.assertTrue(erro.stderr, args)
 
 
 CHECKOUT = os.environ.get("REPORTER_CHECKOUT", "")
