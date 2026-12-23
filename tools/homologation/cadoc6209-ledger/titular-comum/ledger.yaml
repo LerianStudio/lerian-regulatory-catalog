@@ -3,7 +3,8 @@ description: O critério da mesma titularidade na OPEINTRA 03. Com a referência
 document: br/bcb/cadoc-6209
 mapping: binding.example.yaml
 runs:
-  # A conta de cliente do ledger (deposit) entra na lista de tipos; internal é a conta sem titular, fora do relatório.
+  # A conta de cliente do ledger (deposit) entra na lista de tipos; internal é a conta sem titular (tipo fora), e a transferência dela para a conta de cliente conta no relatório (100,00 + 40,00 = 140,00).
+  # Só a cadeia titularComum roda neste livro: o filtro de coluna contra coluna do `mesma-por-sentido` é provado só ao carregar e planejar.
   - name: 2027-03
     parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
     edits:
@@ -19,7 +20,8 @@ ledger:
     cliente: {metadata: {cadoc6209Papel: principal}}
     contraparte: {metadata: {cadoc6209Papel: principal}}
   accounts:
-    # Os dois titulares têm o mesmo documento (o do harness); a conta caixa não tem titular.
+    # Os dois titulares têm o mesmo documento (o do harness); a conta caixa não tem titular. O CRM real do Midaz recusa dois titulares
+    # ativos com o mesmo documento: esta prova só existe no harness, e o cliente real não terá este caso.
     ana: {type: deposit, person: NATURAL_PERSON, route: cliente}
     bia: {type: deposit, person: NATURAL_PERSON, route: cliente}
     caixa: {type: internal, route: contraparte}

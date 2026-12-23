@@ -10,10 +10,13 @@ edits:
 runs:
   - name: 2027-03
     parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+  # 2026-12: o gabarito do USUREMOT (sem registro) foi escrito à mão a partir da cadeia de FC10: nenhuma
+  # transação desta rodada faz usuário (só a tarifa de 4T2026). A decodificação do zip confere que o motor dá o mesmo, e o
+  # NUMEROS de tools/test_bcb6209_blocos.py conta os registros.
   - name: 2026-12
     parameters: {dataBase: "2026-12", dataGeracao: "2027-01-15"}
 mutants:
-  # Contando as pernas de crédito em vez das transações, a T24 (duas pernas de crédito) passa a valer duas: a TRANSOPA de 2027-03 passa de 3 para 4 no produto 08.
+  # Contando as pernas de crédito em vez das transações, a T24 e a T25b (duas pernas de crédito cada) passam a valer duas: a TRANSOPA de 2027-03 passa de 3 para 5 no produto 08.
   - name: conta a liberacao por perna
     edits:
       - old: "        - {as: quantidade, fn: countDistinct, of: transaction_id}\n        - {as: valor, fn: sum, of: valorDaLiberacao}\n"
