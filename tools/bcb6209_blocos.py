@@ -235,9 +235,9 @@ def _trocar(texto, antigo, novo):
     return texto.replace(antigo, novo)
 
 
-def _caso(nome, coluna, pares, indice=6):
+def _caso(nome, coluna, pares):
     """O item de `compute` que leva o valor de `coluna` ao código: `otherwise: refuse`."""
-    e = " " * indice
+    e = " " * 6
     linhas = ["%s- as: %s" % (e, nome), "%s  case:" % e, "%s    column: %s" % (e, coluna), "%s    when:" % e]
     linhas += ["%s      %s: {constant: %s}" % (e, _json(valor), _json(codigo)) for valor, codigo in pares]
     linhas.append("%s    otherwise: refuse" % e)
@@ -528,7 +528,6 @@ def _comentario_do_caso(coluna):
 
 def _corpo_canal_coluna(pares):
     c = _consultas_da_referencia()
-    pares = [tuple(par) for par in pares]
     caso = _caso("canal", "canalBruto", pares)
     saida = OrderedDict()
 
@@ -578,7 +577,6 @@ registrar("canal-coluna", _corpo_canal_coluna, canal=True)
 
 def _corpo_canal_metadado(pares):
     c = _consultas_da_referencia()
-    pares = [tuple(par) for par in pares]
     caso = _caso("canal", "canalBruto", pares)
     saida = OrderedDict()
     _leituras_por_transacao(c, saida, pares)
@@ -602,7 +600,6 @@ registrar("canal-metadado", _corpo_canal_metadado, canal=True)
 
 def _corpo_canal_rota(pares):
     c = _consultas_da_referencia()
-    pares = [tuple(par) for par in pares]
     caso = _caso("canal", "rotaTransacao", pares)
     saida = OrderedDict()
     _cadeia_do_canal(c, saida, caso, _comentario_do_caso("rotaTransacao"))
