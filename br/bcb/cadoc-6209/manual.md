@@ -747,10 +747,13 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
   do crédito dela. A unidade de contagem de cada código está em "Como o Reporter conta".
 - `tarifa`: a perna de crédito de uma tarifa. Ela vai só à OPEINTRA 09 e fica fora do valor
   do produto.
-- `retencao`: o valor retido na liberação de um empréstimo. A parte do empréstimo, adiante,
-  explica o uso.
-- `fora`: a rota de operação que não conta em lugar nenhum. É o caso do imposto e da ponte
-  entre ledgers. Não marque `fora` a rota que leva o crédito que conta: a rota do cliente e a
+- `retencao`: o valor retido na liberação de um empréstimo, o imposto retido (IOF e outro)
+  e a tarifa do empréstimo. Vale para toda liberação, do Lender ou não. A parte do
+  empréstimo, adiante, explica o uso.
+- `fora`: a rota de operação que não conta em lugar nenhum. É o caso do imposto fora de uma
+  liberação e da ponte entre ledgers. O imposto retido numa liberação não é `fora`: é
+  `retencao`. Com `liquido`, o imposto marcado `fora` deixa o 08 maior que o valor líquido,
+  sem recusa. Não marque `fora` a rota que leva o crédito que conta: a rota do cliente e a
   da conta externa são `principal`, mesmo quando também levam débitos. O papel é da rota, e
   o débito nunca conta, qualquer que seja o papel: o Reporter o descarta pelo sentido da
   perna. Uma rota do cliente ou da contraparte marcada `fora` zera o TRANSOPA 03, 04, 09 e
