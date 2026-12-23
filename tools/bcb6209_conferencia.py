@@ -53,8 +53,9 @@ AVISO (quem aprova decide):
   * ESTATATM sem registro quando o TRANSOPA tem quantidade no canal 06 (a rede pode ter fechado antes do
     fim do trimestre, FAQ 6.3.1; o saque em rede de terceiros não entra no TRANSOPA, FAQ 6.4.21, mas o
     terminal de terceiros sob outsourcing e não aberto entra no ESTATATM, FAQ 6.3.4);
-  * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o BCB
-    não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
+  * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o manual
+    não diz se a tabela de canal segue a data do envio ou a data-base; o CRD escolhe o leiaute
+    pela data-base (VCRD0029, M p.27), e o 99 pode ser recusado;
   * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
     ISPB da líder (M p.25, item 4);
   * entrada do zip sem compressão (FAQ do STA, item 2.4), e arquivo com nome diferente de BACEN.ZIP,
@@ -296,8 +297,9 @@ def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str
                 report.error(f"{where}: tem canal 99 num arquivo gerado antes de 01/04/2027; até 31/03/2027 vale a "
                              "tabela de canal da M p.16, sem o 99; use o 05 (nota 1)")
             elif re.fullmatch(r"[0-9]{6}", base) and base <= "202612":
-                report.warn(f"{where}: tem canal 99 com data-base até 2026-12; o BCB não disse se a tabela de canal "
-                            "segue a data do envio ou a data-base (VCRD0029, M p.27)")
+                report.warn(f"{where}: tem canal 99 com data-base até 2026-12; o manual não diz se a tabela de canal "
+                            "segue a data do envio ou a data-base; o CRD escolhe o leiaute pela data-base "
+                            "(VCRD0029, M p.27), e o 99 pode ser recusado")
     ident = next((h[1] for h in headers.values()), "")
     if records.get("CONGLOME") and re.search(r"[A-Z]", ident):
         report.warn("CONGLOME.TXT: o conglomerado tem registro e o identificador do cabeçalho tem letras; o cabeçalho "

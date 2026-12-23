@@ -676,6 +676,7 @@ class DatasECanalTest(unittest.TestCase):
         self.assertEqual([], report.errors)
         self.assertTrue(self.says(report.warnings, "canal 99"), report.warnings)
         self.assertTrue(self.says(report.warnings, "VCRD0029"), report.warnings)
+        self.assertTrue(self.says(report.warnings, "pela data-base"), report.warnings)
 
     def test_data_de_geracao_que_nao_passa_do_fim_do_trimestre_e_erro(self) -> None:
         for data in ("20270331", "20270315"):
