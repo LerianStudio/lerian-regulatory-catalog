@@ -285,8 +285,9 @@ queries:
         - {as: pernasExternasSemRota, fn: count, of: id}
 
   # Guarda: o trimestre que o Midaz já arquivou. Com `partition_config.retain`, o Midaz apaga as partições
-  # antigas, e a leitura de um trimestre apagado sai vazia, sem erro. Esta consulta lê as unidades de partição
-  # apagadas (`dropped` ou `done`) depois do início do trimestre. Toda linha que o filtro deixa passa pelo cálculo,
+  # antigas, e a leitura de um trimestre apagado sai vazia, sem erro. O Midaz solta as linhas das tabelas quentes já no
+  # estado `sealed`, antes do `dropped`: uma unidade que ficou em `sealed` também lê vazia. Esta consulta lê as unidades de partição
+  # apagadas (`sealed`, `dropped` ou `done`) depois do início do trimestre. Toda linha que o filtro deixa passa pelo cálculo,
   # que não lista esses estados: a geração recusa e a mensagem nomeia esta consulta. A tabela não tem organização:
   # ela é compartilhada no escopo da instituição, sob a fonte PostgreSQL das transações. O mês da unidade tem nome
   # próprio para que a junção não repita o nome `mes` de outra guarda.
@@ -300,7 +301,7 @@ queries:
       - as: trimestreArquivado
         case: {column: state, when: {frozen: {constant: "0"}}, otherwise: refuse}
     filters:
-      - {field: state, operator: in, values: [dropped, done]}
+      - {field: state, operator: in, values: [sealed, dropped, done]}
       - {field: unit_hi, operator: gt, values: [{parameter: dataBase, at: start, of: quarter}]}
     aggregate:
       groupBy: [mesArquivado]

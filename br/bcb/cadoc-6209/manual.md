@@ -737,8 +737,13 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
   do produto.
 - `retencao`: o valor retido na liberação de um empréstimo. A parte do empréstimo, adiante,
   explica o uso.
-- `fora`: a perna não conta em lugar nenhum. É o caso do débito do cliente, da conta externa,
-  do imposto e da ponte entre ledgers.
+- `fora`: a rota de operação que não conta em lugar nenhum. É o caso do imposto e da ponte
+  entre ledgers. Não marque `fora` a rota que leva o crédito que conta: a rota do cliente e a
+  da conta externa são `principal`, mesmo quando também levam débitos. O papel é da rota, e
+  o débito nunca conta, qualquer que seja o papel: o Reporter o descarta pelo sentido da
+  perna. Uma rota do cliente ou da contraparte marcada `fora` zera o TRANSOPA 03, 04, 09 e
+  10 dos fluxos de saída (TED, Pix e pagamento de conta enviados, Pix Saque), e a geração
+  não recusa, porque `fora` é um valor válido.
 
 A rota de operação de ponte entre ledgers (a da rota de transação que tem a entrada
 `crossLedger` em `accountingEntries`) leva sempre `fora`. Marcada `principal`, a perna de
@@ -889,7 +894,7 @@ motivo:
 - `partition_archive_unit` é uma tabela do PostgreSQL das transações, e não tem organização.
   Marque-a na fonte `midaz_transaction`, e não em `midaz_transaction_mongodb`. Uma consulta
   de guarda lê essa tabela em toda geração: ela procura as unidades que o Midaz apagou
-  (estado `dropped` ou `done`) e que passam do início do trimestre. Se acha alguma, a
+  (estado `sealed`, `dropped` ou `done`) e que passam do início do trimestre. Se acha alguma, a
   geração recusa, em vez de ler um trimestre vazio. Por isso a marca é necessária para toda
   instituição.
 - A tabela da variante e a da retificação moram na fonte do cliente e guardam só as linhas
@@ -4360,12 +4365,14 @@ queries:
       measures:
         - {as: pernasSemRota, fn: count, of: id}
   # Guarda: o trimestre que o Midaz já arquivou. Com `partition_config.retain`, o Midaz apaga as
-  # partições antigas, e a leitura de um trimestre apagado sai vazia, sem erro. Esta consulta lê
-  # as unidades de partição apagadas (`dropped` ou `done`) depois do início do trimestre. Toda
-  # linha que o filtro deixa passa pelo cálculo, que não lista esses estados: a geração recusa e
-  # a mensagem nomeia esta consulta. A tabela não tem organização: ela é compartilhada no escopo
-  # da instituição, sob a fonte PostgreSQL das transações. O mês da unidade tem nome próprio
-  # para que a junção não repita o nome `mes` de outra guarda.
+  # partições antigas, e a leitura de um trimestre apagado sai vazia, sem erro. O Midaz solta as
+  # linhas das tabelas quentes já no estado `sealed`, antes do `dropped`: uma unidade que ficou em
+  # `sealed` também lê vazia. Esta consulta lê as unidades de partição apagadas (`sealed`,
+  # `dropped` ou `done`) depois do início do trimestre. Toda linha que o filtro deixa passa pelo
+  # cálculo, que não lista esses estados: a geração recusa e a mensagem nomeia esta consulta. A
+  # tabela não tem organização: ela é compartilhada no escopo da instituição, sob a fonte
+  # PostgreSQL das transações. O mês da unidade tem nome próprio para que a junção não repita
+  # o nome `mes` de outra guarda.
   - name: trimestre_arquivado_b
     description: As unidades de partição do Midaz apagadas depois do início do trimestre. Com uma
       linha, a geração recusa.
@@ -4377,7 +4384,7 @@ queries:
       - as: trimestreArquivado
         case: {column: state, when: {frozen: {constant: "0"}}, otherwise: refuse}
     filters:
-      - {field: state, operator: in, values: [dropped, done]}
+      - {field: state, operator: in, values: [sealed, dropped, done]}
       - {field: unit_hi, operator: gt, values: [{parameter: dataBase, at: start, of: quarter}]}
     aggregate:
       groupBy: [mesArquivado]
@@ -4950,7 +4957,7 @@ O que a cópia leva, lido do bloco:
 - **`lancamentos_sem_rota_b`.** Um lançamento sem rota de operação, numa outra empresa, recusa
   a geração da instituição inteira. A implantação acha essa lacuna antes, na própria empresa.
 - **A guarda do arquivo de partições.** Uma consulta de guarda lê `partition_archive_unit`, as
-  unidades que o Midaz apagou (estado `dropped` ou `done`) e que passam do início do
+  unidades que o Midaz apagou (estado `sealed`, `dropped` ou `done`) e que passam do início do
   trimestre. A geração recusa em vez de ler um trimestre vazio. A tabela é compartilhada no
   escopo, e a cópia a lê sem o filtro da organização.
 - **O filtro da organização.** Toda leitura de tabela que o escopo não compartilha ganha o
@@ -5414,7 +5421,7 @@ roda para cada organização que o mapeamento lê, e cada linha leva a organiza�
    empréstimo dentro de um grupo (`group_id`), e a conferência lista os grupos por título da
    rota de transação. A rota de ponte de cada grupo leva sempre o papel `fora`.
 5. **O arquivo das partições.** Uma guarda lê `partition_archive_unit`, as unidades que o
-   Midaz apagou (estado `dropped` ou `done`) e que passam do início do trimestre. Ela é a
+   Midaz apagou (estado `sealed`, `dropped` ou `done`) e que passam do início do trimestre. Ela é a
    `trimestre_arquivado`. A geração recusa, em vez de ler um trimestre vazio.
 6. **As contas.** As prévias de `tipos_de_conta` e de `contas_sem_titular`, e a cobertura do
    canal na forma que o cliente escolheu.

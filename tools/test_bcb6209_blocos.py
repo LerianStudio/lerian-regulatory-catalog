@@ -1719,7 +1719,7 @@ class GuardaDoArquivo(unittest.TestCase):
         self.assertEqual("midaz_transaction", g["dataSource"])
         self.assertEqual("partition_archive_unit", g["table"])
         filtros = g["filters"]
-        self.assertEqual([{"field": "state", "operator": "in", "values": ["dropped", "done"]},
+        self.assertEqual([{"field": "state", "operator": "in", "values": ["sealed", "dropped", "done"]},
                           {"field": "unit_hi", "operator": "gt",
                            "values": [{"parameter": "dataBase", "at": "start", "of": "quarter"}]}], filtros)
         self.assertEqual([{"as": "mesArquivado", "from": "unit_hi", "apply": "month"}], g["derive"])
@@ -1727,7 +1727,7 @@ class GuardaDoArquivo(unittest.TestCase):
         caso = g["compute"][0]["case"]
         self.assertEqual("refuse", caso["otherwise"])
         self.assertEqual("state", caso["column"])
-        self.assertEqual(set(), set(caso["when"]) & {"dropped", "done"})
+        self.assertEqual(set(), set(caso["when"]) & {"sealed", "dropped", "done"})
         self.assertEqual(["mesArquivado"], g["aggregate"]["groupBy"])
         # a junção: uma só, na composição que alimenta todos os produtos
         self.confere_texto(ref, self.GUARDA, "referência")
@@ -1746,7 +1746,8 @@ class GuardaDoArquivo(unittest.TestCase):
         # a recusa: o filtro mantém só a unidade apagada depois do início do trimestre, e toda linha mantida cai no
         # `otherwise`, que recusa
         casos = [("dropped", "2027-02-01T00:00:00-03:00", True), ("done", "2027-04-01T00:00:00-03:00", True),
-                 ("sealed", "2027-02-01T00:00:00-03:00", False), ("dropped", "2026-12-01T00:00:00-03:00", False),
+                 ("sealed", "2027-02-01T00:00:00-03:00", True), ("pending", "2027-02-01T00:00:00-03:00", False),
+                 ("dropped", "2026-12-01T00:00:00-03:00", False),
                  ("dropped", "2027-01-01T00:00:00-03:00", False)]
         for estado, unidade, mantida in casos:
             linha = {"state": estado, "unit_hi": unidade}
