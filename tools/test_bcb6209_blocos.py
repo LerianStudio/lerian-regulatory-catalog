@@ -2516,6 +2516,34 @@ class Manual(unittest.TestCase):
         secao = corrido(secao[:secao.index("\n### ", 10)])
         self.assertIn("USUREMOT", secao)
 
+    def test_manual_diz_do_saque_com_cartao_e_do_acesso_atm(self):
+        """O saque em rede de outro dono sai do 01 (FAQ 6.4.21); o canal 06 é só a rede da instituição; o saque sobre o
+        limite de crédito vai ao 08 (FAQ 6.4.6 e 6.4.7) e fica fora da função S (FAQ 5.1.1); o acesso ATM sai da
+        consulta, e o valor de fábrica do 06 tem o nome que o gerador escreve."""
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+
+        def secao(titulo):
+            base = texto[texto.index(titulo):]
+            return re.sub(r"\s+", " ", base[:base.index("\n#", 10)])
+        tabela = secao("### A tabela de classificação")
+        self.assertIn("| Saque em espécie na rede da instituição | `01` | `fora` |", tabela)
+        self.assertIn("| Saque com cartão em rede de outro dono ou internacional | `fora` | `fora` |", tabela)
+        for citacao in ("FAQ 6.4.21", "FAQ 6.4.12", "FAQ 5.1.7", "FAQ 5.1.3", "FAQ 6.4.6 e 6.4.7", "FAQ 5.1.1",
+                        "Banco24Horas", "Saque e Pague", "Rede 24h", "Plus e Cirrus"):
+            self.assertIn(citacao, tabela, citacao)
+        canal = secao("## Canal")
+        self.assertIn("notas 4 e 5", canal)
+        self.assertIn("FAQ 6.4.12", canal)
+        self.assertIn("FAQ 6.4.21", canal)
+        self.assertIn("`caixasEletronicos`", canal)
+        self.assertIn(gerador.ACESSO_ATM_A_DECLARAR, canal)
+        self.assertIn("`operacoes_trimestre`", canal)
+        rotativo = secao("### O crédito rotativo e o Lender")
+        for citacao in ("FAQ 6.4.6 e 6.4.7", "FAQ 6.4.12", "FAQ 5.1.1", "leitura nossa"):
+            self.assertIn(citacao, rotativo, citacao)
+        conta = secao("## Como o Reporter conta")
+        self.assertIn("TRANSOPA 08 de um saque sobre o limite de crédito com cartão", conta)
+
     def test_o_comentario_do_canal_metadado_conta_linhas_por_grupo_de_perna(self):
         """Vermelho antes da correção: o comentário da leitura `lancamentos_por_transacao` dizia "Uma linha por
         transação" e o cabeçalho "até cerca de um milhão de transações", contra o texto do manual (uma linha por grupo

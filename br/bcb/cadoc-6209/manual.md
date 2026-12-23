@@ -236,6 +236,8 @@ mapeamento, do contrato e do motor.
 A unidade de contagem por código:
 
 - TRANSOPA 01, 02, 04, 06, 08, 09 e 10: uma transação (leitura nossa).
+- TRANSOPA 08 de um saque sobre o limite de crédito com cartão: cada saque (regra do Banco
+  Central, FAQ 6.4.6 e 6.4.7, M p.31).
 - TRANSOPA 03: cada crédito. A nota (2) do Banco Central diz da transferência especial de
   crédito (TEC) que "o crédito na conta de cada beneficiário é considerado como uma transação"
   (M p.19). Usar essa regra para todo crédito é analogia nossa.
@@ -893,7 +895,8 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | `BOLETO_IN` (liquidação recebida) | `fora` | `fora` |
 | `PAYMENT_OUT` (boleto pago) | `04` | `fora` |
 | `DARF_OUT` (tributo pago por convênio) | `04` | `06` |
-| Saque em espécie | `01` | `fora` |
+| Saque em espécie na rede da instituição | `01` | `fora` |
+| Saque com cartão em rede de outro dono ou internacional | `fora` | `fora` |
 | Depósito em espécie | `02` | `fora` |
 | Aplicação a pedido do cliente | `06` | `fora` |
 | Resgate a pedido do cliente | `06` | `10` |
@@ -937,6 +940,27 @@ Como ler a tabela:
 - **Operação feita por empregado.** Uma operação que um empregado faz a pedido do cliente conta
   no TRANSOPA, no canal "Outros" (99) (FAQ 6.4.14, M p.32). A rota não muda.
 - **Folha.** Cada crédito conta (por analogia com a nota (2) da M p.19, que trata da TEC).
+- **Saque com cartão.** O produto 01 conta o saque na rede da instituição: nas dependências,
+  nos correspondentes bancários e nos terminais de autoatendimento (M p.18), e nos caixas
+  próprios ou contratados em outsourcing (M p.19, nota 4). O saque com o cartão da instituição
+  em rede de outro dono (Banco24Horas da TecBan, Saque e Pague, Rede 24h) não se informa no
+  TRANSOPA: "o responsável por prestar essa informação é o proprietário do terminal" (FAQ
+  6.4.21, M p.33). A instituição informa esse saque só no ESTATCRT, na função saque (S), em
+  `cartoes` (FAQ 5.1.7, M p.29). O saque nas redes internacionais Plus e Cirrus fica fora do
+  01 (FAQ 6.4.12, M p.32) e fora da função S (FAQ 5.1.3, M p.29). A FAQ 6.4.12 manda somar
+  "todos os saques efetuados com cartão" nas funções saque e crédito, menos os das redes
+  internacionais. Ler a FAQ 6.4.21 como a regra que prevalece para o terminal de outro dono é
+  leitura nossa: ela trata desse caso e nomeia quem informa.
+  Para o saque em rede de outro dono sair do 01, dê a ele uma rota de transação própria, com
+  `cadoc6209Produto` igual a `fora`. Se o Midaz grava os dois saques na mesma rota, separe a
+  rota na origem: o mapeamento não separa o terminal pelo valor, e o 01 sai maior, sem aviso
+  (leitura nossa). É o caso comum da instituição sem caixa próprio, com cartão de débito.
+- **Saque sobre o limite de crédito com cartão.** Cada saque é uma operação do produto 08
+  (FAQ 6.4.6 e 6.4.7, M p.31): só a concessão do limite não conta. Ele conta também no 01
+  quando é na rede da instituição (FAQ 6.4.12, M p.32, e o item acima). Ele não conta na
+  função S do ESTATCRT (FAQ 5.1.1, M p.29). O razão lê o saque lançado numa rota de saque no
+  01, e não no 08: declare em `operacoesDeclaradas`, no produto 08, a linha desse saque. Declare
+  no 01 só o saque que a base não lê.
 
 ### Pix BTG: o que a rota precisa ter
 
@@ -1498,12 +1522,16 @@ Banco Central responder.
 
 ### O crédito rotativo e o Lender
 
-Os acréscimos do saldo usado do rotativo se declaram como diz "Como o Reporter conta". Eles só
-tocam a OPEINTRA 10. O Lender não debita conta de depósito do cliente. Os juros e as tarifas
-do Lender vão à OPEINTRA 09 pelo razão só quando outra transação debita a parcela da conta do
-cliente: a perna que credita a receita de juros ou de tarifa nessa transação leva o papel
-`tarifa`. Senão, declare a 09 deles em `intrabancariasDeclaradas`. Um ou outro, nunca os
-dois.
+Os acréscimos do saldo usado do rotativo se declaram como diz "Como o Reporter conta". Um
+acréscimo sem saque só toca a OPEINTRA 10 (leitura nossa). O saque com cartão sobre o limite
+de crédito, num cartão consignado por exemplo, conta no TRANSOPA 08, um por saque (FAQ 6.4.6 e
+6.4.7, M p.31), e também no 01 quando é na rede da instituição (FAQ 6.4.12, M p.32). Ele não
+conta na função S do ESTATCRT (FAQ 5.1.1, M p.29).
+
+O Lender não debita conta de depósito do cliente. Os juros e as tarifas do Lender vão à
+OPEINTRA 09 pelo razão só quando outra transação debita a parcela da conta do cliente: a perna
+que credita a receita de juros ou de tarifa nessa transação leva o papel `tarifa`. Senão,
+declare a 09 deles em `intrabancariasDeclaradas`. Um ou outro, nunca os dois.
 
 ### Tomadores sem uso do canal remoto (USUREMOT)
 
@@ -1614,6 +1642,15 @@ canal 06; sem linha no canal 06, ela gera. Um código só para todas as linhas d
 leitura nossa: se o canal 06 tem mais de um tipo de acesso, declare essas operações em
 `operacoesDeclaradas`. Sem bloco de canal, `acessoAtm` é uma resposta, com um valor para todas
 as linhas: serve só se toda operação entra pelo mesmo canal.
+
+O canal 06 é só o caixa da rede de atendimento da instituição: os terminais próprios e os de
+terceiros contratados em outsourcing (M p.19, notas 4 e 5), os mesmos que `caixasEletronicos`
+declara. O terminal aberto de outro dono não é dela, ainda que o cliente a use (FAQ 6.3.4,
+M p.30). A FAQ 6.4.12 manda somar no 01 todo saque com cartão, menos os das redes
+internacionais, mas a FAQ 6.4.21 manda a rede de outro dono ao proprietário do terminal. Esta
+referência segue a FAQ 6.4.21, porque ela trata do caso e nomeia quem informa (leitura nossa).
+Por isso o saque em rede de outro dono não vai ao canal 06: ele sai do TRANSOPA (veja "A tabela
+de classificação").
 
 ### As três formas do canal
 
