@@ -28,6 +28,9 @@ ERRO (não envie):
     com 04 no canal 06; ESTATCRT com bandeira 00 fora da função S, ou função S sem ela;
   * CONGLOME com nome em branco ou alinhado à direita, com ISPB ou raiz do CNPJ fora do
     formato, ou com a instituição líder fora da primeira linha (§3.1);
+  * data de geração que não passa do último dia do trimestre da data-base (VCRD5001, M p.27);
+  * TRANSOPA com canal 99 num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
+    até 31/03/2027, sem o 99; a nota 1 manda o caso ao 05);
   * USUREMOT com mais de um registro (§3.2);
   * CONTATOS fora do quadro do §3.7: um D, dois T e um I, e-mail fora do formato ou
     com maiúscula, linha I com nome, cargo ou telefone, linha D ou T sem eles, cargo do
@@ -40,6 +43,10 @@ AVISO (quem aprova decide):
     ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01, 03 ou 08;
   * ESTATATM sem registro quando o TRANSOPA tem o canal 06 (a rede pode ter fechado antes do
     fim do trimestre, FAQ 6.3.1);
+  * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o BCB
+    não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
+  * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
+    ISPB da líder (M p.25, item 4);
   * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
     a data do envio);
   * regra de conjunto que não foi conferida porque um registro falhou na largura (a regra
@@ -75,7 +82,7 @@ import sys
 import zipfile
 import zlib
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 # O zipfile também guarda esse import: um Python sem o módulo _lzma só não lê entradas LZMA.
@@ -219,6 +226,8 @@ def conferir(files: dict[str, bytes], trimestre: str | None = None, identificado
         if trimestre and base != trimestre.replace("-", ""):
             report.error("DATABASE.TXT: a data-base não é a do trimestre pedido")
 
+    _date_rules(headers, records, base, report)
+
     parsed: dict[str, list[dict[str, str] | None]] = {}
     for name, lines in records.items():
         values = _records(name, lines, prefix, report)
@@ -231,6 +240,36 @@ def conferir(files: dict[str, bytes], trimestre: str | None = None, identificado
                 report.error("CONGLOME.TXT: o CONGLOME tem registro, e a instituição foi dada como fora de conglomerado")
     _cross_rules(parsed, report)
     return report
+
+
+CHANNEL_99_FROM = "20270401"
+
+
+def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str]], base: str,
+                report: Report) -> None:
+    """Regras que cruzam a data de geração, a data-base, o canal 99 e o identificador do cabeçalho."""
+    dates = {h[0] for h in headers.values()}
+    if len(dates) == 1 and _valid_date(next(iter(dates))) and re.fullmatch(r"[0-9]{4}(03|06|09|12)", base):
+        sent = next(iter(dates))
+        # O último dia do trimestre da data-base: o dia 1 do mês seguinte menos um dia.
+        year, month = int(base[:4]), int(base[4:])
+        end = (date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)).strftime("%Y%m%d")
+        if sent <= end:
+            report.error("BACEN.ZIP: a data de geração dos cabeçalhos não passa do último dia do trimestre da data-base "
+                         "(VCRD5001, M p.27); dataGeracao é a do envio, depois do fim do trimestre")
+    transopa = headers.get("TRANSOPA")
+    if transopa and _valid_date(transopa[0]):
+        has_99 = any(len(line) >= 7 and line[5:7] == "99" for line in records.get("TRANSOPA", []))
+        if has_99 and transopa[0] < CHANNEL_99_FROM:
+            report.error("TRANSOPA.TXT: tem canal 99 num arquivo gerado antes de 01/04/2027; até 31/03/2027 vale a "
+                         "tabela de canal da M p.16, sem o 99; use o 05 (nota 1)")
+        elif has_99 and re.fullmatch(r"[0-9]{6}", base) and base <= "202612":
+            report.warn("TRANSOPA.TXT: tem canal 99 com data-base até 2026-12; o BCB não disse se a tabela de canal "
+                        "segue a data do envio ou a data-base (VCRD0029, M p.27)")
+    ident = next((h[1] for h in headers.values()), "")
+    if records.get("CONGLOME") and re.search(r"[A-Z]", ident):
+        report.warn("CONGLOME.TXT: o conglomerado tem registro e o identificador do cabeçalho tem letras; o cabeçalho "
+                    "leva o ISPB da líder (M p.25, item 4), e a raiz do CNPJ da líder só vale por leitura nossa da M p.6")
 
 
 def _valid_date(text: str) -> bool:

@@ -397,10 +397,12 @@ class ConferenciaTest(unittest.TestCase):
 
     # ------------------------------------------------------------ regra 19: o trimestre de cada registro
     def test_trimestre_de_cada_registro_em_cada_data_base(self) -> None:
+        envio = {"202703": "20270415", "202706": "20270715", "202709": "20271015", "202712": "20280115"}
         for base, trimestre in (("202703", "1"), ("202706", "2"), ("202709", "3"), ("202712", "4")):
             with self.subTest(base):
                 d = {n: c.replace(b"20271", b("2027" + trimestre)) for n, c in certo().items()}
                 d["DATABASE.TXT"] = d["DATABASE.TXT"].replace(b"202703", b(base))
+                d = {n: c.replace(b(DATA), b(envio[base])) for n, c in d.items()}
                 self.assertEqual([], conf.conferir(d, trimestre=f"2027-{base[4:]}", hoje=HOJE).errors)
                 for outro in "1234":
                     if outro == trimestre:
@@ -600,6 +602,93 @@ def monta_zip(arquivos: dict[str, bytes], metodo: int = zipfile.ZIP_DEFLATED) ->
             for nome, conteudo in arquivos.items():
                 zf.writestr(nome, conteudo)
     return buffer.getvalue()
+
+
+def com(data: str, base: str = "202703", ident: str = ID, prefixo: str | None = None) -> dict[str, bytes]:
+    """O trimestre certo, regerado com a data de geração, a data-base e o identificador dados."""
+    prefixo = prefixo or (base[:4] + str(int(base[4:]) // 3))
+    d = certo()
+    for nome, conteudo in list(d.items()):
+        linhas = conteudo.decode("iso-8859-1").split("\r\n")
+        cab = linhas[0]
+        cab = cab[:8] + data + ident + cab[24:]
+        if nome == "DATABASE.TXT":
+            cab = cab[:24] + base
+        regs = [prefixo + r[5:] for r in linhas[1:]]
+        if nome == "CONGLOME.TXT" and ident != ID:
+            regs = [r.replace(ID, ident) for r in regs]
+        d[nome] = "\r\n".join([cab, *regs]).encode("iso-8859-1")
+    return d
+
+
+class DatasECanalTest(unittest.TestCase):
+    def says(self, textos: list[str], fragmento: str) -> bool:
+        return any(fragmento in t for t in textos)
+
+    def test_canal_99_antes_de_01_04_2027_e_erro_e_manda_ao_05(self) -> None:
+        d = com("20270331", base="202612")
+        report = conf.conferir(d, hoje=date(2027, 3, 31))
+        self.assertTrue(self.says(report.errors, "canal 99"), report.errors)
+        self.assertTrue(self.says(report.errors, "use o 05"), report.errors)
+        self.assertTrue(self.says(report.errors, "M p.16"), report.errors)
+
+    def test_canal_99_ate_a_vespera_vale_para_toda_data_anterior(self) -> None:
+        for data in ("20270101", "20270215"):
+            with self.subTest(data):
+                report = conf.conferir(com(data, base="202612"), hoje=date(2027, 3, 31))
+                self.assertTrue(self.says(report.errors, "canal 99"), report.errors)
+
+    def test_sem_canal_99_a_data_anterior_nao_da_erro_de_canal(self) -> None:
+        d = com("20270331", base="202612")
+        d["TRANSOPA.TXT"] = d["TRANSOPA.TXT"].replace(b"20264990704", b"20264010704")
+        report = conf.conferir(d, hoje=date(2027, 3, 31))
+        self.assertFalse(self.says(report.errors, "canal 99"), report.errors)
+
+    def test_canal_99_a_partir_de_01_04_2027_passa_em_data_base_nova(self) -> None:
+        report = conf.conferir(com("20270401", base="202703"), hoje=date(2027, 4, 1))
+        self.assertEqual([], report.errors)
+        self.assertEqual([], report.warnings)
+
+    def test_canal_99_a_partir_de_01_04_2027_com_data_base_ate_2026_12_e_aviso(self) -> None:
+        report = conf.conferir(com("20270401", base="202612"), hoje=date(2027, 4, 1))
+        self.assertEqual([], report.errors)
+        self.assertTrue(self.says(report.warnings, "canal 99"), report.warnings)
+        self.assertTrue(self.says(report.warnings, "VCRD0029"), report.warnings)
+
+    def test_data_de_geracao_que_nao_passa_do_fim_do_trimestre_e_erro(self) -> None:
+        for data in ("20270331", "20270315"):
+            with self.subTest(data):
+                report = conf.conferir(com(data, base="202703"), hoje=date(2027, 4, 15))
+                self.assertTrue(self.says(report.errors, "não passa do último dia do trimestre"), report.errors)
+                self.assertTrue(self.says(report.errors, "VCRD5001"), report.errors)
+
+    def test_data_de_geracao_no_dia_seguinte_ao_trimestre_passa(self) -> None:
+        report = conf.conferir(com("20270401", base="202703"), hoje=date(2027, 4, 1))
+        self.assertFalse(self.says(report.errors, "trimestre"), report.errors)
+
+    def test_data_de_geracao_do_quarto_trimestre_usa_o_fim_do_ano(self) -> None:
+        report = conf.conferir(com("20261231", base="202612", prefixo="20264"), hoje=date(2027, 1, 5))
+        self.assertTrue(self.says(report.errors, "não passa do último dia do trimestre"), report.errors)
+
+    def test_aviso_de_data_que_nao_e_a_de_hoje_continua(self) -> None:
+        report = conf.conferir(com("20270415"), hoje=date(2027, 4, 16))
+        self.assertTrue(self.says(report.warnings, "não é a de hoje"), report.warnings)
+
+    def test_identificador_com_letra_e_conglomerado_com_registro_e_aviso(self) -> None:
+        report = conf.conferir(com("20270415", ident="1234ABCD"), hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertTrue(self.says(report.warnings, "ISPB da líder"), report.warnings)
+        self.assertTrue(self.says(report.warnings, "M p.25"), report.warnings)
+
+    def test_identificador_so_de_digitos_nao_avisa(self) -> None:
+        report = conf.conferir(com("20270415"), hoje=HOJE)
+        self.assertEqual([], report.warnings)
+
+    def test_identificador_com_letra_sem_registro_no_conglome_nao_avisa(self) -> None:
+        d = com("20270415", ident="1234ABCD")
+        d["CONGLOME.TXT"] = arquivo("CONGLOME", ident="1234ABCD")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertFalse(self.says(report.warnings, "ISPB da líder"), report.warnings)
 
 
 class LinhaDeComandoTest(unittest.TestCase):
