@@ -950,7 +950,9 @@ class VarianteDeTabela(unittest.TestCase):
         _, dados = self.variante()
         self.assertNotIn("cotitulares", dados["datasets"]["usuariosDeclarados"]["fields"])
 
-    def test_sem_consulta_do_razao_e_sem_guarda(self):
+    def test_nenhum_conjunto_le_consulta_do_razao_nem_guarda(self):
+        # o arquivo montado ainda traz as consultas do razão e as guardas, mas nenhum conjunto as lê: o motor só
+        # executa o que um conjunto alcança, então elas não extraem nem recusam
         _, dados = self.variante()
         q = {x["name"]: x for x in dados["queries"]}
         lidas = set()
@@ -1099,16 +1101,24 @@ class MesmaTitularidade(unittest.TestCase):
             self.assertEqual([("documentos_dos_titulares", {"holder_id": "titularDoCadastro"}, "inner")],
                              [(j["query"], j["match"], j.get("type")) for j in junta], nome)
 
-    def test_cobrem_o_cotitular_pela_leitura_do_crm_que_filtra_a_leitura_do_razao(self):
+    def test_o_bloco_faz_dos_cotitulares_membros_da_pessoa(self):
+        for nome in CADEIAS_ALTERNATIVAS:
+            q = self.bloco(nome)
+            # a linha que o bloco escreve: os cotitulares viram membros da pessoa, e o resto da cadeia os lê
+            self.assertEqual("membros", q["pessoas_cotitulares"]["from"], nome)
+            self.assertEqual("creditos_com_origem", q["creditos_com_membros_da_origem"]["from"], nome)
+            self.assertEqual("creditos_com_membros_da_origem", q["membros_da_origem_no_destino"]["from"], nome)
+
+    def test_a_troca_deixa_a_leitura_dos_cotitulares_como_a_referencia(self):
         for nome in CADEIAS_ALTERNATIVAS:
             q = self.variante(nome)
-            # a leitura dos créditos é filtrada pela leitura do CRM dos cotitulares (a leitura de tabela só se
-            # filtra por outra leitura de tabela) e pelas contas lidas; os cotitulares viram membros da pessoa
+            # estas linhas são da referência, e o bloco não as escreve: a troca as deixa como estão. A leitura dos
+            # créditos é filtrada pela leitura do CRM dos cotitulares (a leitura de tabela só se filtra por outra
+            # leitura de tabela) e pelas contas lidas
             filtro = [f for f in q["transferencias"]["filters"] if f["field"] == "account_id"][0]
             self.assertEqual([("contas_do_titular", "id"), ("cotitulares", "account_id")],
                              [(v["query"], v["column"]) for v in filtro["values"]], nome)
             self.assertEqual("plugin_crm", q["cotitulares"]["dataSource"], nome)
-            self.assertEqual("membros", q["pessoas_cotitulares"]["from"], nome)
             self.assertEqual("membros", q["membros_do_destino"]["from"], nome)
             self.assertEqual("membros", q["membros_da_origem"]["from"], nome)
 
@@ -1145,7 +1155,8 @@ class MesmaTitularidade(unittest.TestCase):
         base = q["membros_por_credito"]
         self.assertEqual({"tamanho", "achados"}, set(m["as"] for m in base["aggregate"]["measures"]))
         self.assertTrue(all(m["fn"] == "count" for m in base["aggregate"]["measures"]))
-        # a titular comum não compara contagens: basta um achado
+        # a titular comum não compara contagens: basta um achado. O livro `titular-comum` executa só esta cadeia: o
+        # filtro de coluna contra coluna do `por-sentido` é provado ao carregar e planejar, não por uma rodada de ledger
         comum = self.bloco("mesma-titular-comum")["credito_com_membro_comum"]
         self.assertEqual([{"field": "achados", "operator": "gt", "values": ["0"]}], comum["filters"])
 
