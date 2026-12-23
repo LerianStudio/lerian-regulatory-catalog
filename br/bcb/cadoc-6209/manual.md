@@ -151,6 +151,14 @@ mapeamento, do contrato e do motor.
   6.5.6, M p.34). Contar 1 por cobrança para toda tarifa é leitura nossa, por analogia com a
   FAQ 6.5.13 (M p.35), que fixa "uma operação por evento de cobrança" só para os juros do
   crédito rotativo.
+- **O que é uma cobrança de tarifa.** Cada cobrança de uma tarifa é um crédito na perna de
+  tarifa. Uma tarifa diferida que o cliente paga em partes, ou que o Midaz quita em depósitos
+  seguintes, tem um crédito por pagamento: o primeiro pagamento e cada quitação são créditos
+  separados. A quitação é escrita (`FEE_SETTLEMENT`) pela transação do depósito e não nomeia
+  a tarifa de origem. Por isso o 09 conta cada um como uma cobrança, e uma tarifa paga em
+  duas partes soma 2. Isto é leitura nossa do código do Midaz v4.7.0. Confira a quantidade
+  da 09 na prévia de `lancamentos_de_tarifa` antes de aprovar, se a instituição usa tarifa
+  diferida.
 - O mês e o trimestre são de São Paulo: 31/03 às 23h30 é do primeiro trimestre. É o fuso do
   contrato (seção "As datas").
 - Um valor com mais de duas casas decimais é arredondado para o centavo. É o arredondamento do
