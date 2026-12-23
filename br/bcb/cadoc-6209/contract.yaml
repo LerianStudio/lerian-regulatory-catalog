@@ -1,7 +1,7 @@
 # Contrato do Cadoc 6209 — estatísticas de canais, operações e cartões (ASPB009).
 # Título do manual (M p.1): "Elaboração e Remessa de Informações Relativas a Pagamentos de Varejo e a Canais de Atendimento".
 #
-# QUEM CURA: a Lerian, a partir do "Manual de Procedimentos - Documento 6209",
+# QUEM CURA: a Lerian, a partir do manual cujo título de capa está acima,
 # versão 2.0.8 (schema/6209-manual-v2.0.8.pdf; "M p.N" abaixo é a página desse PDF),
 # e da IN BCB 793/2026 ("IN"). A v2.0.8 descreve os canais 05 e 08 e cria o canal 99
 # (tabela da p.17, vigência a partir de 01/04/2027).
@@ -264,7 +264,7 @@ datasets:
         type: integer
         required: true
         pattern: '^[0-9]{1,9}$'
-        description: Contas com ao menos uma operação no canal, uma pessoa por conta usada. Um cliente com duas contas conta duas vezes. Os cotitulares que usaram o canal vão em usuariosDeclarados.cotitulares.
+        description: Contas com ao menos uma operação no canal, uma pessoa por conta usada. Um cliente com duas contas conta duas vezes. Os cotitulares que usaram o canal vão em usuariosDeclarados.cotitulares, só na chave PF.
       - name: cotitulares
         type: integer
         required: false
@@ -273,7 +273,7 @@ datasets:
 
   - name: usuariosDeclarados
     description: >-
-      Usuários que a base não mostra (USUREMOT). Quem só fez no canal uma operação que o razão não grava (consulta de saldo ou extrato, ou operação não financeira, produto 07) e quem só recebe alerta por SMS, todo usuário de home banking, a conta PJ de office banking, outra instituição listada em participantes que nenhuma fonte adicional lê, os tomadores sem uso no canal e o cotitular de conta PF que só existe numa linha declarada. Conta PJ conta uma vez, qualquer que seja o número de usuários com acesso (M p.8, nota 3). Somam-se aos lidos da base. Leitura nossa: o canal 08 (API, BaaS, Open Finance) fica fora dos usuários lidos da base, porque o aplicativo do parceiro não é canal que a instituição disponibiliza aos seus clientes (notas 4 a 6, M p.9; M p.17); quem aprova pode declarar aqui o usuário do BaaS, com a origem.
+      Usuários que a base não mostra (USUREMOT). Quem só fez no canal uma operação que o razão não grava (consulta de saldo ou extrato, ou operação não financeira, produto 07) e quem só recebe alerta por SMS, todo usuário de home banking, a conta PJ de office banking, outra instituição listada em participantes que nenhuma fonte adicional lê, os tomadores sem uso no canal e o cotitular de conta PF que só existe numa linha declarada (só chave PF). Conta PJ conta uma vez, qualquer que seja o número de usuários com acesso (M p.8, nota 3). Somam-se aos lidos da base. Leitura nossa: o canal 08 (API, BaaS, Open Finance) fica fora dos usuários lidos da base, porque o aplicativo do parceiro não é canal que a instituição disponibiliza aos seus clientes (notas 4 a 6, M p.9; M p.17); quem aprova pode declarar aqui o usuário do BaaS, com a origem.
     grain: [canalRemoto, pessoa]
     childOf: {dataset: institution}
     emptyOnlyWhenDeclared: true
@@ -293,12 +293,12 @@ datasets:
         required: true
         pattern: '^[0-9]{1,9}$'
         description: >-
-          Usuários que se somam aos lidos da base (quem só fez no canal operação que o razão não grava, consulta ou operação não financeira (produto 07), ou só recebe alerta por SMS; home banking; conta PJ de office banking; outra instituição listada em participantes que nenhuma fonte adicional lê; tomadores sem uso no canal; cotitular de conta PF que só existe numa linha declarada). Conta PJ conta uma vez (M p.8, nota 3). Escreva 0 para um canal que existe e não teve uso.
+          Usuários que se somam aos lidos da base (quem só fez no canal operação que o razão não grava, consulta ou operação não financeira (produto 07), ou só recebe alerta por SMS; home banking; conta PJ de office banking; outra instituição listada em participantes que nenhuma fonte adicional lê; tomadores sem uso no canal; cotitular de conta PF que só existe numa linha declarada, só chave PF). Conta PJ conta uma vez (M p.8, nota 3). Escreva 0 para um canal que existe e não teve uso.
       - name: cotitulares
         type: integer
         required: false
         pattern: '^[0-9]{1,9}$'
-        description: Cotitulares PF que usaram o canal; só conta PF, porque conta PJ conta uma vez (M p.8, nota 3). Por conta PF usada no canal, os titulares que movimentaram essa conta no canal, menos um (o padrão já contou uma pessoa por conta), só de contas que usuarios contou na mesma chave. Não passa de usuarios.cotitulares da mesma chave (o teto do CRM). Na variante de tabela fica vazio, e todos os cotitulares vão em quantidade.
+        description: Cotitulares PF que usaram o canal; só chave PF (a chave PJ recusa), porque conta PJ conta uma vez (M p.8, nota 3). Por conta PF usada no canal, os titulares que movimentaram essa conta no canal, menos um (o padrão já contou uma pessoa por conta), só de contas que usuarios contou na mesma chave. Não passa de usuarios.cotitulares da mesma chave (o teto do CRM). Na variante de tabela fica vazio, e todos os cotitulares vão em quantidade.
       - name: origem
         type: string
         required: true
@@ -513,19 +513,19 @@ warnWhen:
 knownGaps:
   - id: canal-fora-do-ledger
     description: >-
-      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal e o acesso ATM em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai: a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo só serve se toda operação lida da base entra pelo mesmo canal. A instituição sem canal de atendimento convencional usa o 99 (tabela e Obs. da M p.17, vigência a partir de 01/04/2027; antes disso, o 05, M p.16, nota 1); o 05 é só de agência e posto físicos, e o 08 é integração sistêmica por API (BaaS, Open Finance). O acesso ATM é calculado por linha de canal, na consulta: o canal 06 dá o código de acesso da instituição (01, 02 ou 03) e todo outro canal dá 04. Se o canal 06 tem mais de um tipo de acesso, declare essas operações em operacoesDeclaradas.
+      O Midaz não guarda por qual canal a operação entrou. O mapeamento de referência deixa o canal em aberto, e o rascunho não pode ser aprovado até a instituição dizer de onde o canal sai: a coluna sub_type ou scheme da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Um valor fixo só serve se toda operação lida da base entra pelo mesmo canal. O 99 vale para as transações feitas em nome dos clientes pela instituição sem canal de atendimento convencional, para os pagamentos de obrigações da própria instituição e para as operações de empregados a pedido dos clientes (Obs. e tabela da M p.17, vigência a partir de 01/04/2027); antes disso, a geração recusa o 99 e pede o 05 (M p.16, nota 1). O aplicativo continua no 01, o navegador no 03 e a API de parceiro no 08 (tabela da M p.17); o 05 é só de agência e posto físicos, e o 08 é integração sistêmica por API (BaaS, Open Finance). O acesso ATM é calculado por linha de canal, na consulta (tabela de acesso ao ATM, M p.19): o canal 06 dá o código de acesso da instituição (01, 02 ou 03) e todo outro canal dá 04. Leitura nossa: um código só da instituição para todas as linhas do canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em operacoesDeclaradas.
   - id: operacoes-fora-do-ledger
     description: >-
-      Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), os tipos de boleto, os acréscimos do saldo usado do crédito rotativo (uma operação por acréscimo, FAQ 6.5.13, M p.35) e o saque sobre limite de crédito com cartão não saem do ledger. O TRANSOPA conta transações feitas (M p.15); a tentativa recusada não entra. O Reporter não calcula o rotativo: o Midaz guarda o saldo usado na chave overdraft da conta, e a instituição escreve o resultado nos conjuntos declarados (leitura nossa: o acréscimo do rotativo sem saque fica só na OPEINTRA 10). Cada saque sobre o limite com cartão é uma operação do produto 08 (FAQ 6.4.6 e 6.4.7, M p.31) e conta no produto 01 quando é na rede da instituição (FAQ 6.4.12, M p.32): escreva-o em operacoesDeclaradas, nos produtos 08 e 01. Esse saque não conta na função S do ESTATCRT (FAQ 5.1.1, M p.29).
+      Consultas de saldo e extrato (produto 05), outras operações não financeiras (07), os tipos de boleto, os acréscimos do saldo usado do crédito rotativo (uma operação por acréscimo, FAQ 6.5.13, M p.35) e o saque sobre limite de crédito com cartão não saem do ledger. O TRANSOPA conta a operação efetivada (M p.14); a tentativa recusada não entra (leitura nossa). O Reporter não calcula o rotativo: o Midaz guarda o saldo usado na chave overdraft da conta, e a instituição escreve o resultado nos conjuntos declarados (leitura nossa: o acréscimo do rotativo sem saque fica só na OPEINTRA 10). Cada saque sobre o limite com cartão é uma operação do produto 08 (FAQ 6.4.6 e 6.4.7, M p.31): declare-o em operacoesDeclaradas no produto 08. O saque com cartão também conta no produto 01 quando é na rede da instituição (produto 01, M p.18; FAQ 6.4.12, M p.32), mas o débito que entra no cheque especial por uma rota de saque já é uma transação do 01 lida da base (o mapeamento de referência lê a companheira OVERDRAFT como parte da perna): declare no 01 só quando a base não lê o saque. Esse saque não conta na função S do ESTATCRT (FAQ 5.1.1, M p.29).
   - id: cotitulares-fora-do-ledger
     description: >-
-      O Midaz não sabe qual titular usou o canal nem quem tem cadastro nele. O padrão conta uma pessoa por conta usada. A instituição declara os cotitulares que usaram o canal em usuariosDeclarados.cotitulares, e o total por chave não passa da contagem do CRM para a mesma chave (usuarios.cotitulares).
+      O Midaz não sabe qual titular usou o canal nem quem tem cadastro nele. O padrão conta uma pessoa por conta usada. A instituição declara os cotitulares que usaram o canal em usuariosDeclarados.cotitulares, só em chave PF, porque conta PJ conta uma vez (M p.8, nota 3), e o total por chave não passa da contagem do CRM para a mesma chave (usuarios.cotitulares).
   - id: usuarios-que-so-consultam
     description: >-
       Quem só fez no canal uma operação que o razão não grava (consulta de saldo ou extrato, ou operação não financeira, produto 07) e quem só recebe alerta por SMS são usuários do canal para o BCB (pelo menos uma operação: FAQ 5.2.2; alerta por SMS: FAQ 5.2.1, M p.30), e o ledger não os mostra. A tentativa recusada não conta. O tomador sem uso do canal, o usuário de home banking e a conta PJ de office banking também não aparecem. A instituição escreve todos em usuariosDeclarados.
   - id: cartoes-fora-do-ledger
     description: >-
-      O Midaz não guarda cartões nem as transações feitas com eles: o conjunto cartoes só se declara. A instituição escreve, por função e bandeira, o estoque de cartões no fim do trimestre e a quantidade e o valor das transações do trimestre (M p.10-11), a partir do sistema de cartões e somando as instituições listadas em participantes. Na função S entram só saques de numerário, e a compra no débito não entra (M p.11; FAQ 5.1.1 a 5.1.8, M p.29).
+      O razão guarda a transação que movimenta dinheiro, mas o Midaz não guarda o cartão, a função nem a bandeira: o conjunto cartoes só se declara. A instituição escreve, por função e bandeira, o estoque de cartões no fim do trimestre e a quantidade e o valor das transações do trimestre (M p.10-11), a partir do sistema de cartões e somando as instituições listadas em participantes. Na função S entram só saques de numerário, e a compra no débito não entra (M p.11; FAQ 5.1.1 a 5.1.8, M p.29).
   - id: estorno-maior-que-a-tarifa
     description: >-
       Se o estorno de tarifas do trimestre passar das tarifas cobradas, o valor da operação 09 fica negativo e a geração é recusada: o leiaute não tem sinal e o manual não diz o que fazer.
