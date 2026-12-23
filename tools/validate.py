@@ -1769,7 +1769,7 @@ def _check_parameter_values(doc_dir: Path, qname: str, query: dict) -> None:
     """
     edges = {"start": "gte", "end": "lt"}
 
-    def check_leaf(condition: dict) -> None:
+    def check_leaf(condition: dict, place: str) -> None:
         values = condition.get("values")
         if not isinstance(values, list):
             return
@@ -1781,7 +1781,7 @@ def _check_parameter_values(doc_dir: Path, qname: str, query: dict) -> None:
         if any("column" in v and "parameter" not in v for v in references):
             return  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
 
-        where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}'"
+        where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' em {place} de '{qname}'"
         if len(values) != 1:
             fail(f"{where}: lê um parâmetro e outros valores; uma condição lê valores escritos ou um parâmetro")
             return
@@ -1810,14 +1810,14 @@ def _check_parameter_values(doc_dir: Path, qname: str, query: dict) -> None:
         if reference.get("calendar") not in (None, "business"):
             fail(f"{where}: calendar é {reference.get('calendar')!r}; o calendário publicado é business")
 
-    def check_one_column(conditions: list) -> None:
+    def check_one_column(conditions: list, place: str) -> None:
         # espelha refuseStartAndEndOnOneColumn: numa lista em que todas valem, `gt start` e uma
         # ponta end do mesmo parâmetro na mesma coluna erram nas duas leituras (uma coluna de
         # instante toma `gte` no start; o fim exclusivo de um intervalo não toma ponta end).
         starts: set = set()
         ends: set = set()
         for condition in conditions:
-            values = condition.get("values") if isinstance(condition, dict) else None
+            values = condition.get("values")
             if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
                 continue
             field_name, parameter = condition.get("field"), values[0].get("parameter")
@@ -1829,23 +1829,25 @@ def _check_parameter_values(doc_dir: Path, qname: str, query: dict) -> None:
             elif values[0].get("at") == "end":
                 ends.add(key)
         for field_name, parameter in sorted(starts & ends):
-            fail(f"{doc_dir.relative_to(ROOT)}: filtro '{field_name}' de '{qname}' lê o start e o end do "
+            fail(f"{doc_dir.relative_to(ROOT)}: filtro '{field_name}' em {place} de '{qname}' lê o start e o end do "
                  f"parâmetro '{parameter}' na mesma coluna; uma coluna de instante toma 'gte' contra o "
                  f"start, e o fim exclusivo de um intervalo não toma ponta end")
 
-    def walk(conditions: object, conjunctive: bool) -> None:
+    def walk(conditions: object, conjunctive: bool, place: str) -> None:
         if not isinstance(conditions, list):
             return
-        conditions = [c for c in conditions if isinstance(c, dict)]
         if conjunctive:
-            check_one_column(conditions)
-        for condition in conditions:
-            walk(condition.get("anyOf"), False)
-            walk(condition.get("allOf"), True)
-            check_leaf(condition)
+            check_one_column([c for c in conditions if isinstance(c, dict)], place)
+        for index, condition in enumerate(conditions):
+            if not isinstance(condition, dict):
+                continue
+            here = f"{place}[{index}]"
+            walk(condition.get("anyOf"), False, f"{here}.anyOf")
+            walk(condition.get("allOf"), True, f"{here}.allOf")
+            check_leaf(condition, here)
 
-    walk(query.get("filters"), True)
-    walk(query.get("having"), True)
+    walk(query.get("filters"), True, "filters")
+    walk(query.get("having"), True, "having")
 
 
 def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:

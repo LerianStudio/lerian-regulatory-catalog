@@ -226,6 +226,27 @@ def gt_start_and_end_on_one_column(bundle: dict) -> dict:
     return _saldo_gt_start_beside(bundle, dict(MES_END))
 
 
+def gt_start_beside_other_parameter(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gt` contra o start de `mes` e `lt` contra o end de OUTRO parâmetro, na mesma coluna."""
+    bundle[SPLIT]["contract"]["parameters"].append(
+        {"name": "mesFim", "type": "month", "required": False, "closed": True, "description": "Outro mês."})
+    return _saldo_gt_start_beside(bundle, {
+        "field": "data_mov", "operator": "lt", "values": [{"parameter": "mesFim", "at": "end"}]})
+
+
+def gte_start_and_lt_end(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gte` contra o start e `lt` contra o end do mesmo parâmetro, na mesma coluna."""
+    filters = query(bundle[SPLIT]["binding"], "saldo_anterior")["filters"]
+    filters[0].update({"operator": "gte"})
+    filters.append(dict(MES_END))
+    return bundle
+
+
+def gt_start_beside_other_column(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gt` contra o start e `lt` contra o end do mesmo parâmetro, em colunas DIFERENTES."""
+    return _saldo_gt_start_beside(bundle, dict(MES_END, field="data_fim"))
+
+
 def count_distinct_on_its_narrowed_column(bundle: dict) -> dict:
     """SPLIT `movimentos`: um `countDistinct` numa leitura estreitada por `documento`, que está no `groupBy`."""
     query(bundle[SPLIT]["binding"], "movimentos")["aggregate"]["measures"].append(
@@ -3668,15 +3689,15 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "ponta-errada-dentro-de-anyof",
         "o motor confere a ponta de um período em toda condição, também no membro de um anyOf",
-        lambda b: an_unread_query(b, filters=[{"anyOf": [dict(MES_START_LTE)]}]),
-        "compara o start do período com 'lte'",
+        lambda b: an_unread_query(b, filters=[{"anyOf": [{"field": "x", "operator": "eq", "values": ["a"]}, dict(MES_START_LTE)]}]),
+        "filters[0].anyOf[1] de 'lida_por_ninguem': compara o start do período com 'lte'",
         engine=True,
     ),
     Mutation(
         "ponta-errada-dentro-de-allof",
         "o motor confere a ponta de um período no membro de um allOf, a qualquer profundidade",
         lambda b: an_unread_query(b, filters=[{"anyOf": [{"allOf": [dict(MES_START_LTE)]}]}]),
-        "compara o start do período com 'lte'",
+        "filters[0].anyOf[0].allOf[0] de 'lida_por_ninguem': compara o start do período com 'lte'",
         engine=True,
     ),
     Mutation(
@@ -3684,7 +3705,7 @@ MUTATIONS: list[Mutation] = [
         "o motor confere a ponta de um período também no having",
         lambda b: an_unread_query(b, aggregate=SALDO_AGGREGATE, having=[
             {"field": "saldo", "operator": "lte", "values": [{"parameter": "mes", "at": "start"}]}]),
-        "compara o start do período com 'lte'",
+        "having[0] de 'lida_por_ninguem': compara o start do período com 'lte'",
         engine=True,
     ),
     Mutation(
@@ -3700,7 +3721,7 @@ MUTATIONS: list[Mutation] = [
         lambda b: an_unread_query(b, filters=[{"allOf": [
             {"field": "data_mov", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
             dict(MES_END)]}]),
-        "lê o start e o end do parâmetro 'mes' na mesma coluna",
+        "em filters[0].allOf de 'lida_por_ninguem' lê o start e o end do parâmetro 'mes' na mesma coluna",
         engine=True,
     ),
     Mutation(
@@ -3709,6 +3730,14 @@ MUTATIONS: list[Mutation] = [
         lambda b: an_unread_query(b, aggregate=SALDO_AGGREGATE, having=[
             {"field": "saldo", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
             {"field": "saldo", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]),
+        "em having de 'lida_por_ninguem' lê o start e o end do parâmetro 'mes' na mesma coluna",
+        engine=True,
+    ),
+    Mutation(
+        "gt-start-e-end-com-of-na-mesma-coluna",
+        "o `of` do end não desfaz o par: gt start ao lado de lt {mes, at: end, of: year} na mesma coluna erra igual",
+        lambda b: _saldo_gt_start_beside(b, {
+            "field": "data_mov", "operator": "lt", "values": [{"parameter": "mes", "at": "end", "of": "year"}]}),
         "lê o start e o end do parâmetro 'mes' na mesma coluna",
         engine=True,
     ),
@@ -7158,24 +7187,13 @@ class ValidatorSuite(unittest.TestCase):
 
     def test_gt_against_the_start_loads_beside_what_is_not_the_same_column_and_parameter(self) -> None:
         """A regra da mesma coluna é estreita: outro parâmetro, `gte` com `lt` e os membros de um anyOf carregam."""
-        def other_parameter(bundle: dict) -> dict:
-            bundle[SPLIT]["contract"]["parameters"].append(
-                {"name": "mesFim", "type": "month", "required": False, "closed": True, "description": "Outro mês."})
-            return _saldo_gt_start_beside(bundle, {
-                "field": "data_mov", "operator": "lt", "values": [{"parameter": "mesFim", "at": "end"}]})
-
-        def gte_and_lt(bundle: dict) -> dict:
-            filters = query(bundle[SPLIT]["binding"], "saldo_anterior")["filters"]
-            filters[0].update({"operator": "gte"})
-            filters.append(dict(MES_END))
-            return bundle
-
         def across_any_of(bundle: dict) -> dict:
             return an_unread_query(bundle, filters=[{"anyOf": [
                 {"field": "data_mov", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
                 dict(MES_END)]}])
 
-        for builder in (other_parameter, gte_and_lt, across_any_of):
+        for builder in (gt_start_beside_other_parameter, gte_start_and_lt_end, gt_start_beside_other_column,
+                        across_any_of):
             with self.subTest(builder=builder.__name__):
                 code, out = _run(self._write(builder(fixtures.bundle())))
                 self.assertEqual(code, 0, f"{builder.__name__} deveria validar:\n{out}")

@@ -209,6 +209,15 @@ class EngineParity(unittest.TestCase):
         self.assertNotEqual(code, 0, out[-4000:])
         self.assertIn("on one column", out)
 
+    def test_gt_against_the_start_beside_what_is_not_the_same_column_and_parameter_loads_in_the_engine(self) -> None:
+        """Outro parâmetro, `gte` com `lt` e outra coluna: o motor carrega o que o validador aceita."""
+        for builder in (test_validate.gt_start_beside_other_parameter, test_validate.gte_start_and_lt_end,
+                        test_validate.gt_start_beside_other_column):
+            with self.subTest(builder=builder.__name__):
+                data = builder(fixtures.bundle())
+                code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+                self.assertEqual(code, 0, out[-4000:])
+
     def test_a_having_on_a_table_read_loads_in_the_engine(self) -> None:
         """O having que o motor executa, numa leitura agregada e numa estreitada, também carrega: cada um num só documento."""
         for builder, path, doc_id in (
