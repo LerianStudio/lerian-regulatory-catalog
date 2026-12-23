@@ -2255,11 +2255,88 @@ class OpcoesDoMapeamento(unittest.TestCase):
                          [c for c in q["liberacoes_trimestre"]["compute"] if c["as"] == "canal"][0]["case"]["when"])
 
 
+# A saída de reserva do manual: a cópia de outra empresa sem o TRANSOPA (a instituição o declara), com a guarda
+# `lancamentos_sem_rota` ainda na cópia, junta a `uso_com_rota`. Cada forma do canal e as consultas que saem a mais nela.
+FORMAS_DA_SAIDA_DE_RESERVA = {
+    "sem-canal": (["conglomerado"], []),
+    "coluna": (["canal-coluna", "conglomerado-canal-coluna"], []),
+    "rota": (["canal-rota", "conglomerado-canal-rota"], []),
+    "lender": (["canal-coluna", "canal-lender", "conglomerado-canal-lender"], []),
+    "metadado": (["canal-metadado", "conglomerado-canal-metadado"], ["lancamentos", "lancamentos_com_canal"]),
+}
+SAEM_NA_SAIDA_DE_RESERVA = (
+    "liberacoes_trimestre", "pernas_externas_sem_rota", "lancamentos_classificados", "partes_da_rota",
+    "tarifas_em_emprestimo", "partes", "partes_por_produto", "operacoes_por_perna", "operacoes_por_mes",
+    "operacoes_com_liberacoes", "operacoes_trimestre")
+
+
+def copia_da_saida_de_reserva(forma):
+    """O mapeamento da líder com a cópia `_b` editada como o manual manda na saída de reserva: sai o TRANSOPA e as
+    guardas dele (e o `also` de `operacoes`), `lancamentos_sem_rota` fica e é junta a `uso_com_rota`."""
+    blocos, a_mais = FORMAS_DA_SAIDA_DE_RESERVA[forma]
+    texto = gerador.montar(ler_referencia(), blocos, RESPOSTAS_DO_CONGLOMERADO)
+    consultas = gerador.consultas_do_texto(texto)
+    for nome in SAEM_NA_SAIDA_DE_RESERVA + tuple(a_mais):
+        corpo = consultas[nome + "_b"]
+        assert texto.count(corpo) == 1, nome
+        texto = texto.replace(corpo, "")
+    ini = texto.index("    also:\n      - from: {query: operacoes_trimestre_b}")
+    texto = texto[:ini] + texto[texto.index("  operacoesDeclaradas:", ini):]
+    antigo = ("  - name: uso_com_rota_b\n    from: uso_lido_b\n    join:\n      - query: rotas_classificadas_b\n"
+              "        match: {rotaTransacao: entity_id}\n")
+    assert texto.count(antigo) == 1
+    return texto.replace(antigo, antigo + "      - query: lancamentos_sem_rota_b\n        match: {mes: mes}\n")
+
+
 class Manual(unittest.TestCase):
     PADRAO = re.compile(r"^```yaml\n(# bloco (\S+)\n.*?)^```$", re.DOTALL | re.MULTILINE)
 
     def blocos_do_manual(self, texto):
         return [(m.group(2), m.group(1)) for m in self.PADRAO.finditer(texto)]
+
+    def paragrafo_da_saida_de_reserva(self):
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        return texto[texto.index("**A saída de reserva.**"):texto.index("### As rotinas da implantação")]
+
+    def test_a_conta_de_dependencias_da_saida_de_reserva_confere_com_a_cadeia(self):
+        """Verde desde o começo: as contas do manual (33, 34, 37 e 39 dependências de `usuarios_trimestre`) são as
+        da cadeia que o gerador monta."""
+        paragrafo = self.paragrafo_da_saida_de_reserva()
+        for forma, esperado in (("sem-canal", 33), ("coluna", 34), ("lender", 37), ("metadado", 39)):
+            blocos, _ = FORMAS_DA_SAIDA_DE_RESERVA[forma]
+            consultas = gerador.consultas_do_texto(gerador.montar(ler_referencia(), blocos[:-1], RESPOSTAS_DO_CONGLOMERADO)
+                                                   if len(blocos) > 1 else ler_referencia())
+            fecho = gerador._fecho(consultas, ["usuarios_trimestre"], gerador._GUARDAS_DA_LIDER)
+            self.assertEqual(esperado, len(fecho) - 1, forma)
+        self.assertIn("são 33 dependências na cópia sem canal, 34 na da coluna e na da rota, 37 na do Lender e 39",
+                      paragrafo)
+
+    def test_a_troca_que_o_lender_recusa_desfazer_tem_saida_com_mecanismo(self):
+        """A saída da troca que o Lender recusa desfazer é uma correção à mão de `quantidade` e `valor` do 08 no
+        rascunho, com o motivo na trilha de correções: o razão guarda a liberação e gerar de novo dá o mesmo 08."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        inicio = texto.index("A troca que o Lender recusa desfazer")
+        trecho = texto[inicio:texto.index("### A folha de correções do 08", inicio)]
+        for parte in ("correção à mão", "`quantidade` e `valor` do 08", "(`corrections`)", "O que se corrige no rascunho",
+                      "lista de retificação"):
+            self.assertIn(parte, trecho)
+        self.assertNotIn("a saída é retificar o trimestre da liberação", trecho)
+        self.assertIn("## O que se corrige no rascunho", texto)
+
+    def test_a_saida_de_reserva_mantem_uma_guarda_de_perna_sem_rota(self):
+        """A saída de reserva não pede mais uma conferência à mão na prévia (nenhuma consulta mantida mostra uma perna
+        sem rota): ela manda manter `lancamentos_sem_rota` junta a `uso_com_rota` por `{mes: mes}`."""
+        paragrafo = self.paragrafo_da_saida_de_reserva()
+        self.assertNotIn("Confira por conta própria", paragrafo)
+        self.assertNotIn("faz do pagador debitado um usuário", paragrafo)
+        self.assertIn("saem as 11 do TRANSOPA e das guardas", paragrafo)
+        saem = paragrafo.split("saem as 11", 1)[1].split("Na cópia do metadado", 1)[0]
+        for nome in SAEM_NA_SAIDA_DE_RESERVA:
+            self.assertIn("`%s`" % nome, saem)
+        self.assertNotIn("`lancamentos_sem_rota`", saem)
+        self.assertIn("`uso_com_rota`", paragrafo)
+        self.assertIn("{mes: mes}", paragrafo)
+        self.assertNotIn("a devolução intrabancária simples do BTG, por exemplo", paragrafo)
 
     def test_a_instrucao_de_scheme_nomeia_as_leituras_que_leem_a_coluna(self):
         """A instrução `sub_type` -> `scheme` de todo bloco que a leva nomeia exatamente as consultas do bloco que leem
@@ -2553,6 +2630,31 @@ class Motor(unittest.TestCase):
         self.assertEqual(0, proc.returncode, "o motor recusou:\n%s\n%s" % (recusas, saida[-3000:]))
         for arquivo in arquivos:
             self.assertIn("--- PASS: TestCatalogConformance/br.bcb.cadoc-6209/%s" % arquivo, saida)
+
+    def test_a_copia_da_saida_de_reserva_carrega_e_planeja(self):
+        """Verde desde o começo (a prova do manual): a cópia editada como a saída de reserva manda, com
+        `lancamentos_sem_rota` junta a `uso_com_rota`, em cada forma do canal, carrega e planeja no motor."""
+        ref = ler_referencia()
+        raiz = Path(self._tmp) / "catalog-reserva"
+        pasta = raiz / "br" / "bcb" / "cadoc-6209"
+        pasta.mkdir(parents=True)
+        (pasta / "contract.yaml").write_text((DOC / "contract.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+        (pasta / "template.tpl").write_text((DOC / "template.tpl").read_text(encoding="utf-8"), encoding="utf-8")
+        (pasta / "binding.example.yaml").write_text(ref, encoding="utf-8")
+        arquivos = ["binding.example.yaml"]
+        for forma in FORMAS_DA_SAIDA_DE_RESERVA:
+            arquivo = "binding.reserva-%s.example.yaml" % forma
+            (pasta / arquivo).write_text(copia_da_saida_de_reserva(forma), encoding="utf-8")
+            arquivos.append(arquivo)
+        ambiente = dict(os.environ, REGULATORY_CATALOG_CONFORMANCE_DIR=str(raiz),
+                        REGULATORY_CATALOG_CONFORMANCE_EXPECT="br.bcb.cadoc-6209")
+        proc = subprocess.run([self._binario, "-test.run", "^TestCatalogConformance$", "-test.v", "-test.count=1"],
+                              cwd=self._cwd, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              universal_newlines=True, timeout=300)
+        recusas = "\n".join(m.group(1) for m in RECUSA_DO_MOTOR.finditer(proc.stdout))
+        self.assertEqual(0, proc.returncode, "o motor recusou:\n%s\n%s" % (recusas, proc.stdout[-3000:]))
+        for arquivo in arquivos:
+            self.assertIn("--- PASS: TestCatalogConformance/br.bcb.cadoc-6209/%s" % arquivo, proc.stdout)
 
 LEDGER = ROOT / "tools" / "homologation" / "cadoc6209-ledger"
 ENTRADAS = ("CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE")

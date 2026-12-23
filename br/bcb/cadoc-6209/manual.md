@@ -1334,11 +1334,16 @@ Central responder de outro modo, o que muda depende da resposta:
 - Se o Banco Central manda contar cada parte do consignado em partes no trimestre em que ela
   é paga, reclassifique as rotas das partes seguintes e tire o `below` da primeira parte do
   08, por mapeamento ou por linha da folha.
-- Se o Banco Central decide de outro modo o resto cancelado depois da liberação (item 5),
-  muda a linha (b) da folha, e a mesma saída do item 4 vale. A troca que o Lender recusa
-  desfazer (a regra do razão, fora dos cinco itens) não tem linha na folha: a linha (c) cobre só
-  a liberação desfeita no razão. Se o Banco Central mandar tirá-la do 08, a saída é
-  retificar o trimestre da liberação.
+- Se o Banco Central decide de outro modo o resto cancelado depois da liberação (item 5), muda a
+  linha (b) da folha, e a mesma saída do item 4 vale. A troca que o Lender recusa desfazer (a regra
+  do razão, fora dos cinco itens) não tem linha na folha: a linha (c) cobre só a liberação
+  desfeita no razão. O razão guarda a liberação, e "Gerar este período de novo" dá o mesmo 08.
+  Se o Banco Central mandar tirá-la do 08, a saída é uma correção à mão no rascunho: gere o
+  período de novo e corrija `quantidade` e `valor` do 08 (tire 1 e o valor da liberação; veja "O
+  que se corrige no rascunho"), com o motivo na trilha de correções (`corrections`). Quem aprova a
+  registra como correção à mão, e ela não vem da folha. Gerar de novo a perde, e a correção
+  se refaz. Num trimestre já enviado, só a resposta do Banco Central autoriza: a retificação é
+  essa geração com a correção à mão, e a lista de retificação guarda o motivo.
 
 ### A folha de correções do 08
 
@@ -10862,26 +10867,30 @@ novo esvazia a consulta, e a comparação acha os mesmos registros.
 **A saída de reserva.** A cópia do TRANSOPA passa por um `running` com abertura numa fonte
 adicional, e a implantação prova esse caminho com os números de uma segunda empresa. Se a cópia
 do TRANSOPA de uma outra empresa não se prova, declare o TRANSOPA dessa empresa em
-`operacoesDeclaradas`, já corrigido pela folha do 08 dela e com a empresa em `origem`, e deixe
-na cópia só a cadeia do USUREMOT: `usuarios_trimestre` e as consultas de que ela depende,
-direta ou indiretamente (a classificação das rotas, `lancamentos`, as leituras e os papéis das
+`operacoesDeclaradas`, já corrigido pela folha do 08 dela e com a empresa em `origem`, e deixe na
+cópia só a cadeia do USUREMOT: `usuarios_trimestre` e as consultas de que ela depende, direta ou
+indiretamente (a classificação das rotas, `lancamentos`, as leituras e os papéis das
 liberações, `lancamentos_de_tarifa`, `papel_da_perna`, as `uso_*`, `contas_ativas`, `titular`,
-`usuarios_titulares` e as consultas dos cotitulares). A conta depende da forma do canal da
-cópia: são 33 dependências na cópia sem canal, 34 na da coluna e na da rota, 37 na do Lender
-e 39 na do metadado. Em toda forma saem as 12 do TRANSOPA e das guardas:
-`liberacoes_trimestre`, `lancamentos_sem_rota`, `pernas_externas_sem_rota`,
-`lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`, `partes`,
-`partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`, `operacoes_com_liberacoes` e
-`operacoes_trimestre`. Na cópia do metadado a cadeia não lê `lancamentos` nem
-`lancamentos_com_canal`, e os dois saem também. Sem `lancamentos_sem_rota` e
-`pernas_externas_sem_rota`, nada recusa
-mais uma perna sem rota nessa empresa, e a leitura do USUREMOT a conta sem recusa: uma perna de
-crédito sem rota (a devolução intrabancária simples do BTG, por exemplo) faz do pagador debitado
-um usuário. Confira por conta própria, na prévia da empresa, se alguma perna sem rota existe
-antes de aprovar. As guardas que o USUREMOT ainda lê na cadeia, como `liberacoes_entre_ledgers`,
-seguem recusando. As linhas da folha e a contagem das liberações dessa empresa só montam a
-linha declarada: ficam fora da conferência da contagem e da subtração do 08, que valem só
-para as organizações cujo 08 o motor lê.
+`usuarios_titulares` e as consultas dos cotitulares). A conta depende da forma do canal da cópia:
+são 33 dependências na cópia sem canal, 34 na da coluna e na da rota, 37 na do Lender e 39 na do
+metadado. Em toda forma saem as 11 do TRANSOPA e das guardas: `liberacoes_trimestre`,
+`pernas_externas_sem_rota`, `lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`,
+`partes`, `partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`,
+`operacoes_com_liberacoes` e `operacoes_trimestre`. Na cópia do metadado a cadeia não lê
+`lancamentos` nem `lancamentos_com_canal`, e os dois saem também. A guarda `lancamentos_sem_rota`
+fica na cópia e não entra nessa conta: nenhuma consulta da cadeia a lê, e sem ela nada recusaria
+uma perna sem rota nessa empresa. Junte-a a `uso_com_rota` (com o sufixo da cópia), na lista `join`
+e depois da junção de `rotas_classificadas`, com `match: {mes: mes}`. É a guarda que a líder
+junta em `lancamentos_classificados`, e uma consulta junta uma só guarda por `{mes: mes}`. Com ela,
+a cópia segue recusando a perna sem rota que não é de conta externa. Fica aberta a perna de
+crédito da conta externa sem rota, fora de um grupo entre ledgers, porque
+`pernas_externas_sem_rota` saiu com o TRANSOPA: a leitura do USUREMOT faz usuário o pagador de um
+Pix enviado sem rota, e nenhuma consulta da cópia o mostra. Procure esse caso na base da empresa
+antes de aprovar (leitura nossa). A devolução intrabancária simples do BTG não é esse caso: sob
+a pré-condição, a rota dela é `fora`. As guardas que o USUREMOT ainda lê na cadeia, como
+`liberacoes_entre_ledgers`, seguem recusando. As linhas da folha e a contagem das liberações dessa
+empresa só montam a linha declarada: ficam fora da conferência da contagem e da subtração do 08,
+que valem só para as organizações cujo 08 o motor lê.
 
 ### As rotinas da implantação, por empresa
 
