@@ -11,8 +11,13 @@ pulado.
 
     REPORTER_CHECKOUT=~/reporter BRCCS_CHECKOUT=~/br-ccs tools/ccs_parity/run.sh          # a prova
     REPORTER_CHECKOUT=~/reporter tools/ccs_parity/run.sh test                             # go vet e testes da ferramenta
+    REPORTER_CHECKOUT=~/reporter BRCCS_CHECKOUT=~/br-ccs tools/ccs_parity/run.sh test     # o mesmo, com o teste da ponte
     REPORTER_CHECKOUT=~/reporter BRCCS_CHECKOUT=~/br-ccs python3 tools/test_ccs_parity.py # os dois, pelo unittest
 
+- O modo `test` sem `BRCCS_CHECKOUT` exportado **pula** `TestTheBridgeServesOnlyTheInstrumentsOfTheOrganizationInThePath`: ele
+  compila a ponte contra o checkout do br-ccs e prova que o CRM que a ponte serve responde pela organização do caminho da
+  requisição, e não serve o instrumento de outra organização, mesmo com a agência e a conta pedidas. Sem a variável a
+  execução sai verde sem tê-lo rodado.
 - `REPORTER_CHECKOUT` é o checkout do Reporter cujo motor renderiza o catálogo. `BRCCS_CHECKOUT` é o do br-ccs
   (`origin/develop`); ele é **só lido** (a ponte com o código interno do br-ccs entra por `go build -overlay`).
 - `CCS_PARITY_WORK` (padrão `~/.cache/ccs-parity`) guarda o `go.work` que une o módulo aos checkouts (o `go.mod` não
@@ -60,7 +65,10 @@ passar.
   instrumento, e os dois lados respondem `SitCt` 2 para ele. Cada instrumento da fixture está numa organização do CRM (a do emissor, salvo a
   coluna `_organization` da linha dizer outra) e o pedido lê a do participante que nomeia, a do emissor quando não nomeia nenhum: o servidor de teste da ponte só serve o
   instrumento da organização que o caminho da requisição nomeia (`/v2/organizations/{org}/instruments`), e o lado do catálogo lê os mesmos
-  instrumentos, para um cenário que nomeia um participante e consulta a agência e a conta de outra organização provar o isolamento. Um cenário do
+  instrumentos. Nenhum cenário da prova nomeia um participante e consulta a agência e a conta de outra organização: o isolamento é coberto só
+  pelos testes de unidade (`TestTheCatalogReadsOnlyTheInstrumentsOfTheOrganizationTheRequestReads` e
+  `TestTheScopeLookupOfTheCatalogDoesNotTakeTheParticipantFromAnotherOrganizationsInstrument`, no lado do catálogo, e
+  `TestTheBridgeServesOnlyTheInstrumentsOfTheOrganizationInThePath`, na ponte; ver "Como rodar"). Um cenário do
   arquivo do dia não tem pedido de detalhe e lê todos. As duas grafias da conta vêm de
   `banking.AccountLookupKeys` e a raiz do CNPJ de `documents.CNPJ.Radical`, ambas do lib-br-validators; um documento
   do participante que não é um CNPJ não tem raiz, e fica a base do emissor.
