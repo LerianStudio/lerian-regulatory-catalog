@@ -244,6 +244,7 @@ e os que recusam são os que, antes da comparação por número, respondiam sem 
 | `ic-` | `0001`, `0123456` × `1`, `123456` | recusa |
 | `id-` | `0001`, `123456` × `1.00`, `123456.00` (valor cercado pelo motor) | recusa |
 | `ie-` | `0001`, `00` × `1`, `0` | recusa |
+| `ip-` | `\t0001` (uma tabulação antes, texto livre do Midaz), `123456` × `1`, `123456` | recusa |
 | `if-` | o vínculo de titular encerrado de `hb-`, com a agência `1` | recusa |
 | `ig-` | a linha da pessoa consultada de `hm-`, com a agência `1` | recusa |
 | `ih-` | a linha do titular consultado de `hv-`, com o número `123456` contra `0123456` | recusa |
@@ -259,7 +260,8 @@ O número escrito com hífen não se lê como número, então `12345-6` e `12345
 da base externa lida, quem recusa é a consolidação (`io-`); sem ela, a linha da base externa segue a conta da fonte dela, como
 a de outra agência ou de outro número. A comparação do template aproxima a leitura como número com o `|float`: dois números de
 mais de 15 algarismos que só diferem depois deles contam como iguais, e a recusa sobra; o zero escrito com expoente e o espaço
-em branco que não é o espaço (a tabulação) em volta do número não são lidos como a consolidação os lê.
+em branco que não é o espaço nem a tabulação (a quebra de linha, o espaço sem quebra) em volta do número não são lidos como
+a consolidação os lê.
 
 ## O vínculo de titular encerrado com a base externa
 
