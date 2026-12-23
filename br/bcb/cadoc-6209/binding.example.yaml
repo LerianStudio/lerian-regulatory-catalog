@@ -919,6 +919,9 @@ queries:
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de empréstimo.
   # A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da conta é só a conta.
+  # O crédito não é filtrado pela rota da operação: numa transferência entre ledgers, o crédito da parte de origem
+  # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota`
+  # e de `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.
     dataSource: midaz_transaction
@@ -945,7 +948,6 @@ queries:
       - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
       - {field: situacao, operator: eq, values: [APPROVED]}
       - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, FEE_SETTLEMENT, FEE_REFUND]}
-      - {field: route_id, operator: notNull}
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
       - {field: type, operator: eq, values: [CREDIT]}

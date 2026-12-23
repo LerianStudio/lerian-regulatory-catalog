@@ -1489,7 +1489,10 @@ queries:
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
   # empréstimo. O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em
-  # `uso_por_mes`.
+  # `uso_por_mes`. O crédito não é filtrado pela rota da operação: numa transferência entre
+  # ledgers, o crédito da parte de origem é o da ponte, que não tem rota de operação num ledger
+  # que não valida rotas. As guardas de `lancamentos_sem_rota` e de `pernas_externas_sem_rota` já
+  # recusam toda perna sem rota que não seja a ponte de um grupo.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -1529,7 +1532,6 @@ queries:
         - UNBLOCK
         - FEE_SETTLEMENT
         - FEE_REFUND
-      - {field: route_id, operator: notNull}
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
       - {field: type, operator: eq, values: [CREDIT]}
@@ -1948,7 +1950,6 @@ queries:
         - UNBLOCK
         - FEE_SETTLEMENT
         - FEE_REFUND
-      - {field: route_id, operator: notNull}
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
       - {field: type, operator: eq, values: [CREDIT]}
@@ -1962,8 +1963,11 @@ queries:
   # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
-  # empréstimo. O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em
-  # `uso_por_mes`.
+  # empréstimo. O crédito não é filtrado pela rota da operação: numa transferência entre
+  # ledgers, o crédito da parte de origem é o da ponte, que não tem rota de operação num ledger
+  # que não valida rotas. As guardas de `lancamentos_sem_rota` e de `pernas_externas_sem_rota` já
+  # recusam toda perna sem rota que não seja a ponte de um grupo. O valor cru do canal entra aqui,
+  # como em `lancamentos`; o `case` fica em `uso_por_mes`.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -3119,7 +3123,7 @@ queries:
     compute:
       - as: transacaoDaMarca
         case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
-      - as: marcaBruta
+      - as: marcaBrutaCrua
         case:
           column: metadata.transferType
           when:
@@ -3128,15 +3132,36 @@ queries:
           otherwise:
             column: metadata.transferType
     select: [metadata.transferType]
-  # Junta a marca crua e volta ao grão de antes. O `case` da marca não fica aqui: ele só pode ler
-  # a marca nas linhas do produto 09, e o produto só existe mais abaixo na cadeia.
-  - name: lancamentos
-    description: Os lançamentos do trimestre, somados por rota, com o valor cru da marca da
-      metadata.
+  # Junta a marca crua à linha de cada transação. A junção deixa a marca vazia na transação
+  # que não tem documento ou não tem a chave: o agrupamento do motor recusa chave de grupo vazia,
+  # e por isso o agrupamento fica duas consultas abaixo, depois de `lancamentos_marcados` preencher
+  # a marca.
+  - name: lancamentos_com_marca
+    description: Os lançamentos do trimestre por transação, com o valor cru da marca da metadata.
     from: lancamentos_por_transacao
     join:
       - query: marca_da_transacao
         match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha: o valor que o bloco conhece fica, e a marca vazia ou que o bloco
+  # não conhece vira `semMarca`. O produto 09 com `semMarca` recusa mais abaixo; fora do 09 a marca
+  # não se lê.
+  - name: lancamentos_marcados
+    description: Os lançamentos por transação com a marca preenchida em toda linha.
+    from: lancamentos_com_marca
+    compute:
+      - as: marcaBruta
+        case:
+          column: marcaBrutaCrua
+          when:
+            CASHOUT: {constant: CASHOUT}
+            REFUND_CASHOUT: {constant: REFUND_CASHOUT}
+            CASHIN_CAUTELAR_HOLD: {constant: CASHIN_CAUTELAR_HOLD}
+            CASHIN_RELEASE_DEBIT: {constant: CASHIN_RELEASE_DEBIT}
+          otherwise: {constant: semMarca}
+  # Volta ao grão de antes, agrupando pela marca preenchida, nunca pela crua.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com a marca da metadata.
+    from: lancamentos_marcados
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaBruta, type, direction]
       measures:
@@ -3302,7 +3327,7 @@ queries:
     compute:
       - as: transacaoDaMarca
         case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
-      - as: marcaBruta
+      - as: marcaBrutaCrua
         case:
           column: metadata.transferType
           when:
@@ -3311,15 +3336,36 @@ queries:
           otherwise:
             column: metadata.transferType
     select: [metadata.transferType]
-  # Junta a marca crua e volta ao grão de antes. O `case` da marca não fica aqui: ele só pode ler
-  # a marca nas linhas do produto 09, e o produto só existe mais abaixo na cadeia.
-  - name: lancamentos
-    description: Os lançamentos do trimestre, somados por rota, com o valor cru da marca da
-      metadata.
+  # Junta a marca crua à linha de cada transação. A junção deixa a marca vazia na transação
+  # que não tem documento ou não tem a chave: o agrupamento do motor recusa chave de grupo vazia,
+  # e por isso o agrupamento fica duas consultas abaixo, depois de `lancamentos_marcados` preencher
+  # a marca.
+  - name: lancamentos_com_marca
+    description: Os lançamentos do trimestre por transação, com o valor cru da marca da metadata.
     from: lancamentos_por_transacao
     join:
       - query: marca_da_transacao
         match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha: o valor que o bloco conhece fica, e a marca vazia ou que o bloco
+  # não conhece vira `semMarca`. O produto 09 com `semMarca` recusa mais abaixo; fora do 09 a marca
+  # não se lê.
+  - name: lancamentos_marcados
+    description: Os lançamentos por transação com a marca preenchida em toda linha.
+    from: lancamentos_com_marca
+    compute:
+      - as: marcaBruta
+        case:
+          column: marcaBrutaCrua
+          when:
+            CASHOUT: {constant: CASHOUT}
+            REFUND_CASHOUT: {constant: REFUND_CASHOUT}
+            CASHIN_CAUTELAR_HOLD: {constant: CASHIN_CAUTELAR_HOLD}
+            CASHIN_RELEASE_DEBIT: {constant: CASHIN_RELEASE_DEBIT}
+          otherwise: {constant: semMarca}
+  # Volta ao grão de antes, agrupando pela marca preenchida, nunca pela crua.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com a marca da metadata.
+    from: lancamentos_marcados
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaBruta, type, direction]
       measures:
@@ -3483,7 +3529,7 @@ queries:
     compute:
       - as: transacaoDaMarca
         case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
-      - as: marcaFluxo
+      - as: marcaFluxoCrua
         case:
           column: metadata.flow
           when:
@@ -3491,7 +3537,7 @@ queries:
               column: metadata.flow
           otherwise:
             column: metadata.flow
-      - as: marcaDirecao
+      - as: marcaDirecaoCrua
         case:
           column: metadata.direction
           when:
@@ -3500,15 +3546,43 @@ queries:
           otherwise:
             column: metadata.direction
     select: [metadata.flow, metadata.direction]
-  # Junta a marca crua e volta ao grão de antes. O `case` da marca não fica aqui: ele só pode ler
-  # a marca nas linhas do produto 09, e o produto só existe mais abaixo na cadeia.
-  - name: lancamentos
-    description: Os lançamentos do trimestre, somados por rota, com o valor cru da marca da
-      metadata.
+  # Junta a marca crua à linha de cada transação. A junção deixa a marca vazia na transação
+  # que não tem documento ou não tem a chave: o agrupamento do motor recusa chave de grupo vazia,
+  # e por isso o agrupamento fica duas consultas abaixo, depois de `lancamentos_marcados` preencher
+  # a marca.
+  - name: lancamentos_com_marca
+    description: Os lançamentos do trimestre por transação, com o valor cru da marca da metadata.
     from: lancamentos_por_transacao
     join:
       - query: marca_da_transacao
         match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha: o valor que o bloco conhece fica, e a marca vazia ou que o bloco
+  # não conhece vira `semMarca`. O produto 09 com `semMarca` recusa mais abaixo; fora do 09 a marca
+  # não se lê.
+  - name: lancamentos_marcados
+    description: Os lançamentos por transação com a marca preenchida em toda linha.
+    from: lancamentos_com_marca
+    compute:
+      - as: marcaFluxo
+        case:
+          column: marcaFluxoCrua
+          when:
+            CASH_OUT: {constant: CASH_OUT}
+            P2P: {constant: P2P}
+            REFUND: {constant: REFUND}
+            MED: {constant: MED}
+          otherwise: {constant: semMarca}
+      - as: marcaDirecao
+        case:
+          column: marcaDirecaoCrua
+          when:
+            IN: {constant: IN}
+            OUT: {constant: OUT}
+          otherwise: {constant: semMarca}
+  # Volta ao grão de antes, agrupando pela marca preenchida, nunca pela crua.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com a marca da metadata.
+    from: lancamentos_marcados
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaFluxo, marcaDirecao, type, direction]
       measures:
@@ -3701,7 +3775,7 @@ queries:
     compute:
       - as: transacaoDaMarca
         case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
-      - as: marcaDevolucao
+      - as: marcaDevolucaoCrua
         case:
           column: metadata.refund_id
           when:
@@ -3710,15 +3784,33 @@ queries:
           otherwise:
             constant: devolucao
     select: [metadata.refund_id]
-  # Junta a marca crua e volta ao grão de antes. O `case` da marca não fica aqui: ele só pode ler
-  # a marca nas linhas do produto 09, e o produto só existe mais abaixo na cadeia.
-  - name: lancamentos
-    description: Os lançamentos do trimestre, somados por rota, com o valor cru da marca da
-      metadata.
+  # Junta a marca crua à linha de cada transação. A junção deixa a marca vazia na transação
+  # que não tem documento ou não tem a chave: o agrupamento do motor recusa chave de grupo vazia,
+  # e por isso o agrupamento fica duas consultas abaixo, depois de `lancamentos_marcados` preencher
+  # a marca.
+  - name: lancamentos_com_marca
+    description: Os lançamentos do trimestre por transação, com o valor cru da marca da metadata.
     from: lancamentos_por_transacao
     join:
       - query: marca_da_transacao
         match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha: o valor que o bloco conhece fica, e a marca vazia ou que o bloco
+  # não conhece vira `semMarca`. O produto 09 com `semMarca` recusa mais abaixo; fora do 09 a marca
+  # não se lê.
+  - name: lancamentos_marcados
+    description: Os lançamentos por transação com a marca preenchida em toda linha.
+    from: lancamentos_com_marca
+    compute:
+      - as: marcaDevolucao
+        case:
+          column: marcaDevolucaoCrua
+          when:
+            devolucao: {constant: devolucao}
+          otherwise: {constant: semMarca}
+  # Volta ao grão de antes, agrupando pela marca preenchida, nunca pela crua.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com a marca da metadata.
+    from: lancamentos_marcados
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaDevolucao, type, direction]
       measures:
@@ -4536,7 +4628,10 @@ queries:
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
   # empréstimo. A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da
-  # conta é só a conta.
+  # conta é só a conta. O crédito não é filtrado pela rota da operação: numa transferência
+  # entre ledgers, o crédito da parte de origem é o da ponte, que não tem rota de operação num
+  # ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
+  # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo.
   - name: uso_lido_b
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
       rota e mês.
@@ -4572,7 +4667,6 @@ queries:
         - UNBLOCK
         - FEE_SETTLEMENT
         - FEE_REFUND
-      - {field: route_id, operator: notNull}
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
       - {field: type, operator: eq, values: [CREDIT]}

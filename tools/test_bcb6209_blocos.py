@@ -1125,7 +1125,8 @@ class DevolucaoDePix(unittest.TestCase):
             # a leitura da marca é uma só, por transação, e o `lancamentos` volta ao grão de antes com a marca
             self.assertIn("marca_da_transacao", q)
             self.assertEqual("transaction", q["marca_da_transacao"]["table"])
-            self.assertEqual("lancamentos_por_transacao", q["lancamentos"]["from"])
+            self.assertEqual("lancamentos_marcados", q["lancamentos"]["from"])
+            self.assertEqual("lancamentos_por_transacao", q["lancamentos_com_marca"]["from"])
             self.assertIn("marcaBruta", q["lancamentos"]["aggregate"]["groupBy"])
             self.assertIn("canalBruto", q["lancamentos"]["aggregate"]["groupBy"])
             self.assertIn("transaction_id", q["lancamentos_por_transacao"]["aggregate"]["groupBy"])
@@ -1215,6 +1216,89 @@ class DevolucaoDePix(unittest.TestCase):
         self.assertEqual(([], []), (saida, recusas))
         saida, recusas = avaliar(lerian, cadeias["pix-lerian-fora"], [{"produto": "09"}])
         self.assertEqual(([], ["09"]), (recusas, [x["produto"] for x in saida]))
+
+
+class MarcaNuncaAgrupa(unittest.TestCase):
+    """O agrupamento do motor recusa chave de grupo sem valor, e a junção à esquerda deixa a marca vazia na transação
+    sem documento (ou sem a chave). A marca crua nunca entra num `groupBy`: uma composição entre a junção e o
+    agrupamento a preenche, com um `case` de `otherwise` constante."""
+
+    PIX = {"pix-btg-fora": ["marcaBruta"], "pix-btg-conta": ["marcaBruta"],
+           "pix-jd-fora": ["marcaFluxo", "marcaDirecao"], "pix-lerian-fora": ["marcaDevolucao"]}
+
+    def variante(self, nome):
+        v = VARIANTES[nome]
+        return yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+
+    def test_nenhum_group_by_usa_a_marca_crua(self):
+        for variante, colunas in self.PIX.items():
+            q = {x["name"]: x for x in self.variante(variante)["queries"]}
+            crua = {c + "Crua" for c in colunas}
+            marca = q["marca_da_transacao"]
+            self.assertEqual(crua, {c["as"] for c in marca["compute"]} - {"transacaoDaMarca"}, variante)
+            for consulta in q.values():
+                agrupa = (consulta.get("aggregate") or {}).get("groupBy") or []
+                self.assertEqual([], [c for c in agrupa if c in crua], "%s %s" % (variante, consulta["name"]))
+                # a consulta que agrupa não junta a marca: ela lê a composição que a preencheu
+                if set(agrupa) & set(colunas):
+                    self.assertNotIn("join", consulta, "%s %s" % (variante, consulta["name"]))
+                    anterior = q[consulta["from"]]
+                    preenchidas = {c["as"]: c["case"] for c in anterior.get("compute") or []}
+                    for coluna in colunas:
+                        caso = preenchidas[coluna]
+                        self.assertEqual({"constant": "semMarca"}, caso["otherwise"], variante)
+                        self.assertEqual(coluna + "Crua", caso["column"], variante)
+                    self.assertEqual("lancamentos_com_marca", anterior["from"], variante)
+                    self.assertEqual("marca_da_transacao", q["lancamentos_com_marca"]["join"][0]["query"], variante)
+                    self.assertNotIn("aggregate", q["lancamentos_com_marca"], variante)
+
+    def test_linha_sem_marca_preenche_e_o_09_sem_marca_recusa(self):
+        cadeias = {"pix-btg-fora": ["pix_btg_do_09", "pix_btg_classificado"],
+                   "pix-btg-conta": ["pix_btg_do_09", "pix_btg_classificado"],
+                   "pix-jd-fora": ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado"],
+                   "pix-lerian-fora": ["pix_lerian_do_09", "pix_lerian_classificado"]}
+        for variante, colunas in self.PIX.items():
+            mapa = self.variante(variante)
+            for linha_crua in ({}, {c + "Crua": None for c in colunas}, {c + "Crua": "QUALQUER" for c in colunas}):
+                preenchida, recusas = avaliar(mapa, ["lancamentos_marcados"], [dict(linha_crua, produto="01")])
+                self.assertEqual([], recusas, variante)
+                self.assertEqual(["semMarca"] * len(colunas), [preenchida[0][c] for c in colunas], variante)
+                # fora do 09 a linha sem marca passa com o produto que tinha; no 09 ela recusa
+                for produto, ficou in (("01", True), ("fora", True), ("09", False)):
+                    saida, recusas = avaliar(mapa, ["lancamentos_marcados"] + cadeias[variante],
+                                             [dict(linha_crua, produto=produto)])
+                    if variante == "pix-lerian-fora" and produto == "09":
+                        # a Lerian não marca o Pix enviado comum: sem marca é o 09 de sempre
+                        self.assertEqual(([], [produto]), (recusas, [x["produto"] for x in saida]), variante)
+                    elif ficou:
+                        self.assertEqual(([], [produto]), (recusas, [x["produto"] for x in saida]), variante)
+                    else:
+                        self.assertEqual([], saida, variante)
+                        self.assertEqual(1, len(recusas), variante)
+
+    def test_marca_conhecida_passa_como_antes(self):
+        mapa = self.variante("pix-btg-fora")
+        saida, recusas = avaliar(mapa, ["lancamentos_marcados", "pix_btg_do_09", "pix_btg_classificado"],
+                                 [{"produto": "09", "marcaBrutaCrua": "REFUND_CASHOUT"}])
+        self.assertEqual(([], ["fora"]), (recusas, [x["produto"] for x in saida]))
+        mapa = self.variante("pix-lerian-fora")
+        saida, recusas = avaliar(mapa, ["lancamentos_marcados", "pix_lerian_do_09", "pix_lerian_classificado"],
+                                 [{"produto": "09", "marcaDevolucaoCrua": "devolucao"}])
+        self.assertEqual(([], []), (recusas, saida))
+
+
+class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
+    """USUREMOT conta o pagador de toda transação de produto contado, validando rotas ou não: o crédito da ponte de uma
+    transferência entre ledgers fica sem rota de operação num ledger que não valida rotas, e as guardas já recusam
+    a perna sem rota que não é de ponte de grupo."""
+
+    def test_uso_lido_nao_filtra_a_rota_da_operacao(self):
+        q = {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}
+        campos = [f["field"] for f in q["uso_lido"]["filters"]]
+        self.assertNotIn("route_id", campos)
+        # o resto do filtro fica: o crédito da perna de origem, a transação viva e a que não foi desfeita
+        for campo in ("type", "tipoOrigem", "ladoOrigem", "situacao", "estornaDe", "estornadaPor", "balance_affected"):
+            self.assertIn(campo, campos)
 
 
 class OpcoesDoMapeamento(unittest.TestCase):

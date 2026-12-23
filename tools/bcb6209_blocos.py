@@ -1198,6 +1198,9 @@ def _produtos_antes_da_marca():
     return [str(v) for v in caso["case"]["when"] if str(v) != "09"]
 
 
+SEM_MARCA = "semMarca"
+
+
 def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     """A leitura da marca que o trilho grava na metadata da transação, escrita uma vez para todo bloco de devolução de
     Pix. Parte do texto de `lancamentos` do bloco da base (a forma por coluna do canal): a leitura de tabela passa a
@@ -1208,7 +1211,13 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     (coluna da etiqueta, chave): a leitura guarda só as transações que têm a chave e dá a cada uma a etiqueta
     `devolucao`. É uma etiqueta, não uma classificação, e só existe porque um `case` não testa presença. O nome da
     chave da transação na leitura da marca não é `entity_id`: as junções de rota da cadeia já trazem esse nome. As
-    consultas de rota que filtravam pelos valores de `lancamentos` passam a filtrar pela leitura por transação."""
+    consultas de rota que filtravam pelos valores de `lancamentos` passam a filtrar pela leitura por transação.
+    `marcas` é a lista de ternas (coluna, chave, valores que a marca pode ter). A junção deixa a marca vazia na
+    transação sem documento ou sem a chave, e o agrupamento do motor recusa chave de grupo sem valor. Por isso a
+    marca crua (`<coluna>Crua`) não entra em nenhum `groupBy`: uma composição entre a junção e o agrupamento
+    preenche `<coluna>` com um `case` cujo `otherwise` é a constante `semMarca` (que nenhuma marca real tem), e o
+    agrupamento usa `<coluna>`. O produto 09 com marca que a cadeia não lista, ou sem marca, continua recusando
+    mais abaixo, em `<trilho>_do_09` e na consulta que lê a marca."""
     comentarios, corpo = _comentarios_e_corpo(base["lancamentos"])
     leitura = _renomear("\n".join(corpo), "lancamentos", "lancamentos_por_transacao")
     leitura = _trocar(leitura, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
@@ -1218,18 +1227,18 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     saida["lancamentos_por_transacao"] = (
         "\n".join(comentarios) + "\n"
         "  # Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a junta.\n" + leitura)
-    chaves = " e ".join("`metadata.%s`" % chave for _, chave in marcas)
+    chaves = " e ".join("`metadata.%s`" % chave for _, chave, _ in marcas)
     filtro = ""
     if so_devolucoes:
-        coluna, chave = marcas[0]
+        coluna, chave, _ = marcas[0]
         filtro = "      - {field: metadata.%s, operator: notNull}\n" % chave
         calculos = (_copia("transacaoDaMarca", "entity_id") +
                     "      - as: %s\n"
                     "        case: {column: metadata.%s, when: {\"-\": {constant: devolucao}}, "
-                    "otherwise: {constant: devolucao}}\n" % (coluna, chave))
+                    "otherwise: {constant: devolucao}}\n" % (coluna + "Crua", chave))
     else:
         calculos = _copia("transacaoDaMarca", "entity_id") + "".join(
-            _copia(coluna, "metadata." + chave) for coluna, chave in marcas)
+            _copia(coluna + "Crua", "metadata." + chave) for coluna, chave, _ in marcas)
     saida["marca_da_transacao"] = (
         "  # A marca que o trilho grava na transação (%(c)s, coleção `transaction` de\n"
         "  # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a marca como\n"
@@ -1245,23 +1254,41 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
         "    compute:\n%(copias)s"
         "    select: [%(sel)s]" % {
             "c": chaves, "t": trilho, "copias": calculos, "filtro": filtro,
-            "sel": ", ".join("metadata." + chave for _, chave in marcas),
+            "sel": ", ".join("metadata." + chave for _, chave, _ in marcas),
             "etiqueta": " e só das transações que têm a chave, com a etiqueta `devolucao`" if so_devolucoes else ""})
-    saida["lancamentos"] = (
-        "  # Junta a marca crua e volta ao grão de antes. O `case` da marca não fica aqui: ele só pode ler a marca\n"
-        "  # nas linhas do produto 09, e o produto só existe mais abaixo na cadeia.\n"
-        "  - name: lancamentos\n"
-        "    description: Os lançamentos do trimestre, somados por rota, com o valor cru da marca da metadata.\n"
+    saida["lancamentos_com_marca"] = (
+        "  # Junta a marca crua à linha de cada transação. A junção deixa a marca vazia na transação que não tem\n"
+        "  # documento ou não tem a chave: o agrupamento do motor recusa chave de grupo vazia, e por isso o\n"
+        "  # agrupamento fica duas consultas abaixo, depois de `lancamentos_marcados` preencher a marca.\n"
+        "  - name: lancamentos_com_marca\n"
+        "    description: Os lançamentos do trimestre por transação, com o valor cru da marca da metadata.\n"
         "    from: lancamentos_por_transacao\n"
         "    join:\n"
         "      - query: marca_da_transacao\n"
-        "        match: {transaction_id: transacaoDaMarca}\n"
+        "        match: {transaction_id: transacaoDaMarca}\n")
+    calculos = ""
+    for coluna, _, valores in marcas:
+        quando = "".join("            %s: {constant: %s}\n" % (v, v) for v in valores)
+        calculos += ("      - as: %s\n        case:\n          column: %sCrua\n          when:\n%s"
+                     "          otherwise: {constant: %s}\n" % (coluna, coluna, quando, SEM_MARCA))
+    saida["lancamentos_marcados"] = (
+        "  # Preenche a marca de toda linha: o valor que o bloco conhece fica, e a marca vazia ou que o bloco não\n"
+        "  # conhece vira `%(s)s`. O produto 09 com `%(s)s` recusa mais abaixo; fora do 09 a marca não se lê.\n"
+        "  - name: lancamentos_marcados\n"
+        "    description: Os lançamentos por transação com a marca preenchida em toda linha.\n"
+        "    from: lancamentos_com_marca\n"
+        "    compute:\n%(c)s" % {"s": SEM_MARCA, "c": calculos})
+    saida["lancamentos"] = (
+        "  # Volta ao grão de antes, agrupando pela marca preenchida, nunca pela crua.\n"
+        "  - name: lancamentos\n"
+        "    description: Os lançamentos do trimestre, somados por rota, com a marca da metadata.\n"
+        "    from: lancamentos_marcados\n"
         "    aggregate:\n"
         "      groupBy: [mes, rotaTransacao, route_id, canalBruto, %s, type, direction]\n"
         "      measures:\n"
         "        - {as: transacoes, fn: sum, of: transacoes}\n"
         "        - {as: linhas, fn: sum, of: linhas}\n"
-        "        - {as: valor, fn: sum, of: valor}" % ", ".join(coluna for coluna, _ in marcas))
+        "        - {as: valor, fn: sum, of: valor}" % ", ".join(coluna for coluna, _, _ in marcas))
     c = _consultas_da_referencia()
     saida["pernas_classificadas"] = c["pernas_classificadas"].replace(
         "{query: lancamentos, ", "{query: lancamentos_por_transacao, ")
@@ -1322,7 +1349,8 @@ def _cadeia_da_marca(saida, trilho, respostas, comentario_do_trilho):
 def _devolucao_pix_btg(valor):
     base = consultas_do_texto(_bloco_cru("canal-coluna"))
     saida = OrderedDict()
-    _marca_por_transacao(base, saida, [(MARCA_BRUTA, "transferType")], "pix_btg")
+    _marca_por_transacao(base, saida, [(MARCA_BRUTA, "transferType", [
+        "CASHOUT", "REFUND_CASHOUT", "CASHIN_CAUTELAR_HOLD", "CASHIN_RELEASE_DEBIT"])], "pix_btg")
     conta = valor == "conta"
     respostas = [("CASHOUT", "{column: produtoDaPerna}"),
                  ("REFUND_CASHOUT", "{column: produtoDaPerna}" if conta else "{constant: fora}"),
@@ -1373,7 +1401,9 @@ def _comentario_da_documentacao(trilho):
 def _devolucao_pix_jd():
     base = consultas_do_texto(_bloco_cru("canal-coluna"))
     saida = OrderedDict()
-    _marca_por_transacao(base, saida, [("marcaFluxo", "flow"), ("marcaDirecao", "direction")], "pix_jd")
+    _marca_por_transacao(base, saida, [
+        ("marcaFluxo", "flow", ["CASH_OUT", "P2P", "REFUND", "MED"]), ("marcaDirecao", "direction", ["IN", "OUT"])],
+        "pix_jd")
     saida["pix_jd_do_09"] = (
         _COMENTARIO_DO_09 +
         "  - name: pix_jd_do_09\n"
@@ -1430,7 +1460,8 @@ def _devolucao_pix_jd():
 def _devolucao_pix_lerian():
     base = consultas_do_texto(_bloco_cru("canal-coluna"))
     saida = OrderedDict()
-    _marca_por_transacao(base, saida, [("marcaDevolucao", "refund_id")], "pix_lerian", so_devolucoes=True)
+    _marca_por_transacao(base, saida, [("marcaDevolucao", "refund_id", ["devolucao"])], "pix_lerian",
+                          so_devolucoes=True)
     saida["pix_lerian_do_09"] = (
         "  # Copia a etiqueta da devolução só nas linhas do produto 09. As outras linhas levam `naoPix`, qualquer que\n"
         "  # seja a etiqueta. Uma linha do 09 de uma transação que não é devolução não tem etiqueta e passa.\n"
