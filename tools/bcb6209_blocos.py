@@ -247,13 +247,13 @@ def _caso(nome, coluna, pares):
 SEM_CANAL = "semCanal"
 
 
-def _caso_preenchido(nome, coluna, pares, indice=6):
+def _caso_preenchido(nome, coluna, pares):
     """O item de `compute` que preenche o canal cru: cada valor que a instituição lista leva o próprio valor
     (`{column: <coluna>}`), e a linha sem valor, ou com valor que a lista não traz, leva a constante `semCanal`.
     Não mapeia código nenhum: o `case` do código fica depois do filtro de produto, e é ele que recusa `semCanal`. A
     junção deixa o canal vazio na transação sem documento, o `sub_type` e o `scheme` podem ser nulos, e o
     agrupamento do motor recusa chave de grupo sem valor: por isso o canal cru nunca entra num `groupBy`."""
-    e = " " * indice
+    e = " " * 6
     linhas = ["%s- as: %s" % (e, nome), "%s  case:" % e, "%s    column: %s" % (e, coluna), "%s    when:" % e]
     linhas += ["%s      %s: {column: %s}" % (e, _json(valor), coluna) for valor, _ in pares]
     linhas.append("%s    otherwise: {constant: %s}" % (e, SEM_CANAL))
@@ -648,7 +648,7 @@ registrar("canal-lender", _corpo_canal_lender, base="canal-coluna", canal=True)
 
 # O que o escopo da instituição compartilha não tem organização: a leitura da cópia não leva o filtro dele (FC11).
 _COMPARTILHADAS = {("midaz_transaction_mongodb", "transactionroute"), ("midaz_transaction_mongodb", "operationroute"),
-                   ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit")}
+                   ("midaz_transaction_mongodb", "transaction")}
 # A guarda que lê uma tabela compartilhada (sem organização) devolve à cópia as mesmas linhas que devolve à líder: a
 # guarda da líder já vale para a cópia, e a cópia não a leva nem a junta.
 _GUARDAS_DA_LIDER = ("trimestre_arquivado",)
@@ -1683,9 +1683,9 @@ ROTAS_DE_PIX_RECEBIDO_DE_EXEMPLO = ["00000000-0000-4000-8000-00000000c001", "000
 CANAL_A_DECLARAR = "ESCREVA-O-CANAL"
 
 
-def _canal_declarado(coluna, indice=6):
+def _canal_declarado(coluna):
     """O item de `compute` que dá a toda linha o canal declarado (o `case` de uma entrada só devolve a constante)."""
-    e = " " * indice
+    e = " " * 6
     return ("%s- as: canal\n%s  case: {column: %s, when: {\"-\": {constant: %s}}, otherwise: {constant: %s}}\n"
             % (e, e, coluna, CANAL_A_DECLARAR, CANAL_A_DECLARAR))
 

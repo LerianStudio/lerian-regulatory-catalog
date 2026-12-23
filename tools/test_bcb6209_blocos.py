@@ -634,7 +634,7 @@ class Variantes(unittest.TestCase):
         pares = [["valor-a", "01"], ["valor-b", "03"]]
         texto = gerador.bloco("canal-do-03", pares)
         self.assertIn("valor-a", texto)
-        self.assertNotIn("app:", texto)
+        self.assertNotIn('"app"', texto)
         revert = gerador.bloco("devolucao-pix-revert-conta", pares)
         self.assertNotIn("valor-a", revert)
         for consulta in yaml.safe_load(revert)["queries"]:
@@ -780,7 +780,7 @@ def referencias_de_consulta(q):
 
 # O que o escopo da instituição não compartilha tem organização; o que ele compartilha não tem (FC11).
 COMPARTILHADAS = {("midaz_transaction_mongodb", "transactionroute"), ("midaz_transaction_mongodb", "operationroute"),
-                  ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit")}
+                  ("midaz_transaction_mongodb", "transaction")}
 FILTRO_DA_ORGANIZACAO = {"field": "organization_id", "operator": "eq", "values": [ORGANIZACAO_B]}
 
 
