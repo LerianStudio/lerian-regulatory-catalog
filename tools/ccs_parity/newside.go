@@ -268,9 +268,7 @@ func catalogStores(sc scenario) stores {
 
 	// The catalog reads the CRM of the organization the request reads, as the CRM of today answers by the organization
 	// in the path of its request.
-	if _, ok := sc.st["plugin_crm.aliases"]; ok {
-		out["plugin_crm.aliases"] = readAliases(sc)
-	}
+	out["plugin_crm.aliases"] = readAliases(sc)
 
 	headers := sc.st["plugin_ccs.detail_request_header"]
 	queried := sc.st["plugin_ccs.detail_request_queried_party"]

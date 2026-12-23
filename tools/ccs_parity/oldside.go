@@ -131,7 +131,7 @@ func nest(r row, prefix string) map[string]any {
 	out := map[string]any{}
 
 	for key, value := range r {
-		if strings.HasPrefix(key, "_related") || strings.HasPrefix(key, "titular_") || key == organizationKey {
+		if strings.HasPrefix(key, "_related") || strings.HasPrefix(key, "titular_") {
 			continue
 		}
 
