@@ -32,7 +32,8 @@ ERRO (não envie):
   * TRANSOPA com canal 99 num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
     até 31/03/2027, sem o 99; a nota 1 manda o caso ao 05);
   * USUREMOT com mais de um registro (§3.2);
-  * entrada do zip em Deflate64 (FAQ do STA, item 2.4: Deflate convencional); o conteúdo não é conferido;
+  * entrada do zip fora do Deflate convencional (FAQ do STA, item 2.4: Deflate64, LZMA, BZIP2, PPMd...); só a
+    entrada sem compressão é AVISO; quando o zipfile não lê o método, o conteúdo não é conferido;
   * CONTATOS fora do quadro do §3.7: um D, dois T e um I, e-mail fora do formato ou
     com maiúscula, linha I com nome, cargo ou telefone, linha D ou T sem eles, cargo do
     D que não é `Diretor de SPB`, campo alinhado à direita;
@@ -252,6 +253,8 @@ def conferir(files: dict[str, bytes], trimestre: str | None = None, identificado
 
 CHANNEL_99_FROM = "20270401"
 DEFLATE64 = 9
+# Métodos que o zipfile lê: stored, Deflate, BZIP2 e LZMA. Os demais (Deflate64, PPMd...) ficam de fora.
+LEGIVEIS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA)
 
 
 def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str]], base: str,
@@ -418,8 +421,8 @@ def read_zip(path: Path) -> dict[str, bytes]:
             for name, times in sorted(Counter(names).items()):
                 if times > 1:
                     raise ReadError(f"o nome {name!r} aparece mais de uma vez no zip")
-            # Deflate64 o zipfile não lê: a entrada fica de fora, e a regra do contêiner a recusa.
-            return {i.filename: zf.read(i.filename) for i in zf.infolist() if i.compress_type != DEFLATE64}
+            # Método que o zipfile não lê: a entrada fica de fora, e a regra do contêiner a recusa.
+            return {i.filename: zf.read(i.filename) for i in zf.infolist() if i.compress_type in LEGIVEIS}
     except (OSError, EOFError, RuntimeError, ValueError, *_LZMA_ERRORS, zipfile.BadZipFile, zlib.error) as exc:
         raise ReadError(_safe(f"{type(exc).__name__}: {exc}")) from exc
 
@@ -434,19 +437,24 @@ def zip_methods(path: Path) -> list[tuple[str, int]]:
 
 
 def container_rules(path: Path, methods: list[tuple[str, int]], report: Report) -> bool:
-    """O zip como contêiner (FAQ do STA, item 2.4). Devolve True quando há entrada em Deflate64."""
-    deflate64 = False
+    """O zip como contêiner (FAQ do STA, item 2.4). Devolve True quando há entrada que o conferidor não lê."""
+    ilegivel = False
     for name, method in methods:
-        if method == DEFLATE64:
-            deflate64 = True
-            report.error(f"BACEN.ZIP: a entrada {_safe(repr(name))} está em Deflate64; o STA pede Deflate convencional "
-                         "(FAQ do STA, item 2.4); compacte de novo com uma ferramenta padrão")
-        elif method == zipfile.ZIP_STORED:
+        if method == zipfile.ZIP_STORED:
             report.warn(f"BACEN.ZIP: a entrada {_safe(repr(name))} não está comprimida; o STA pede Deflate "
                         "(FAQ do STA, item 2.4)")
+        elif method == DEFLATE64:
+            ilegivel = True
+            report.error(f"BACEN.ZIP: a entrada {_safe(repr(name))} está em Deflate64; o STA pede Deflate convencional "
+                         "(FAQ do STA, item 2.4); compacte de novo com uma ferramenta padrão")
+        elif method != zipfile.ZIP_DEFLATED:
+            ilegivel = ilegivel or method not in LEGIVEIS
+            report.error(f"BACEN.ZIP: a entrada {_safe(repr(name))} não está em Deflate convencional (método {method}); "
+                         "o STA pede Deflate, não Deflate64, LZMA, BZIP2 ou outro (FAQ do STA, item 2.4); "
+                         "compacte de novo com uma ferramenta padrão")
     if path.name != "BACEN.ZIP":
         report.warn(f"o arquivo se chama {_safe(repr(path.name))}, e o STA espera BACEN.ZIP (FAQ do STA, item 2.4)")
-    return deflate64
+    return ilegivel
 
 
 def read_expected(folder: Path) -> dict[str, bytes]:
@@ -540,7 +548,7 @@ def main(argv: list[str] | None = None) -> int:
     container = Report()
     if container_rules(args.arquivo, methods, container):
         report = container
-        report.warn("BACEN.ZIP: não conferi o conteúdo, porque há entrada em Deflate64 que o conferidor não lê")
+        report.warn("BACEN.ZIP: não conferi o conteúdo, porque há entrada com método de compressão que o conferidor não lê")
     else:
         report = conferir(files, args.trimestre, args.identificador, lider)
         report.errors[:0] = container.errors

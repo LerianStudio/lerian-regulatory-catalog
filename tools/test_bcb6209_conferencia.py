@@ -887,6 +887,23 @@ class LinhaDeComandoTest(unittest.TestCase):
         out = self.assert_exit_1("ERRO: BACEN.ZIP: a entrada 'CONGLOME.TXT' está em Deflate64", self.grava(bytes(dados)))
         self.assertIn("não conferi o conteúdo", out)
 
+    def test_metodo_que_nao_e_deflate_e_erro(self) -> None:
+        # Só Deflate convencional serve (FAQ do STA, item 2.4): LZMA e BZIP2 são lidos e recusados.
+        for nome, metodo in {"lzma": zipfile.ZIP_LZMA, "bzip2": zipfile.ZIP_BZIP2}.items():
+            with self.subTest(nome):
+                self.assert_exit_1("ERRO: BACEN.ZIP: a entrada 'CONGLOME.TXT' não está em Deflate convencional",
+                                   self.grava_zip(metodo=metodo))
+
+    def test_metodo_que_o_zipfile_nao_le_e_erro(self) -> None:
+        # PPMd (98) o zipfile não lê: também é ERRO de contêiner, e o conteúdo não é conferido.
+        dados = bytearray(monta_zip(certo(), zipfile.ZIP_STORED))
+        local, central = dados.index(b"PK\x03\x04"), dados.index(b"PK\x01\x02")
+        dados[local + 8:local + 10] = b"\x62\x00"
+        dados[central + 10:central + 12] = b"\x62\x00"
+        out = self.assert_exit_1("ERRO: BACEN.ZIP: a entrada 'CONGLOME.TXT' não está em Deflate convencional",
+                                 self.grava(bytes(dados)))
+        self.assertIn("não conferi o conteúdo", out)
+
     def test_nome_com_marca_utf8_e_bytes_invalidos(self) -> None:
         dados = bytearray(monta_zip({"ab.TXT": b"x"}, zipfile.ZIP_STORED))
         dados = bytearray(bytes(dados).replace(b"ab.TXT", b"\xff\xfe.TXT"))
