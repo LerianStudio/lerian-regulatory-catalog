@@ -556,6 +556,31 @@ _AJUDA_DA_COLUNA_NO_LENDER = (
     "  # `lancamentos`, de `uso_lido`, de `operacoes_por_mes` e de `uso_por_mes`. No de `liberacoes_lidas`, de\n"
     "  # `liberacoes_trimestre` e de `uso_de_liberacoes` valem os valores da metadata.\n")
 
+_AJUDA_DA_COLUNA_NO_PIX_E_LENDER = (
+    "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em\n"
+    "  # `uso_lido` (as duas leituras da coluna; `liberacoes_lidas` lê a metadata). Escreva os valores em maiúscula no\n"
+    "  # `case` de `lancamentos_por_transacao`, de `uso_lido`, de `uso_por_mes` e, no bloco `canal-coluna`, no de\n"
+    "  # `operacoes_por_mes`. No de `liberacoes_lidas`, de `liberacoes_trimestre` e de `uso_de_liberacoes` valem os\n"
+    "  # valores da metadata.\n")
+
+
+def _instrucao_da_montagem(texto, blocos):
+    lender = "canal-lender" in blocos
+    do_03 = "canal-do-03" in blocos
+    if not (lender or do_03):
+        return texto
+    for velha, nova in ((_AJUDA_DA_COLUNA_NO_PIX, _AJUDA_DA_COLUNA_NO_PIX_E_LENDER if lender else _AJUDA_DA_COLUNA_NO_PIX),
+                        (_AJUDA_DA_COLUNA, _AJUDA_DA_COLUNA_NO_LENDER if lender else _AJUDA_DA_COLUNA)):
+        palavras = re.sub(r"(?m)^\s*#\s?", "", velha).split()
+        padrao = r"\s+(?:#\s+)?".join(re.escape(p) for p in palavras)
+        if len(re.findall(padrao, texto)) == 1:
+            plana = re.sub(r"(?m)^\s*#\s?", "", nova).replace("\n", " ").strip()
+            if do_03:
+                plana = plana.replace("`operacoes_por_mes`", "`operacoes_com_canal`")
+            return re.sub(padrao, lambda _: plana, texto)
+    return texto
+
 
 def _corpo_canal_coluna(pares):
     c = _consultas_da_referencia()
@@ -894,14 +919,6 @@ _FORMAS_DA_COPIA = OrderedDict([
 
 def _conglomerado_na_forma(blocos_do_canal):
     lider = montar(REFERENCIA.read_text(encoding="utf-8"), blocos_do_canal, {"acessoAtm": "04"})
-    if "canal-lender" in blocos_do_canal:
-        # o texto da líder já saiu na largura de cem bytes: acha a instrução pelas palavras, ignorando as quebras
-        palavras = re.sub(r"(?m)^\s*#\s?", "", _AJUDA_DA_COLUNA).split()
-        padrao = r"\s+(?:#\s+)?".join(re.escape(p) for p in palavras)
-        if len(re.findall(padrao, lider)) != 1:
-            raise ValueError("a referência mudou: a instrução de `scheme` do canal-coluna não aparece uma vez só")
-        nova = re.sub(r"(?m)^\s*#\s?", "", _AJUDA_DA_COLUNA_NO_LENDER).replace("\n", " ").strip()
-        lider = re.sub(padrao, lambda _: nova, lider)
     return (
         "# Esta cópia segue a forma do canal da líder (%s): as consultas do canal da cópia e o `also` com `canal`,\n"
         "# `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da líder (aqui, 04): escreva o dela.\n"
@@ -2001,7 +2018,9 @@ def _canal_do_03(pares, codigo):
         "# um canal (por exemplo `%s`) só para o 03 de uma rota de empréstimo `bruto` ou `liquido`. O canal de toda outra\n"
         "# linha segue o contrato, e o 08 também. É a nossa leitura da regra. Este bloco parte do bloco `canal-coluna`\n"
         "# (monte os dois, o canal primeiro): o `case` do canal passa a `canalDoContrato` e o canal final sai da\n"
-        "# composição de baixo.\n"
+        "# composição de baixo. Se a instituição grava o canal em `transaction.scheme`, o `case` a escrever em\n"
+        "# maiúscula é o de `operacoes_com_canal`: `operacoes_por_mes` não tem `case` aqui, ainda que a instrução do\n"
+        "# bloco `canal-coluna` o nomeie.\n"
         "# O motor carrega e planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.\n"
         % codigo))
 
@@ -2245,6 +2264,7 @@ def montar(referencia, blocos, respostas=None):
                              "gere a cópia com `bcb6209_blocos.py conglomerado`)" % (impressos[0], opcoes[0]))
     comuns = [n for n in blocos if not BLOCOS[n]["derivado"]]
     texto = _emendar(referencia, comuns, {n: bloco(n) for n in comuns}, respostas)
+    texto = _instrucao_da_montagem(texto, comuns)
     for nome in [n for n in blocos if BLOCOS[n]["derivado"]]:
         corpo = BLOCOS[nome]["funcao"](texto)
         if not corpo.endswith("\n"):

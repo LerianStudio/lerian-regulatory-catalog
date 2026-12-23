@@ -2310,6 +2310,74 @@ class Manual(unittest.TestCase):
             self.assertEqual(leem, nomeadas, nome)
         self.assertGreaterEqual(vistos, 7)
 
+    def test_a_instrucao_de_scheme_da_montagem_nomeia_leituras_e_cases_reais(self):
+        """Em toda montagem (`montar`) com `canal-coluna`, a instrução `sub_type` -> `scheme` nomeia as consultas que
+        leem `sub_type` e, na lista de maiúsculas, exatamente os `case` do canal cru que a montagem tem: o
+        `canal-do-03` troca `operacoes_por_mes` por `operacoes_com_canal`, e a forma do Lender lê a metadata na
+        liberação (esses `case` valem os valores da metadata e não entram na lista de maiúsculas)."""
+        import itertools
+
+        def casos(o, achados):
+            if isinstance(o, dict):
+                if isinstance(o.get("case"), dict):
+                    achados.add(o["case"].get("column"))
+                for v in o.values():
+                    casos(v, achados)
+            elif isinstance(o, list):
+                for v in o:
+                    casos(v, achados)
+
+        referencia = REFERENCIA.read_text(encoding="utf-8")
+        pix = [None] + [n for n in gerador.BLOCOS if n.startswith("devolucao-pix-")]
+        for lender, devolucao, do_03 in itertools.product([False, True], pix, [False, True]):
+            combo = ["canal-coluna"] + (["canal-lender"] if lender else []) + ([devolucao] if devolucao else []) + (
+                ["canal-do-03"] if do_03 else [])
+            texto = gerador.montar(referencia, combo)
+            plano = re.sub(r"\s+", " ", re.sub(r"(?m)^\s*#", "", texto))
+            inicio = plano.index("troque `sub_type` por `scheme` aqui, em ")
+            instrucao = plano[inicio:plano.index("O razão leva", inicio)]
+            consultas = {q["name"]: q for q in yaml.safe_load(texto)["queries"]}
+            leem = {n for n, q in consultas.items() if re.search(r"\bsub_type\b", yaml.dump(q))}
+            troca = re.split(r"\. Escreva| e escreva", re.sub(r" \([^)]*\)", "", instrucao), 1)[0]
+            nomeadas = set(re.findall(r"`(\w+)`", troca)) - {"sub_type", "scheme"}
+            nomeadas.add(re.search(r"^  - name: (\S+)", texto[texto.index("troque `sub_type`"):], re.M).group(1))
+            self.assertEqual(leem, nomeadas, combo)
+            depois = re.split(r"[Ee]screva os valores em maiúscula", instrucao, 1)[1]
+            lista = re.split(r"No de|valem os valores da metadata", depois, 1)[0]
+            em_maiuscula = set(re.findall(r"`(\w+)`", lista)) - {"canal-coluna", "case"}
+            existentes = set()
+            for nome, consulta in consultas.items():
+                achados = set()
+                casos(consulta, achados)
+                if achados & {"canalBruto", "canalCru"}:
+                    existentes.add(nome)
+            metadata = {"liberacoes_lidas", "liberacoes_trimestre", "uso_de_liberacoes"} if lender else set()
+            self.assertEqual(existentes - metadata, em_maiuscula, combo)
+            self.assertFalse(em_maiuscula & metadata, combo)
+
+    def test_a_frase_do_que_a_copia_muda_cobre_toda_consulta_que_muda(self):
+        """Toda consulta que um bloco `conglomerado-canal-*` muda em relação ao `conglomerado` é nomeada pela frase do
+        manual sobre o que as cópias mudam (os nomes ou os prefixos que ela lista)."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        frase = texto[texto.index("Eles se diferenciam nas consultas"):texto.index("As outras consultas são as mesmas.")]
+        nomes = set(re.findall(r"`(\w+)(\*)?`", frase))
+        base = {q["name"]: q for q in yaml.safe_load(gerador.bloco("conglomerado"))["queries"]}
+        mudadas = set()
+        for nome in gerador.BLOCOS:
+            if not nome.startswith("conglomerado-canal-"):
+                continue
+            for q in yaml.safe_load(gerador.bloco(nome))["queries"]:
+                if q["name"] in base and q != base[q["name"]]:
+                    mudadas.add(q["name"])
+        for consulta in sorted(mudadas):
+            sem_sufixo = consulta[:-2]
+            # "as leituras dos lançamentos e das liberações" é prosa; o resto a frase lista entre crases
+            cobre = sem_sufixo.startswith(("lancamentos", "liberacoes")) or any(
+                sem_sufixo == n or (estrela and sem_sufixo.startswith(n)) for n, estrela in nomes)
+            self.assertTrue(cobre, consulta)
+        self.assertIn(("pernas_classificadas", ""), nomes)
+        self.assertIn(("contas_ativas", ""), nomes)
+
     def test_blocos_do_manual_iguais_ao_gerador(self):
         texto = MANUAL.read_text(encoding="utf-8")
         achados = self.blocos_do_manual(texto)

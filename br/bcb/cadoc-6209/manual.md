@@ -3133,8 +3133,11 @@ exemplo o 99, com o bloco abaixo. O bloco muda só o 03 de uma rota de emprésti
 # opção declara um canal (por exemplo `99`) só para o 03 de uma rota de empréstimo `bruto` ou
 # `liquido`. O canal de toda outra linha segue o contrato, e o 08 também. É a nossa leitura da
 # regra. Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro): o `case` do
-# canal passa a `canalDoContrato` e o canal final sai da composição de baixo. O motor carrega e
-# planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.
+# canal passa a `canalDoContrato` e o canal final sai da composição de baixo. Se a instituição
+# grava o canal em `transaction.scheme`, o `case` a escrever em maiúscula é o de
+# `operacoes_com_canal`: `operacoes_por_mes` não tem `case` aqui, ainda que a instrução do bloco
+# `canal-coluna` o nomeie. O motor carrega e planeja este bloco; nenhum cenário de homologação o
+# executa sobre lançamentos.
 queries:
   # O canal do contrato, como em `canal-coluna`, e a chave do empréstimo limitada ao produto 03. O
   # filtro de produto vem antes do `case` do canal: o `case` só age nas linhas que o filtro
@@ -5306,7 +5309,10 @@ muda de empresa para empresa (`_c` na segunda, e assim por diante); repetir um s
 cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organização de exemplo. Eles
 se diferenciam nas consultas que leem o canal ou agrupam por ele (as leituras dos lançamentos
 e das liberações, `uso_*`, `operacoes_*`, `usuarios_*`, `cotitulares_por_canal`, e as próprias
-de cada forma) e nos três campos do `also`. As outras consultas são as mesmas.
+de cada forma), nas que filtram pela leitura por transação (`pernas_classificadas` e
+`contas_ativas`, que trocam a leitura de onde filtram) e nos três campos do `also`. Cada forma
+muda só algumas delas: compare o bloco com o bloco
+`conglomerado`. As outras consultas são as mesmas.
 
 **A líder com opção do Pix ou com `canal-do-03`.** Os blocos impressos cobrem só a forma do
 canal. Se a líder também grava um bloco de devolução de Pix (`devolucao-pix-lerian`,
