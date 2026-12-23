@@ -3201,8 +3201,11 @@ Cada trilho de Pix da Lerian grava a devolução de um jeito, e cada forma tem o
   declarado no bloco, não lido da transação: a reversão leva o `sub_type` do Pix recebido (o
   Midaz o copia), e o canal do Pix recebido não é o da devolução. A instituição troca
   `ESCREVA-O-CANAL` pelo código do canal (01 a 08, 99) em `devolucoes_pix_por_mes` e em
-  `uso_revertidas_por_mes`; enquanto o valor é esse, a geração recusa, porque ele não é um
-  código do canal. O titular que a reversão debita é usuário do canal.
+  `uso_revertidas_por_mes`. A lista de lacunas não mostra esse valor: ele é uma constante, não
+  um campo escrito à mão. Enquanto ele fica, a geração recusa só no trimestre que tem uma
+  reversão, porque ele não é um código do canal; sem reversão ela gera com o valor de fábrica.
+  Procure `ESCREVA-O-CANAL` no mapeamento antes da primeira geração. O titular que a reversão
+  debita é usuário do canal.
 
 Cada bloco lê a marca do trilho só nas linhas do produto 09 e deixa toda outra linha passar sem
 mudança. O USUREMOT segue a mesma marca, no mesmo lugar: uma perna que o bloco tira do 09
@@ -4872,19 +4875,21 @@ queries:
 
 ```yaml
 # bloco devolucao-pix-revert-conta
-# Devolução de Pix enviada pela instituição, valor `conta`, na forma (3): a devolução é uma
-# reversão do Midaz de um Pix recebido, e conta no 09. O valor `fora` é a própria referência: a
-# reversão e a transação desfeita saem do 09, e este bloco não é preciso. Este bloco lê as
-# reversões das rotas de transação do Pix recebido (a lista de ids que a instituição escreve)
-# e as soma ao 09 pela abertura do total corrente. O valor é o da perna de crédito de papel
-# `principal`: a reversão devolve também a tarifa do Pix recebido, e essa perna fica fora. O
-# canal da devolução é declarado: a reversão leva o `sub_type` do Pix recebido, e o canal do
-# Pix recebido não é o da devolução. Troque `ESCREVA-O-CANAL` pelo código do canal (01 a 08,
-# 99) em `devolucoes_pix_por_mes` e em `uso_revertidas_por_mes`. O titular que a reversão debita
-# é usuário do canal. Nenhum trilho de Pix da Lerian grava a devolução desse jeito: o bloco
-# serve a um trilho que a grava. O TED não é Pix: as devoluções dele não entram nesta opção.
-# Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro). O motor carrega e
-# planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.
+# Devolução de Pix enviada pela instituição, valor `conta`, na forma (3): a devolução é
+# uma reversão do Midaz de um Pix recebido, e conta no 09. O valor `fora` é a própria
+# referência: a reversão e a transação desfeita saem do 09, e este bloco não é preciso.
+# Este bloco lê as reversões das rotas de transação do Pix recebido (a lista de ids que a
+# instituição escreve) e as soma ao 09 pela abertura do total corrente. O valor é o da perna
+# de crédito de papel `principal`: a reversão devolve também a tarifa do Pix recebido, e essa
+# perna fica fora. O canal da devolução é declarado: a reversão leva o `sub_type` do Pix
+# recebido, e o canal do Pix recebido não é o da devolução. Troque `ESCREVA-O-CANAL` pelo
+# código do canal (01 a 08, 99) em `devolucoes_pix_por_mes` e em `uso_revertidas_por_mes`. A
+# lista de lacunas não mostra o valor, e a geração o recusa só no trimestre que tem uma
+# reversão. O titular que a reversão debita é usuário do canal. Nenhum trilho de Pix da
+# Lerian grava a devolução desse jeito: o bloco serve a um trilho que a grava. O TED não é
+# Pix: as devoluções dele não entram nesta opção. Este bloco parte do bloco `canal-coluna`
+# (monte os dois, o canal primeiro). O motor carrega e planeja este bloco; nenhum cenário de
+# homologação o executa sobre lançamentos.
 queries:
   # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de
   # chave.
@@ -4961,10 +4966,11 @@ queries:
         match: {route_id: rotaOperacao}
   # Só a perna `principal` conta no 09: a de retenção, a de tarifa e a de papel `fora` saem no
   # filtro. O canal é o que a instituição declara: troque `ESCREVA-O-CANAL` pelo código do canal
-  # (01 a 08, 99), nos dois lugares em que ele aparece neste bloco. Enquanto o valor é
-  # `ESCREVA-O-CANAL`, a geração recusa, porque ele não é um código do canal. O total corrente
-  # abre com o 08 do trimestre (a abertura é a única união do motor), e o mês fica por último
-  # no `groupBy`.
+  # (01 a 08, 99), nos dois lugares em que ele aparece neste bloco. A lista de lacunas não o
+  # mostra. Enquanto o valor é `ESCREVA-O-CANAL`, a geração recusa só no trimestre que tem uma
+  # reversão, porque ele não é um código do canal; sem reversão ela gera com o valor de
+  # fábrica. O total corrente abre com o 08 do trimestre (a abertura é a única união do motor),
+  # e o mês fica por último no `groupBy`.
   - name: devolucoes_pix_por_mes
     description: As reversões por mês, só da perna principal, com o 08 do trimestre na abertura.
     from: devolucoes_pix_com_papel

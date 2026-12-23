@@ -152,10 +152,13 @@ VARIANTES = {
     "pix-jd-fora": {"blocos": ["canal-coluna", "devolucao-pix-jd"], "respostas": RESPOSTAS, "lacunas": []},
     "pix-lerian-fora": {"blocos": ["canal-coluna", "devolucao-pix-lerian"], "respostas": RESPOSTAS, "lacunas": []},
     # a devolução de Pix pela reversão do Midaz (forma (3), valor `conta`) e o canal declarado do 03 de um TED de empréstimo
-    "pix-revert-conta": {"blocos": ["canal-coluna", "devolucao-pix-revert-conta"], "respostas": RESPOSTAS, "lacunas": []},
+    # o canal da reversão é uma constante, não um campo manual: o motor não a lista como lacuna, e `a_declarar` a lista
+    "pix-revert-conta": {"blocos": ["canal-coluna", "devolucao-pix-revert-conta"], "respostas": RESPOSTAS, "lacunas": [],
+                         "a_declarar": ["devolucoes_pix_por_mes", "uso_revertidas_por_mes"]},
     # o Lender com a reversão de Pix: o `canal-lender` não reescreve a cadeia do 08 da base, e a reversão a troca sozinha
     "lender-revert-conta": {"blocos": ["canal-coluna", "canal-lender", "devolucao-pix-revert-conta"],
-                            "respostas": RESPOSTAS, "lacunas": []},
+                            "respostas": RESPOSTAS, "lacunas": [],
+                            "a_declarar": ["devolucoes_pix_por_mes", "uso_revertidas_por_mes"]},
     "canal-do-03-99": {"blocos": ["canal-coluna", "canal-do-03"], "respostas": RESPOSTAS, "lacunas": []},
 }
 
@@ -510,6 +513,15 @@ class Variantes(unittest.TestCase):
         ref = ler_referencia()
         for nome, v in VARIANTES.items():
             self.assertEqual(v["lacunas"], gerador.lacunas(gerador.montar(ref, v["blocos"], v["respostas"])), nome)
+
+    def test_variantes_listam_o_que_o_cliente_ainda_declara(self):
+        """O canal da reversão é uma constante que o cliente troca: o motor não tem `pendingReason` para ela, e a lista
+        de lacunas não a mostra. `a_declarar` a mostra, por variante."""
+        ref = ler_referencia()
+        for nome, v in VARIANTES.items():
+            self.assertEqual(v.get("a_declarar", []),
+                             gerador.a_declarar(gerador.montar(ref, v["blocos"], v["respostas"])), nome)
+        self.assertEqual([], gerador.a_declarar(ref))
 
     def test_variantes_guardam_o_canal(self):
         ref = ler_referencia()
@@ -1953,10 +1965,23 @@ class DevolucaoPorReversao(unittest.TestCase):
                 q.pop("aggregate", None)
         return mapa
 
+    def test_o_texto_diz_quando_a_geracao_recusa_o_canal_declarado(self):
+        """O motor recusa o valor de fábrica só ao ler uma reversão (o domínio de `operacoes.canal`): num trimestre sem
+        reversão a geração passa, e a lista de lacunas não o mostra. Todo texto diz isso, nenhum diz que a geração recusa
+        sempre."""
+        manual = MANUAL.read_text(encoding="utf-8")
+        textos = {"o bloco": corrido(gerador.bloco("devolucao-pix-revert-conta")),
+                  "o manual": " ".join(manual[manual.index("O canal da devolução é"):][:1200].split())}
+        for onde, texto in textos.items():
+            self.assertIn("só no trimestre que tem uma reversão", texto, onde)
+            self.assertIn("lista de lacunas", texto, onde)
+            self.assertNotIn("`%s`, a geração recusa, porque" % gerador.CANAL_A_DECLARAR, texto, onde)
+            self.assertNotIn("enquanto o valor é esse, a geração recusa", texto, onde)
+
     def test_a_reversao_nao_le_o_canal_da_transacao(self):
         """O Midaz copia o `sub_type` do Pix recebido para a reversão (revert_transaction.go: `SubType = tran.SubType`).
         O canal da devolução é declarado no bloco, e um valor que a instituição não preencheu fica fora do domínio do
-        campo `canal`: a geração recusa até ela escrever o código."""
+        campo `canal`: a geração o recusa ao ler uma reversão, até ela escrever o código."""
         for nome in ("pix-revert-conta", "lender-revert-conta"):
             q = self.consultas(nome)
             for n in ("devolucoes_pix_revertidas", "uso_revertidas"):

@@ -1684,8 +1684,10 @@ ROTAS_DE_PIX_RECEBIDO_DE_EXEMPLO = ["00000000-0000-4000-8000-00000000c001", "000
 
 
 # O canal da devolução por reversão não sai da transação: o Midaz copia o `sub_type` do Pix recebido para a reversão. A
-# instituição declara o código no bloco. O valor de fábrica fica fora do domínio do campo `canal` do contrato, e a
-# geração recusa enquanto ela não o troca.
+# instituição declara o código no bloco. O valor de fábrica fica fora do domínio do campo `canal` do contrato: a
+# geração o recusa ao ler uma reversão, e só então. O `case` de um `compute` responde coluna, `negate` ou constante, e
+# não leva `pendingReason` (ele é do campo manual e do conjunto): a lista de lacunas não mostra o valor, e
+# `a_declarar` o mostra.
 CANAL_A_DECLARAR = "ESCREVA-O-CANAL"
 
 
@@ -1760,9 +1762,10 @@ def _devolucao_pix_revert_conta(pares, rotas):
     saida["devolucoes_pix_por_mes"] = (
         "  # Só a perna `principal` conta no 09: a de retenção, a de tarifa e a de papel `fora` saem no filtro. O canal é\n"
         "  # o que a instituição declara: troque `%(c)s` pelo código do canal (01 a 08, 99), nos dois lugares em que ele\n"
-        "  # aparece neste bloco. Enquanto o valor é `%(c)s`, a geração recusa, porque ele não é um código do canal. O total\n"
-        "  # corrente abre com o 08 do trimestre (a abertura é a única união do motor), e o mês fica por último no\n"
-        "  # `groupBy`.\n"
+        "  # aparece neste bloco. A lista de lacunas não o mostra. Enquanto o valor é `%(c)s`, a geração recusa\n"
+        "  # só no trimestre que tem uma reversão, porque ele não é um código do canal; sem reversão ela gera com o\n"
+        "  # valor de fábrica. O total corrente abre com o 08 do trimestre (a abertura é a única união do motor), e o\n"
+        "  # mês fica por último no `groupBy`.\n"
         "  - name: devolucoes_pix_por_mes\n"
         "    description: As reversões por mês, só da perna principal, com o 08 do trimestre na abertura.\n"
         "    from: devolucoes_pix_com_papel\n"
@@ -1854,7 +1857,8 @@ def _devolucao_pix_revert_conta(pares, rotas):
         "# de crédito de papel `principal`: a reversão devolve também a tarifa do Pix recebido, e essa perna fica fora.\n"
         "# O canal da devolução é declarado: a reversão leva o `sub_type` do Pix recebido, e o canal do Pix recebido não\n"
         "# é o da devolução. Troque `%s` pelo código do canal (01 a 08, 99) em `devolucoes_pix_por_mes` e em\n"
-        "# `uso_revertidas_por_mes`. O titular que a reversão debita é usuário do canal. Nenhum trilho de Pix da Lerian\n"
+        "# `uso_revertidas_por_mes`. A lista de lacunas não mostra o valor, e a geração o recusa só no trimestre que\n"
+        "# tem uma reversão. O titular que a reversão debita é usuário do canal. Nenhum trilho de Pix da Lerian\n"
         "# grava a devolução desse jeito: o bloco serve a um trilho que a grava. O TED não é Pix: as devoluções dele não\n"
         "# entram nesta opção. Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro). O motor\n"
         "# carrega e planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.\n" % CANAL_A_DECLARAR))
@@ -2178,6 +2182,19 @@ def montar(referencia, blocos, respostas=None):
 
 
 # ---------------------------------------------------------------- conferências
+
+def a_declarar(texto):
+    """Os nomes das consultas de um mapeamento em que o valor de fábrica do canal declarado (`CANAL_A_DECLARAR`) ainda
+    está num `compute`: o cliente o troca, e a lista de `lacunas` não o mostra. Ordenados."""
+    achados = set()
+    for consulta in (yaml.safe_load(texto).get("queries") or []):
+        for calculo in consulta.get("compute") or []:
+            caso = calculo.get("case") or {}
+            respostas = list((caso.get("when") or {}).values()) + [caso.get("otherwise")]
+            if any(isinstance(r, dict) and r.get("constant") == CANAL_A_DECLARAR for r in respostas):
+                achados.add(consulta["name"])
+    return sorted(achados)
+
 
 def lacunas(texto):
     """Os caminhos das lacunas de um mapeamento: `<conjunto>.<campo>` para campo `from: manual` com
