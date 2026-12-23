@@ -221,47 +221,47 @@ A **união entre fontes** (o Midaz e a base externa, `binding.base-externa.examp
 de hoje lê só o Midaz. `externa.go` renderiza o lado do catálogo com a base externa ao lado do Midaz, e
 `externa_test.go` confere a união pelo id: o mesmo instrumento nas duas fontes (o mesmo id) é uma conta, e o mesmo número
 na mesma agência sob dois ids de fontes diferentes são duas contas (`eaa-`); a conta de pagamento sem agência com o mesmo id
-nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`) e da sua fonte: o `conta_id` que for o mesmo texto que o `_id` de um alias do Midaz não a liga à conta do Midaz (`fw-`), e com o mesmo id, a mesma agência e o mesmo número nas duas fontes a conta é a mesma nas duas bases, e a geração recusa quando a base externa tem para ela uma parte (`fx-`, `hd-`) ou um vínculo de titular encerrado (`hb-`) que sairia da resposta, em vez de os deixar fora dela em silêncio: a pessoa consultada fora de liminar, a linha no período e a cópia da conta imprimindo a linha. No caso titular (a pessoa consultada é o titular da cópia) a parte de um terceiro sai no Grupo Vinculado quando o BDV da cópia sai no período pedido, e a linha da própria pessoa consultada nunca sai ali: com o BDV da cópia saindo ela é impressa uma vez, como titular (`hu-`), e com o BDV da cópia não saindo (o vínculo de titular da cópia fora do período) nada dela sai da cópia e a linha dela é o que a resposta deixaria de fora, dizendo 02 para quem tem um vínculo no período, então recusa (`hv-`, com o controle `hw-`); no caso vinculado (a pessoa consultada é uma parte da cópia) o Grupo Vinculado leva só o titular, e só a linha da própria pessoa consultada conta, que faria o BDV sair (`hm-`). A linha encerrada antes do período (`hi-`, `hk-`, `ho-`), a pessoa consultada sob liminar (`hj-`), a conta cujo BDV não sai no período (`hl-`), a pessoa consultada sem linha no Midaz, cuja conta a leitura acha só pela base externa (`hn-`), o terceiro que só a base externa tem quando a pessoa consultada é uma parte da cópia do Midaz (`hs-`, com o controle `ht-` de mesma resposta) e a linha de parte do próprio titular consultado quando o BDV da cópia sai (`hu-`: ele é impresso uma vez, como titular, como em `ea-`) não recusam, e a resposta sai como sairia sem a recusa; o vínculo de titular encerrado de uma conta da base externa de outra agência ou de outro número não é da conta do Midaz de mesmo id, e não recusa (`ha-`); com o titular da base externa lido, o mesmo id com agência, número ou titular diferentes é recusado pela consolidação de `contas`, antes do template (`hc-`, `he-` e `hf-`); a conta sem
+nas duas fontes é uma conta e não imprime `AgIF`; a parte da base externa se liga à conta do seu id (`conta_id`) e da sua fonte, e a linha de uma fonte nunca é impressa na
+cópia da conta de outra. O mesmo id em fontes diferentes é tratado como a mesma conta, quaisquer que sejam a agência e o
+número (os cenários estão na seção seguinte): a geração recusa quando a base externa tem para ela uma parte (`fx-`, `hd-`,
+`fw-`) ou um vínculo de titular encerrado (`hb-`, `ha-`) que sairia da resposta, em vez de os deixar fora dela em silêncio:
+a pessoa consultada fora de liminar, a linha no período e um BDV da conta que a traria. No caso titular (a pessoa
+consultada é o titular da cópia) a parte de um terceiro sai no Grupo Vinculado quando o BDV da cópia sai no período pedido,
+e a linha da própria pessoa consultada nunca sai ali: com o BDV da cópia saindo ela é impressa uma vez, como titular
+(`hu-`), e com o BDV da cópia não saindo (o vínculo de titular da cópia fora do período) a linha dela é o que a resposta
+deixaria de fora, dizendo 02 para quem tem um vínculo no período, então recusa (`hv-`, com o controle `hw-`); no caso
+vinculado (a pessoa consultada é uma parte da cópia) o Grupo Vinculado leva só o titular, e só a linha da própria pessoa
+consultada conta, que faria o BDV sair (`hm-`). A linha encerrada antes do período (`hi-`, `hk-`, `ho-`, `hx-`), a pessoa
+consultada sob liminar (`hj-`), a conta cujo BDV não sai no período (`hl-`, `hz-`), a pessoa consultada sem linha no Midaz, cuja
+conta a leitura acha só pela base externa (`hn-`), o terceiro que só a base externa tem quando a pessoa consultada é uma
+parte da cópia do Midaz (`hs-`, com o controle `ht-` de mesma resposta) e a linha de parte do próprio titular consultado
+quando o BDV da cópia sai (`hu-`) não recusam, e a resposta sai como sairia sem a recusa; ids diferentes são contas
+diferentes, e o vínculo de titular encerrado de uma conta de outro id que a resposta não traz não recusa (`hy-`); com o
+titular da base externa lido, o mesmo id com agência, número ou titular diferentes é recusado pela consolidação de
+`contas`, antes do template (`hc-`, `he-`, `hf-` e `io-`); a conta sem
 número, no Midaz ou na base externa, sai sem o número, e a parte sem documento é uma linha, que recusa só quando iria ao
 arquivo (`linked person without a document in the requested period`). Uma fonte adicional precisa expor um id estável por conta e
 por vínculo (`conta.id` e `vinculo.id`). `CCS_PARITY_CATALOG=<outra cópia do catálogo>` roda o mesmo teste sobre uma cópia,
 para ver um mutante reprovar.
 
-## A agência e o número da base externa escritos como a coluna NUMERIC os entrega
+## O mesmo id nas duas bases é a mesma conta
 
-A base externa declara a agência e o número da conta como colunas NUMERIC, que chegam como texto sem os zeros à esquerda (`0001`
-chega `1`) e, com casas, como `1.00`; o Midaz grava texto livre. A consolidação de `contas` compara dois valores como números
-quando os dois se leem como número (`0001` e `1` são a mesma agência), e a recusa da mesma conta nas duas bases (`same_account`
-no template do CCS0002 e do ACCS005) decide pelo mesmo critério: o mesmo texto, ou os dois lidos como número e iguais. Um
-valor que a limpeza de zeros do motor reescreveria (`1.00`) chega ao template cercado por um marcador, e o template o tira
-antes de ler o número (`id-`). Cada cenário abaixo é o de um vizinho (`fx-`, `hb-`, `hm-`, `hv-`, `fw-`) com só a grafia trocada,
-e os que recusam são os que, antes da comparação por número, respondiam sem a parte da base externa em silêncio.
+Os ids de conta do Midaz e da base externa são espaços diferentes. Com o mesmo id nas duas fontes o catálogo trata as duas
+linhas como a mesma conta, sem comparar a agência nem o número: vale a cópia de `contas` da primeira fonte (a do Midaz), e
+a linha de parte ou de vínculo de titular encerrado da outra fonte que sairia na resposta recusa a geração
+(`the same account appears in both account bases`, no template do CCS0002 e do ACCS005). Quando as duas fontes trazem a
+linha de `contas` e elas divergem em agência, número ou titular, quem recusa é a consolidação, antes do template.
 
-| Cenário | Midaz × base externa (agência, número) | Resultado |
+| Cenário | O que é | Resultado |
 |---|---|---|
-| `ia-` | `0001`, `123456` × `1`, `123456`; Pedro só na base externa (como `fx-`) | recusa (a mesma conta) |
-| `ib-` | `1`, `0123456` × `1`, `123456` | recusa |
-| `ic-` | `0001`, `0123456` × `1`, `123456` | recusa |
-| `id-` | `0001`, `123456` × `1.00`, `123456.00` (valor cercado pelo motor) | recusa |
-| `ie-` | `0001`, `00` × `1`, `0` | recusa |
-| `ip-` | `\t0001` (uma tabulação antes, texto livre do Midaz), `123456` × `1`, `123456` | recusa |
-| `if-` | o vínculo de titular encerrado de `hb-`, com a agência `1` | recusa |
-| `ig-` | a linha da pessoa consultada de `hm-`, com a agência `1` | recusa |
-| `ih-` | a linha do titular consultado de `hv-`, com o número `123456` contra `0123456` | recusa |
-| `ii-` | outra conta com o id de um alias (como `fw-`): `0001`, `0123456` × `2`, `777777` | não recusa; um BDV, o do Midaz |
-| `ij-` | só a agência diferente (`0001` × `2`), o número igual como número | não recusa |
-| `ik-` | só o número diferente (`0123456` × `777777`), a agência igual como número | não recusa |
-| `il-` | números com hífen diferentes (`12345-6` × `77777-7`), a agência igual como número | não recusa |
-| `im-` | agência `0001` × `1.5`, o número igual | não recusa (`1.5` não é `1`) |
-| `in-` | conta de pagamento sem agência (`-`), número `0` × agência `0`, número `0` | não recusa (o marcador não é o zero) |
+| `fw-` | outra agência e outro número; Maria e Joao só como partes na base externa, sem linha de `contas` dela | recusa (a linha de Joao sairia no BDV de Maria) |
+| `ha-` | outra agência e outro número; vínculo de titular encerrado de Pedro, no período | recusa |
+| `ie-` | número `0e5` no Midaz e `0` na base externa; Pedro só na base externa (como `fx-`) | recusa |
+| `ip-` | agência do Midaz com um espaço sem quebra (U+00A0) antes; Pedro só na base externa | recusa |
+| `hx-` | como `fw-`, com as linhas da base externa encerradas antes do período | não recusa; um BDV, o do Midaz |
+| `hy-` | como `ha-`, com a conta da base externa sob outro id | não recusa; um BDV, o do Midaz |
+| `hz-` | como `ha-`, com a conta do Midaz encerrada antes do período | não recusa; `SitInfDettPessoa` 02 |
 | `io-` | `12345-6` × `123456`, com o titular da base externa lido | a consolidação recusa (RPT-0143, `consolidation.conta`) |
-
-O número escrito com hífen não se lê como número, então `12345-6` e `123456` são valores diferentes: com a linha de `contas`
-da base externa lida, quem recusa é a consolidação (`io-`); sem ela, a linha da base externa segue a conta da fonte dela, como
-a de outra agência ou de outro número. A comparação do template aproxima a leitura como número com o `|float`: dois números de
-mais de 15 algarismos que só diferem depois deles contam como iguais, e a recusa sobra; o zero escrito com expoente e o espaço
-em branco que não é o espaço nem a tabulação (a quebra de linha, o espaço sem quebra) em volta do número não são lidos como
-a consolidação os lê.
 
 ## O vínculo de titular encerrado com a base externa
 
