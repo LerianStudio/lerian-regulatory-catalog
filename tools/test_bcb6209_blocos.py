@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -55,6 +56,8 @@ RESPOSTAS_SEM_OS_TRES_DECLARADOS = {k: v for k, v in RESPOSTAS.items()
 
 # Uma organização inventada para a cópia (a outra empresa do conglomerado).
 ORGANIZACAO_B = "33333333-3333-4333-8333-333333333333"
+# O sufixo que a variante de exemplo do conglomerado dá às consultas da cópia.
+SUFIXO_DA_COPIA = gerador.SUFIXO_DE_EXEMPLO
 
 # As doze lacunas da referência e o texto de cada uma (a referência é o árbitro dos textos).
 LACUNAS_DA_REFERENCIA = {
@@ -582,7 +585,7 @@ class Conglomerado(unittest.TestCase):
     def test_a_copia_conta_as_consultas(self):
         texto = gerador.conglomerado(ler_referencia(), ORGANIZACAO_B, "_b")
         self.assertEqual(len(yaml.safe_load(texto)["queries"]), gerador.quantas_consultas(texto))
-        self.assertEqual(40, gerador.quantas_consultas(texto))
+        self.assertEqual(41, gerador.quantas_consultas(texto))
         # a forma por metadado traz mais consultas por empresa (a leitura por transação e a do canal)
         metadado = gerador.montar(ler_referencia(), ["canal-metadado"], None)
         mais = gerador.conglomerado(metadado, ORGANIZACAO_B, "_b")
@@ -615,7 +618,7 @@ class Conglomerado(unittest.TestCase):
         nomes = [q["name"] for q in dados["queries"]]
         original = [q["name"] for q in yaml.safe_load(ref)["queries"]]
         self.assertEqual(original, nomes[:len(original)])
-        self.assertEqual(40, len(nomes) - len(original))
+        self.assertEqual(41, len(nomes) - len(original))
         self.assertEqual("operacoes_trimestre_b", dados["datasets"]["operacoes"]["also"][0]["from"]["query"])
         self.assertNotIn("also", dados["datasets"]["intrabancarias"])
         # o que a montagem não troca fica byte a byte: a líder igual, com a cópia só no fim
@@ -636,7 +639,7 @@ class Conglomerado(unittest.TestCase):
         self.assertEqual(["usuarios_trimestre_b", "usuarios_trimestre_c"],
                          [a["from"]["query"] for a in duas["datasets"]["usuarios"]["also"]])
         # a cópia da outra empresa é a da primeira com o sufixo e a organização dela
-        self.assertEqual(80, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
+        self.assertEqual(82, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
 
     def test_a_copia_leva_o_canal_da_forma_escolhida(self):
         coluna = gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS)
@@ -1584,6 +1587,89 @@ def numeros_da_rodada(pasta):
 
 def como_decimal(tabela):
     return {c: (q, Decimal(v)) for c, (q, v) in tabela.items()}
+
+
+class GuardaDoArquivo(unittest.TestCase):
+    """A guarda do trimestre arquivado: com `partition_config.retain` o Midaz apaga partições antigas e a leitura
+    de um trimestre apagado sai vazia, sem erro; a guarda recusa a geração. Sem o motor: a prova da recusa é um
+    avaliador pequeno sobre o filtro e o `case` lidos do mapeamento."""
+
+    GUARDA = "trimestre_arquivado"
+    DATA_BASE = "2027-03"
+    INICIO_DO_TRIMESTRE = "2027-01-01T00:00:00-03:00"
+
+    def valor(self, v):
+        """Resolve um valor de filtro: só o início do trimestre da `dataBase`; outra forma falha o teste."""
+        self.assertEqual({"parameter": "dataBase", "at": "start", "of": "quarter"}, v, "forma de valor desconhecida")
+        return datetime.fromisoformat(self.INICIO_DO_TRIMESTRE)
+
+    def mantida(self, linha, filtros):
+        for f in filtros:
+            operador = f["operator"]
+            if operador == "in":
+                if linha[f["field"]] not in f["values"]:
+                    return False
+            elif operador == "gt":
+                if not datetime.fromisoformat(linha[f["field"]]) > self.valor(f["values"][0]):
+                    return False
+            else:
+                self.fail("operador desconhecido: %s" % operador)
+        return True
+
+    def juncoes_por_mes(self, consultas):
+        """Cada composição com mais de uma junção de consulta por `{mes: mes}`."""
+        return [q["name"] for q in consultas.values()
+                if len([j for j in q.get("join") or [] if "query" in j and j.get("match") == {"mes": "mes"}]) > 1]
+
+    def confere_texto(self, texto, nome, onde):
+        linhas = texto.split("\n")
+        self.assertEqual(1, linhas.count("  - name: %s" % nome), onde)
+        juncao = "      - query: %s" % nome
+        self.assertEqual(1, linhas.count(juncao), onde)
+        self.assertEqual("        match: {mes: mesArquivado}", linhas[linhas.index(juncao) + 1], onde)
+
+    def test_guarda_do_arquivo(self):
+        ref = ler_referencia()
+        consultas = {q["name"]: q for q in yaml.safe_load(ref)["queries"]}
+        g = consultas[self.GUARDA]
+        self.assertEqual("midaz_transaction", g["dataSource"])
+        self.assertEqual("partition_archive_unit", g["table"])
+        filtros = g["filters"]
+        self.assertEqual([{"field": "state", "operator": "in", "values": ["dropped", "done"]},
+                          {"field": "unit_hi", "operator": "gt",
+                           "values": [{"parameter": "dataBase", "at": "start", "of": "quarter"}]}], filtros)
+        self.assertEqual([{"as": "mesArquivado", "from": "unit_hi", "apply": "month"}], g["derive"])
+        self.assertNotIn("mes", [d["as"] for d in g["derive"]])
+        caso = g["compute"][0]["case"]
+        self.assertEqual("refuse", caso["otherwise"])
+        self.assertEqual("state", caso["column"])
+        self.assertEqual(set(), set(caso["when"]) & {"dropped", "done"})
+        self.assertEqual(["mesArquivado"], g["aggregate"]["groupBy"])
+        # a junção: uma só, na composição que alimenta todos os produtos
+        self.confere_texto(ref, self.GUARDA, "referência")
+        self.assertEqual({"mes": "mesArquivado"}, [j for j in consultas["lancamentos_classificados"]["join"]
+                                                   if j.get("query") == self.GUARDA][0]["match"])
+        quem = [n for n, q in consultas.items() if self.GUARDA in [j.get("query") for j in q.get("join") or []]]
+        self.assertEqual(["lancamentos_classificados"], quem)
+        self.assertEqual([], self.juncoes_por_mes(consultas))
+        # cada variante montada leva a guarda e a junção uma vez cada (a cópia do conglomerado, a dela)
+        for nome, v in VARIANTES.items():
+            texto = gerador.montar(ref, v["blocos"], v["respostas"])
+            self.confere_texto(texto, self.GUARDA, nome)
+            if nome.startswith("conglomerado"):
+                self.confere_texto(texto, self.GUARDA + SUFIXO_DA_COPIA, nome)
+            self.assertEqual([], self.juncoes_por_mes({q["name"]: q for q in yaml.safe_load(texto)["queries"]}), nome)
+        # a recusa: o filtro mantém só a unidade apagada depois do início do trimestre, e toda linha mantida cai no
+        # `otherwise`, que recusa
+        casos = [("dropped", "2027-02-01T00:00:00-03:00", True), ("done", "2027-04-01T00:00:00-03:00", True),
+                 ("sealed", "2027-02-01T00:00:00-03:00", False), ("dropped", "2026-12-01T00:00:00-03:00", False),
+                 ("dropped", "2027-01-01T00:00:00-03:00", False)]
+        for estado, unidade, mantida in casos:
+            linha = {"state": estado, "unit_hi": unidade}
+            self.assertEqual(mantida, self.mantida(linha, filtros), (estado, unidade))
+            if mantida:
+                self.assertNotIn(linha[caso["column"]], caso["when"], (estado, unidade))
+                self.assertEqual("refuse", caso["otherwise"])
 
 
 class Gabaritos(unittest.TestCase):

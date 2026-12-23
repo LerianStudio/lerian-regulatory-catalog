@@ -4002,7 +4002,7 @@ bloco abaixo usa uma organização de exemplo.
 # empresa do conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o
 # OPEINTRA das outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz
 # o filtro `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha.
-# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 40
+# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 41
 # consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
@@ -4267,6 +4267,30 @@ queries:
       groupBy: [mes]
       measures:
         - {as: pernasSemRota, fn: count, of: id}
+  # Guarda: o trimestre que o Midaz já arquivou. Com `partition_config.retain`, o Midaz apaga as
+  # partições antigas, e a leitura de um trimestre apagado sai vazia, sem erro. Esta consulta lê
+  # as unidades de partição apagadas (`dropped` ou `done`) depois do início do trimestre. Toda
+  # linha que o filtro deixa passa pelo cálculo, que não lista esses estados: a geração recusa e
+  # a mensagem nomeia esta consulta. A tabela não tem organização: ela é compartilhada no escopo
+  # da instituição, sob a fonte PostgreSQL das transações. O mês da unidade tem nome próprio
+  # para que a junção não repita o nome `mes` de outra guarda.
+  - name: trimestre_arquivado_b
+    description: As unidades de partição do Midaz apagadas depois do início do trimestre. Com uma
+      linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: partition_archive_unit
+    derive:
+      - {as: mesArquivado, from: unit_hi, apply: month}
+    compute:
+      - as: trimestreArquivado
+        case: {column: state, when: {frozen: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: state, operator: in, values: [dropped, done]}
+      - {field: unit_hi, operator: gt, values: [{parameter: dataBase, at: start, of: quarter}]}
+    aggregate:
+      groupBy: [mesArquivado]
+      measures:
+        - {as: unidadesArquivadas, fn: count, of: unit_hi}
   # ---------------------------------------------------------------- a tabela de classificação
   - name: papel_da_perna_b
     from: pernas_classificadas_b
@@ -4299,6 +4323,8 @@ queries:
         match: {route_id: rotaOperacao}
       - query: lancamentos_sem_rota_b
         match: {mes: mes}
+      - query: trimestre_arquivado_b
+        match: {mes: mesArquivado}
   - name: partes_da_rota_b
     from: lancamentos_classificados_b
     compute:
@@ -4842,7 +4868,7 @@ O que a cópia leva, lido do bloco:
 
 O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não entra por aqui.
 
-**O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz: são 40
+**O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz: são 41
 consultas por empresa. A cópia lê as pernas e as contas da empresa inteira: meça o tempo da
 geração no volume do conglomerado antes de entregar. O número é o do bloco, e muda se o bloco
 mudar.
