@@ -26,8 +26,8 @@ func aliasIDs(sc scenario) []string {
 
 // An instrument lives in one organization of the CRM, and a request reads the organization of the participant it
 // names (the issuer's when it names none). The side of today asks the CRM by the organization in the path, so the
-// catalog's side reads the same instruments: an instrument of another organization is not read, and a scenario that
-// names a participant and asks for the branch and account of another organization proves the isolation.
+// catalog's side reads the same instruments: an instrument of another organization is not read. No scenario of the proof
+// names a participant and asks for the branch and account of another organization; the unit tests cover the isolation.
 func TestTheCatalogReadsOnlyTheInstrumentsOfTheOrganizationTheRequestReads(t *testing.T) {
 	mine := alias("a1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z")
 	theirs := with(alias("a2", hAna, docAna, "0002", "77777-7", "DEPOSIT", "2018-01-01", nil, "2018-01-01T12:00:00Z"), "_organization", otherOrganization)
@@ -125,7 +125,7 @@ func TestTheBridgeServesOnlyTheInstrumentsOfTheOrganizationInThePath(t *testing.
 		"another member's instrument, asked for the issuer":    {otherOrganization, "", nil},
 		"another member's instrument, named the issuer itself": {otherOrganization, partBase, nil},
 	} {
-		res := asked("t", c.inOrganization, c.participant)
+		res := asked(name, c.inOrganization, c.participant)
 		if !slices.Equal(res.AccountIDs, c.wantAccounts) {
 			t.Errorf("%s: accounts %v, want %v", name, res.AccountIDs, c.wantAccounts)
 		}
