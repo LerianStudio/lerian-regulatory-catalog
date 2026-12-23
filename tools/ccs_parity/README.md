@@ -57,7 +57,11 @@ passar.
   que a ponte resolve e à linha derivada; é o `partOf` do br-ccs) ou, quando o pedido não nomeia nenhuma, a do instrumento
   que a agência e a conta consultadas nomeiam (a do emissor quando nenhum nomeia); o cenário
   `hr-conta-de-outro-participante-do-conglomerado-sem-instrumento` nomeia um participante que não é o emissor, sem
-  instrumento, e os dois lados respondem `SitCt` 2 para ele. As duas grafias da conta vêm de
+  instrumento, e os dois lados respondem `SitCt` 2 para ele. Cada instrumento da fixture está numa organização do CRM (a do emissor, salvo a
+  coluna `_organization` da linha dizer outra) e o pedido lê a do participante que nomeia, a do emissor quando não nomeia nenhum: o servidor de teste da ponte só serve o
+  instrumento da organização que o caminho da requisição nomeia (`/v2/organizations/{org}/instruments`), e o lado do catálogo lê os mesmos
+  instrumentos, para um cenário que nomeia um participante e consulta a agência e a conta de outra organização provar o isolamento. Um cenário do
+  arquivo do dia não tem pedido de detalhe e lê todos. As duas grafias da conta vêm de
   `banking.AccountLookupKeys` e a raiz do CNPJ de `documents.CNPJ.Radical`, ambas do lib-br-validators; um documento
   do participante que não é um CNPJ não tem raiz, e fica a base do emissor.
 
