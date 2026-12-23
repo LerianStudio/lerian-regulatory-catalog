@@ -59,7 +59,6 @@ ledger:
     cliente: {metadata: {cadoc6209Papel: principal}}
     contraparte: {metadata: {cadoc6209Papel: principal}}
     receita: {metadata: {cadoc6209Papel: tarifa}}
-    propria: {metadata: {cadoc6209Papel: fora}}
     ponte: {metadata: {cadoc6209Papel: fora}}
   accounts:
     a1: {type: deposit, person: NATURAL_PERSON, route: cliente}
@@ -71,7 +70,6 @@ ledger:
     caixa: {type: internal, route: contraparte}
     cdb: {type: internal, route: contraparte}
     convenios: {type: internal, route: contraparte}
-    instituicao: {type: internal, route: propria}
     tarifas: {type: internal, route: receita}
     z1: {type: deposit, person: NATURAL_PERSON, ledger: l9, route: cliente}
     externa9: {type: external, ledger: l9, route: contraparte}
