@@ -457,13 +457,13 @@ rules:
     appliesTo: cartoes
     check: {unique: [funcao, bandeira]}
   - id: cartoes-saque-bandeira-00
-    message: "Na função S (saque), a bandeira é 00."
+    message: "Na função S (saque), a bandeira é 00, não aplicável (M p.10, tabela Bandeira; FAQ 5.1.4, M p.29)."
     severity: error
     appliesTo: cartoes
     where: {field: funcao, equals: S}
     check: {notStartsWith: {field: bandeira, values: ["01", "02", "03", "04", "99"]}}
   - id: cartoes-emoney-tem-bandeira
-    message: "Na função E (e-money), a bandeira é 01, 02, 03, 04 ou 99."
+    message: "Na função E (e-money), a bandeira é 01, 02, 03, 04 ou 99; o 00 é só da função S (M p.10-11, tabela Bandeira; FAQ 5.1.5, M p.29)."
     severity: error
     appliesTo: cartoes
     where: {field: funcao, equals: E}
