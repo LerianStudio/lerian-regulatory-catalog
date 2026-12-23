@@ -14,7 +14,8 @@
   "refused": {
     "br/bcb/cadoc-6209": [
       "RPT-0138",
-      "Field 'funcao' of set 'cartoes'"
+      "Field 'funcao' of set 'cartoes' (row 1)",
+      "allows only \"S\", \"E\""
     ]
   }
 }

@@ -14,7 +14,8 @@
   "refused": {
     "br/bcb/cadoc-6209": [
       "RPT-0138",
-      "Field 'bandeira' of set 'cartoes'"
+      "Field 'bandeira' of set 'cartoes' (row 1)",
+      "allows only \"00\", \"01\", \"02\", \"03\", \"04\", \"99\""
     ]
   }
 }

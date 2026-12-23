@@ -893,9 +893,9 @@ cadoc6209-c/<cenario>/
 | `c48b-teto-zero-sem-coluna` | recusa: teto de cotitulares, mobile PF | linha lida sem a coluna cotitulares: teto 0 |
 | `c48c-teto-zero-sem-linha` | recusa: teto de cotitulares, home PF | chave sem linha lida: teto 0 |
 | `c48d-teto-internet-pf` | recusa: teto de cotitulares, internet PF | declarado acima do teto: o texto nomeia a chave internet PF |
-| `c48e-teto-internet-pj` | recusa: cotitulares na chave internet PJ | cotitulares declarados na chave internet PJ: conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
-| `c48f-teto-office-pj` | recusa: cotitulares na chave office PJ | cotitulares declarados na chave office PJ: conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
-| `c48g-teto-mobile-pj` | recusa: cotitulares na chave mobile PJ | cotitulares declarados na chave mobile PJ: conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
+| `c48e-teto-internet-pj` | recusa: cotitulares na chave internet PJ | cotitulares declarados na chave internet PJ, dentro dos 2 que o CRM conta (a recusa vem da regra PJ, não do teto): conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
+| `c48f-teto-office-pj` | recusa: cotitulares na chave office PJ | cotitulares declarados na chave office PJ, dentro dos 2 que o CRM conta (a recusa vem da regra PJ, não do teto): conta PJ conta uma vez (M p.8, nota 3), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
+| `c48g-teto-mobile-pj` | recusa: cotitulares na chave mobile PJ | cotitulares declarados na chave mobile PJ, dentro dos 2 que o CRM conta (a recusa vem da regra PJ, não do teto): conta PJ conta uma vez (M p.8, nota 3; mobile também M p.9, nota 7), cotitulares fica em zero e em quantidade vai só a conta que a base não mostra; o texto nomeia a chave |
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
 | `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o manual aceita o ISPB ou a raiz do CNPJ no cabeçalho (M p.6) e o catálogo leva o ISPB; a líder do CONGLOME, na primeira linha (M p.6), é a de mesmo ISPB do cabeçalho (M p.25, item 4) |
@@ -909,7 +909,7 @@ cadoc6209-c/<cenario>/
 | `c59-cartao-bandeira-05` | recusa: `RPT-0138` em `bandeira` de `cartoes` | bandeira 05 na função E, fora da tabela de bandeiras: 00 a 04 e 99 (M p.10-11) |
 | `c60-cartao-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `cartoes`, linha 1, 13 caracteres | quantidade de transações de cartão com 13 dígitos: o campo tem 12 posições (M p.10) |
 | `c61-intrabancaria-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `intrabancariasDeclaradas`, linha 1, 13 caracteres | quantidade declarada com 13 dígitos: o campo tem 12 posições (M p.20) |
-| `c62-intrabancaria-valor-16-inteiros` | recusa: `RPT-0138` em `valor` de `intrabancariasDeclaradas`, linha 1, 19 caracteres | valor declarado com 16 dígitos inteiros: o campo tem 15 posições, com duas casas decimais (M p.20) |
+| `c62-intrabancaria-valor-16-digitos` | recusa: `RPT-0138` em `valor` de `intrabancariasDeclaradas`, linha 1, 17 caracteres | valor declarado com 14 inteiros e 2 decimais (16 dígitos): um dígito além dos 13 inteiros do contrato; o campo tem 15 posições, com duas casas decimais (M p.20) |
 
 Os mutantes:
 

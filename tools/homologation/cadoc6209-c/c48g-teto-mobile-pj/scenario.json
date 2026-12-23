@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Cotitulares declarados na chave mobile PJ (2 declarados): recusa com o texto da chave mobile PJ. Conta PJ conta uma vez, mesmo com mais de um usuário (M p.9, nota 7, e M p.8, nota 3): cotitulares fica em zero, e em quantidade vai só a conta que a base não mostra.",
+  "description": "Sintético. Cotitulares declarados na chave mobile PJ (1 declarado, dentro dos 2 que o CRM conta na chave): recusa com o texto da chave mobile PJ. A recusa vem da regra PJ, não do teto do CRM. Conta PJ conta uma vez, mesmo com mais de um usuário (M p.9, nota 7, e M p.8, nota 3): cotitulares fica em zero, e em quantidade vai só a conta que a base não mostra.",
   "documents": [
     "br/bcb/cadoc-6209"
   ],

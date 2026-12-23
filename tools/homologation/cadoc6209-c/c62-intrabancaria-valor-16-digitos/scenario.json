@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Valor declarado de operação intrabancária com 14 inteiros e 2 decimais (16 dígitos, 17 caracteres com o ponto), um dígito além do que o contrato aceita: recusa, com o campo, o conjunto, a linha e o tamanho do valor. O campo tem 15 posições, com duas casas decimais (M p.20): o contrato aceita até 13 inteiros.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'valor' of set 'intrabancariasDeclaradas' (row 1) carries a value of 17 characters"
+    ]
+  }
+}
