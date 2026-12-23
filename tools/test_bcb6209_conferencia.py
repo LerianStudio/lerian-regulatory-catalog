@@ -477,7 +477,7 @@ class ConferenciaTest(unittest.TestCase):
 
     # ------------------------------------------------------------ avisos
     def test_transopa_e_usuremot_vazios_so_avisam(self) -> None:
-        for nome, fragmento in (("TRANSOPA", "TRANSOPA.TXT: não tem registro"), ("USUREMOT", "USUREMOT.TXT: não tem registro")):
+        for nome, fragmento in (("TRANSOPA", "TRANSOPA.TXT: não tem registro"), ("USUREMOT", "USUREMOT.TXT: só o cabeçalho")):
             with self.subTest(nome):
                 d = certo()
                 d[nome + ".TXT"] = arquivo(nome)
@@ -486,6 +486,53 @@ class ConferenciaTest(unittest.TestCase):
                 self.assertEqual([], report.errors)
                 self.assertEqual(1, len(report.warnings))
                 self.assert_says(report.warnings, fragmento)
+
+    def test_usuremot_so_com_cabecalho_cita_a_nota_1_e_nao_pede_confirmacao(self) -> None:
+        d = certo()
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_2)  # só o canal 99: sem 01, 03 ou 08
+        d["USUREMOT.TXT"] = arquivo("USUREMOT")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertEqual(1, len(report.warnings))
+        self.assert_says(report.warnings, "M p.8, nota 1")
+        self.assertFalse(any("confirme que não houve operação" in t for t in report.warnings))
+
+    def test_transopa_nos_canais_01_03_ou_08_sem_usuremot_avisa_uma_vez(self) -> None:
+        for canal in ("01", "03", "08"):
+            with self.subTest(canal):
+                d = certo()
+                d["TRANSOPA.TXT"] = arquivo("TRANSOPA", "20271" + canal + "0904" + "0" * 11 + "1" + "0" * 15)
+                d["USUREMOT.TXT"] = arquivo("USUREMOT")
+                report = conf.conferir(d, hoje=HOJE)
+                self.assertEqual([], report.errors)
+                self.assertEqual(1, len(report.warnings), report.warnings)
+                self.assert_says(report.warnings, "o TRANSOPA tem quantidade no canal 01, 03 ou 08")
+
+    def test_canal_com_quantidade_zero_ou_outro_canal_nao_pede_usuremot(self) -> None:
+        for registro in ("20271010904" + "0" * 27, "20271020904" + "0" * 11 + "1" + "0" * 15):
+            with self.subTest(registro):
+                d = certo()
+                d["TRANSOPA.TXT"] = arquivo("TRANSOPA", registro)
+                d["USUREMOT.TXT"] = arquivo("USUREMOT")
+                report = conf.conferir(d, hoje=HOJE)
+                self.assertEqual(1, len(report.warnings), report.warnings)
+                self.assertFalse(any("o TRANSOPA tem quantidade" in t for t in report.warnings))
+
+    def test_canal_06_sem_registro_no_estatatm_avisa(self) -> None:
+        d = certo()
+        d["ESTATATM.TXT"] = arquivo("ESTATATM")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertEqual(1, len(report.warnings), report.warnings)
+        self.assert_says(report.warnings, "ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06")
+
+    def test_estatatm_vazio_sem_canal_06_nao_avisa(self) -> None:
+        d = certo()
+        d["ESTATATM.TXT"] = arquivo("ESTATATM")
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_1, TRANSOPA_2)
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertEqual([], report.warnings)
 
     def test_data_diferente_de_hoje_so_avisa(self) -> None:
         report = conf.conferir(certo(), hoje=date(2027, 4, 16))

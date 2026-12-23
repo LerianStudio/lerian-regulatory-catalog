@@ -35,8 +35,11 @@ ERRO (não envie):
   * com `--lider SIM`, CONGLOME só com o cabeçalho; com `--lider NÃO`, CONGLOME com
     registro (nota (1) do §3.1).
 AVISO (quem aprova decide):
-  * TRANSOPA ou USUREMOT sem registro (um TRANSOPA vazio também pode ser erro de escopo
-    do mapeamento);
+  * TRANSOPA sem registro (pode ser erro de escopo do mapeamento);
+  * USUREMOT só com o cabeçalho, que a nota 1 da M p.8 reserva para quem não oferece o canal
+    ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01, 03 ou 08;
+  * ESTATATM sem registro quando o TRANSOPA tem o canal 06 (a rede pode ter fechado antes do
+    fim do trimestre, FAQ 6.3.1);
   * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
     a data do envio);
   * regra de conjunto que não foi conferida porque um registro falhou na largura (a regra
@@ -216,14 +219,17 @@ def conferir(files: dict[str, bytes], trimestre: str | None = None, identificado
         if trimestre and base != trimestre.replace("-", ""):
             report.error("DATABASE.TXT: a data-base não é a do trimestre pedido")
 
+    parsed: dict[str, list[dict[str, str] | None]] = {}
     for name, lines in records.items():
         values = _records(name, lines, prefix, report)
+        parsed[name] = values
         _set_rules(name, values, headers[name][1], not lines, report)
         if name == "CONGLOME":
             if lider == "SIM" and not lines:
                 report.error("CONGLOME.TXT: o CONGLOME não tem registro, e a instituição foi dada como líder de conglomerado")
             if lider == "NÃO" and lines:
                 report.error("CONGLOME.TXT: o CONGLOME tem registro, e a instituição foi dada como fora de conglomerado")
+    _cross_rules(parsed, report)
     return report
 
 
@@ -317,9 +323,26 @@ def _set_rules(name: str, values: list[dict[str, str] | None], ident: str, empty
             report.error(f"{file} registro 1: o primeiro registro não é o da instituição líder, a do cabeçalho")
     if name == "USUREMOT" and len(values) > 1:
         report.error(f"{file}: tem mais de um registro")
-    if name in ("TRANSOPA", "USUREMOT") and empty:
-        extra = "; um TRANSOPA vazio também pode ser erro de escopo do mapeamento" if name == "TRANSOPA" else ""
-        report.warn(f"{file}: não tem registro; confirme que não houve operação no trimestre{extra}")
+    if name == "TRANSOPA" and empty:
+        report.warn(f"{file}: não tem registro; um TRANSOPA vazio pode ser erro de escopo do mapeamento")
+
+
+def _cross_rules(parsed: dict[str, list[dict[str, str] | None]], report: Report) -> None:
+    """Avisos que cruzam dois arquivos do zip. Um registro que falhou na largura não tem campos e não entra."""
+    transopa = [v for v in parsed.get("TRANSOPA", []) if v is not None]
+    if "USUREMOT" in parsed and not parsed["USUREMOT"]:
+        # Nota 1 da M p.8: o USUREMOT só com o cabeçalho é para quem não oferece o canal ao cliente.
+        used = any(v["canal"] in ("01", "03", "08") and v["quantidade"].strip("0") for v in transopa)
+        if used:
+            report.warn("USUREMOT.TXT: só o cabeçalho, mas o TRANSOPA tem quantidade no canal 01, 03 ou 08 "
+                        "(aplicativo, navegador ou API); a nota 1 da M p.8 reserva o arquivo só com o cabeçalho "
+                        "para a instituição que não oferece o canal ao cliente")
+        else:
+            report.warn("USUREMOT.TXT: só o cabeçalho; vale para a instituição que não oferece o canal ao cliente "
+                        "(M p.8, nota 1)")
+    if "ESTATATM" in parsed and not parsed["ESTATATM"] and any(v["canal"] == "06" for v in transopa):
+        report.warn("ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06 (caixa eletrônico); "
+                    "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1)")
 
 
 class ReadError(Exception):
