@@ -1045,8 +1045,24 @@ Seis regras valem para as duas chaves `bruto` e `liquido`:
    aberto do tomador (`FEE_SETTLEMENT`), que o Midaz lança dentro da liberação, não recusa e
    não soma ao 08.
 
-Para a liberação não cair nos três caminhos de tarifa do Midaz, veja "Os caminhos da tarifa no
-Midaz v4.7.0". Uma tarifa de empréstimo cobrada à parte, em outra transação, o 08 não
+**Como manter a liberação fora dos caminhos de tarifa do Midaz.** Isto é a leitura nossa do
+código do Midaz v4.7.0. O Lender lança pelo `/v1`, que não roda nenhum motor de tarifa. Por
+isso nenhum caminho toca a liberação do Lender. Para a liberação de outra origem, escolha a
+saída de cada caminho que ela cai:
+
+1. **Qualquer caminho.** Lance pelo `/v1`. Ou use `skip.fees` no corpo, que só vale quando o
+   ledger liga `overrides.allowFeeSkip`.
+2. **Pacote de tarifa com rota.** Não ponha a rota da liberação no escopo do pacote. Ou
+   liste em `waivedAccounts` todas as contas de origem da liberação.
+3. **Pacote de tarifa sem rota.** Dê uma rota ao pacote. Ou liste em `waivedAccounts` todas
+   as contas de origem. Ou use um seletor de metadata (`metadataSelector`) que a liberação
+   não leva. Ou use uma faixa de valor que exclui o valor dela.
+4. **Tarifa do plano de contas, recebida ou enviada.** Com `validateRoutes`, dê à tarifa uma
+   rota diferente da rota da liberação. Sem ele, use esquemas ou um seletor que a liberação
+   não atende. Uma conta de origem com plano já fica fora dos pacotes.
+
+Quando a liberação cai num caminho, a geração recusa (`tarifas_em_emprestimo`) e a saída
+está nesta lista. Uma tarifa de empréstimo cobrada à parte, em outra transação, o 08 não
 desconta, embora a FAQ 6.4.20 peça o valor líquido. Ela entra na folha de correções do 08
 (linha (d)), adiante.
 
@@ -1173,7 +1189,7 @@ transação do Midaz não leva o motivo. Só um motivo tira valor do que foi lib
 
 - **Fora dos três caminhos de tarifa.** Uma liberação que não passa por pacote de tarifa nem
   por tarifa do plano de contas não tem perna de tarifa. A guarda `tarifas_em_emprestimo` fica
-  quieta.
+  quieta. As saídas de cada caminho estão em "O empréstimo e a chave `cadoc6209Emprestimo`".
 - **Desfeita pelo Midaz.** Uma liberação desfeita por estorno do Midaz (`parent_transaction_id`)
   sai do 08, como toda transação desfeita. É correção de erro.
 - **Desfeita pelo Lender.** O Lender desfaz a liberação por transação própria, sem
