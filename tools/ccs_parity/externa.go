@@ -344,6 +344,10 @@ func externalScenarios() []scenario {
 			"Sintetico. A conta de Maria (agencia 0001, numero 00) esta no Midaz e na base externa (agencia 1, numero 0) com o mesmo id (m1), e a base externa tem Pedro como procurador dela: 00 e 0 sao o mesmo numero para a consolidacao, e a geracao e recusada.",
 			"0001", "00", "1", "0"),
 
+		thirdPartyOnlyInTheAccountBase("ip-parte-so-na-base-externa-com-a-agencia-do-midaz-cercada-de-tabulacao",
+			"Sintetico. A conta de Maria (agencia \\t0001, com uma tabulacao antes, 123456) esta no Midaz como texto livre e na base externa (agencia 1, 123456) com o mesmo id (m1), e a base externa tem Pedro como procurador dela. A consolidacao le o espaco em branco de fora do numero como a leitura de numero le (`\\t0001` e `1`), e e a mesma conta: a geracao e recusada.",
+			"\t0001", "123456", "1", "123456"),
+
 		externalScenario("if-titular-encerrado-da-base-externa-com-a-agencia-escrita-sem-zeros",
 			"Sintetico. O cenario hb com a agencia da base externa como a coluna NUMERIC a entrega: Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1, e a base externa tem a conta de id m1 com a agencia 1 e o mesmo numero, com um vinculo de titular de Pedro que terminou em 2026-03-31, dentro do periodo: e a mesma conta, e a geracao e recusada, em vez de a resposta deixar de fora o vinculo da base externa.",
 			docMaria,

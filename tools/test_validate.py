@@ -10331,7 +10331,7 @@ class CcsFamily(unittest.TestCase):
     # motor reescreveria (`1.00`) chega cercado por um marcador, que `bare` tira; o `|float` só vale com a leitura como número
     # (`reads_as_number`) e, para o zero, com `zero_value`. Uma macro não liga o resultado de outra a um nome: o valor passa como argumento.
     SAME_VALUE_BLOCK = (
-        '{%- macro bare(v) -%}{%- set p = v|split:"#(" -%}{%- if p|length == 2 %}{{ p|last|split:")#"|first|cut:" " }}{% else %}{{ v|cut:" " }}{% endif -%}{%- endmacro -%}\n'
+        '{%- macro bare(v) -%}{%- set p = v|split:"#(" -%}{%- if p|length == 2 %}{{ p|last|split:")#"|first|cut:" "|cut:"\t" }}{% else %}{{ v|cut:" "|cut:"\t" }}{% endif -%}{%- endmacro -%}\n'
         '{%- macro nondigits(x) -%}{{ x|cut:"0"|cut:"1"|cut:"2"|cut:"3"|cut:"4"|cut:"5"|cut:"6"|cut:"7"|cut:"8"|cut:"9" }}{%- endmacro -%}\n'
         '{%- macro reads_as_number(w) -%}{%- if w|length != 0 and nondigits(w)|length != w|length and nondigits(w|cut:"."|cut:"+"|cut:"-"|cut:"e"|cut:"E")|length == 0 %}s{% endif -%}{%- endmacro -%}\n'
         '{%- macro zero_value(w) -%}{%- if w|cut:"1"|cut:"2"|cut:"3"|cut:"4"|cut:"5"|cut:"6"|cut:"7"|cut:"8"|cut:"9"|cut:"e"|cut:"E"|length == w|length %}s{% endif -%}{%- endmacro -%}\n'
@@ -10528,7 +10528,8 @@ class CcsFamily(unittest.TestCase):
                 " and (wa|float > 0 or wa|float < 0 or (zero_value(wa)|length != 0 and zero_value(wb)|length != 0))", "", 1),
             "o zero escrito de outro jeito não lido": lambda t: t.replace(
                 " or (zero_value(wa)|length != 0 and zero_value(wb)|length != 0)", "", 1),
-            "o número lido sem tirar o espaço": lambda t: t.replace('{{ v|cut:" " }}', "{{ v }}", 1),
+            "o número lido sem tirar o espaço": lambda t: t.replace('{{ v|cut:" "|cut:"\t" }}', '{{ v|cut:" " }}', 1),
+            "o número lido sem tirar o espaço nem a tabulação": lambda t: t.replace('{{ v|cut:" "|cut:"\t" }}', "{{ v }}", 1),
             "a recusa das partes removida": lambda t: t.replace(
                 "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if false and ", 1),
             "a recusa dos vínculos encerrados removida": lambda t: t.replace(

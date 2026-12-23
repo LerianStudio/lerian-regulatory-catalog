@@ -414,6 +414,7 @@ func TestTheSameAccountSpelledAsTheNumericColumnsDeliverItIsRefused(t *testing.T
 		"ic-parte-so-na-base-externa-com-agencia-e-numero-escritos-sem-zeros",
 		"id-parte-so-na-base-externa-com-o-numero-escrito-com-casas-decimais",
 		"ie-parte-so-na-base-externa-com-o-numero-zero-escrito-de-outro-jeito",
+		"ip-parte-so-na-base-externa-com-a-agencia-do-midaz-cercada-de-tabulacao",
 		"if-titular-encerrado-da-base-externa-com-a-agencia-escrita-sem-zeros",
 		"ig-parte-da-pessoa-consultada-so-na-base-externa-com-a-agencia-escrita-sem-zeros",
 		"ih-linha-do-titular-consultado-so-na-base-externa-com-a-conta-do-midaz-fora-do-periodo-e-o-numero-sem-zero",
