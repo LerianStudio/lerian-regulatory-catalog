@@ -401,6 +401,73 @@ func TestTheHoldersOwnRowOnlyInTheAccountBaseRefusesWhenTheBDVOfTheMidazCopyIsNo
 	}
 }
 
+// The account base declares its branch and its number as NUMERIC columns, which arrive as text without the zeros to the left
+// (`0001` arrives as `1`) and with the places of the scale (`1.00`), while the Midaz writes them as free text. The consolidation
+// of `contas` compares two values as numbers when both read as numbers, so those spellings are one account there, and the
+// refusal of the same account in both bases judges it the same way: a row of the account base that the copy of the Midaz would
+// drop refuses whichever way the two sources spell the branch and the number. Every cell is the one of a neighbour (`fx-`,
+// `hb-`, `hm-`, `hv-`) with the spelling changed.
+func TestTheSameAccountSpelledAsTheNumericColumnsDeliverItIsRefused(t *testing.T) {
+	for _, name := range []string{
+		"ia-parte-so-na-base-externa-com-a-agencia-escrita-sem-zeros",
+		"ib-parte-so-na-base-externa-com-o-numero-escrito-sem-zero-a-esquerda",
+		"ic-parte-so-na-base-externa-com-agencia-e-numero-escritos-sem-zeros",
+		"id-parte-so-na-base-externa-com-o-numero-escrito-com-casas-decimais",
+		"ie-parte-so-na-base-externa-com-o-numero-zero-escrito-de-outro-jeito",
+		"if-titular-encerrado-da-base-externa-com-a-agencia-escrita-sem-zeros",
+		"ig-parte-da-pessoa-consultada-so-na-base-externa-com-a-agencia-escrita-sem-zeros",
+		"ih-linha-do-titular-consultado-so-na-base-externa-com-a-conta-do-midaz-fora-do-periodo-e-o-numero-sem-zero",
+	} {
+		for doc := range bdvTag {
+			requireSameAccountRefusal(t, name, doc)
+		}
+	}
+}
+
+// With the same spellings an account that differs in the branch or in the number is another account: the id of the instrument
+// of the account base is the same text as the one of an alias of the Midaz, no holder link of the account base is read, and
+// nothing of it is linked to the Midaz account. The generation is not refused and the answer is the one BDV of the Midaz.
+func TestAnotherAccountSpelledAsTheNumericColumnsDeliverItIsNotRefused(t *testing.T) {
+	for _, name := range []string{
+		"ii-outra-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-escrita-sem-zeros",
+		"ij-outra-conta-da-base-externa-com-a-agencia-so-diferente",
+		"ik-outra-conta-da-base-externa-com-o-numero-so-diferente",
+		"il-outra-conta-da-base-externa-com-o-numero-com-hifen-so-diferente",
+		"im-outra-conta-da-base-externa-com-a-agencia-com-casas-decimais-diferentes",
+		"in-outra-conta-da-base-externa-sem-agencia-no-midaz-e-numero-zero",
+	} {
+		for doc, tag := range bdvTag {
+			out, err := renderExternalOrRefusal(t, name, doc)
+			if err != nil {
+				t.Errorf("%s %s: the generation must not be refused, got %v", name, doc, err)
+
+				continue
+			}
+
+			if got := strings.Count(out, tag); got != 1 {
+				t.Errorf("%s %s: %d BDVs, want 1 (the account of Maria in the Midaz)\n%s", name, doc, got, out)
+			}
+
+			if strings.Contains(out, "Joao Souza") || strings.Contains(out, docJoao) {
+				t.Errorf("%s %s: a party of the account base came out linked to the account of the Midaz that has its id\n%s", name, doc, out)
+			}
+		}
+	}
+}
+
+// The hyphen does not read as a number: `12345-6` and `123456` are two different values for the consolidation, and with the
+// holder of the account base read the two rows of `contas` meet on the id and the consolidation refuses before the template
+// runs (as `he-` does for two different numbers), so the same account spelled with the hyphen of one source only never reaches
+// the refusal of the same account.
+func TestTheSameNumberWithAndWithoutTheHyphenIsRefusedByTheConsolidation(t *testing.T) {
+	for doc := range bdvTag {
+		out, err := renderExternalOrRefusal(t, "io-conta-da-base-externa-com-o-id-de-um-alias-do-midaz-e-numero-escrito-sem-hifen", doc)
+		if err == nil || !strings.Contains(err.Error(), "RPT-0143") || !strings.Contains(err.Error(), "consolidation.conta must be the same in every source") {
+			t.Errorf("%s: the consolidation must refuse (RPT-0143, consolidation.conta), got err=%v and the file\n%s", doc, err, out)
+		}
+	}
+}
+
 // What the union does when two different accounts have the same id and the account base holder is read: the rows of
 // `contas` of the two sources meet on the id, and the consolidation refuses whichever of the branch, the number and the
 // holder differs. That is the engine, before any template runs, and it is the same refusal whichever document asks.

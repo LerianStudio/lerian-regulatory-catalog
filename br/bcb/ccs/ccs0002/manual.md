@@ -53,8 +53,8 @@ quando sobra uma.
   `LEGAL_REPRESENTATIVE` seguem com 3. A parte `PRIMARY_HOLDER` que tem o documento do próprio titular não vira
   cotitular de si mesma: o laço do Grupo Vinculado a deixa de fora (`pd != hd`), e quando o titular é a pessoa
   consultada o caso é o do titular, com `TpVincBDV` 1. No template: `template.tpl:46-48` (a tradução do papel),
-  `template.tpl:189` (o laço), `template.tpl:191` (a exclusão do titular), `template.tpl:198` e `template.tpl:212` (o código impresso) e `template.tpl:183` e
-  `template.tpl:224` (o código 1 do titular).
+  `template.tpl:197` (o laço), `template.tpl:199` (a exclusão do titular), `template.tpl:206` e `template.tpl:220` (o código impresso) e `template.tpl:191` e
+  `template.tpl:232` (o código 1 do titular).
 - **Observações 1 e 2 do CCS0002**: continuam valendo. "Se a pessoa consultada não for a titular do
   Bem/Direito/Valor, o Grupo Vinculado deve conter apenas o titular." (`Vol_III_v513.txt:5921-5922`): quando a
   consultada é o cotitular, o Grupo Vinculado leva só o titular, com `TpVinc` 1, e nenhum outro cotitular.
@@ -73,7 +73,7 @@ quando sobra uma.
   `internal/detail/negative/emitter.go`, `EmitByPerson` (`:152-180`), com um só `Grupo_CCS0002_BDV` que leva apenas
   o `SitInfDettPessoa` 02.
 - **Neste documento**: o template não recusa por falta de BDV no período. Emite o mesmo `Grupo_CCS0002_BDV` só com o
-  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:154-159`), para que a geração termine e as linhas
+  `SitInfDettPessoa` 02 (`template.tpl:14-16` e `template.tpl:162-167`), para que a geração termine e as linhas
   existam. Quem decide que a resposta é essa continua sendo o br-ccs (seção "Quem pede e o que fica fora"). Com o
   mesmo cabeçalho, o texto do XML é o do emissor de hoje (o arquivo de referência
   `tests/parity/baseline/bacen/CCS0002-negative-by-person.golden` do br-ccs), salvo o fim do arquivo
@@ -91,8 +91,8 @@ quando sobra uma.
   (`internal/detail/crmscope/resolve.go:251-258`). Com BDV no período e a pessoa consultada bloqueada, o template de
   hoje já emite o 01 em cada BDV (`ccs0002.tpl:135-137`): isso não muda.
 - **Neste documento**: sem BDV no período, o template emite o 01 quando a pessoa consultada está no retrato de
-  liminares, e o 02 quando não está (`template.tpl:157`). Com BDV no período e a pessoa bloqueada, emite o 01 em
-  cada BDV, como hoje (`template.tpl:164-166`).
+  liminares, e o 02 quando não está (`template.tpl:165`). Com BDV no período e a pessoa bloqueada, emite o 01 em
+  cada BDV, como hoje (`template.tpl:172-174`).
 - **Âncora oficial**: a observação 3 do CCS0002: "Caso a IF esteja impedida de enviar informações sobre a pessoa
   consultada, em virtude da existência de decisão judicial, o campo Situação Informação Detalhamento Pessoa deve ser
   preenchido e o Grupo Participante não deve ser informado." (`Vol_III_v513.txt:5926-5928`). O valor 01 é o
@@ -105,7 +105,7 @@ quando sobra uma.
   instrumento ou repetida nele (`ccs0002.tpl:99-113`).
 - **Neste documento**: `contas` e `partes` trazem todas as candidatas, sem filtro de período (seção "Quem pede e o
   que fica fora"). As recusas de dado valem só para o BDV que sai, isto é, o que cai no período
-  (`template.tpl:123-137`, a condição em `template.tpl:126`): uma conta fora do período não imprime e não recusa. A recusa
+  (`template.tpl:131-145`, a condição em `template.tpl:134`): uma conta fora do período não imprime e não recusa. A recusa
   "consulted person not found in relationship instruments" (`ccs0002.tpl:109`) deixa de existir, porque o instrumento
   sem a pessoa consultada não imprime BDV. O arquivo de uma resposta que sai é o mesmo.
 - **Âncora oficial**: mecânica de leitura, sem regra do BCB por trás.
@@ -133,14 +133,14 @@ quando sobra uma.
   encerramento (`ccs0002.tpl:83-89`).
 - **Neste documento**: `titularInicio` e `titularFim`, que só o mapeamento da base externa preenche, valem no lugar
   das datas da conta (`template.tpl:75-85`), com a recusa `holder link starts after its end or after the account
-  closing` (`template.tpl:128`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
+  closing` (`template.tpl:136`). No cadastro do Midaz as duas ficam vazias e o arquivo sai como sempre saiu.
 - **Âncora oficial**: **sem fonte**; ver "O vínculo do titular no arquivo".
 
 **Diferença aprovada, sem equivalente hoje: o vínculo de titular encerrado no período recusa a geração, só com a base externa.** (id: `titular-encerrado-recusado-base-externa`)
 
 - **Hoje**: não existe base externa. O titular vale pela vida da conta, e o cadastro do Midaz não tem vínculo de
   titular com fim.
-- **Neste documento**: com o binding da base externa, o vínculo de titular encerrado que cai no período pedido e que `contas` não traz como titular daquela conta recusa a geração, em vez de a resposta sair errada: se é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ela sairia com a situação 02; se a conta está na resposta (`the account had a holder link that ended in the requested period, which this answer does not carry`), ela sairia sem o titular da época (`template.tpl:112-117`). O fim do vínculo é o dele ou o encerramento da conta, o que vier primeiro, e fora do período, ou com a pessoa consultada sob liminar, o arquivo sai como antes. Com o binding do Midaz o conjunto `titularesEncerrados` fica vazio e nada muda.
+- **Neste documento**: com o binding da base externa, o vínculo de titular encerrado que cai no período pedido e que `contas` não traz como titular daquela conta recusa a geração, em vez de a resposta sair errada: se é da pessoa consultada (`consulted person was the holder through a holder link that ended in the requested period, which this answer does not carry`), ela sairia com a situação 02; se a conta está na resposta (`the account had a holder link that ended in the requested period, which this answer does not carry`), ela sairia sem o titular da época (`template.tpl:120-125`). O fim do vínculo é o dele ou o encerramento da conta, o que vier primeiro, e fora do período, ou com a pessoa consultada sob liminar, o arquivo sai como antes. Com o binding do Midaz o conjunto `titularesEncerrados` fica vazio e nada muda.
 - **Âncora oficial**: a Resolução BCB 179/2022, art. 3º, parágrafo único (`resolucao-bcb-179-2022-ccs.txt:37`), manter a
   base para atender detalhamentos por 10 anos após o término do relacionamento, e a observação 4 do CCS0004
   (`Vol_III_v513.txt:6042-6043`). O que o CCS0002 espera de um vínculo encerrado no período: **sem fonte**. A resposta
@@ -152,8 +152,8 @@ quando sobra uma.
 - **Hoje**: os BDVs saem na ordem em que o br-ccs entrega os instrumentos, e os vinculados na ordem do array
   `related_parties` do cadastro (`ccs0002.tpl:131`, `ccs0002.tpl:161`).
 - **Neste documento**: os conjuntos chegam consolidados e ordenados pela chave, como texto: as contas pelo id do
-  instrumento (`instrumentoId`) e as partes pelo id do instrumento e pelo id da parte (`parteId`) (`template.tpl:160`,
-  `template.tpl:189`; chaves em `contract.yaml`). O `_id` do instrumento e o da parte são UUID v7, gerados quando o
+  instrumento (`instrumentoId`) e as partes pelo id do instrumento e pelo id da parte (`parteId`) (`template.tpl:168`,
+  `template.tpl:197`; chaves em `contract.yaml`). O `_id` do instrumento e o da parte são UUID v7, gerados quando o
   instrumento é criado e quando a parte é cadastrada ou acrescentada ao fim da lista (`create-instrument.go:54`,
   `create-instrument.go:100-108` e `update-instrument.go:75-106`, `midaz origin/develop@f57fb2d1b`), então a ordem dos ids é
   a da criação e a da lista do cadastro: com o cadastro entregue nessa ordem, o XML tem os grupos na ordem de hoje
@@ -168,7 +168,7 @@ quando sobra uma.
 
 - **Hoje**: o emissor Go escreve o arquivo até `</DOC>`, sem quebra de linha, e o arquivo de referência tem 1.302
   bytes (UTF-16BE com BOM).
-- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:244`), e nenhum passo do
+- **Neste documento**: o template termina com `</DOC>` e uma quebra de linha (`template.tpl:252`), e nenhum passo do
   Reporter a retira: o arquivo tem dois bytes a mais (o `\n`). Os templates de hoje que respondem com contas terminam
   do mesmo modo.
 - **Âncora oficial**: mecânica, sem regra do BCB por trás; o XML segue válido.
@@ -177,7 +177,7 @@ quando sobra uma.
 **Diferença aprovada: o titular sem nome recusa o BDV que sai.** (id: `titular-sem-nome`)
 
 - **Hoje**: o titular sem nome sai com `<NomPessoa>` vazio (`ccs0002.tpl:156`, `ccs0002.tpl:199`).
-- **Neste documento**: o template recusa (`relationship instrument without the holder's name`, `template.tpl:128`) só
+- **Neste documento**: o template recusa (`relationship instrument without the holder's name`, `template.tpl:136`) só
   quando o BDV sai, isto é, quando a conta aparece na resposta (no período, para a pessoa consultada). O titular sem
   nome de uma conta que não sai (fora do período, ou de outra pessoa) não recusa nada; `contas.titularNome` é opcional
   no contrato. A prova byte a byte confere os dois casos (cenários `bq` e `bs`).
@@ -194,7 +194,7 @@ quando sobra uma.
   de hoje não gera arquivo nenhum, e o catálogo gera quando a parte está fora do período.
 - **Neste documento**: `partes.documento` é opcional no contrato, e o template recusa a geração só quando a parte iria
   para o arquivo: o titular é a pessoa consultada, ela não está sob liminar e o vínculo da parte cruza o período
-  (`linked person without a document in the requested period`, `template.tpl:131`). A parte sem documento fora do período, a
+  (`linked person without a document in the requested period`, `template.tpl:139`). A parte sem documento fora do período, a
   conta em que a pessoa consultada é uma parte e não o titular (o Grupo Vinculado leva só o titular, e a parte sem
   documento não é impressa) e a conta da pessoa sob liminar não recusam, e o arquivo sai igual ao de hoje (cenários
   `bf`, `bh`, `bk` e `bl`, `IGUAL`), e duas partes sem documento do mesmo papel e início, fora do período, saem as duas, como hoje (cenário
@@ -211,7 +211,7 @@ quando sobra uma.
 **Diferença aprovada: os documentos das pessoas chegam canônicos, e uma pessoa sob liminar gravada em outra forma é reconhecida.** (id: `documentos-normalizados`)
 
 - **Hoje**: o template tira só o ponto, a barra, o hífen e o espaço do documento da parte (`ccs0002.tpl:162`) e do titular (`:55`) e compara o resultado, byte a byte, com o documento do retrato de liminares (`under_injunction`, `:51-53`, `:165`, `:192`); a pessoa consultada é comparada como o br-ccs a grava (`:46`). O retrato traz o documento canônico do br-ccs: letras em maiúsculas e nada além de letras e dígitos (`Normalize`, `pkg/document/normalize.go:32-47` do br-ccs). O Midaz grava o documento de uma parte como veio e só confere que ele não é vazio (`pkg/mmodel/instrument.go:33`; as buscas por documento "não tiram formatação", `components/ledger/internal/adapters/http/in/instrument_handler.go:299-300`). **Uma pessoa sob liminar gravada com CNPJ alfanumérico em minúsculas, com tab ou espaço sem quebra nas bordas, ou com sublinhado no meio, não casa com a liminar, e o arquivo de hoje imprime o nome e o documento dela, no lugar de `SitInfDettVincd` 01** (cenários `ck`, `cl`, `cm` e `cn`). O mesmo desencontro faz o titular, listado também como parte em outra forma, aparecer como pessoa vinculada de si mesmo (cenário `cp`). A varredura do br-ccs sobre o arquivo pronto (`internal/detail/services/reporter_finalize_artifact.go:592-612`) só acha documento válido em sequências de `[0-9A-Za-z./-]` (`pkg/document/mask.go:21`): o sublinhado no meio parte a sequência, e o documento não é visto. A prova byte a byte não roda essa varredura; ela mostra o arquivo que o template escreve.
-- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:129`, `:205`, `:291`, `:422`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:190`, `template.tpl:193`), titular × liminar (`template.tpl:220`), pessoa consultada × titular (`template.tpl:91`) e parte × titular (`pd != hd`, `template.tpl:191`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. O template não limpa mais esses documentos: a cadeia `cut` que o fazia saiu de `cd`, `hd`, `pd`, da parte e do titular, porque o contrato já os entrega na forma comparada. Só o `digits()` do `cnpjParticipante` ficou (`template.tpl:169`), campo que o contrato não normaliza. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
+- **Neste documento**: o contrato declara `normalize: alphanumeric` em `alvo.documentoConsultado`, `liminares.documento`, `contas.titularDocumento` e `partes.documento` (`contract.yaml:129`, `:205`, `:291`, `:422`): o motor os escreve em maiúsculas e só com letras e dígitos antes de o template os ler (`pkg/reporter/contract/populate.go:896-917` do Reporter), e os dois lados de toda comparação do template passam a ter a mesma forma: parte × liminar (`template.tpl:198`, `template.tpl:201`), titular × liminar (`template.tpl:228`), pessoa consultada × titular (`template.tpl:91`) e parte × titular (`pd != hd`, `template.tpl:199`). A comparação da pessoa consultada com o titular também passa a usar a mesma forma, mas a prova não a exercita: a consulta do binding acha o titular pelo documento como o br-ccs o grava (`binding.example.yaml:81`), e a fixture da prova responde essa consulta comparando o texto gravado. O template não limpa mais esses documentos: a cadeia `cut` que o fazia saiu de `cd`, `hd`, `pd`, da parte e do titular, porque o contrato já os entrega na forma comparada. Só o `digits()` do `cnpjParticipante` ficou (`template.tpl:177`), campo que o contrato não normaliza. A forma é a do `Normalize` do br-ccs e a do ACCS001 (`normalize: alphanumeric`).
   - **Documento bem formado** (CPF ou CNPJ só com algarismos, com `.`, `/`, `-` e espaço, ou CNPJ alfanumérico em maiúsculas): nenhum byte muda, e todos os cenários da prova que existiam antes saem como saíam.
   - **Documento mal formado**: o arquivo muda em relação ao de hoje, e é isto que a diferença declara. A parte ou o titular sob liminar gravados em outra forma saem como `SitInfDettVincd` 01, sem nome nem documento (`ck`, `cl`, `cm`, `cn`). O titular listado também como parte, em outra forma, não se repete como pessoa vinculada de si mesmo (`cp`). A parte sem liminar sai com o `CNPJ_CPFPessoaVincd` canônico (maiúsculas, só letras e dígitos), e não como gravado (`cw`, `cx`). Duas partes da mesma pessoa, com o mesmo papel e o mesmo início, gravadas em formas diferentes: saem as duas, como hoje, porque cada parte é uma linha pelo id dela e o documento não é chave (`cu`, `IGUAL`).
   - **Base externa**: o mapeamento `binding.base-externa.example.yaml` passa pela mesma normalização, porque o `normalize` é do contrato e vale para toda fonte: a parte que a base grava em minúsculas e que está sob liminar sai como `SitInfDettVincd` 01 (cenário `es` em `tools/ccs_parity/externa.go`, conferido pelo teste da ferramenta).
@@ -469,17 +469,17 @@ tem um número só por conta, e ainda não imprime o número da época num perí
   schema sem que a geração recuse; vale para o CCS0002 e para o ACCS005. O arquivo de hoje do br-ccs imprime os mesmos
   valores: não é diferença para ele, é um limite do modelo.
   - *Base do participante.* `CNPJBasePart` vem de `cnpjParticipante`, campo opcional (`required: false`); o template tira
-    `.`, `/`, `-` e espaço e imprime as 8 primeiras posições (`template.tpl:169`). Sem o campo o elemento sai vazio, e
+    `.`, `/`, `-` e espaço e imprime as 8 primeiras posições (`template.tpl:177`). Sem o campo o elemento sai vazio, e
     um valor com menos de 8 posições ou com caractere fora do padrão sai como veio. O tipo `CNPJBase` do CCS0002 exige
     exatamente 8 posições `[0-9A-Z]{8}` (`CCS0002.xsd:560-562`), e o do ACCS005, 8 dígitos `[0-9]{8}`
     (`ACCS005.xsd:93-94`).
-  - *Número da conta.* `CtCli`, e `CtPgto` no BDV de `TpBDV` 6, só perdem o hífen (`template.tpl:176` e `:178`),
+  - *Número da conta.* `CtCli`, e `CtPgto` no BDV de `TpBDV` 6, só perdem o hífen (`template.tpl:184` e `:186`),
     então a conta com dígito verificador alfa, `12345-X`, sai `12345X`. No CCS0002 o tipo `CtBancaria` é inteiro de até 13
     dígitos e maior que zero (`CCS0002.xsd:617-619`), e a descrição dele diz (`CCS0002.xsd:613`): "Número da conta Bancária, com dígito verificador. Se o dígito verificador for alfa, deverá ser substituído por "0" (zero)." O tipo `CtPgto` é
     inteiro de até 20 dígitos (`CCS0002.xsd:631-632`), e a descrição dele não traz regra de dígito (`CCS0002.xsd:627`). No
     ACCS005 o `CtBancaria` é inteiro de até 13 dígitos (`ACCS005.xsd:147`) e o `CtPgto`, de até 20 (`ACCS005.xsd:152`),
     sem descrição: a regra do dígito alfa, sem fonte no `ACCS005.xsd`.
-  - *Nomes.* `NomPessoa` e `NomPessoaVincd` saem sem limite de tamanho (`template.tpl:184`, `:200`, `:213` e `:226`), e
+  - *Nomes.* `NomPessoa` e `NomPessoaVincd` saem sem limite de tamanho (`template.tpl:192`, `:208`, `:221` e `:234`), e
     o cadastro aceita nome maior do que o schema (o limite exato: sem fonte neste repositório). O tipo `Nome` do
     CCS0002 vai de 1 a 80 caracteres (`CCS0002.xsd:645-646`), e o `NomPessoa` do ACCS005 admite até 80
     (`ACCS005.xsd:157`).
