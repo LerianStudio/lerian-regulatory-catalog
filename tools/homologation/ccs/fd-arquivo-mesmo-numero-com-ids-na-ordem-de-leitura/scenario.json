@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs001": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Maria tem dois instrumentos com a mesma agencia e o mesmo numero, lidos na ordem dos ids (c1 e depois c9): o c1 foi aberto em 2026-12-04 e encerrado em 2026-12-06, com o cotitular Joao, e o c9 foi aberto em 2026-12-08, com o procurador Pedro. Os dois periodos de Maria e os vinculos entram na mesma fase do arquivo, na ordem de leitura, que e a dos ids.",
+  "documents": [
+    "br/bcb/ccs/accs001"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "batchId": "5a1f0c2e-3b4d-4e6f-8a7b-9c0d1e2f3a4b"
+  }
+}

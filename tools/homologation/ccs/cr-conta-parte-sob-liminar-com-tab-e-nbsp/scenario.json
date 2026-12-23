@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "br/bcb/ccs/ccs0004": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Consulta por conta: Pedro esta sob liminar e o CRM grava o documento dele com um tab no comeco e um espaco sem quebra no fim: ele tem de ser omitido da lista, e nao recusar a geracao por um documento que nao e CPF nem CNPJ.",
+  "documents": [
+    "br/bcb/ccs/ccs0004"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}

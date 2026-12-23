@@ -1,0 +1,24 @@
+{
+  "bindings": {
+    "br/bcb/ccs/accs005": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    },
+    "br/bcb/ccs/ccs0002": {
+      "edits": "binding-edits.json",
+      "from": "binding.example.yaml"
+    }
+  },
+  "description": "Sintetico. Pedro, representante legal de Maria, nao esta sob liminar e o CRM grava o documento dele com um sublinhado no meio (444444_44444): o arquivo de hoje o imprime como gravado, e o catalogo o imprime canonico (so os algarismos).",
+  "documents": [
+    "br/bcb/ccs/ccs0002",
+    "br/bcb/ccs/accs005"
+  ],
+  "institution": {
+    "identifier": "12345678000199",
+    "name": "Instituicao Exemplo"
+  },
+  "system": {
+    "attemptId": "0b9b6d0e-7c1a-4c55-9f0e-2a9f3b1c4d5e"
+  }
+}
