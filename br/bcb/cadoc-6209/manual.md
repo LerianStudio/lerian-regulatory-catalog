@@ -55,8 +55,9 @@ impede a aprovação.
    "Canal".
 2. **As rotas.** A instituição classifica as rotas no Midaz: três chaves em cada rota de
    transação e o papel em cada rota de operação. Na classificação, o mapeamento de referência
-   não nomeia rotas. Só o cliente que escolhe o canal por rota (`canal-rota`) escreve ids de
-   rota no mapeamento. Veja "Classificar as rotas".
+   não nomeia rotas. Só o cliente que escolhe o canal por rota (`canal-rota`) ou a reversão
+   por rota do Pix recebido (`devolucao-pix-revert-conta`) escreve ids de rota no
+   mapeamento. Veja "Classificar as rotas".
 3. **Os tipos de conta.** A instituição lista em `contas_ativas` cada tipo de conta do ledger
    como `cliente` ou `fora`. Isto não é uma lacuna do rascunho: sem a lista, a geração recusa
    (seção "Implantação").
@@ -735,7 +736,8 @@ queries:
 ## Classificar as rotas
 
 O mapeamento de referência é o mesmo para todo cliente e não nomeia rotas. Só a forma de
-canal por rota (`canal-rota`, seção "Canal") põe ids de rota no mapeamento de quem a escolhe.
+canal por rota (`canal-rota`, seção "Canal") e a reversão por rota do Pix recebido
+(`devolucao-pix-revert-conta`) põem ids de rota no mapeamento de quem os escolhe.
 A instituição classifica as suas rotas no Midaz, na metadata de cada rota. O mapeamento lê essa
 classificação. Este texto é a leitura nossa do que o Banco Central pede, aplicada às rotas.
 
@@ -1175,7 +1177,7 @@ operação, empréstimo.
   `liquido` (ou `bruto`, conforme o modo do IOF).
 - `disbursement` sem a conta do principal é a parte seguinte de um consignado em partes. Ela
   tem rota de transação própria, com o mesmo título: `fora`, `fora` e `fora`. Senão, cada parte
-  contaria como outro empréstimo. A prévia de `rotas_de_operacao_do_trimestre` mostra quais
+  contaria como outro empréstimo. É leitura nossa e provisória. A prévia de `rotas_de_operacao_do_trimestre` mostra quais
   rotas de operação cada rota de transação usa.
 - `compensating_adjustment`, `cancellation_disbursement_reversal`,
   `refinance_disbursement_reversal` e `refinance_payoff_reversal`: `fora`, `fora` e `fora`.
@@ -1271,9 +1273,9 @@ transação do Midaz não leva o motivo. Só um motivo tira valor do que foi lib
   dois. O template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
 
 **Decisão de 20/12/2026: refinanciamento e empréstimo desfeito.** Esta decisão não é regra do
-Banco Central. Os cinco itens são as cinco dúvidas que fizemos ao Banco Central, e nenhuma
-fonte do 6209 responde a nenhuma delas. Os cinco são leitura nossa e provisórios, o quinto (o
-resto cancelado) também:
+Banco Central. Nenhuma fonte do 6209 responde a nenhum dos cinco itens. Os cinco são leitura
+nossa e provisórios, o quinto (o resto cancelado) também. O consignado em partes, que fizemos
+ao Banco Central como outra dúvida, fica fora dos cinco itens (veja "O consignado em partes"):
 
 1. A liberação desfeita no mesmo trimestre: a desfeita pelo Midaz sai do 08, e a desfeita pelo
    Lender fica.
@@ -1307,6 +1309,9 @@ Central responder de outro modo, o que muda depende da resposta:
 - Se o Banco Central manda tratar de outro modo o desfazimento depois da entrega (item 4), a
   saída é retificar o trimestre da liberação, ou descontar no trimestre do desfazimento. Um
   trimestre já enviado só muda por retificação, e nunca por linha da folha.
+- Se o Banco Central manda contar cada parte do consignado em partes no trimestre em que ela
+  é paga, reclassifique as rotas das partes seguintes e tire o `below` da primeira parte do
+  08, por mapeamento ou por linha da folha.
 - Se o Banco Central decide de outro modo o resto cancelado depois da liberação (item 5),
   muda a linha (b) da folha, e a mesma saída do item 4 vale. Isto vale também para a troca que
   o Lender recusa desfazer (a regra do razão, fora dos cinco itens): se ela deve sair do 08, o
