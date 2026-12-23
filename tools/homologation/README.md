@@ -832,7 +832,7 @@ cadoc6209-c/<cenario>/
 
 | Cenário | Resultado | O que prova |
 |---|---|---|
-| `c01-trimestre-cheio` | gera | trimestre cheio, os sete arquivos de dados com registro (o `DATABASE.TXT` só tem o cabeçalho); líder na primeira linha e nome cortado em 50 (M p.6); lido + declarado na mesma chave numa linha, chave só declarada com linha própria; produto 07 com valor zero (M p.18); USUREMOT internet PF 1 e mobile PF 42, sem os cotitulares do CRM no campo (M p.8, nota 2) |
+| `c01-trimestre-cheio` | gera | trimestre cheio, os sete arquivos de dados com registro (o `DATABASE.TXT` só tem o cabeçalho); líder na primeira linha e nome cortado em 50 (M p.6); lido + declarado na mesma chave numa linha, chave só declarada com linha própria; produto 07 com valor zero (M p.18); USUREMOT internet PF 1 e mobile PF 42, sem os cotitulares do CRM no campo (a nota 2, M p.8, manda contar cada titular; o teto do CRM é regra do catálogo) |
 | `c02-sem-movimento` | gera | sem movimento e fora de conglomerado: só o cabeçalho, com 00000000, em seis arquivos (notas 1 das p.6, 8, 9, 11, 20) |
 | `c04-trimestre-trocado` | recusa: dados de outro trimestre | conferidoEm diferente do trimestre da geração, com declarado (M p.26, item 11) |
 | `c05-trimestre-trocado-tudo-vazio` | recusa: dados de outro trimestre | o mesmo, com todos os declarados vazios |
@@ -878,14 +878,14 @@ cadoc6209-c/<cenario>/
 | `c33e-office-pf-lido` | recusa: `usuarios-office-so-pj` | office de PF no lido |
 | `c34-cnpj-alfanumerico-sem-ispb` | gera | sem ISPB, o cabeçalho leva os 8 primeiros caracteres do CNPJ alfanumérico (M p.6); a líder pela raiz; o código do participante é ISPB no manual, e os 8 caracteres do CNPJ ali são decisão do catálogo |
 | `c35-usuario-zero-declarado` | gera | canal com zero uso escreve o registro, com zeros (M p.8, nota 1) |
-| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99, sem aviso: a tabela com o 99 vale desde 01/04/2027 (M p.17), e usá-lo no 2T2026 é leitura nossa (M p.26, seção 4.1) |
+| `c36-retificacao-2t2026` | gera | retificação do 2T2026 (20262, 202606; `conferidoEm` é a data-base) com canal 99, sem aviso: a tabela com o 99 vale desde 01/04/2027 (M p.17), e usá-lo no 2T2026 é leitura nossa; o Banco Central sobrescreve o trimestre já aceito (M p.26, seção 4.1) |
 | `c37-canal-vazio-numa-linha` | recusa: `RPT-0138` em `canal`, linha 2 | canal obrigatório (M p.14) |
 | `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
 | `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição: regra do motor (conferência do declarante), não do manual |
 | `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 do CRM (regra do catálogo) (M p.6) |
-| `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (95 lidas, 55 declaradas, cabeçalho 110; produtos 05 e 07 com valor zero) e as 1.944 de ESTATATM (M p.11-19) |
+| `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (95 lidas, 55 declaradas, cabeçalho 110; zero no produto 07 é regra (M p.18), o zero do 05 é escolha do cenário) e as 1.944 de ESTATATM (M p.11-19); o arquivo é do 1T2027 e usa a tabela de canais com vigência a partir de 01/04/2027 (M p.17), leitura nossa |
 | `c43-texto-com-cara-de-numero` | gera | texto com cara de número sai como foi escrito (M p.6, p.23) |
-| `c45-rotativo-declarado` | gera | o rotativo declarado, com números do cenário: OPEINTRA 10 com 24 e 3.860,00 (M p.35); o exemplo impresso do manual se contradiz e o motor não o calcula |
+| `c45-rotativo-declarado` | gera | o rotativo declarado, com números do cenário: OPEINTRA 10 com 24 e 3.860,00 (M p.35); a tabela do exemplo impresso do manual (M p.36) soma 25 e 3.860,00, o 24 impresso não tem conciliação única, e o motor não o calcula |
 | `c46-banco-completo` | gera | cartões por bandeira e caixas de cada função, só declarados (M p.9-13) |
 | `c46b-caixa-repetido` | recusa: `caixas-uma-linha-por-chave` | chave repetida no ESTATATM |
 | `c47-cotitulares-dentro-do-teto` | gera | cotitulares declarados até o teto do CRM entram no campo: internet PF 4, mobile PF 2 (M p.8, nota 2) |
@@ -898,7 +898,7 @@ cadoc6209-c/<cenario>/
 | `c48g-teto-mobile-pj` | recusa: teto de cotitulares, mobile PJ | declarado acima do teto: o texto nomeia a chave mobile PJ |
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
-| `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o cabeçalho leva o ISPB (M p.6) e a líder do CONGLOME é a de mesmo ISPB (M p.25, item 4) |
+| `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o manual aceita o ISPB ou a raiz do CNPJ no cabeçalho (M p.6) e o catálogo leva o ISPB; a líder do CONGLOME, na primeira linha (M p.6), é a de mesmo ISPB do cabeçalho (M p.25, item 4) |
 
 Os mutantes:
 
