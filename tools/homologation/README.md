@@ -885,7 +885,7 @@ cadoc6209-c/<cenario>/
 | `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 do CRM (regra do catálogo) (M p.6) |
 | `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (95 lidas, 55 declaradas, cabeçalho 110; zero no produto 07 é regra (M p.18), o zero do 05 é escolha do cenário) e as 1.944 de ESTATATM (M p.11-19); o arquivo é do 1T2027 e usa a tabela de canais com vigência a partir de 01/04/2027 (M p.17), leitura nossa |
 | `c43-texto-com-cara-de-numero` | gera | texto com cara de número sai como foi escrito (M p.6, p.23) |
-| `c45-rotativo-declarado` | gera | o rotativo declarado: OPEINTRA 10 com 24 e 3.860,00, o par impresso do manual, declarado como está escrito (M p.35); a tabela do exemplo impresso (M p.36) soma 25 e 3.860,00, o 24 impresso não tem conciliação única, e o motor não o calcula: passa adiante o declarado |
+| `c45-rotativo-declarado` | gera | o rotativo declarado: OPEINTRA 10 com 24 e 3.860,00, o par impresso do manual, declarado como está escrito (M p.36); a tabela do exemplo impresso (M p.36) soma 25 e 3.860,00, o 24 impresso não tem conciliação única, e o motor não o calcula: passa adiante o declarado |
 | `c46-banco-completo` | gera | cartões por bandeira e caixas de cada função, só declarados (M p.9-13) |
 | `c46b-caixa-repetido` | recusa: `caixas-uma-linha-por-chave` | chave repetida no ESTATATM |
 | `c47-cotitulares-dentro-do-teto` | gera | cotitulares declarados até o teto do CRM entram no campo: internet PF 4, mobile PF 2 (a nota 2, M p.8, manda contar cada titular; o teto do CRM é regra do catálogo) |
@@ -966,27 +966,31 @@ gabarito por outro caminho. Monte o zip na pasta do gabarito e rode da raiz do c
     python3 tools/bcb6209_conferencia.py /tmp/<cenario>.zip --trimestre 2027-03 --identificador 12345678 --lider NÃO
 
 Saída 0: sem erro. Saída 1: com erro. Saída 2: o conferidor não leu o zip, ou a chamada está errada (argumento ausente ou inválido), ou a pasta de `--esperado` não existe ou lhe falta um dos oito TXT. Todo gabarito
-desta família dá `0 erro(s)`. Os avisos são esperados: a data de geração do cabeçalho
-(15/04/2027) não é a de hoje, e o TRANSOPA ou o USUREMOT sem registro dá um aviso.
+desta família dá `0 erro(s)`. Os avisos são esperados: o zip montado aqui não se chama
+BACEN.ZIP, a data de geração do cabeçalho (15/04/2027) não é a de hoje, e o TRANSOPA ou o
+USUREMOT sem registro dá um aviso. Há ainda avisos de um cenário só, como o acesso ATM 02 ou 03
+do TRANSOPA sem terminal de compartilhamento no ESTATATM, o cargo com palavra em minúscula e o
+identificador do cabeçalho com letras num conglomerado. A coluna Avisos conta o que a chamada
+acima imprime, com o zip nomeado `<cenario>.zip`.
 
 | Cenário | `--trimestre` | `--identificador` | `--lider` | Avisos |
 |---|---|---|---|---|
-| `c01-trimestre-cheio` | 2027-03 | 12345678 | SIM | 1 |
-| `c02-sem-movimento` | 2027-03 | 12345678 | NÃO | 3 |
-| `c14-soma-no-limite` | 2027-03 | 12345678 | NÃO | 1 |
-| `c16-centavo-fracionado` | 2027-03 | 12345678 | NÃO | 2 |
-| `c28-nome-e-cargo-cortados` | 2027-03 | 12345678 | NÃO | 3 |
-| `c34-cnpj-alfanumerico-sem-ispb` | 2027-03 | 12ABC345 | SIM | 2 |
-| `c35-usuario-zero-declarado` | 2027-03 | 12345678 | NÃO | 2 |
+| `c01-trimestre-cheio` | 2027-03 | 12345678 | SIM | 3 |
+| `c02-sem-movimento` | 2027-03 | 12345678 | NÃO | 4 |
+| `c14-soma-no-limite` | 2027-03 | 12345678 | NÃO | 2 |
+| `c16-centavo-fracionado` | 2027-03 | 12345678 | NÃO | 3 |
+| `c28-nome-e-cargo-cortados` | 2027-03 | 12345678 | NÃO | 5 |
+| `c34-cnpj-alfanumerico-sem-ispb` | 2027-03 | 12ABC345 | SIM | 4 |
+| `c35-usuario-zero-declarado` | 2027-03 | 12345678 | NÃO | 3 |
 | `c36-retificacao-2t2026` | 2026-06 | 12345678 | NÃO | 4 |
-| `c40-conglomerado` | 2027-03 | 12345678 | SIM | 1 |
-| `c42-todas-as-chaves` | 2027-03 | 12345678 | NÃO | 2 |
-| `c43-texto-com-cara-de-numero` | 2027-03 | 12345678 | SIM | 3 |
-| `c45-rotativo-declarado` | 2027-03 | 12345678 | NÃO | 3 |
-| `c46-banco-completo` | 2027-03 | 12345678 | NÃO | 3 |
-| `c47-cotitulares-dentro-do-teto` | 2027-03 | 12345678 | NÃO | 2 |
-| `c49-variante-de-tabela` | 2026-06 | 12345678 | NÃO | 1 |
-| `c51-ispb-diferente-da-raiz` | 2027-03 | 87654321 | SIM | 3 |
+| `c40-conglomerado` | 2027-03 | 12345678 | SIM | 2 |
+| `c42-todas-as-chaves` | 2027-03 | 12345678 | NÃO | 3 |
+| `c43-texto-com-cara-de-numero` | 2027-03 | 12345678 | SIM | 4 |
+| `c45-rotativo-declarado` | 2027-03 | 12345678 | NÃO | 4 |
+| `c46-banco-completo` | 2027-03 | 12345678 | NÃO | 4 |
+| `c47-cotitulares-dentro-do-teto` | 2027-03 | 12345678 | NÃO | 3 |
+| `c49-variante-de-tabela` | 2026-06 | 12345678 | NÃO | 2 |
+| `c51-ispb-diferente-da-raiz` | 2027-03 | 87654321 | SIM | 4 |
 | `c53-canal-99-no-primeiro-dia` | 2027-03 | 12345678 | NÃO | 3 |
 | `c57-nome-com-espaco-sem-quebra-e-email-50` | 2027-03 | 12345678 | NÃO | 4 |
 
