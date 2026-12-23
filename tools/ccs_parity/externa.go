@@ -119,7 +119,7 @@ func externalScenarios() []scenario {
 		// The same id in both sources is taken as the same account, whatever branch and number each source writes. A party
 		// of the account base that would come out of the answer refuses the generation; it is never printed in the Midaz account.
 		externalScenario("fw-parte-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz",
-			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem outra conta, de id m1 tambem (agencia 0002), da qual Maria e so representante legal, com Joao como responsavel e nenhum vinculo de titular lido: o mesmo id nas duas fontes e a mesma conta, quaisquer que sejam a agencia e o numero, e a linha de Joao sairia no Grupo Vinculado do BDV de Maria se nao fosse descartada: a geracao e recusada. A base externa nao tem linha de `contas` (nenhum vinculo de titular lido), entao a consolidacao nao recusa antes: com o titular lido, quem recusa e ela (`hc-`).",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem uma conta de id m1 tambem (agencia 0002), da qual Maria e so representante legal, com Joao como responsavel e nenhum vinculo de titular lido: o mesmo id nas duas fontes e a mesma conta, quaisquer que sejam a agencia e o numero, e a linha de Joao sairia no Grupo Vinculado do BDV de Maria se nao fosse descartada: a geracao e recusada. A base externa nao tem linha de `contas` (nenhum vinculo de titular lido), entao a consolidacao nao recusa antes: com o titular lido, quem recusa e ela (`hc-`).",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
@@ -140,7 +140,7 @@ func externalScenarios() []scenario {
 		// A holder link that ended, of an account of the account base that has the id of an alias of the Midaz and another
 		// branch and number: the same id is the same account, and the link would be left out of the BDV the answer prints.
 		externalScenario("ha-titular-encerrado-da-base-externa-em-conta-com-o-id-de-um-alias-do-midaz",
-			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem outra conta, de id m1 tambem (agencia 0003, 99999-9), em que Maria foi titular ate 2025-12-31 e Pedro foi titular de 2026-01-01 a 2026-03-31, dentro do periodo, sem titular vigente: o mesmo id nas duas fontes e a mesma conta, quaisquer que sejam a agencia e o numero, e o vinculo de Pedro cai no periodo e o BDV da conta sai sem ele: a geracao e recusada.",
+			"Sintetico. Maria e a titular da conta 12345-6 (agencia 0001) do Midaz, de id m1. A base externa tem uma conta de id m1 tambem (agencia 0003, 99999-9), em que Maria foi titular ate 2025-12-31 e Pedro foi titular de 2026-01-01 a 2026-03-31, dentro do periodo, sem titular vigente: o mesmo id nas duas fontes e a mesma conta, quaisquer que sejam a agencia e o numero, e o vinculo de Pedro cai no periodo e o BDV da conta sai sem ele: a geracao e recusada.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", nil, "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
@@ -225,7 +225,7 @@ func externalScenarios() []scenario {
 
 		// The same for a holder link that ended: with no BDV of the account in the answer, nothing of the account is left out of it.
 		externalScenario("hz-titular-encerrado-da-base-externa-com-a-conta-do-midaz-encerrada-antes-do-periodo",
-			"Sintetico. O cenario ha com a conta do Midaz encerrada em 2025-06-30, antes do periodo: a base externa tem outra conta de id m1 tambem (agencia 0003, 99999-9) em que Maria foi titular ate 2025-12-31 e Pedro de 2026-01-01 a 2026-03-31, dentro do periodo. O BDV da conta do Midaz nao sai, entao o vinculo de Pedro nao fica de fora de resposta nenhuma dela: a resposta e 02, e a geracao nao e recusada.",
+			"Sintetico. O cenario ha com a conta do Midaz encerrada em 2025-06-30, antes do periodo: a base externa tem uma conta de id m1 tambem (agencia 0003, 99999-9) em que Maria foi titular ate 2025-12-31 e Pedro de 2026-01-01 a 2026-03-31, dentro do periodo. O BDV da conta do Midaz nao sai, entao o vinculo de Pedro nao fica de fora de resposta nenhuma dela: a resposta e 02, e a geracao nao e recusada.",
 			docMaria,
 			[]row{alias("m1", hMaria, docMaria, "0001", "12345-6", "DEPOSIT", "2020-01-02", "2025-06-30", "2020-01-02T12:00:00Z", titularP())},
 			[]row{externalAccount("m1")},
@@ -323,8 +323,8 @@ func externalScenarios() []scenario {
 			"0001", "0e5", "1", "0"),
 
 		thirdPartyOnlyInTheAccountBase("ip-parte-so-na-base-externa-com-a-agencia-do-midaz-cercada-de-espaco-sem-quebra",
-			"Sintetico. A conta de Maria (agencia 0001 com um espaco sem quebra, U+00A0, antes, 123456) esta no Midaz como texto livre e na base externa (agencia 1, 123456) com o mesmo id (m1), e a base externa tem Pedro como procurador dela: a consolidacao junta as duas linhas de `contas`, o mesmo id e a mesma conta, e a geracao e recusada.",
-			"\xc2\xa00001", "123456", "1", "123456"),
+			"Sintetico. A conta de Maria (agencia 0001 com um espaco sem quebra, U+00A0, antes e depois, 123456) esta no Midaz como texto livre e na base externa (agencia 1, 123456) com o mesmo id (m1), e a base externa tem Pedro como procurador dela: a consolidacao junta as duas linhas de `contas`, o mesmo id e a mesma conta, e a geracao e recusada.",
+			"\xc2\xa00001\xc2\xa0", "123456", "1", "123456"),
 
 		// The controls of the rule: a repeated id refuses only for a row that would come out of the answer, and only for a
 		// repeated id. Both accounts of the base have another branch and number.
