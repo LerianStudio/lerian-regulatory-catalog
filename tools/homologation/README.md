@@ -905,6 +905,11 @@ cadoc6209-c/<cenario>/
 | `c55-geracao-no-fim-do-trimestre` | recusa: geração antes de fechar o trimestre | geração em 31/03/2027 do 1T2027, o último dia do trimestre: a data de geração vem depois do fim do trimestre (leitura nossa; VCRD5001, M p.27, só diz que a data é o dia do envio) |
 | `c56-email-duas-arrobas` | recusa: `RPT-0138` em `email`, linha 2, 32 caracteres | e-mail com dois arrobas numa linha de contato: o campo leva o endereço corporativo em minúsculas (M p.23) |
 | `c57-nome-com-espaco-sem-quebra-e-email-50` | gera | nome com espaço sem quebra (U+00A0), que vira o byte 0xA0 no ISO-8859-1 (M p.5), e e-mail de exatamente 50 caracteres no campo de 50 posições (M p.23) |
+| `c58-cartao-funcao-fora-do-dominio` | recusa: `RPT-0138` em `funcao` de `cartoes` | função D, fora das duas funções do manual, S e E (M p.10) |
+| `c59-cartao-bandeira-05` | recusa: `RPT-0138` em `bandeira` de `cartoes` | bandeira 05 na função E, fora da tabela de bandeiras: 00 a 04 e 99 (M p.10-11) |
+| `c60-cartao-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `cartoes`, linha 1, 13 caracteres | quantidade de transações de cartão com 13 dígitos: o campo tem 12 posições (M p.10) |
+| `c61-intrabancaria-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `intrabancariasDeclaradas`, linha 1, 13 caracteres | quantidade declarada com 13 dígitos: o campo tem 12 posições (M p.20) |
+| `c62-intrabancaria-valor-16-inteiros` | recusa: `RPT-0138` em `valor` de `intrabancariasDeclaradas`, linha 1, 19 caracteres | valor declarado com 16 dígitos inteiros: o campo tem 15 posições, com duas casas decimais (M p.20) |
 
 Os mutantes:
 

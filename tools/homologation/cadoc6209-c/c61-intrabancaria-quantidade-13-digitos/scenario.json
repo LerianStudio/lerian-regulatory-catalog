@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Quantidade declarada de operação intrabancária com 13 dígitos: recusa, com o campo, o conjunto, a linha e o tamanho do valor. O campo tem 12 posições (M p.20), e o contrato aceita de 1 a 12 dígitos.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'quantidade' of set 'intrabancariasDeclaradas' (row 1) carries a value of 13 characters",
+      "requires the whole value to match \"^[0-9]{1,12}$\""
+    ]
+  }
+}

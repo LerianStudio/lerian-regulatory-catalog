@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Cartão e-money com bandeira 05, fora da tabela de bandeiras (00 a 04 e 99, M p.10-11): recusa, com o campo e o conjunto.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'bandeira' of set 'cartoes'"
+    ]
+  }
+}
