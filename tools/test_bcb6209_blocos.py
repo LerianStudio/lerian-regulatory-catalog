@@ -271,6 +271,45 @@ class Montar(unittest.TestCase):
                          sem(saida, ["tipos_de_conta", "consulta_nova_de_teste"]))
         self.assertEqual(ref.split("\ndatasets:\n")[1], saida.split("\ndatasets:\n")[1])
 
+    def test_montar_com_bloco_so_muda_o_que_o_bloco_escreve(self):
+        """A propriedade de emenda com bloco: toda linha fora da consulta trocada, da consulta nova e do campo
+        trocado fica byte a byte, na mesma ordem e no mesmo lugar (a de `test_montar_preserva_o_texto` é sem bloco)."""
+        ref = ler_referencia()
+        bloco = BlocoDeTeste(self)
+        texto = bloco_de_consulta(ref, "tipos_de_conta", marca="(bloco de teste)")
+        texto += bloco_de_consulta(ref, "tipos_de_conta", novo_nome="consulta_nova_de_teste")[len("queries:\n"):]
+        texto += ("datasets:\n  operacoes:\n    fields:\n      canal:\n        from: constant\n"
+                  "        value: \"01\"\n")
+        bloco.registrar("emenda-de-teste", texto)
+        saida = gerador.montar(ref, ["emenda-de-teste"], None)
+
+        linhas, linhas_saida = ref.split("\n"), saida.split("\n")
+        _, segmentos = gerador._segmentos(linhas)
+        seg = [s for s in segmentos if s["nome"] == "tipos_de_conta"][0]
+        _, achados = gerador._conjuntos(linhas)
+        ini_c, fim_c = achados[("operacoes", "canal")]
+        trocada = gerador.consultas_do_texto(saida)["tipos_de_conta"].split("\n")
+        nova = gerador.consultas_do_texto(saida)["consulta_nova_de_teste"].split("\n")
+        campo = ["      canal:", "        from: constant", "        value: \"01\""]
+        # a referência sem as três partes trocadas, e a saída sem as mesmas três, coincidem linha a linha
+        _, seg_saida = gerador._segmentos(linhas_saida)
+        s_t = [s for s in seg_saida if s["nome"] == "tipos_de_conta"][0]
+        s_n = [s for s in seg_saida if s["nome"] == "consulta_nova_de_teste"][0]
+        _, achados_saida = gerador._conjuntos(linhas_saida)
+        ini_s, fim_s = achados_saida[("operacoes", "canal")]
+        self.assertEqual(campo, linhas_saida[ini_s:fim_s])
+        self.assertEqual(trocada, linhas_saida[s_t["cabeca"]:s_t["nucleo"]])
+        self.assertEqual(nova, linhas_saida[s_n["cabeca"]:s_n["nucleo"]])
+        restante_ref = (linhas[:seg["cabeca"]] + linhas[seg["nucleo"]:ini_c] + linhas[fim_c:])
+        # a consulta nova entra no fim de `queries:`, depois da última consulta da referência
+        cortes = sorted([(s_t["cabeca"], s_t["nucleo"]), (s_n["cabeca"], s_n["nucleo"]), (ini_s, fim_s)])
+        restante_saida, cursor = [], 0
+        for ini, fim in cortes:
+            restante_saida += linhas_saida[cursor:ini]
+            cursor = fim
+        restante_saida += linhas_saida[cursor:]
+        self.assertEqual(restante_ref, restante_saida)
+
     def test_montar_recusa_sobreposicao(self):
         ref = ler_referencia()
         bloco = BlocoDeTeste(self)
@@ -284,7 +323,14 @@ class Montar(unittest.TestCase):
 
         bloco.registrar("teste-c", bloco_de_consulta(ref, "tipos_de_conta", marca="c"), base="teste-a")
         saida = gerador.montar(ref, ["teste-a", "teste-c"], None)
-        self.assertTrue(gerador.consultas_do_texto(saida)["tipos_de_conta"].count(" c") >= 1)
+        # o texto do bloco derivado fica no lugar da consulta, inteiro; o do `teste-a` e o da referência não
+        texto = gerador.consultas_do_texto(saida)["tipos_de_conta"]
+        da_c = gerador.consultas_do_texto(gerador.bloco("teste-c"))["tipos_de_conta"]
+        da_a = gerador.consultas_do_texto(gerador.bloco("teste-a"))["tipos_de_conta"]
+        self.assertNotEqual(da_c, da_a)
+        self.assertEqual(da_c, texto)
+        self.assertNotEqual(da_a, texto)
+        self.assertNotEqual(gerador.consultas_do_texto(ref)["tipos_de_conta"], texto)
         with self.assertRaises(ValueError):
             gerador.montar(ref, ["teste-c", "teste-a"], None)
         with self.assertRaises(ValueError):
