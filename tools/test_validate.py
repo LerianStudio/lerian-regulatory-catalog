@@ -8507,7 +8507,7 @@ class CcsFamily(unittest.TestCase):
             found.append("o template imprime a agência sem tirar o marcador: `<AgIF>-</AgIF>` iria ao arquivo")
         if "not c.agencia" in template or "{%- if c.agencia %}" in template:
             found.append("o template confere a agência sem tirar o marcador: a conta sem agência passaria como se tivesse")
-        if re.search(r"\b[a-z]\.(agencia|conta) == [a-z]\.(agencia|conta)\b", template.replace(self.SAME_ACCOUNT_MACRO, "").replace(self.PRINTED_PARTY_MACRO, "")):
+        if re.search(r"\b[a-z]\.(agencia|conta) [!=]= [a-z]\.(agencia|conta)\b", template):
             found.append("uma parte se liga à conta pela agência ou pelo número: duas contas de mesmo número trocariam as partes")
         if template.count("p.instrumentoId == c.instrumentoId") == 0:
             found.append("o template não liga a parte à conta pelo id do instrumento")
@@ -10322,26 +10322,13 @@ class CcsFamily(unittest.TestCase):
 
     INSTRUMENT_COMPARISON = re.compile(r"\b(\w+)\.instrumentoId\s*==\s*(\w+)\.instrumentoId")
     SAME_ACCOUNT_REFUSAL = "the same account appears in both account bases"
-    # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id, a agência e o número de
-    # uma conta que ficou com a outra fonte. A agência e o número só dizem que é a mesma conta, comparados como a consolidação
-    # de `contas` compara o `equal` (`same_account`); a ligação da linha à conta é o id e a fonte. A macro devolve o BDV dessa conta no período,
-    # e a recusa só vale quando ele sai.
-    # "A mesma conta" é uma definição só, a de `same_account`: a agência e o número são o mesmo valor como a consolidação de
-    # `contas` os junta com `equal` (o mesmo texto, ou os dois lidos como número e iguais). Um valor que a limpeza de zeros do
-    # motor reescreveria (`1.00`) chega cercado por um marcador, que `bare` tira; o `|float` só vale com a leitura como número
-    # (`reads_as_number`) e, para o zero, com `zero_value`. Uma macro não liga o resultado de outra a um nome: o valor passa como argumento.
-    SAME_VALUE_BLOCK = (
-        '{%- macro bare(v) -%}{%- set p = v|split:"#(" -%}{%- if p|length == 2 %}{{ p|last|split:")#"|first|cut:" "|cut:"\t" }}{% else %}{{ v|cut:" "|cut:"\t" }}{% endif -%}{%- endmacro -%}\n'
-        '{%- macro nondigits(x) -%}{{ x|cut:"0"|cut:"1"|cut:"2"|cut:"3"|cut:"4"|cut:"5"|cut:"6"|cut:"7"|cut:"8"|cut:"9" }}{%- endmacro -%}\n'
-        '{%- macro reads_as_number(w) -%}{%- if w|length != 0 and nondigits(w)|length != w|length and nondigits(w|cut:"."|cut:"+"|cut:"-"|cut:"e"|cut:"E")|length == 0 %}s{% endif -%}{%- endmacro -%}\n'
-        '{%- macro zero_value(w) -%}{%- if w|cut:"1"|cut:"2"|cut:"3"|cut:"4"|cut:"5"|cut:"6"|cut:"7"|cut:"8"|cut:"9"|cut:"e"|cut:"E"|length == w|length %}s{% endif -%}{%- endmacro -%}\n'
-        '{%- macro same_number(wa, wb) -%}{%- if reads_as_number(wa)|length != 0 and reads_as_number(wb)|length != 0 and wa|float == wb|float and (wa|float > 0 or wa|float < 0 or (zero_value(wa)|length != 0 and zero_value(wb)|length != 0)) %}s{% endif -%}{%- endmacro -%}\n'
-        '{%- macro same_value(a, b) -%}{%- if a == b %}s{% elif same_number(bare(a), bare(b))|length != 0 %}s{% endif -%}{%- endmacro -%}\n'
-        '{%- macro same_account(c, x) -%}{% if same_value(c.agencia, x.agencia)|length != 0 and same_value(c.conta, x.conta)|length != 0 %}s{% endif %}{%- endmacro -%}\n')
+    # O detector de premissa: a linha de `partes` ou de `titularesEncerrados` de uma fonte com o id de uma conta que ficou com
+    # a outra fonte. A conta é o id do instrumento: com a fonte diferente e o mesmo id é a mesma conta, e a agência e o número
+    # não entram na decisão. A macro devolve o BDV dessa conta no período, e a recusa só vale quando ele sai.
     SAME_ACCOUNT_MACRO_HEAD = "{%- macro bdv_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
     SAME_ACCOUNT_MACRO = (
         "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
-        "and same_account(c, x)|length != 0 %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
+        "%}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
     # O que a cópia da conta da outra fonte imprimiria para a linha de `partes` (e, sem BDV da cópia, a linha do titular que a resposta perderia). No caso
     # titular (a pessoa consultada é o titular da cópia, `as_holder`) a linha de um terceiro é impressa no Grupo Vinculado quando o
     # BDV da cópia sai (o filtro `pd != hd`), e a do próprio titular nunca: com o BDV saindo ele é impresso uma vez, como titular, e
@@ -10352,7 +10339,7 @@ class CcsFamily(unittest.TestCase):
     PRINTED_PARTY_MACRO_HEAD = "{%- macro printed_party_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
     PRINTED_PARTY_MACRO = (
         "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
-        "and same_account(c, x)|length != 0 %}"
+        "%}"
         "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}"
         "{% if bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}"
         "{% if x.documento != c.titularDocumento %}s{% endif %}"
@@ -10368,6 +10355,10 @@ class CcsFamily(unittest.TestCase):
         '{% if under_injunction(cd)|length == 0 and (v.inicio|length == 0 or v.inicio|cut:"-"|integer <= ref) '
         'and (former_end(v)|length == 0 or former_end(v)|cut:"-"|integer >= from) '
         "and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}")
+
+    BRANCH_OR_NUMBER = re.compile(r"\.(agencia|conta)\b")
+    BRANCH_OR_NUMBER_IN_THE_DECISION = ("a decisão de mesma conta entre as fontes olha a agência ou o número: a conta é o id do "
+                                        "instrumento, e só ele")
 
     def _detector_span(self, template: str) -> range:
         """Onde ficam as macros do detector da mesma conta nas duas bases, o único lugar em que a fonte se compara com `!=`."""
@@ -10462,21 +10453,17 @@ class CcsFamily(unittest.TestCase):
         """A mesma conta nas duas bases recusa só o que sairia da resposta, antes da recusa do vínculo encerrado."""
         found: list[str] = []
         if self.SAME_ACCOUNT_MACRO not in template or self.SAME_ACCOUNT_MACRO_HEAD not in template:
-            found.append("o template não tem a macro bdv_of_the_same_account_in_other_source: a fonte diferente, o mesmo id, a mesma agência "
-                         "e o mesmo número, e o BDV da conta no período")
+            found.append("o template não tem a macro bdv_of_the_same_account_in_other_source: a fonte diferente e o mesmo id, e o BDV da "
+                         "conta no período")
         if self.PRINTED_PARTY_MACRO not in template or self.PRINTED_PARTY_MACRO_HEAD not in template:
             found.append("o template não tem a macro printed_party_of_the_same_account_in_other_source: a mesma conta (a fonte diferente, o "
-                         "mesmo id, a mesma agência e o mesmo número) na outra fonte, e o que a cópia dela imprimiria para a linha (no caso "
+                         "mesmo id) na outra fonte, e o que a cópia dela imprimiria para a linha (no caso "
                          "titular, a linha de um terceiro com o BDV da cópia saindo e a do próprio titular com ele não saindo; no caso vinculado, "
                          "só a linha da pessoa consultada)")
-        if self.SAME_VALUE_BLOCK not in template:
-            found.append("o template não tem as macros que dizem que duas fontes têm a mesma agência e o mesmo número como a consolidação de "
-                         "`contas` os junta (`same_account`, a definição única: o mesmo texto, ou os dois lidos como número e iguais, com o "
-                         "marcador de `1.00` tirado e o zero lido só como zero)")
-        elif template.find(self.SAME_VALUE_BLOCK) > template.find(self.SAME_ACCOUNT_MACRO_HEAD) >= 0:
-            found.append("as macros de `same_account` vêm depois das macros do detector que as usam")
-        if template.count("and same_account(c, x)|length != 0 %}") != 2:
-            found.append("as duas macros do detector não decidem a mesma conta por `same_account` (a definição única da agência e do número)")
+        span = self._detector_span(template)
+        decision = template[span.start:span.stop] + "".join(line for line in template.split("\n") if self.SAME_ACCOUNT_REFUSAL in line)
+        if self.BRANCH_OR_NUMBER.search(decision):
+            found.append(self.BRANCH_OR_NUMBER_IN_THE_DECISION)
         for dataset, var, gates in (("partes", "p", self.SAME_ACCOUNT_PARTY_GATES), ("titularesEncerrados", "v", self.SAME_ACCOUNT_LINK_GATES)):
             loop = f"{{%- for {var} in {dataset} %}}{gates}{{% fail \"{self.SAME_ACCOUNT_REFUSAL}"
             if loop not in template:
@@ -10509,27 +10496,10 @@ class CcsFamily(unittest.TestCase):
         mutations = {
             "a fonte diferente removida": lambda t: t.replace("c.fonte != x.fonte and ", "", 1),
             "a mesma fonte, que recusaria o caminho de uma fonte só": lambda t: t.replace("c.fonte != x.fonte", "c.fonte == x.fonte", 1),
-            "o id removido": lambda t: t.replace("c.instrumentoId == x.instrumentoId and ", "", 1),
-            "a agência removida": lambda t: t.replace("same_value(c.agencia, x.agencia)|length != 0 and ", "", 1),
-            "o número removido": lambda t: t.replace(" and same_value(c.conta, x.conta)|length != 0", "", 1),
-            "a mesma conta decidida só pelo id e pela fonte": lambda t: t.replace(" and same_account(c, x)|length != 0 %}", " %}", 1),
-            "o BDV da conta pelo texto da agência e do número": lambda t: t.replace(
-                " and same_account(c, x)|length != 0 %}{{ bdv_in_period", " and c.agencia == x.agencia and c.conta == x.conta %}{{ bdv_in_period", 1),
-            "a parte impressa pelo texto da agência e do número": lambda t: t.replace(
-                " and same_account(c, x)|length != 0 %}{% if as_holder(", " and c.agencia == x.agencia and c.conta == x.conta %}{% if as_holder(", 1),
-            "a agência pelo texto": lambda t: t.replace("same_value(c.agencia, x.agencia)|length != 0", "c.agencia == x.agencia", 1),
-            "o número pelo texto": lambda t: t.replace("same_value(c.conta, x.conta)|length != 0", "c.conta == x.conta", 1),
-            "o valor só pelo texto": lambda t: t.replace("{% elif same_number(bare(a), bare(b))|length != 0 %}s", "", 1),
-            "o valor lido com o marcador de `1.00`": lambda t: t.replace("same_number(bare(a), bare(b))", 'same_number(a|cut:" ", b|cut:" ")', 1),
-            "o número lido sem a conferência de que é número": lambda t: t.replace(
-                "reads_as_number(wa)|length != 0 and reads_as_number(wb)|length != 0 and ", "", 1),
-            "o número lido como inteiro": lambda t: t.replace("wa|float == wb|float", "wa|integer == wb|integer", 1),
-            "o número igual sem a conferência do zero": lambda t: t.replace(
-                " and (wa|float > 0 or wa|float < 0 or (zero_value(wa)|length != 0 and zero_value(wb)|length != 0))", "", 1),
-            "o zero escrito de outro jeito não lido": lambda t: t.replace(
-                " or (zero_value(wa)|length != 0 and zero_value(wb)|length != 0)", "", 1),
-            "o número lido sem tirar o espaço": lambda t: t.replace('{{ v|cut:" "|cut:"\t" }}', '{{ v|cut:" " }}', 1),
-            "o número lido sem tirar o espaço nem a tabulação": lambda t: t.replace('{{ v|cut:" "|cut:"\t" }}', "{{ v }}", 1),
+            "o id removido no BDV da conta": lambda t: t.replace(
+                " and c.instrumentoId == x.instrumentoId %}{{ bdv_in_period", " %}{{ bdv_in_period", 1),
+            "o id removido na parte impressa": lambda t: t.replace(
+                " and c.instrumentoId == x.instrumentoId %}{% if as_holder(", " %}{% if as_holder(", 1),
             "a recusa das partes removida": lambda t: t.replace(
                 "{%- for p in partes %}{% if under_injunction(cd)|length == 0 and ", "{%- for p in partes %}{% if false and ", 1),
             "a recusa dos vínculos encerrados removida": lambda t: t.replace(
@@ -10567,15 +10537,12 @@ class CcsFamily(unittest.TestCase):
             "o caso titular julgado pelo documento da parte": lambda t: t.replace(
                 "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}", "{% if as_holder(c, x.documento, cd, from, ref)|length != 0 %}", 1),
             "a parte impressa na mesma fonte": lambda t: t.replace(
-                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId and same_account(c, x)|length != 0 %}{% if as_holder(",
-                "{% if c.fonte == x.fonte and c.instrumentoId == x.instrumentoId and same_account(c, x)|length != 0 %}{% if as_holder(", 1),
-            "a parte impressa sem o id": lambda t: t.replace(
-                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId and same_account(c, x)|length != 0 %}{% if as_holder(",
-                "{% if c.fonte != x.fonte and same_account(c, x)|length != 0 %}{% if as_holder(", 1),
+                "{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId %}{% if as_holder(",
+                "{% if c.fonte == x.fonte and c.instrumentoId == x.instrumentoId %}{% if as_holder(", 1),
             "o vínculo encerrado sem o BDV da conta": lambda t: t.replace(
                 " and bdv_of_the_same_account_in_other_source(v, cd, from, ref)|length != 0 %}", " %}", 1),
             "o BDV da conta sem a regra do período": lambda t: t.replace(
-                "same_account(c, x)|length != 0 %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}", "same_account(c, x)|length != 0 %}s", 1),
+                "x.instrumentoId %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}", "x.instrumentoId %}s", 1),
             "a recusa de outra frase": lambda t: t.replace(self.SAME_ACCOUNT_REFUSAL, "outra frase", 1),
             "a recusa depois da do vínculo encerrado": lambda t: self._move_same_account_loops_after_the_ended_holder_refusal(t),
         }
@@ -10586,6 +10553,17 @@ class CcsFamily(unittest.TestCase):
                     mutated = mutate(template)
                     self.assertNotEqual(template, mutated)
                     self.assertNotEqual([], self._same_account_findings(mutated))
+
+    def test_the_branch_or_the_number_back_in_the_decision_of_the_same_account_is_caught(self) -> None:
+        for doc in self.PERSON_DOCS:
+            template = (self.REPO / self.FAMILY / doc / "template.tpl").read_text(encoding="utf-8")
+            for after in ("{{ bdv_in_period", "{% if as_holder("):
+                for column in ("agencia", "conta"):
+                    with self.subTest(doc=doc, macro=after, column=column):
+                        mutated = template.replace(f" and c.instrumentoId == x.instrumentoId %}}{after}",
+                                                   f" and c.instrumentoId == x.instrumentoId and c.{column} == x.{column} %}}{after}", 1)
+                        self.assertNotEqual(template, mutated)
+                        self.assertIn(self.BRANCH_OR_NUMBER_IN_THE_DECISION, self._same_account_findings(mutated))
 
     # --- a pessoa com dois vínculos na mesma conta, e o titular sem início (só a base externa) ---
 
@@ -11567,18 +11545,18 @@ class CcsFamily(unittest.TestCase):
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
-            "template.tpl:91": "hd == cd", "template.tpl:120-125": "titularesEncerrados",
-            "template.tpl:131-145": "As recusas de dado", "template.tpl:134": "bdv_in_period",
-            "template.tpl:136": "without the holder", "template.tpl:139": "linked person without a document",
-            "template.tpl:162-167": "SitInfDettPessoa", "template.tpl:165": "SitInfDettPessoa",
-            "template.tpl:168": "for c in contas", "template.tpl:172-174": "<SitInfDettPessoa>01<",
-            "template.tpl:177": "digits(c.cnpjParticipante)",
-            "template.tpl:184": "CtPgto", "template.tpl:186": "CtCli",
-            "template.tpl:191": "<TpVincBDV>1<", "template.tpl:192": "c.titularNome", "template.tpl:197": "for p in partes",
-            "template.tpl:198": "set pd", "template.tpl:199": "pd != hd", "template.tpl:201": "under_injunction(pd)",
-            "template.tpl:206": "tp_vinc(p)", "template.tpl:208": "NomPessoaVincd", "template.tpl:220": "party_tp",
-            "template.tpl:221": "party_name", "template.tpl:228": "under_injunction(hd)", "template.tpl:232": "<TpVinc>1<",
-            "template.tpl:234": "NomPessoaVincd", "template.tpl:252": "</DOC>",
+            "template.tpl:91": "hd == cd", "template.tpl:112-117": "titularesEncerrados",
+            "template.tpl:123-137": "As recusas de dado", "template.tpl:126": "bdv_in_period",
+            "template.tpl:128": "without the holder", "template.tpl:131": "linked person without a document",
+            "template.tpl:154-159": "SitInfDettPessoa", "template.tpl:157": "SitInfDettPessoa",
+            "template.tpl:160": "for c in contas", "template.tpl:164-166": "<SitInfDettPessoa>01<",
+            "template.tpl:169": "digits(c.cnpjParticipante)",
+            "template.tpl:176": "CtPgto", "template.tpl:178": "CtCli",
+            "template.tpl:183": "<TpVincBDV>1<", "template.tpl:184": "c.titularNome", "template.tpl:189": "for p in partes",
+            "template.tpl:190": "set pd", "template.tpl:191": "pd != hd", "template.tpl:193": "under_injunction(pd)",
+            "template.tpl:198": "tp_vinc(p)", "template.tpl:200": "NomPessoaVincd", "template.tpl:212": "party_tp",
+            "template.tpl:213": "party_name", "template.tpl:220": "under_injunction(hd)", "template.tpl:224": "<TpVinc>1<",
+            "template.tpl:226": "NomPessoaVincd", "template.tpl:244": "</DOC>",
         },
         "accs005": {
             "binding.example.yaml:81": "consulted_document",
@@ -11587,18 +11565,18 @@ class CcsFamily(unittest.TestCase):
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
-            "template.tpl:79": "hd == cd", "template.tpl:111-116": "titularesEncerrados",
-            "template.tpl:122-136": "As recusas de dado", "template.tpl:125": "bdv_in_period",
-            "template.tpl:127": "without the holder", "template.tpl:130": "linked person without a document",
-            "template.tpl:152-157": "SitInfDettPessoa", "template.tpl:155": "SitInfDettPessoa",
-            "template.tpl:158": "for c in contas", "template.tpl:162-164": "<SitInfDettPessoa>01<",
-            "template.tpl:167": "digits(c.cnpjParticipante)",
-            "template.tpl:174": "CtPgto", "template.tpl:176": "CtCli",
-            "template.tpl:181": "<TpVincBDV>1<", "template.tpl:182": "c.titularNome", "template.tpl:189": "for p in partes",
-            "template.tpl:190": "set pd", "template.tpl:191": "pd != hd", "template.tpl:193": "under_injunction(pd)",
-            "template.tpl:198": "tp_vinc(p)", "template.tpl:200": "NomPessoaVincd", "template.tpl:215": "party_tp",
-            "template.tpl:216": "party_name", "template.tpl:224": "under_injunction(hd)", "template.tpl:228": "<TpVinc>1<",
-            "template.tpl:230": "NomPessoaVincd",
+            "template.tpl:79": "hd == cd", "template.tpl:103-108": "titularesEncerrados",
+            "template.tpl:114-128": "As recusas de dado", "template.tpl:117": "bdv_in_period",
+            "template.tpl:119": "without the holder", "template.tpl:122": "linked person without a document",
+            "template.tpl:144-149": "SitInfDettPessoa", "template.tpl:147": "SitInfDettPessoa",
+            "template.tpl:150": "for c in contas", "template.tpl:154-156": "<SitInfDettPessoa>01<",
+            "template.tpl:159": "digits(c.cnpjParticipante)",
+            "template.tpl:166": "CtPgto", "template.tpl:168": "CtCli",
+            "template.tpl:173": "<TpVincBDV>1<", "template.tpl:174": "c.titularNome", "template.tpl:181": "for p in partes",
+            "template.tpl:182": "set pd", "template.tpl:183": "pd != hd", "template.tpl:185": "under_injunction(pd)",
+            "template.tpl:190": "tp_vinc(p)", "template.tpl:192": "NomPessoaVincd", "template.tpl:207": "party_tp",
+            "template.tpl:208": "party_name", "template.tpl:216": "under_injunction(hd)", "template.tpl:220": "<TpVinc>1<",
+            "template.tpl:222": "NomPessoaVincd",
         },
         "ccs0004": {
             "contract.yaml:174": "@documento", "contract.yaml:218": "@titularDocumento",
@@ -11665,12 +11643,12 @@ class CcsFamily(unittest.TestCase):
     def test_a_cited_line_that_moved_or_a_new_anchor_without_a_check_is_caught(self) -> None:
         doc = "ccs0002"
         cited = self._cited_anchors(doc)
-        moved = dict(self.CITED_LINES[doc], **{"template.tpl:197": "for c in contas"})
-        self.assertTrue(any("template.tpl:197" in f for f in self._cited_line_findings(doc, cited, moved)))
+        moved = dict(self.CITED_LINES[doc], **{"template.tpl:189": "for c in contas"})
+        self.assertTrue(any("template.tpl:189" in f for f in self._cited_line_findings(doc, cited, moved)))
         self.assertTrue(any("não está na tabela" in f
                             for f in self._cited_line_findings(doc, cited | {"template.tpl:1"}, self.CITED_LINES[doc])))
         self.assertTrue(any("não o manual" in f or "e o manual não" in f
-                            for f in self._cited_line_findings(doc, cited - {"template.tpl:252"}, self.CITED_LINES[doc])))
+                            for f in self._cited_line_findings(doc, cited - {"template.tpl:244"}, self.CITED_LINES[doc])))
 
     def test_the_differences_section_is_caught_when_it_loses_its_reference_ids_or_unapproved_part(self) -> None:
         for doc in CCS_DOCS:
