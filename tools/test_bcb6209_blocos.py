@@ -1262,28 +1262,86 @@ class DevolucaoDePix(unittest.TestCase):
                          q["pix_lerian_classificado"]["filters"])
         self.assertNotIn("compute", q["pix_lerian_classificado"])
 
+    MARCAS_DO_TRILHO = {"pix-btg-fora": ["marcaBruta"], "pix-btg-conta": ["marcaBruta"],
+                        "pix-jd-fora": ["marcaFluxo", "marcaDirecao"], "pix-lerian-fora": ["marcaDevolucao"]}
+    # As consultas que leem a marca por trilho: a do 09 (`<trilho>_do_09`), uma por cadeia.
+    CABECAS_DA_MARCA = {"pix-btg-fora": ["pix_btg_do_09"], "pix-btg-conta": ["pix_btg_do_09"],
+                        "pix-jd-fora": ["pix_jd_do_09"], "pix-lerian-fora": ["pix_lerian_do_09"]}
+    # A leitura da marca crua e a consulta que a preenche: o único lugar em que um `case` lê `<coluna>Crua`.
+    PREENCHEDORAS = ("lancamentos_marcados",)
+
+    def violacoes_da_marca(self, mapa, colunas, cabecas):
+        """O que a estrutura do mapeamento montado diz sobre a leitura da marca, em toda consulta (junção, agregação e
+        `running` incluídos: o avaliador de linhas não os avalia). A propriedade: a marca preenchida só é lida por um
+        `case` em `produto`, na resposta do `09`, com `otherwise: refuse`, e só nas consultas `cabecas`; a crua só é
+        lida na consulta que a preenche; nenhum `groupBy`, filtro ou medida usa a marca, salvo o `groupBy` de
+        `lancamentos`, que volta ao grão de antes. Devolve uma lista de textos (vazia quando vale)."""
+        crua = [c + "Crua" for c in colunas]
+        marcas = set(colunas) | set(crua)
+        achados = []
+        for consulta in mapa["queries"]:
+            nome = consulta["name"]
+            if nome == "marca_da_transacao":
+                continue
+            for item in consulta.get("compute") or []:
+                caso = item["case"]
+                if caso.get("column") in marcas and not (nome in self.PREENCHEDORAS and caso["column"] in crua):
+                    achados.append("%s: `case` em `%s`" % (nome, caso["column"]))
+                respostas = list((caso.get("when") or {}).items())
+                if isinstance(caso.get("otherwise"), dict):
+                    respostas.append(("otherwise", caso["otherwise"]))
+                for chave, resposta in respostas:
+                    if isinstance(resposta, dict) and resposta.get("column") in marcas:
+                        if not (nome in cabecas and caso.get("column") == "produto" and str(chave) == "09"
+                                and caso.get("otherwise") == "refuse"):
+                            achados.append("%s: lê `%s` fora do 09" % (nome, resposta["column"]))
+            agregado = consulta.get("aggregate") or {}
+            if nome != "lancamentos":
+                achados += ["%s: `groupBy` em `%s`" % (nome, c) for c in agregado.get("groupBy") or [] if c in marcas]
+            achados += ["%s: medida sobre `%s`" % (nome, m.get("of")) for m in agregado.get("measures") or []
+                        if m.get("of") in marcas]
+            achados += ["%s: filtro em `%s`" % (nome, f["field"]) for f in consulta.get("filters") or []
+                        if f["field"] in marcas]
+        return achados
+
     def test_marca_so_no_09(self):
         """A prova do isolamento nas quatro variantes de Pix, sobre o YAML montado (nunca uma cópia)."""
-        marcas_cruas = {"pix-btg-fora": ["marcaBruta"], "pix-btg-conta": ["marcaBruta"],
-                        "pix-jd-fora": ["marcaFluxo", "marcaDirecao"], "pix-lerian-fora": ["marcaDevolucao"]}
-        for variante, colunas in marcas_cruas.items():
+        for variante, colunas in self.MARCAS_DO_TRILHO.items():
             mapa = self.variante(variante)
-            lidas = 0
-            for consulta in mapa["queries"]:
-                if consulta["name"] in ("marca_da_transacao", "lancamentos"):
-                    continue
-                for item in consulta.get("compute") or []:
-                    caso = item["case"]
-                    for chave, resposta in (caso.get("when") or {}).items():
-                        if resposta.get("column") in colunas:
-                            lidas += 1
-                            self.assertEqual("produto", caso["column"], "%s %s" % (variante, consulta["name"]))
-                            self.assertEqual("09", str(chave), "%s %s" % (variante, consulta["name"]))
-                            self.assertEqual("refuse", caso["otherwise"], "%s %s" % (variante, consulta["name"]))
-                    for resposta in [caso["otherwise"]]:
-                        if isinstance(resposta, dict):
-                            self.assertNotIn(resposta.get("column"), colunas, "%s %s" % (variante, consulta["name"]))
-            self.assertEqual(len(colunas), lidas, variante)
+            cabecas = self.CABECAS_DA_MARCA[variante]
+            self.assertEqual([], self.violacoes_da_marca(mapa, colunas, cabecas), variante)
+            # cada consulta do 09 lê cada marca uma vez, e nenhuma outra a lê
+            lidas = sorted(c["name"] for c in mapa["queries"] for i in c.get("compute") or []
+                           for r in (i["case"].get("when") or {}).values()
+                           if isinstance(r, dict) and r.get("column") in colunas)
+            self.assertEqual(sorted(cabecas * len(colunas)), lidas, variante)
+
+    def test_o_isolamento_pega_a_leitura_da_marca_fora_do_09(self):
+        """Os mutantes que a prova estrutural tem de ver: um `case` sobre a marca (o defeito de ler a marca em toda
+        perna), um `groupBy`, um filtro e uma medida sobre ela, em consulta qualquer. O teste de antes só contava as
+        respostas `{column: marca}` de um `case` em `produto` e passava com todos eles."""
+        for variante, colunas in self.MARCAS_DO_TRILHO.items():
+            cabecas = self.CABECAS_DA_MARCA[variante]
+            marca = colunas[0]
+            mutantes = {
+                "case em partes_da_rota": ("partes_da_rota", lambda q: q.setdefault("compute", []).append(
+                    {"as": "lidaEmTudo", "case": {"column": marca, "when": {"QUALQUER": {"constant": "x"}},
+                                                  "otherwise": "refuse"}})),
+                "resposta em partes": ("partes", lambda q: q.setdefault("compute", []).append(
+                    {"as": "copiaDaMarca", "case": {"column": "produto", "when": {"01": {"column": marca}},
+                                                    "otherwise": "refuse"}})),
+                "groupBy em operacoes_por_mes": ("operacoes_por_mes", lambda q: q["aggregate"]["groupBy"].append(marca)),
+                "filtro em operacoes_por_mes": ("operacoes_por_mes", lambda q: q.setdefault("filters", []).append(
+                    {"field": marca, "operator": "nin", "values": ["x"]})),
+                "medida em operacoes_por_mes": ("operacoes_por_mes", lambda q: q["aggregate"]["measures"].append(
+                    {"as": "m", "fn": "count", "of": marca})),
+            }
+            for nome_do_mutante, (consulta, muda) in mutantes.items():
+                mapa = self.variante(variante)
+                muda([q for q in mapa["queries"] if q["name"] == consulta][0])
+                self.assertNotEqual([], self.violacoes_da_marca(mapa, colunas, cabecas),
+                                    "%s: o mutante '%s' passou" % (variante, nome_do_mutante))
+
         # comportamento, de A até a última consulta do bloco: nenhuma linha fora do 09 chega aos valores do trilho
         cadeias = {"pix-btg-fora": ["pix_btg_do_09", "pix_btg_classificado"],
                    "pix-btg-conta": ["pix_btg_do_09", "pix_btg_classificado"],
