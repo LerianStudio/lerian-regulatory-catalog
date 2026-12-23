@@ -90,13 +90,13 @@ datasets:
         prefixOf: cnpj
         pattern: '^[0-9A-Z]{8}$'
         description: >-
-          Raiz do CNPJ, usada no cabeçalho quando não há ISPB (M p.6). Aceita letras, porque o CNPJ alfanumérico as tem. Num conglomerado, o cabeçalho leva o ISPB ou a raiz do CNPJ da líder (M p.25, item 4).
+          Raiz do CNPJ, usada no cabeçalho quando não há ISPB (M p.6). Aceita letras, porque o CNPJ alfanumérico as tem. Num conglomerado, o cabeçalho leva o ISPB ou a raiz do CNPJ da instituição líder (M p.6, campo 017-024 do cabeçalho; M p.25, item 4, nomeia só o ISPB da líder).
       - name: ispb
         type: string
         required: false
         pattern: '^[0-9]{8}$'
         description: >-
-          ISPB da instituição, oito dígitos (M p.6: 9(008)). Sem ele, o cabeçalho leva a raiz do CNPJ. Num conglomerado, escreva o ISPB da líder (M p.25, item 4). Este padrão aceita só dígitos, ao contrário do ISPB do participante em participantes, que aceita letras: lá, o participante sem ISPB usa a raiz do seu CNPJ.
+          ISPB da instituição, oito dígitos (M p.6: 9(008)). Sem ele, o cabeçalho leva a raiz do CNPJ. Num conglomerado, escreva o ISPB da líder (M p.25, item 4). Este padrão aceita só dígitos, ao contrário do ISPB do participante em participantes, que aceita letras. Leitura nossa: lá, o participante sem ISPB usa a raiz do seu CNPJ, o que o 9(008) do manual não mostra.
       # O mapeamento guarda UM conjunto de números escritos à mão. Este campo diz de
       # que trimestre eles são, e o template recusa a geração de outro trimestre. Ele
       # vale também para os conjuntos declarados vazios.
@@ -317,7 +317,7 @@ datasets:
         required: true
         domain: ["S", "E"]
         description: >-
-          Função do cartão (M p.10). S Saque: cartão bancário ou de benefícios, com tarja ou chip, que saca numerário em terminal de autoatendimento e em guichê de caixa, com débito na conta do cliente. E e-money: cartão com chip que guarda valor no próprio cartão (moedeiro eletrônico). As transações de E são compras presenciais ou online e saques (M p.11). Leitura nossa: o cartão pré-pago de conta de pagamento cabe em S, em E ou nas duas, e os dois textos do BCB não decidem; "pré-pago" é leitura nossa. O leiaute conta por função.
+          Função do cartão (M p.10). S Saque: cartão bancário ou de benefícios, com tarja ou chip, que saca numerário em terminal de autoatendimento e em guichê de caixa, com débito na conta do cliente. E e-money: cartão com chip que guarda valor no próprio cartão (moedeiro eletrônico). As transações de E são compras presenciais ou online e saques (M p.11). Leitura nossa: o cartão pré-pago de conta de pagamento cabe em S, em E ou nas duas, conforme o que o cartão faz; os dois textos da M p.10 não dizem em qual. O leiaute conta por função.
       - name: bandeira
         type: string
         required: true
@@ -329,13 +329,13 @@ datasets:
         required: true
         pattern: '^[0-9]{1,12}$'
         description: >-
-          Estoque de cartões emitidos no final do trimestre, só com função saque ou e-money (M p.10). Não conta o cartão de crédito que só saca sobre o limite de crédito (M p.10, nota 2). O cartão de benefício entra só com função saque (FAQ 5.1.8, M p.29). Leitura nossa, a partir do manual do 6308: emitidos, ativados ou não, sem os cancelados.
+          Estoque de cartões emitidos no final do trimestre, só com função saque ou e-money (M p.10). Não conta o cartão de crédito que só saca sobre o limite de crédito (M p.10, nota 2). O cartão de benefício entra se agregar a função saque (FAQ 5.1.8, M p.29). Leitura nossa, a partir do manual do 6308: emitidos, ativados ou não, sem os cancelados.
       - name: quantidade
         type: integer
         required: true
         pattern: '^[0-9]{1,12}$'
         description: >-
-          Transações do trimestre, por função (M p.11). S: só saques de numerário em guichê de caixa e em ATM no país, com cartão emitido pela instituição, pelo valor total; o saque em rede de terceiros conta (FAQ 5.1.7); Cirrus e Plus não contam (FAQ 5.1.3); o saque sobre limite de crédito não conta (FAQ 5.1.1); o saque com cartão de outra instituição na rede própria não conta (FAQ 5.1.6). E: compras no país, presenciais ou online, e saques, sem a carga do cartão. Compra no débito não entra em S. FAQ 5.1.1 a 5.1.8 estão na M p.29.
+          Transações do trimestre, por função (M p.11). S: só saques em guichê de caixa e em ATM no país, com ou sem entrega de numerário no guichê (M p.11), com cartão emitido pela instituição, pelo valor total; o saque em rede de terceiros conta (FAQ 5.1.7); Cirrus e Plus não contam (FAQ 5.1.3); o saque sobre limite de crédito não conta (FAQ 5.1.1); o saque com cartão de outra instituição na rede própria não conta (FAQ 5.1.6). E: compras no país, presenciais ou online, e saques, sem a carga do cartão. Compra no débito não entra em S. FAQ 5.1.1 a 5.1.8 estão na M p.29.
       - name: valor
         type: decimal
         required: true
@@ -368,7 +368,7 @@ datasets:
     childOf: {dataset: institution}
     emptyOnlyWhenDeclared: true
     fields:
-      - {name: nome, type: string, required: true, pattern: '^[ -~¡-ÿ]+$', description: "Nome da instituição. O arquivo leva os 50 primeiros caracteres. O arquivo é ISO 8859-1 (M p.5): o padrão aceita só os caracteres imprimíveis dessa tabela, do espaço ao til e do ponto de exclamação invertido ao y com trema."}
+      - {name: nome, type: string, required: true, pattern: '^[ -~\xA0-ÿ]+$', description: "Nome da instituição. O arquivo leva os 50 primeiros caracteres. O arquivo é ISO 8859-1 (M p.5): o padrão aceita só os caracteres imprimíveis dessa tabela, do espaço ao til (0x20 a 0x7E) e do espaço sem quebra ao y com trema (0xA0 a 0xFF), a mesma faixa que o motor escreve em ISO 8859-1."}
       - {name: ispb, type: string, required: true, pattern: '^[0-9A-Z]{8}$', description: 'Código do participante. O manual diz que o CONGLOME 056-063 é 9(008), "Código ISPB da instituição participante" (M p.6), e que a líder vai na primeira linha (M p.6). Leitura nossa: o participante sem ISPB usa os 8 primeiros caracteres do seu CNPJ, com letras aceitas, o que o 9(008) não mostra; por isso o padrão aceita letras. Só instituição autorizada a funcionar pelo Banco Central entra: holding ou empresa não financeira do grupo não.'}
 
   # CONTATOS (M p.22-23). Quatro linhas: o diretor, dois técnicos e o e-mail institucional.
@@ -379,13 +379,15 @@ datasets:
     nonEmpty: true
     fields:
       - {name: linha, type: string, required: true, domain: ["D", "T1", "T2", "I"], description: "D diretor, T1 e T2 técnicos, I e-mail institucional."}
-      - {name: nome, type: string, required: false, pattern: '^[!-~¡-ÿ][ -~¡-ÿ]*$', description: "Nome do diretor responsável pelo SPB (linha D) ou do técnico responsável pelo envio (T1 e T2), com iniciais maiúsculas (M p.23). O arquivo leva os 50 primeiros caracteres. O padrão recusa o espaço no início e o caractere fora do ISO 8859-1 imprimível (M p.5). A inicial minúscula não é recusada aqui: o nome pode levar partícula, como \"da\" ou \"de\", no meio."}
-      - {name: cargo, type: string, required: false, pattern: '^[ -~¡-ÿ]+$', description: "Cargo ocupado pelo técnico responsável, em T1 e T2, com iniciais maiúsculas (M p.23). Na linha D o arquivo leva sempre Diretor de SPB. O padrão aceita só caractere imprimível do ISO 8859-1 (M p.5)."}
-      - {name: telefone, type: string, required: false, pattern: '^[ -~¡-ÿ]{1,50}$', description: "Telefone com o código de área (DDD) e com o ramal, se houver, em D, T1 e T2 (M p.23). Até 50 caracteres, só de caractere imprimível do ISO 8859-1 (M p.5)."}
+      - {name: nome, type: string, required: false, pattern: '^[!-~¡-ÿ][ -~\xA0-ÿ]*$', description: "Nome do diretor responsável pelo SPB (linha D) ou do técnico responsável pelo envio (T1 e T2), com iniciais maiúsculas (M p.23). O arquivo leva os 50 primeiros caracteres. O padrão recusa o espaço (ou o espaço sem quebra) no início e o caractere fora do ISO 8859-1 imprimível (M p.5; 0x20 a 0x7E e 0xA0 a 0xFF no corpo). A inicial minúscula não é recusada aqui: o nome pode levar partícula, como \"da\" ou \"de\", no meio."}
+      - {name: cargo, type: string, required: false, pattern: '^[ -~\xA0-ÿ]+$', description: "Cargo ocupado pelo técnico responsável, em T1 e T2, com iniciais maiúsculas (M p.23). Na linha D o arquivo leva sempre Diretor de SPB. O padrão aceita só caractere imprimível do ISO 8859-1 (M p.5)."}
+      - {name: telefone, type: string, required: false, pattern: '^[ -~\xA0-ÿ]{1,50}$', description: "Telefone com o código de área (DDD) e com o ramal, se houver, em D, T1 e T2 (M p.23). Até 50 caracteres, só de caractere imprimível do ISO 8859-1 (M p.5)."}
       # ASCII sem espaço e sem letra maiúscula: o BCB pede o e-mail em minúsculas (M p.23).
+      # O arroba fica fora das classes dos dois lados (0x21 a 0x3F e 0x5B a 0x7E): o padrão aceita
+      # exatamente um arroba. O contrato não tem palavra-chave de comprimento máximo (length é a largura exata).
       # O padrão exige o arroba, com ao menos um caractere de cada lado, e no máximo 50 caracteres
       # no total: a lista de alternativas fixa a posição do arroba, porque o padrão não conta o todo.
-      - {name: email, type: string, required: true, pattern: '^(?:[!-@\[-~]{1}@[!-@\[-~]{1,48}|[!-@\[-~]{2}@[!-@\[-~]{1,47}|[!-@\[-~]{3}@[!-@\[-~]{1,46}|[!-@\[-~]{4}@[!-@\[-~]{1,45}|[!-@\[-~]{5}@[!-@\[-~]{1,44}|[!-@\[-~]{6}@[!-@\[-~]{1,43}|[!-@\[-~]{7}@[!-@\[-~]{1,42}|[!-@\[-~]{8}@[!-@\[-~]{1,41}|[!-@\[-~]{9}@[!-@\[-~]{1,40}|[!-@\[-~]{10}@[!-@\[-~]{1,39}|[!-@\[-~]{11}@[!-@\[-~]{1,38}|[!-@\[-~]{12}@[!-@\[-~]{1,37}|[!-@\[-~]{13}@[!-@\[-~]{1,36}|[!-@\[-~]{14}@[!-@\[-~]{1,35}|[!-@\[-~]{15}@[!-@\[-~]{1,34}|[!-@\[-~]{16}@[!-@\[-~]{1,33}|[!-@\[-~]{17}@[!-@\[-~]{1,32}|[!-@\[-~]{18}@[!-@\[-~]{1,31}|[!-@\[-~]{19}@[!-@\[-~]{1,30}|[!-@\[-~]{20}@[!-@\[-~]{1,29}|[!-@\[-~]{21}@[!-@\[-~]{1,28}|[!-@\[-~]{22}@[!-@\[-~]{1,27}|[!-@\[-~]{23}@[!-@\[-~]{1,26}|[!-@\[-~]{24}@[!-@\[-~]{1,25}|[!-@\[-~]{25}@[!-@\[-~]{1,24}|[!-@\[-~]{26}@[!-@\[-~]{1,23}|[!-@\[-~]{27}@[!-@\[-~]{1,22}|[!-@\[-~]{28}@[!-@\[-~]{1,21}|[!-@\[-~]{29}@[!-@\[-~]{1,20}|[!-@\[-~]{30}@[!-@\[-~]{1,19}|[!-@\[-~]{31}@[!-@\[-~]{1,18}|[!-@\[-~]{32}@[!-@\[-~]{1,17}|[!-@\[-~]{33}@[!-@\[-~]{1,16}|[!-@\[-~]{34}@[!-@\[-~]{1,15}|[!-@\[-~]{35}@[!-@\[-~]{1,14}|[!-@\[-~]{36}@[!-@\[-~]{1,13}|[!-@\[-~]{37}@[!-@\[-~]{1,12}|[!-@\[-~]{38}@[!-@\[-~]{1,11}|[!-@\[-~]{39}@[!-@\[-~]{1,10}|[!-@\[-~]{40}@[!-@\[-~]{1,9}|[!-@\[-~]{41}@[!-@\[-~]{1,8}|[!-@\[-~]{42}@[!-@\[-~]{1,7}|[!-@\[-~]{43}@[!-@\[-~]{1,6}|[!-@\[-~]{44}@[!-@\[-~]{1,5}|[!-@\[-~]{45}@[!-@\[-~]{1,4}|[!-@\[-~]{46}@[!-@\[-~]{1,3}|[!-@\[-~]{47}@[!-@\[-~]{1,2}|[!-@\[-~]{48}@[!-@\[-~]{1,1})$', description: "Endereço eletrônico corporativo do diretor ou do técnico, ou o endereço institucional (M p.23), em minúsculas, com arroba e até 50 caracteres."}
+      - {name: email, type: string, required: true, pattern: '^(?:[!-?\[-~]{1}@[!-?\[-~]{1,48}|[!-?\[-~]{2}@[!-?\[-~]{1,47}|[!-?\[-~]{3}@[!-?\[-~]{1,46}|[!-?\[-~]{4}@[!-?\[-~]{1,45}|[!-?\[-~]{5}@[!-?\[-~]{1,44}|[!-?\[-~]{6}@[!-?\[-~]{1,43}|[!-?\[-~]{7}@[!-?\[-~]{1,42}|[!-?\[-~]{8}@[!-?\[-~]{1,41}|[!-?\[-~]{9}@[!-?\[-~]{1,40}|[!-?\[-~]{10}@[!-?\[-~]{1,39}|[!-?\[-~]{11}@[!-?\[-~]{1,38}|[!-?\[-~]{12}@[!-?\[-~]{1,37}|[!-?\[-~]{13}@[!-?\[-~]{1,36}|[!-?\[-~]{14}@[!-?\[-~]{1,35}|[!-?\[-~]{15}@[!-?\[-~]{1,34}|[!-?\[-~]{16}@[!-?\[-~]{1,33}|[!-?\[-~]{17}@[!-?\[-~]{1,32}|[!-?\[-~]{18}@[!-?\[-~]{1,31}|[!-?\[-~]{19}@[!-?\[-~]{1,30}|[!-?\[-~]{20}@[!-?\[-~]{1,29}|[!-?\[-~]{21}@[!-?\[-~]{1,28}|[!-?\[-~]{22}@[!-?\[-~]{1,27}|[!-?\[-~]{23}@[!-?\[-~]{1,26}|[!-?\[-~]{24}@[!-?\[-~]{1,25}|[!-?\[-~]{25}@[!-?\[-~]{1,24}|[!-?\[-~]{26}@[!-?\[-~]{1,23}|[!-?\[-~]{27}@[!-?\[-~]{1,22}|[!-?\[-~]{28}@[!-?\[-~]{1,21}|[!-?\[-~]{29}@[!-?\[-~]{1,20}|[!-?\[-~]{30}@[!-?\[-~]{1,19}|[!-?\[-~]{31}@[!-?\[-~]{1,18}|[!-?\[-~]{32}@[!-?\[-~]{1,17}|[!-?\[-~]{33}@[!-?\[-~]{1,16}|[!-?\[-~]{34}@[!-?\[-~]{1,15}|[!-?\[-~]{35}@[!-?\[-~]{1,14}|[!-?\[-~]{36}@[!-?\[-~]{1,13}|[!-?\[-~]{37}@[!-?\[-~]{1,12}|[!-?\[-~]{38}@[!-?\[-~]{1,11}|[!-?\[-~]{39}@[!-?\[-~]{1,10}|[!-?\[-~]{40}@[!-?\[-~]{1,9}|[!-?\[-~]{41}@[!-?\[-~]{1,8}|[!-?\[-~]{42}@[!-?\[-~]{1,7}|[!-?\[-~]{43}@[!-?\[-~]{1,6}|[!-?\[-~]{44}@[!-?\[-~]{1,5}|[!-?\[-~]{45}@[!-?\[-~]{1,4}|[!-?\[-~]{46}@[!-?\[-~]{1,3}|[!-?\[-~]{47}@[!-?\[-~]{1,2}|[!-?\[-~]{48}@[!-?\[-~]{1,1})$', description: "Endereço eletrônico corporativo do diretor ou do técnico, ou o endereço institucional (M p.23), em minúsculas, com um só arroba, ao menos um caractere de cada lado, e até 50 caracteres."}
 
 rules:
   - id: operacao-acesso-04-fora-do-atm
