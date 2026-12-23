@@ -227,6 +227,40 @@ arquivo (`linked person without a document in the requested period`). Uma fonte 
 por vínculo (`conta.id` e `vinculo.id`). `CCS_PARITY_CATALOG=<outra cópia do catálogo>` roda o mesmo teste sobre uma cópia,
 para ver um mutante reprovar.
 
+## A agência e o número da base externa escritos como a coluna NUMERIC os entrega
+
+A base externa declara a agência e o número da conta como colunas NUMERIC, que chegam como texto sem os zeros à esquerda (`0001`
+chega `1`) e, com casas, como `1.00`; o Midaz grava texto livre. A consolidação de `contas` compara dois valores como números
+quando os dois se leem como número (`0001` e `1` são a mesma agência), e a recusa da mesma conta nas duas bases (`same_account`
+no template do CCS0002 e do ACCS005) decide pelo mesmo critério: o mesmo texto, ou os dois lidos como número e iguais. Um
+valor que a limpeza de zeros do motor reescreveria (`1.00`) chega ao template cercado por um marcador, e o template o tira
+antes de ler o número (`id-`). Cada cenário abaixo é o de um vizinho (`fx-`, `hb-`, `hm-`, `hv-`, `fw-`) com só a grafia trocada,
+e os que recusam são os que, antes da comparação por número, respondiam sem a parte da base externa em silêncio.
+
+| Cenário | Midaz × base externa (agência, número) | Resultado |
+|---|---|---|
+| `ia-` | `0001`, `123456` × `1`, `123456`; Pedro só na base externa (como `fx-`) | recusa (a mesma conta) |
+| `ib-` | `1`, `0123456` × `1`, `123456` | recusa |
+| `ic-` | `0001`, `0123456` × `1`, `123456` | recusa |
+| `id-` | `0001`, `123456` × `1.00`, `123456.00` (valor cercado pelo motor) | recusa |
+| `ie-` | `0001`, `00` × `1`, `0` | recusa |
+| `if-` | o vínculo de titular encerrado de `hb-`, com a agência `1` | recusa |
+| `ig-` | a linha da pessoa consultada de `hm-`, com a agência `1` | recusa |
+| `ih-` | a linha do titular consultado de `hv-`, com o número `123456` contra `0123456` | recusa |
+| `ii-` | outra conta com o id de um alias (como `fw-`): `0001`, `0123456` × `2`, `777777` | não recusa; um BDV, o do Midaz |
+| `ij-` | só a agência diferente (`0001` × `2`), o número igual como número | não recusa |
+| `ik-` | só o número diferente (`0123456` × `777777`), a agência igual como número | não recusa |
+| `il-` | números com hífen diferentes (`12345-6` × `77777-7`), a agência igual como número | não recusa |
+| `im-` | agência `0001` × `1.5`, o número igual | não recusa (`1.5` não é `1`) |
+| `in-` | conta de pagamento sem agência (`-`), número `0` × agência `0`, número `0` | não recusa (o marcador não é o zero) |
+| `io-` | `12345-6` × `123456`, com o titular da base externa lido | a consolidação recusa (RPT-0143, `consolidation.conta`) |
+
+O número escrito com hífen não se lê como número, então `12345-6` e `123456` são valores diferentes: com a linha de `contas`
+da base externa lida, quem recusa é a consolidação (`io-`); sem ela, a linha da base externa segue a conta da fonte dela, como
+a de outra agência ou de outro número. A comparação do template aproxima a leitura como número com o `|float`: dois números de
+mais de 15 algarismos que só diferem depois deles contam como iguais, e a recusa sobra; o zero escrito com expoente e o espaço
+em branco que não é o espaço (a tabulação) em volta do número não são lidos como a consolidação os lê.
+
 ## O vínculo de titular encerrado com a base externa
 
 Com a base externa ao lado do Midaz, o catálogo lê o titular vigente de cada conta, ou o único titular encerrado de uma
