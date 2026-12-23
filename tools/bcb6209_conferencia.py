@@ -28,7 +28,8 @@ ERRO (não envie):
     com 04 no canal 06; ESTATCRT com bandeira 00 fora da função S, ou função S sem ela;
   * CONGLOME com nome em branco ou alinhado à direita, com ISPB ou raiz do CNPJ fora do
     formato, ou com a instituição líder fora da primeira linha (§3.1);
-  * data de geração que não passa do último dia do trimestre da data-base (VCRD5001, M p.27);
+  * data de geração que não passa do último dia do trimestre da data-base (leitura nossa: o VCRD5001,
+    M p.27, diz só que a data do DATABASE é o dia do envio);
   * TRANSOPA com canal 99 (o registro é nomeado) num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
     até 31/03/2027, sem o 99; a nota 1 manda o caso ao 05);
   * USUREMOT com mais de um registro (§3.2);
@@ -527,7 +528,7 @@ def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report)
             continue
         got = files[file].decode("iso-8859-1").split("\r\n")
         want = expected[file].decode("iso-8859-1").split("\r\n")
-        # Na retificação os contatos são os de hoje (M p.22): a diferença no CONTATOS só avisa.
+        # Na retificação os contatos são os de hoje (leitura nossa, M p.22): a diferença no CONTATOS só avisa.
         notify = report.warn if name == "CONTATOS" else report.error
         if got[0][:8] + got[0][16:] != want[0][:8] + want[0][16:]:
             notify(f"{file}: o cabeçalho difere do esperado")

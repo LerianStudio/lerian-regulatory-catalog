@@ -1128,7 +1128,7 @@ class LinhaDeComandoTest(unittest.TestCase):
             self.assertNotIn(valor, out + err)
 
     def test_esperado_com_linha_do_contatos_diferente_so_avisa(self) -> None:
-        # Na retificação os contatos são os de hoje, não os do arquivo aceito (M p.22): só o CONTATOS avisa.
+        # Na retificação os contatos são os de hoje, não os do arquivo aceito (leitura nossa, M p.22): só o CONTATOS avisa.
         esperado = certo()
         esperado["CONTATOS.TXT"] = esperado["CONTATOS.TXT"].replace(b"tres@exemplo.test", b"seis@exemplo.test")
         code, out, err = self.roda(self.grava_zip(), "--esperado", self.grava_esperado(esperado))
