@@ -783,7 +783,7 @@ class CrossRulesTest(unittest.TestCase):
         self.assertTrue(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
 
     def test_acesso_aberto_sem_terminal_aberto_no_estatatm_avisa(self) -> None:
-        # O c01 do audit: acesso 02 com caixa só restrito (compartilhamento 01).
+        # Caso de acesso 02 com caixa só restrito (compartilhamento 01).
         for acesso in ("02", "03"):
             with self.subTest(acesso):
                 report = self.relata(acesso, ESTATATM_1)

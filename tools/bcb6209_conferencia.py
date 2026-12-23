@@ -40,7 +40,7 @@ ERRO (não envie):
   * com `--lider SIM`, CONGLOME só com o cabeçalho; com `--lider NÃO`, CONGLOME com
     registro (nota (1) do §3.1).
 AVISO (quem aprova decide):
-  * TRANSOPA sem registro (pode ser erro de escopo do mapeamento);
+  * TRANSOPA sem registro (pode ser erro de escopo do mapeamento; confirme que não houve operação no trimestre);
   * USUREMOT só com o cabeçalho, que a nota 1 da M p.8 reserva para quem não oferece o canal
     ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01 ou 03 (o 08,
     API, vai para "fora" por leitura nossa, e o usuário do BaaS não tem posição no registro);
@@ -48,7 +48,7 @@ AVISO (quem aprova decide):
     sem terminal de compartilhamento 02 ou 03 com quantidade no ESTATATM (M p.13); leitura nossa:
     o 03 (compartilhado, aberto a não-clientes) também conta como aberto;
   * ESTATATM sem registro quando o TRANSOPA tem quantidade no canal 06 (a rede pode ter fechado antes do
-    fim do trimestre, FAQ 6.3.1);
+    fim do trimestre, FAQ 6.3.1; saque em rede de terceiros não entra, FAQ 6.4.21);
   * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o BCB
     não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
   * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
@@ -59,7 +59,7 @@ AVISO (quem aprova decide):
     M p.23), fora os artigos e as preposições a, o, as, os, e, em, no, na, nos, nas, para, por, com,
     ao, aos, à, às, de, da, do, das e dos (leitura nossa: o manual não lista exceções);
   * com `--esperado`, CONTATOS que difere do esperado: na retificação os contatos são os de hoje
-    (M p.22), e só os outros sete arquivos são comparados com erro;
+    (leitura nossa, M p.22), e só os outros sete arquivos são comparados com erro;
   * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
     a data do envio);
   * regra de conjunto que não foi conferida porque um registro falhou na largura (a regra
@@ -77,7 +77,7 @@ Uso:
   --lider NÃO     a instituição não participa de conglomerado: o CONGLOME só tem o cabeçalho (NAO vale);
   --esperado      a pasta com os oito TXT esperados, comparados só nos registros (e no cabeçalho sem a
                   data de geração), como conjunto de registros, sem importar a ordem; a diferença no
-                  CONTATOS só avisa. Na retificação, use a pasta da cópia que o BCB aceitou.
+                  CONTATOS só avisa. Na retificação, use a pasta da cópia que o BCB aceitou, já com a correção que a retificação faz (M p.26, 4.1).
 
 Saída: 0 sem erro; 1 com erro; 2 quando não consegue ler o zip, a pasta --esperado ou a chamada.
 
@@ -106,7 +106,7 @@ try:
 except ImportError:
     _LZMA_ERRORS = ()
 
-# Os oito arquivos da raiz do zip, na ordem de filing.archive.files (FC1).
+# Os oito arquivos da raiz do zip, na ordem de filing.archive.files.
 FILES = ["CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE"]
 UFS = set("AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split())
 N, A = "N", "A"
@@ -281,7 +281,7 @@ def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str
             end = (date(year, month + 1, 1) - timedelta(days=1)).strftime("%Y%m%d")
         if sent <= end:
             report.error("BACEN.ZIP: a data de geração dos cabeçalhos não passa do último dia do trimestre da data-base "
-                         "(VCRD5001, M p.27); dataGeracao é a do envio, depois do fim do trimestre")
+                         "(VCRD5001, M p.27); o VCRD5001 diz só que dataGeracao é a do envio, e que ela venha depois do fim do trimestre é leitura nossa")
     transopa = headers.get("TRANSOPA")
     if transopa and _valid_date(transopa[0]):
         for n, line in enumerate(records.get("TRANSOPA", []), 1):
@@ -297,7 +297,7 @@ def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str
     ident = next((h[1] for h in headers.values()), "")
     if records.get("CONGLOME") and re.search(r"[A-Z]", ident):
         report.warn("CONGLOME.TXT: o conglomerado tem registro e o identificador do cabeçalho tem letras; o cabeçalho "
-                    "leva o ISPB da líder (M p.25, item 4), e a raiz do CNPJ da líder só vale por leitura nossa da M p.6")
+                    "leva o ISPB da líder (M p.25, item 4), e a M p.6 também aceita os oito primeiros caracteres do CNPJ da líder")
 
 
 def _valid_date(text: str) -> bool:
@@ -395,7 +395,8 @@ def _set_rules(name: str, values: list[dict[str, str] | None], ident: str, empty
     if name == "USUREMOT" and len(values) > 1:
         report.error(f"{file}: tem mais de um registro")
     if name == "TRANSOPA" and empty:
-        report.warn(f"{file}: não tem registro; um TRANSOPA vazio pode ser erro de escopo do mapeamento")
+        report.warn(f"{file}: não tem registro; um TRANSOPA vazio pode ser erro de escopo do mapeamento; "
+                    "confirme que não houve operação no trimestre")
 
 
 def _cross_rules(parsed: dict[str, list[dict[str, str] | None]], report: Report) -> None:
@@ -414,7 +415,8 @@ def _cross_rules(parsed: dict[str, list[dict[str, str] | None]], report: Report)
     if "ESTATATM" in parsed and not parsed["ESTATATM"] and any(
             v["canal"] == "06" and v["quantidade"].strip("0") for v in transopa):
         report.warn("ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06 (caixa eletrônico); "
-                    "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1)")
+                    "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1); se a rede é de terceiros, o saque não entra aqui: "
+                    "quem informa é o dono do terminal (FAQ 6.4.21)")
     if "ESTATATM" in parsed and any(v["acesso"] in ("02", "03") and v["quantidade"].strip("0") for v in transopa):
         # M p.19, nota 5: "acesso aberto" do TRANSOPA é o da tabela de compartilhamento do ESTATATM (M p.13).
         opened = any(v["compartilhamento"] in ("02", "03") and v["quantidade"].strip("0")
@@ -518,7 +520,7 @@ def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report)
     """Cabeçalho sem a data de geração, e os registros como conjunto com repetição, sem ordem.
 
     A saída leva só contagens e números de linha, nunca o texto de um registro: decidir pelo nome do arquivo ou
-    pelo cabeçalho não basta (um TRANSOPA.TXT pode guardar linhas do CONTATOS) e o D29 proíbe os valores."""
+    pelo cabeçalho não basta (um TRANSOPA.TXT pode guardar linhas do CONTATOS) e a conferência não pode guardar os valores."""
     for name in FILES:
         file = name + ".TXT"
         if file not in files:
