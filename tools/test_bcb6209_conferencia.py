@@ -511,7 +511,7 @@ class ConferenciaTest(unittest.TestCase):
                 self.assert_says(report.warnings, "o TRANSOPA tem quantidade no canal 01 ou 03")
 
     def test_transopa_no_canal_08_sem_usuremot_nao_da_o_aviso_forte(self) -> None:
-        # Leitura nossa: o 08 (API) vai para "fora", e o usuário do BaaS fica sem posição no USUREMOT.
+        # Leitura nossa: o 08 (API) é o canal de um parceiro, não o da instituição ao cliente; o usuário do BaaS fica sem posição no USUREMOT.
         d = certo()
         d["TRANSOPA.TXT"] = arquivo("TRANSOPA", "20271080904" + "0" * 11 + "1" + "0" * 15)
         d["USUREMOT.TXT"] = arquivo("USUREMOT")
@@ -719,14 +719,20 @@ class DatasECanalTest(unittest.TestCase):
         self.assertTrue(self.says(aviso.warnings, "TRANSOPA.TXT registro 2: tem canal 99"), aviso.warnings)
 
     def test_erro_e_aviso_do_canal_99_nunca_saem_juntos_para_o_mesmo_registro(self) -> None:
+        # Cada combinação diz o que sai no registro 2 (o do canal 99): exatamente um dos dois, ou nenhum.
+        # Os registros 1 e 3 não têm canal 99 e não levam nem um nem outro.
         for data in ("20270101", "20270331", "20270401", "20270415"):
             for base in ("202603", "202612", "202703"):
                 with self.subTest(data=data, base=base):
                     report = conf.conferir(com(data, base=base), hoje=date(2027, 4, 15))
-                    for n in (1, 2, 3):
-                        marca = "TRANSOPA.TXT registro %d: tem canal 99" % n
-                        self.assertFalse(self.says(report.errors, marca) and self.says(report.warnings, marca),
-                                         (report.errors, report.warnings))
+                    marca = "TRANSOPA.TXT registro %d: tem canal 99"
+                    erros = [n for n in (1, 2, 3) if self.says(report.errors, marca % n)]
+                    avisos = [n for n in (1, 2, 3) if self.says(report.warnings, marca % n)]
+                    esperado_erro = [2] if data < "20270401" else []
+                    esperado_aviso = [2] if data >= "20270401" and base <= "202612" else []
+                    self.assertEqual(esperado_erro, erros, (report.errors, report.warnings))
+                    self.assertEqual(esperado_aviso, avisos, (report.errors, report.warnings))
+                    self.assertFalse(set(erros) & set(avisos), (report.errors, report.warnings))
 
     def test_data_base_com_ano_zero_nao_derruba_o_conferidor(self) -> None:
         d = certo()
@@ -781,6 +787,40 @@ class CrossRulesTest(unittest.TestCase):
     def test_estatatm_de_largura_errada_nao_derruba_a_regra_do_acesso_aberto(self) -> None:
         report = self.relata("02", ESTATATM_1[:-1])
         self.assertTrue(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
+        # O registro não foi lido: o aviso não diz que o ESTATATM não tem terminal aberto.
+        self.assertFalse(self.says(report.warnings, "não tem terminal de compartilhamento"), report.warnings)
+        self.assertTrue(self.says(report.warnings, "não passou na largura"), report.warnings)
+        self.assertTrue(self.says(report.warnings, "primeiro registro: 1"), report.warnings)
+
+    def test_estatatm_vazio_com_acesso_aberto_no_canal_06_avisa_uma_vez(self) -> None:
+        report = self.relata("02")
+        self.assertEqual([], report.errors)
+        self.assertEqual(1, len(report.warnings), report.warnings)
+        self.assertTrue(self.says(report.warnings, "ESTATATM.TXT: não tem registro"), report.warnings)
+
+    def test_aviso_do_estatatm_vazio_nomeia_o_transopa_e_guarda_a_excecao_do_outsourcing(self) -> None:
+        report = self.relata("01")
+        self.assertEqual(1, len(report.warnings), report.warnings)
+        aviso = report.warnings[0]
+        self.assertIn("o saque em rede de terceiros não entra no TRANSOPA", aviso)
+        self.assertIn("FAQ 6.4.21", aviso)
+        self.assertIn("outsourcing", aviso)
+        self.assertIn("FAQ 6.3.4", aviso)
+
+    def test_aviso_do_acesso_aberto_nomeia_o_registro_do_transopa(self) -> None:
+        d = certo()
+        d["ESTATATM.TXT"] = arquivo("ESTATATM", ESTATATM_1)
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_1, self.atm("03"))
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertTrue(self.says(report.warnings, "primeiro registro: 2"), report.warnings)
+
+    def test_sem_estatatm_no_zip_a_regra_do_acesso_aberto_nao_derruba_nem_avisa(self) -> None:
+        # Pina o `"ESTATATM" in parsed`: sem ele, o conferidor cai quando o zip não tem o ESTATATM.
+        d = certo()
+        del d["ESTATATM.TXT"]
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", self.atm("02"))
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertFalse(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
 
     def test_acesso_aberto_sem_terminal_aberto_no_estatatm_avisa(self) -> None:
         # Caso de acesso 02 com caixa só restrito (compartilhamento 01).
@@ -1255,7 +1295,7 @@ class ContainerETextoTest(unittest.TestCase):
         self.assertEqual(0, code, out)
         self.assertIn("AVISO: o arquivo se chama 'RASCUNHO_BACEN.ZIP', e o nome é BACEN.ZIP (M p.25, item 1)", out)
         self.assertIn("renomeie o arquivo para BACEN.ZIP antes do envio", out)
-        self.assertIn("só nome terminado em .zip (FAQ 2.4)", out)
+        self.assertIn("só nome terminado em .zip (FAQ do STA, item 2.4)", out)
 
     def test_nome_do_zip_sem_diferenca_de_caixa_nao_avisa(self) -> None:
         for nome in ("BACEN.zip", "bacen.zip", "Bacen.Zip"):

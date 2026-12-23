@@ -29,7 +29,7 @@ ERRO (não envie):
   * CONGLOME com nome em branco ou alinhado à direita, com ISPB ou raiz do CNPJ fora do
     formato, ou com a instituição líder fora da primeira linha (§3.1);
   * data de geração que não passa do último dia do trimestre da data-base (leitura nossa: o VCRD5001,
-    M p.27, diz só que a data do DATABASE é o dia do envio);
+    M p.27, cobre só o cabeçalho do DATABASE e diz só que a data nele é o dia do envio);
   * TRANSOPA com canal 99 (o registro é nomeado) num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
     até 31/03/2027, sem o 99; a nota 1 manda o caso ao 05);
   * USUREMOT com mais de um registro (§3.2);
@@ -44,12 +44,15 @@ AVISO (quem aprova decide):
   * TRANSOPA sem registro (pode ser erro de escopo do mapeamento; confirme que não houve operação no trimestre);
   * USUREMOT só com o cabeçalho, que a nota 1 da M p.8 reserva para quem não oferece o canal
     ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01 ou 03 (o 08,
-    API, vai para "fora" por leitura nossa, e o usuário do BaaS não tem posição no registro);
+    API, não é canal de atendimento da instituição ao cliente, leitura nossa: o canal 08 é o de um parceiro
+    que chama a instituição, e o usuário do BaaS não tem posição no registro);
   * TRANSOPA com quantidade no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, nota 5)
-    sem terminal de compartilhamento 02 ou 03 com quantidade no ESTATATM (M p.13); leitura nossa:
-    o 03 (compartilhado, aberto a não-clientes) também conta como aberto;
+    sem terminal de compartilhamento 02 ou 03 com quantidade no ESTATATM (M p.13); a nota 5 só remete à tabela
+    "Tipo de Compartilhamento", que chama o 02 de "Acesso Aberto" e descreve o 03 como terminais abertos a
+    não-clientes por acordo bilateral; contar o 03 como aberto é leitura nossa;
   * ESTATATM sem registro quando o TRANSOPA tem quantidade no canal 06 (a rede pode ter fechado antes do
-    fim do trimestre, FAQ 6.3.1; saque em rede de terceiros não entra, FAQ 6.4.21);
+    fim do trimestre, FAQ 6.3.1; o saque em rede de terceiros não entra no TRANSOPA, FAQ 6.4.21, mas o
+    terminal de terceiros sob outsourcing e não aberto entra, FAQ 6.3.4);
   * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o BCB
     não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
   * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
@@ -61,8 +64,7 @@ AVISO (quem aprova decide):
     ao, aos, à, às, de, da, do, das e dos (leitura nossa: o manual não lista exceções);
   * com `--esperado`, CONTATOS que difere do esperado: na retificação os contatos são os de hoje
     (leitura nossa, M p.22), e só os outros sete arquivos são comparados com erro;
-  * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
-    a data do envio);
+  * data de geração dos cabeçalhos que não é a de hoje (a data de geração é a data do envio);
   * regra de conjunto que não foi conferida porque um registro falhou na largura (a regra
     da líder, quando o registro 1 falhou; o quadro do CONTATOS, quando qualquer linha falhou).
 
@@ -233,7 +235,7 @@ def conferir(files: dict[str, bytes], trimestre: str | None = None, identificado
         sent = datetime.strptime(next(iter(dates)), "%Y%m%d").date()
         if sent != hoje:
             report.warn(f"BACEN.ZIP: a data de geração dos cabeçalhos ({sent.strftime('%d/%m/%Y')}) não é a de hoje "
-                        f"({hoje.strftime('%d/%m/%Y')}); dataGeracao deve ser a data do envio")
+                        f"({hoje.strftime('%d/%m/%Y')}); a data de geração do cabeçalho deve ser a data do envio")
 
     prefix = None
     if "DATABASE" in headers:
@@ -282,7 +284,8 @@ def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str
             end = (date(year, month + 1, 1) - timedelta(days=1)).strftime("%Y%m%d")
         if sent <= end:
             report.error("BACEN.ZIP: a data de geração dos cabeçalhos não passa do último dia do trimestre da data-base "
-                         "(VCRD5001, M p.27); o VCRD5001 diz só que dataGeracao é a do envio, e que ela venha depois do fim do trimestre é leitura nossa")
+                         "; o VCRD5001 (M p.27) cobre só o cabeçalho do DATABASE.TXT e diz que a data nele é o dia do envio; que ela venha depois "
+                         "do fim do trimestre, e em todos os cabeçalhos, é leitura nossa")
     transopa = headers.get("TRANSOPA")
     if transopa and _valid_date(transopa[0]):
         for n, line in enumerate(records.get("TRANSOPA", []), 1):
@@ -413,19 +416,32 @@ def _cross_rules(parsed: dict[str, list[dict[str, str] | None]], report: Report)
         else:
             report.warn("USUREMOT.TXT: só o cabeçalho; vale para a instituição que não oferece o canal ao cliente "
                         "(M p.8, nota 1)")
+    vazio_avisado = False
     if "ESTATATM" in parsed and not parsed["ESTATATM"] and any(
             v["canal"] == "06" and v["quantidade"].strip("0") for v in transopa):
+        vazio_avisado = True
         report.warn("ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06 (caixa eletrônico); "
-                    "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1); se a rede é de terceiros, o saque não entra aqui: "
-                    "quem informa é o dono do terminal (FAQ 6.4.21)")
-    if "ESTATATM" in parsed and any(v["acesso"] in ("02", "03") and v["quantidade"].strip("0") for v in transopa):
+                    "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1); o saque em rede de terceiros "
+                    "não entra no TRANSOPA, e quem informa é o dono do terminal (FAQ 6.4.21), mas o terminal de "
+                    "terceiros contratado sob outsourcing, se não é aberto, entra (nota 4 da M p.19; FAQ 6.3.4)")
+    abertos = [n for n, v in enumerate(parsed.get("TRANSOPA", []), 1)
+               if v is not None and v["acesso"] in ("02", "03") and v["quantidade"].strip("0")]
+    # Com o ESTATATM vazio e o canal 06 no TRANSOPA, o aviso acima já disse o que falta: um aviso só.
+    if "ESTATATM" in parsed and abertos and not vazio_avisado:
         # M p.19, nota 5: "acesso aberto" do TRANSOPA é o da tabela de compartilhamento do ESTATATM (M p.13).
-        opened = any(v["compartilhamento"] in ("02", "03") and v["quantidade"].strip("0")
-                     for v in parsed["ESTATATM"] if v is not None)
+        lidos = [v for v in parsed["ESTATATM"] if v is not None]
+        opened = any(v["compartilhamento"] in ("02", "03") and v["quantidade"].strip("0") for v in lidos)
         if not opened:
-            report.warn("TRANSOPA.TXT: tem transação no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, "
-                        "nota 5), e o ESTATATM não tem terminal de compartilhamento 02 ou 03 com quantidade "
-                        "(M p.13); confira a rede de caixas")
+            onde = f"primeiro registro: {abertos[0]}"
+            if len(lidos) < len(parsed["ESTATATM"]):
+                # Um registro do ESTATATM falhou na largura e não foi lido: não dá para dizer que o terminal falta.
+                report.warn(f"TRANSOPA.TXT: tem transação no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, "
+                            f"nota 5; {onde}), e um registro do ESTATATM não passou na largura e não foi lido; "
+                            "corrija o erro de largura e confira a rede de caixas")
+            else:
+                report.warn(f"TRANSOPA.TXT: tem transação no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, "
+                            f"nota 5; {onde}), e o ESTATATM não tem terminal de compartilhamento 02 ou 03 com "
+                            "quantidade (M p.13); confira a rede de caixas")
 
 
 class ReadError(Exception):
@@ -482,7 +498,7 @@ def container_rules(path: Path, methods: list[tuple[str, int]], report: Report) 
                          "compacte de novo com uma ferramenta padrão")
     if path.name.upper() != "BACEN.ZIP":
         report.warn(f"o arquivo se chama {_safe(repr(path.name))}, e o nome é BACEN.ZIP (M p.25, item 1); renomeie o "
-                    "arquivo para BACEN.ZIP antes do envio; o STA pede só nome terminado em .zip (FAQ 2.4)")
+                    "arquivo para BACEN.ZIP antes do envio; o STA pede só nome terminado em .zip (FAQ do STA, item 2.4)")
     return ilegivel
 
 
@@ -521,7 +537,7 @@ def compare(files: dict[str, bytes], expected: dict[str, bytes], report: Report)
     """Cabeçalho sem a data de geração, e os registros como conjunto com repetição, sem ordem.
 
     A saída leva só contagens e números de linha, nunca o texto de um registro: decidir pelo nome do arquivo ou
-    pelo cabeçalho não basta (um TRANSOPA.TXT pode guardar linhas do CONTATOS) e a conferência não pode guardar os valores."""
+    pelo cabeçalho não basta (um TRANSOPA.TXT pode guardar linhas do CONTATOS) e a conferência nunca imprime os valores."""
     for name in FILES:
         file = name + ".TXT"
         if file not in files:
