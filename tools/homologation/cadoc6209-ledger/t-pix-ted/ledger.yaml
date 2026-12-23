@@ -15,7 +15,7 @@ runs:
   - name: 2027-06
     parameters: {dataBase: "2027-06", dataGeracao: "2027-07-15"}
 mutants:
-  # Sem a anti-junção do desfeito, T02 (Pix desfeito 5 s depois) volta à contagem do produto 09, e o desfazer dela entra junto como outra transação: a TRANSOPA de 2027-03 passa de 5 para 7.
+  # Sem a anti-junção do desfeito, T02 (desfeito 5 s depois) e T47 (desfeito no trimestre seguinte) voltam: a TRANSOPA de 2027-03 passa de 5 para 7 transações e de 205,00 para 272,00. O desfazer de T02 não entra, pois o filtro `estornaDe isNull` do `lancamentos` segue no lugar.
   - name: lancamentos without the anti-join of the reverted transaction
     edits:
       - old: "      - {field: estornadaPor, operator: isNull}\n    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
