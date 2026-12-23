@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Geração em 31/03/2027 do 4T2026 com uma linha declarada no canal 99: recusa. Até 31/03/2027 vale a tabela de canal da M p.16, sem o 99, e a nota 1 manda usar o 05; a tabela com o 99 é a da M p.17, a partir de 01/04/2027. Que a data de geração, e não a data-base, escolha a tabela é leitura nossa: o manual não diz qual das duas vale (VCRD0029, M p.27).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2026-12",
+    "dataGeracao": "2027-03-31"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Até 31/03/2027 vale a tabela de canal da M p.16, sem o 99."
+    ]
+  }
+}

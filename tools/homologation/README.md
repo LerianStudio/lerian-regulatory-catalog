@@ -899,6 +899,12 @@ cadoc6209-c/<cenario>/
 | `c49-variante-de-tabela` | gera | variante de tabela: tudo declarado, cotitulares em quantidade, coluna vazia |
 | `c50-variante-com-cotitulares` | recusa: teto de cotitulares, mobile PF | variante com um valor em cotitulares: teto 0 |
 | `c51-ispb-diferente-da-raiz` | gera | ISPB diferente da raiz do CNPJ: o manual aceita o ISPB ou a raiz do CNPJ no cabeçalho (M p.6) e o catálogo leva o ISPB; a líder do CONGLOME, na primeira linha (M p.6), é a de mesmo ISPB do cabeçalho (M p.25, item 4) |
+| `c52-canal-99-antes-de-abril` | recusa: canal 99 até 31/03/2027 | geração em 31/03/2027 com um declarado no canal 99: até essa data vale a tabela da M p.16, sem o 99 (a da M p.17 vale a partir de 01/04/2027); que a data de geração escolha a tabela é leitura nossa (VCRD0029, M p.27) |
+| `c53-canal-99-no-primeiro-dia` | gera | geração em 01/04/2027 com um declarado no canal 99: o TRANSOPA leva o 99 (M p.17); a data de geração um dia depois do fim do trimestre passa |
+| `c54-conglomerado-so-declarante` | recusa: só a própria instituição em participantes | participantes só com o ISPB do cabeçalho: a M p.6, nota 1, pede só o cabeçalho fora de conglomerado, e a nota 2 pede todas as instituições autorizadas; instituição sozinha não é conglomerado para este arquivo (leitura nossa) |
+| `c55-geracao-no-fim-do-trimestre` | recusa: geração antes de fechar o trimestre | geração em 31/03/2027 do 1T2027, o último dia do trimestre: a data de geração vem depois do fim do trimestre (leitura nossa; VCRD5001, M p.27, só diz que a data é o dia do envio) |
+| `c56-email-duas-arrobas` | recusa: `RPT-0138` em `email`, linha 2, 32 caracteres | e-mail com dois arrobas numa linha de contato: o campo leva o endereço corporativo em minúsculas (M p.23) |
+| `c57-nome-com-espaco-sem-quebra-e-email-50` | gera | nome com espaço sem quebra (U+00A0), que vira o byte 0xA0 no ISO-8859-1 (M p.5), e e-mail de exatamente 50 caracteres no campo de 50 posições (M p.23) |
 
 Os mutantes:
 
@@ -976,6 +982,8 @@ desta família dá `0 erro(s)`. Os avisos são esperados: a data de geração do
 | `c47-cotitulares-dentro-do-teto` | 2027-03 | 12345678 | NÃO | 2 |
 | `c49-variante-de-tabela` | 2026-06 | 12345678 | NÃO | 1 |
 | `c51-ispb-diferente-da-raiz` | 2027-03 | 87654321 | SIM | 3 |
+| `c53-canal-99-no-primeiro-dia` | 2027-03 | 12345678 | NÃO | 3 |
+| `c57-nome-com-espaco-sem-quebra-e-email-50` | 2027-03 | 12345678 | NÃO | 4 |
 
 ## O que esta ferramenta já encontrou
 

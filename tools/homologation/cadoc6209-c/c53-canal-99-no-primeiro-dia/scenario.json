@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Geração em 01/04/2027 do 1T2027 com uma linha declarada no canal 99: gera, e o TRANSOPA leva o canal 99 (a tabela com o 99 vale a partir de 01/04/2027, M p.17; a de até 31/03/2027 está na M p.16). A data de geração um dia depois do fim do trimestre passa: o cabeçalho de cada arquivo leva 20270401 (M p.27, VCRD5001: a data é o dia do envio do arquivo).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-01"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}
