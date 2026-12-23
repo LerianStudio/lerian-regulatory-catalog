@@ -30,27 +30,13 @@
 # parte não identificam ninguém: duas contas da mesma agência com o mesmo número, duas sem número, duas partes sem
 # documento e a mesma pessoa listada duas vezes no mesmo instrumento são linhas diferentes e saem como saem hoje. Uma
 # fonte adicional (`also`) só entra se expuser um id estável por instrumento e por parte, e vale a premissa de que uma
-# conta vive numa base só: o mesmo instrumento nas duas bases com ids diferentes seriam duas linhas, e a precedência
-# da primeira fonte não valeria para ele. Os ids das duas fontes são espaços de ids diferentes (o `_id` do alias do
-# Midaz e o `conta.id` da base externa podem ser o mesmo texto para duas contas), e por isso `partes` leva `fonte`,
-# como `contas`: o template liga a parte à conta pelo id do instrumento e pela fonte (`titularesEncerrados` também), e
-# a linha de uma fonte nunca é da conta de outra. Com o mesmo id, a mesma agência e o mesmo número nas duas fontes a
-# conta é uma só e vale a da primeira (a do Midaz): uma parte ou um vínculo de titular encerrado que só a base externa
-# tem para ela não tem onde sair, e a geração recusa (`the same account appears in both account bases`), em vez de os
-# omitir em silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob
-# liminar, a linha cai no período (a parte pelas datas dela; o vínculo de titular encerrado pelas condições da recusa do
-# vínculo encerrado) e a cópia da conta imprimiria a linha. No caso titular (a pessoa consultada é o titular da cópia) a
-# parte de um terceiro é impressa no Grupo Vinculado quando o BDV da cópia sai no período pedido, e a linha da própria
-# pessoa consultada nunca é impressa ali: com o BDV da cópia saindo ela é impressa uma vez, como titular, e com o BDV da
-# cópia não saindo (o vínculo de titular da cópia fora do período) nada dela sai da cópia, e a linha dela é o vínculo no
-# período que a resposta deixaria de fora: descartada, a resposta diria 02 para quem tem um vínculo no período. No caso
-# vinculado (a pessoa consultada é uma parte da cópia), o Grupo Vinculado leva só o titular e só a linha da própria
-# pessoa consultada conta, que faria o BDV sair: descartada, a resposta diria 02 para quem tem um vínculo no período. O
-# vínculo de titular encerrado conta quando o BDV da conta sai no período pedido. Fora disso a resposta sai como sai sem
-# a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01, a conta cujo BDV não
-# sai não leva a linha de um terceiro, e a parte de um terceiro não é impressa quando a pessoa consultada é uma parte da
-# cópia. O mesmo id com outra agência, outro número ou outro titular não é a mesma conta: a consolidação de `contas`
-# recusa quando as duas fontes leem a conta (RPT-0143), e a linha da base externa segue a conta da fonte dela.
+# conta vive numa base só. Os ids das duas fontes são espaços diferentes: a mesma conta com ids diferentes nas duas
+# bases sai como duas contas. O mesmo id em fontes diferentes é tratado como a mesma conta: vale a cópia de `contas` da
+# primeira fonte (a do Midaz), a consolidação recusa (RPT-0143) quando as duas linhas de `contas` divergem em agência,
+# número ou titular, e o template recusa (`the same account appears in both account bases`) quando uma linha de parte
+# ou de vínculo de titular encerrado da outra fonte sairia na resposta, qualquer que seja a agência e o número que ela
+# traga. A linha da outra fonte nunca é impressa na conta mantida: o template liga a parte à conta pelo id do
+# instrumento e pela fonte (`partes.fonte`; `titularesEncerrados` também).
 
 apiVersion: reporter.lerian.io/v1alpha1
 kind: DocumentContract
@@ -257,9 +243,8 @@ datasets:
           no vínculo, como o titular da conta é julgado: na `base-externa` a fonte guarda uma linha por vínculo, cada
           um com as datas dele (`titularInicio` e `titularFim`, que podem vir vazias: a abertura da conta vale pelo
           início que falta), e a pessoa é julgada por cada um dos vínculos dela; no `midaz` o titular vale pela vida
-          da conta. Não vai ao arquivo. Com o mesmo instrumento nas duas fontes (o mesmo id) vale a da primeira (a do Midaz), e uma parte ou um
-          vínculo de titular encerrado que a base externa tem para ele, com a mesma agência e o mesmo número, recusa a geração
-          (lacuna `chave-de-conta-entre-fontes`).
+          da conta. Não vai ao arquivo. Com o mesmo id nas duas fontes é a mesma conta, e vale a linha da primeira (a do Midaz), com as
+          recusas da lacuna `chave-de-conta-entre-fontes`.
       - name: instrumentoId
         type: string
         required: true
@@ -267,7 +252,7 @@ datasets:
           Id do instrumento na fonte: o `_id` do alias no CRM do Midaz e o `conta.id` da base externa. É a identidade
           da conta e a chave: cada instrumento é uma linha, e o instrumento sem número, dois de mesmo
           número e o apagado e o que o substituiu, com o mesmo número, são instrumentos diferentes. As partes se ligam
-          à conta por ele. Uma fonte adicional (`also`) precisa expor um id estável por instrumento. Não vai ao
+          à conta por ele, e o mesmo id em outra fonte é tratado como a mesma conta. Uma fonte adicional (`also`) precisa expor um id estável por instrumento. Não vai ao
           arquivo.
       - name: contaId
         type: string
@@ -394,22 +379,21 @@ datasets:
         description: >-
           De que cadastro veio a parte: `midaz` ou `base-externa`, e nenhum outro texto (o mesmo domínio fechado de
           `contas.fonte`). O template liga a parte à conta pelo id do instrumento E por esta fonte, igual à da conta:
-          os ids das duas fontes são espaços diferentes, e o id de um vínculo da base externa que fosse o mesmo texto
-          que o `_id` de um alias do Midaz faria da pessoa dele um vinculado da conta do Midaz. Não entra na chave:
-          com o mesmo instrumento e a mesma parte nas duas fontes (os dois ids iguais) a linha é uma só, a da
-          primeira fonte (a do Midaz), como a conta. A parte da base externa de outro id para o instrumento que ficou com
-          o Midaz, com a mesma agência e o mesmo número, é a mesma conta nas duas bases, e a geração recusa quando a parte sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, a linha cai no período (a parte pelas datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado) e a cópia da conta imprimiria a linha. No caso titular (a pessoa consultada é o titular da cópia) a parte de um terceiro é impressa no Grupo Vinculado quando o BDV da cópia sai no período pedido, e a linha da própria pessoa consultada nunca é impressa ali: com o BDV da cópia saindo ela é impressa uma vez, como titular, e com o BDV da cópia não saindo (o vínculo de titular da cópia fora do período) nada dela sai da cópia, e a linha dela é o vínculo no período que a resposta deixaria de fora: descartada, a resposta diria 02 para quem tem um vínculo no período. No caso vinculado (a pessoa consultada é uma parte da cópia), o Grupo Vinculado leva só o titular e só a linha da própria pessoa consultada conta, que faria o BDV sair: descartada, a resposta diria 02 para quem tem um vínculo no período. O vínculo de titular encerrado conta quando o BDV da conta sai no período pedido. Fora disso a resposta sai como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01, a conta cujo BDV não sai não leva a linha de um terceiro, e a parte de um terceiro não é impressa quando a pessoa consultada é uma parte da cópia. Não vai ao arquivo.
+          a linha de uma fonte nunca é impressa na cópia da conta de outra. Não entra na chave: com o mesmo instrumento e
+          a mesma parte nas duas fontes (os dois ids iguais) a linha é uma só, a da primeira fonte (a do Midaz), como a
+          conta. O mesmo id em fontes diferentes é a mesma conta, e a parte da outra fonte que sairia na resposta recusa
+          a geração (lacuna `chave-de-conta-entre-fontes`). Não vai ao arquivo.
       - name: agencia
         type: string
         required: true
         description: >-
-          Agência da conta da parte, grafada como em `contas` (a conta sem agência leva o mesmo marcador `-` do
-          binding). Não liga a parte à conta: é o id do instrumento.
+          Agência da conta da parte, como a fonte a grava (a conta sem agência leva o mesmo marcador `-` do
+          binding). O template não a lê: a conta é o id do instrumento.
       - name: conta
         type: string
         required: false
         description: >-
-          Conta da parte, grafada como em `contas`. Não liga a parte à conta: é o id do instrumento.
+          Número da conta da parte, como a fonte o grava. O template não o lê: a conta é o id do instrumento.
       - name: documento
         type: string
         required: false
@@ -481,9 +465,8 @@ datasets:
         description: >-
           De que cadastro veio o vínculo: `midaz` ou `base-externa`, e nenhum outro texto (o mesmo domínio fechado de
           `contas.fonte`). O template liga o vínculo à conta pelo id do instrumento E por esta fonte, igual à da conta:
-          os ids das duas fontes são espaços diferentes, e o id de um vínculo da base externa que fosse o mesmo texto
-          que o `_id` de um alias do Midaz faria dele um vínculo da conta do Midaz, e a geração recusaria por uma conta
-          que a resposta não traz. Não entra na chave. Só a base externa preenche este conjunto, e o mapeamento dela escreve a
+          o mesmo id em outra fonte é a mesma conta, e o vínculo encerrado dela, no período e numa conta que a resposta
+          traz, recusa a geração (lacuna `chave-de-conta-entre-fontes`). Não entra na chave. Só a base externa preenche este conjunto, e o mapeamento dela escreve a
           constante `base-externa`; não é obrigatória porque o mapeamento próprio do conjunto fica sem valor (uma pendência
           obrigatória bloquearia a aprovação). Não vai ao arquivo.
       - name: instrumentoId
@@ -497,13 +480,13 @@ datasets:
         type: string
         required: false
         description: >-
-          Agência da conta do vínculo, grafada como em `contas` (a conta sem agência leva o marcador `-` do binding). Não
-          liga o vínculo à conta: é o id.
+          Agência da conta do vínculo, como a fonte a grava (a conta sem agência leva o marcador `-` do binding). O
+          template não a lê: a conta é o id.
       - name: conta
         type: string
         required: false
         description: >-
-          Número da conta do vínculo, grafado como em `contas`. Não liga o vínculo à conta: é o id.
+          Número da conta do vínculo, como a fonte o grava. O template não o lê: a conta é o id.
       - name: documento
         type: string
         required: false
@@ -543,23 +526,14 @@ knownGaps:
       por vez. A mesma linha chegando duas vezes da mesma fonte (a leitura repetida) repete a chave e recusa a
       geração (RPT-0138). Uma fonte adicional (`also`) precisa expor um id estável por instrumento e por parte (a
       base externa padrão tem `conta.id` e `vinculo.id`), e vale a premissa de que uma conta vive numa base só:
-      o mesmo instrumento nas duas bases com ids diferentes são duas linhas, e saem como duas contas (dois BDVs), e
-      com o mesmo id são uma linha só, unida pela regra de cada coluna (a precedência é da primeira fonte, a do
-      Midaz, e a agência, o número e o titular têm de ser iguais). As partes e os vínculos de titular encerrados seguem a
-      conta: ligam-se a ela pelo id do instrumento e pela fonte (`partes.fonte`, `titularesEncerrados.fonte`), então a
-      linha da base externa de uma conta que tem o mesmo id de um instrumento do Midaz, mas outra agência ou outro número,
-      não é da conta do Midaz (os ids das duas fontes são espaços diferentes, e o texto igual não faz da linha de uma a
-      vinculada da conta da outra). Com o mesmo id, a mesma agência e o mesmo número a conta é a mesma nas duas bases, o
-      que a premissa não admite: a conta é a do Midaz, e uma parte ou um vínculo de titular encerrado que a base externa
-      tem para ela não teria onde sair, então a geração recusa (`the same account appears in both account bases`), em vez de omiti-los em silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, a linha cai no período (a parte pelas datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado) e a cópia da conta imprimiria a linha. No caso titular (a pessoa consultada é o titular da cópia) a parte de um terceiro é impressa no Grupo Vinculado quando o BDV da cópia sai no período pedido, e a linha da própria pessoa consultada nunca é impressa ali: com o BDV da cópia saindo ela é impressa uma vez, como titular, e com o BDV da cópia não saindo (o vínculo de titular da cópia fora do período) nada dela sai da cópia, e a linha dela é o vínculo no período que a resposta deixaria de fora: descartada, a resposta diria 02 para quem tem um vínculo no período. No caso vinculado (a pessoa consultada é uma parte da cópia), o Grupo Vinculado leva só o titular e só a linha da própria pessoa consultada conta, que faria o BDV sair: descartada, a resposta diria 02 para quem tem um vínculo no período. O vínculo de titular encerrado conta quando o BDV da conta sai no período pedido. Fora disso a resposta sai como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01, a conta cujo BDV não sai não leva a linha de um terceiro, e a parte de um terceiro não é impressa quando a pessoa consultada é uma parte da cópia. A agência e o número só dizem aqui que é a mesma conta, e não ligam a linha à conta, que é o id e a fonte. São
-      comparados como a consolidação de `contas` compara o `equal`: o mesmo texto, ou os dois lidos como número e iguais
-      (`0001` e `1`, `0123456` e `123456`, `1.00` e `1`: a coluna NUMERIC da base externa entrega o número sem os zeros à
-      esquerda, e o Midaz grava texto livre). O número escrito com hífen não se lê como número, então `12345-6` e `123456` são
-      valores diferentes: com a linha de `contas` da base externa lida, a consolidação recusa a geração (RPT-0143,
-      `consolidation.conta`); sem ela, a linha da base externa segue a conta da fonte dela, como a de outra agência ou de
-      outro número. A comparação do template aproxima o que a consolidação lê como número (`|float`): dois números de mais de
-      15 algarismos que só diferem depois deles contam como iguais, e a recusa sobra. O binding da base externa não lê a conta migrada para o Midaz (`migrada_em`), que é o caso em que a mesma conta
-      estaria nas duas. Uma conta com dois titulares vigentes na base externa (ou dois encerrados numa conta sem
+      os ids das duas fontes são espaços diferentes. O que sobra de lacuna é a mesma conta com ids diferentes nas duas
+      bases: são duas linhas, e saem como duas contas (dois BDVs). O binding da base externa não lê a conta migrada para
+      o Midaz (`migrada_em`) nem a excluída (`excluida_em`). Já o mesmo id em fontes diferentes é tratado como a mesma
+      conta: vale a linha de `contas` da primeira fonte (a precedência é a do Midaz); a consolidação recusa a geração
+      (RPT-0143) quando as duas linhas de `contas` divergem em agência, número ou titular; e o template recusa (`the same account appears in both account bases`)
+      quando uma linha de parte ou de vínculo de titular encerrado da outra fonte sairia na resposta (a pessoa
+      consultada fora de liminar, a linha no período pedido e um BDV da conta que a traria), qualquer que seja a agência
+      e o número que ela traga. A linha da outra fonte nunca é impressa na conta mantida. Uma conta com dois titulares vigentes na base externa (ou dois encerrados numa conta sem
       titular vigente) repete a chave na mesma fonte e recusa a geração: `contas` guarda um titular por conta.
   - id: motor-sem-marcador-de-vazio
     description: >-
