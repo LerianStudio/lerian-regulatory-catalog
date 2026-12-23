@@ -10705,11 +10705,19 @@ a **mantém**. Isto vale para o que o Reporter guarda:
   não chega a ela. Se a referência nova traz uma consulta com o nome de uma cópia, o recomeço
   recusa e diz o nome: renomeie a cópia.
 - **Volta como pendência:** a ligação do canal, porque o recomeço traz a consulta de canal da
-  referência. Voltam os blocos de opção (devolução de Pix, mesma titularidade, canal do 03 e
-  os outros), que trocam consultas da referência: escreva-os de novo pelos blocos deste manual.
-  Voltam os conjuntos declarados vazios e o conjunto cujas linhas o contrato não aceita mais:
-  cada um mostra de novo o motivo que falta. Volta a lista padrão de tipos de conta em
-  `contas_ativas`, e a geração recusa até a instituição listar os tipos de novo.
+  referência. Voltam também os conjuntos declarados vazios e o conjunto cujas linhas o contrato
+  não aceita mais: cada um mostra de novo o motivo que falta. O rascunho mostra essas
+  pendências e não pode ser aprovado antes de resolvê-las.
+- **Volta sem pendência, e a geração recusa:** a lista padrão de tipos de conta em
+  `contas_ativas`. Isto não é uma lacuna do rascunho. A geração recusa até a instituição
+  listar os tipos de novo.
+- **Volta ao valor padrão, sem aviso:** os blocos de opção (devolução de Pix, mesma
+  titularidade, canal do 03 e os outros), que trocam consultas da referência. Depois do
+  recomeço, a consulta da referência volta com o padrão (`fora`, o mesmo conjunto de titulares
+  e o canal da contratação). O rascunho não mostra pendência nenhuma e pode ser aprovado, e os
+  números mudam sem aviso se a instituição usava outro valor. Antes de aprovar, confira em
+  cada opção que a consulta é a que a instituição escolheu, e escreva de novo pelos blocos
+  deste manual os que ela trocou.
 
 Depois de gravar o canal de novo, confira que a cópia de cada empresa segue a forma de canal
 que a líder escolheu. Se a forma mudou, escreva a cópia de novo pelo bloco.
