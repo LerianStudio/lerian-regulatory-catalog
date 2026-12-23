@@ -10330,17 +10330,21 @@ class CcsFamily(unittest.TestCase):
     SAME_ACCOUNT_MACRO = (
         "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
         "and c.agencia == x.agencia and c.conta == x.conta %}{{ bdv_in_period(c, c.titularDocumento, cd, from, ref) }}{% endif %}{% endfor -%}")
-    # O que a cópia da conta da outra fonte imprimiria para a linha de `partes`, o mesmo predicado do corpo do template: no caso
-    # titular (a pessoa consultada é o titular da cópia, `as_holder`) o Grupo Vinculado imprime a parte quando o BDV da cópia sai e o
-    # documento da parte não é o do titular (`pd != hd`); no caso vinculado só a linha da própria pessoa consultada sai (o vínculo
-    # dela no BDV), e a de um terceiro nunca é impressa. A linha da pessoa consultada é a que faria o BDV sair (a cópia da outra
-    # fonte ainda não o traz): descartada, a resposta diria 02 para quem tem um vínculo no período.
+    # O que a cópia da conta da outra fonte imprimiria para a linha de `partes`, o mesmo predicado do corpo do template. No caso
+    # titular (a pessoa consultada é o titular da cópia, `as_holder`) a linha de um terceiro é impressa no Grupo Vinculado quando o
+    # BDV da cópia sai (o filtro `pd != hd`), e a do próprio titular nunca: com o BDV saindo ele é impresso uma vez, como titular, e
+    # com o BDV não saindo nada dele sai da cópia, e a linha dele é o vínculo no período que a resposta deixaria de fora, dizendo
+    # 02. No caso vinculado só a linha da própria pessoa consultada sai (o vínculo dela no BDV), e a de um terceiro nunca é
+    # impressa. A linha da pessoa consultada é a que faria o BDV sair (a cópia da outra fonte ainda não o traz): descartada, a
+    # resposta diria 02 para quem tem um vínculo no período.
     PRINTED_PARTY_MACRO_HEAD = "{%- macro printed_party_of_the_same_account_in_other_source(x, cd, from, ref) -%}"
     PRINTED_PARTY_MACRO = (
         "{%- for c in contas %}{% if c.fonte != x.fonte and c.instrumentoId == x.instrumentoId "
         "and c.agencia == x.agencia and c.conta == x.conta %}"
         "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}"
-        "{% if x.documento != c.titularDocumento and bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}s{% endif %}"
+        "{% if bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}"
+        "{% if x.documento != c.titularDocumento %}s{% endif %}"
+        "{% elif x.documento == c.titularDocumento %}s{% endif %}"
         "{% elif x.documento == cd %}s{% endif %}{% endif %}{% endfor -%}")
     # A recusa só vale quando a linha SAIRIA da resposta: a pessoa consultada fora de liminar, a linha no período pedido (a
     # parte pelas datas dela; o vínculo encerrado pelas condições da recusa do vínculo encerrado) e, na parte, a cópia da conta
@@ -10451,7 +10455,8 @@ class CcsFamily(unittest.TestCase):
         if self.PRINTED_PARTY_MACRO not in template or self.PRINTED_PARTY_MACRO_HEAD not in template:
             found.append("o template não tem a macro printed_party_of_the_same_account_in_other_source: a mesma conta (a fonte diferente, o "
                          "mesmo id, a mesma agência e o mesmo número) na outra fonte, e o que a cópia dela imprimiria para a linha (no caso "
-                         "titular, o BDV da cópia e um documento que não é o do titular; no caso vinculado, só a linha da pessoa consultada)")
+                         "titular, a linha de um terceiro com o BDV da cópia saindo e a do próprio titular com ele não saindo; no caso vinculado, "
+                         "só a linha da pessoa consultada)")
         for dataset, var, gates in (("partes", "p", self.SAME_ACCOUNT_PARTY_GATES), ("titularesEncerrados", "v", self.SAME_ACCOUNT_LINK_GATES)):
             loop = f"{{%- for {var} in {dataset} %}}{gates}{{% fail \"{self.SAME_ACCOUNT_REFUSAL}"
             if loop not in template:
@@ -10509,12 +10514,18 @@ class CcsFamily(unittest.TestCase):
             "a linha da pessoa consultada de qualquer pessoa": lambda t: t.replace(
                 "{% elif x.documento == cd %}s{% endif %}", "{% else %}s{% endif %}", 1),
             "a parte sem o caso titular da cópia": lambda t: t.replace(
-                "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}{% if x.documento != c.titularDocumento",
-                "{% if true %}{% if x.documento != c.titularDocumento", 1),
-            "a parte do caso titular que é a do próprio titular": lambda t: t.replace(
-                "{% if x.documento != c.titularDocumento and bdv_in_period(", "{% if bdv_in_period(", 1),
+                "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}{% if bdv_in_period(",
+                "{% if true %}{% if bdv_in_period(", 1),
+            "a parte do caso titular que é a do próprio titular, impressa": lambda t: t.replace(
+                "{% if x.documento != c.titularDocumento %}s{% endif %}{% elif", "s{% elif", 1),
             "a parte do caso titular sem o BDV da cópia": lambda t: t.replace(
-                " and bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}s{% endif %}{% elif", " %}s{% endif %}{% elif", 1),
+                "{% if bdv_in_period(c, c.titularDocumento, cd, from, ref)|length != 0 %}{% if x.documento != c.titularDocumento %}s{% endif %}"
+                "{% elif x.documento == c.titularDocumento %}s{% endif %}",
+                "{% if x.documento != c.titularDocumento %}s{% elif bdv_in_period(c, c.titularDocumento, cd, from, ref)|length == 0 %}s{% endif %}", 1),
+            "a linha do próprio titular sem o BDV da cópia, que não recusa": lambda t: t.replace(
+                "{% elif x.documento == c.titularDocumento %}s{% endif %}{% elif x.documento == cd %}", "{% endif %}{% elif x.documento == cd %}", 1),
+            "a linha de um terceiro sem o BDV da cópia, que recusa": lambda t: t.replace(
+                "{% elif x.documento == c.titularDocumento %}s{% endif %}{% elif x.documento == cd %}", "{% else %}s{% endif %}{% elif x.documento == cd %}", 1),
             "o caso titular julgado pelo documento da parte": lambda t: t.replace(
                 "{% if as_holder(c, c.titularDocumento, cd, from, ref)|length != 0 %}", "{% if as_holder(c, x.documento, cd, from, ref)|length != 0 %}", 1),
             "a parte impressa na mesma fonte": lambda t: t.replace(
