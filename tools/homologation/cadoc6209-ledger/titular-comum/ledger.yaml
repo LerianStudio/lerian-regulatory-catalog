@@ -3,7 +3,7 @@ description: O critério da mesma titularidade na OPEINTRA 03. Com a referência
 document: br/bcb/cadoc-6209
 mapping: binding.example.yaml
 runs:
-  # A conta de cliente do ledger (deposit) entra na lista de tipos; internal é a conta sem titular (tipo fora), e a transferência dela para a conta de cliente conta no relatório (100,00 + 40,00 = 140,00).
+  # A conta de cliente do ledger (deposit) entra na lista de tipos; internal é a conta sem titular (tipo fora), e a transferência dela para a conta de cliente (40,00) conta no relatório; o total das duas transferências é 140,00 (100,00 + 40,00).
   # Este livro roda a cadeia padrão (por holder_id): a rodada não troca a cadeia. A cadeia `titularComum` roda só numa cópia temporária com a variante trocada, fora deste livro. Nenhuma rodada executa `mesma-por-sentido`: o filtro de coluna contra coluna dele é provado só ao carregar e planejar.
   - name: 2027-03
     parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
