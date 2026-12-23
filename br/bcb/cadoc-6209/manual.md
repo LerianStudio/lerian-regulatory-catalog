@@ -1232,9 +1232,12 @@ Central responder de outro modo, o que muda depende da resposta:
 - Se a abertura por conversão, por aquisição ou por renegociação conta (item 3), o 08 precisa
   crescer. A folha só subtrai, e nenhuma linha dela soma. Muda a classificação das rotas: a
   instituição passa a marcar essas aberturas como `bruto` ou `liquido`.
-- Se o Banco Central decide de outro modo a troca desfeita depois da entrega (item 4) ou o
-  resto cancelado de um trimestre posterior (item 5), muda a linha (b) da folha. Para um
-  trimestre já enviado, a mudança é uma retificação, e nunca uma linha da folha.
+- Se o Banco Central manda tratar de outro modo a troca desfeita depois da entrega (item 4),
+  a saída é retificar o trimestre da liberação, ou descontar no trimestre do desfazimento.
+  Um trimestre já enviado só muda por retificação, e nunca por linha da folha.
+- Se o Banco Central decide de outro modo o resto cancelado depois da liberação, muda a linha
+  (b) da folha. Isto vale também para a troca que o Lender recusa desfazer (item 5): se ela
+  deve sair do 08, o ajuste é uma linha nova, assinada pelo cliente.
 
 ### A folha de correções do 08
 
