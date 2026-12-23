@@ -2358,6 +2358,9 @@ NUMEROS = {
     "t25b-bruto": {
         "2027-03": {"TRANSOPA": {"08": (1, "5000.00")}, "OPEINTRA": {"10": (1, "4900.00")}, "USUREMOT": 1},
     },
+    "usuremot-ponte": {
+        "2027-03": {"TRANSOPA": {"03": (1, "100.00")}, "OPEINTRA": {"03": (1, "100.00")}, "USUREMOT": 1},
+    },
 }
 
 # Os totais do trimestre inteiro (casos de ledger do protótipo): quantidade e valor por código.
@@ -2643,10 +2646,31 @@ class Gabaritos(unittest.TestCase):
                     self.assertEqual(numeros["USUREMOT"], len(ler_entrada(pasta, "USUREMOT")) - 1,
                                      "%s/%s: registros do USUREMOT" % (cenario, rodada))
 
+    def test_o_usuremot_da_ponte_conta_so_ana_nos_dois_modos(self):
+        # O livro `usuremot-ponte` escreve o canal (um canal só) e prova três casos nos dois modos do ledger: o pagador
+        # da ponte conta (PF internet 1, ana), a devolução de Pix numa rota própria de papel `fora` não faz ninguém
+        # usuário (bia, PJ) e a devolução na rota da ponte também não (cia, PF). Os dois modos têm o mesmo gabarito.
+        pasta = LEDGER / "usuremot-ponte"
+        livro = ler_cenario(pasta)
+        self.assertEqual(["validateRoutes", "noRoutes"], livro["ledger"]["modes"])
+        self.assertEqual(["2027-03"], [r["name"] for r in livro["runs"]])
+        registro = ler_entrada(pasta / "expected" / "2027-03", "USUREMOT")[1]
+        # tri (5) e seis contadores de nove dígitos: internet PF, internet PJ, home PF, office PJ, mobile PF, mobile PJ
+        contadores = [int(registro[5 + 9 * i:14 + 9 * i]) for i in range(6)]
+        self.assertEqual([1, 0, 0, 0, 0, 0], contadores)
+        # cada defeito do mapeamento tem um mutante que o USUREMOT acusa; o da rota da ponte só no modo que valida rotas
+        mortes = {m["name"]: m["dies"] for m in livro["mutants"]}
+        self.assertEqual({"perna alheia na rota da ponte", "ponte na lista do papel fora", "so conta perna com rota"},
+                         set(mortes))
+        for nome, morte in mortes.items():
+            self.assertEqual("USUREMOT.TXT", morte["entry"], nome)
+        self.assertEqual(["validateRoutes"], mortes["perna alheia na rota da ponte"]["modes"])
+        self.assertEqual(["validateRoutes"], mortes["ponte na lista do papel fora"]["modes"])
+
     def test_cenarios_t_completos(self):
         # As pastas de caso da família: as que não são nem a referência, nem a mesma titularidade comum, nem as
-        # guardas. A mesma titularidade (adiada) só entra quando a pasta existe.
-        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo"}
+        # guardas, nem a da perna de ponte do USUREMOT (que escreve o canal e não soma no quadro dos casos). A mesma titularidade (adiada) só entra quando a pasta existe.
+        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo", "usuremot-ponte"}
         esperadas = {"t-pix-ted", "t-contas", "t-tarifas-emprestimos", "t25b-bruto"}
         if (LEDGER / "t-mesma-titularidade").is_dir():
             esperadas.add("t-mesma-titularidade")
