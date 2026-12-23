@@ -151,6 +151,10 @@ mapeamento, do contrato e do motor.
   6.5.6, M p.34). Contar 1 por cobrança para toda tarifa é leitura nossa, por analogia com a
   FAQ 6.5.13 (M p.35), que fixa "uma operação por evento de cobrança" só para os juros do
   crédito rotativo.
+- O mês e o trimestre são de São Paulo: 31/03 às 23h30 é do primeiro trimestre. É o fuso do
+  contrato (seção "As datas").
+- Um valor com mais de duas casas decimais é arredondado para o centavo. É o arredondamento do
+  motor, que vale para todo documento.
 
 A unidade de contagem por código:
 
