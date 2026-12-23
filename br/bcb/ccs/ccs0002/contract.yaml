@@ -344,10 +344,10 @@ datasets:
     description: >-
       As partes relacionadas de TODAS as contas candidatas, sem filtro de documento, papel ou período, num
       conjunto plano: cada linha diz o instrumento (o id dele) e a fonte a que pertence, e o template as liga pelos
-      dois: o id de uma fonte pode ser o mesmo texto que o de outra, e a parte de uma fonte não é da conta de outra.
-      Uma linha por parte, e o id da parte é a identidade dela: a mesma pessoa, com o mesmo papel e início, ligada
-      duas vezes ao mesmo instrumento são duas partes. Plano, e não filho de `contas`, porque um conjunto filho não
-      se consolida entre fontes.
+      dois: a linha de uma fonte nunca é impressa na cópia da conta de outra, e o mesmo id nas duas fontes é a mesma
+      conta (a recusa da lacuna `chave-de-conta-entre-fontes`). Uma linha por parte, e o id da parte é a identidade
+      dela: a mesma pessoa, com o mesmo papel e início, ligada duas vezes ao mesmo instrumento são duas partes. Plano,
+      e não filho de `contas`, porque um conjunto filho não se consolida entre fontes.
     grain: [instrumentoId, parteId]
     consolidation:
       key: [instrumentoId, parteId]
@@ -539,7 +539,12 @@ knownGaps:
       (RPT-0143) quando as duas linhas de `contas` divergem em agência, número ou titular; e o template recusa (`the same account appears in both account bases`)
       quando uma linha de parte ou de vínculo de titular encerrado da outra fonte sairia na resposta (a pessoa
       consultada fora de liminar, a linha no período pedido e um BDV da conta que a traria), qualquer que seja a agência
-      e o número que ela traga. A linha da outra fonte nunca é impressa na conta mantida. Uma conta com dois titulares vigentes na base externa (ou dois encerrados numa conta sem
+      e o número que ela traga. A linha da outra fonte nunca é impressa na conta mantida. Com o id
+      repetido e as duas linhas de `contas` iguais em agência, número e titular, o vínculo de titular vigente que só a
+      base externa tem é descartado pela precedência da linha da primeira fonte, e nenhuma recusa o cobre: com a conta
+      do Midaz encerrada antes do período, o titular consultado sem outro vínculo sai `SitInfDettPessoa` 02. Isso só
+      acontece quando o mesmo id está nas duas bases, o que a premissa (uma conta vive numa base só) exclui.
+      Uma conta com dois titulares vigentes na base externa (ou dois encerrados numa conta sem
       titular vigente) repete a chave na mesma fonte e recusa a geração: `contas` guarda um titular por conta.
   - id: motor-sem-marcador-de-vazio
     description: >-

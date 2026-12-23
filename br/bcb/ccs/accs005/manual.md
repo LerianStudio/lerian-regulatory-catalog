@@ -672,7 +672,11 @@ tratado como a mesma conta: vale a cópia de `contas` da primeira fonte (a do Mi
 (`the same account appears in both account bases`) quando uma linha de parte ou de vínculo de titular encerrado da
 outra fonte sairia na resposta (a pessoa consultada fora de liminar, a linha no período pedido e um BDV da conta que a
 traria), qualquer que seja a agência e o número que ela traga. A linha da outra fonte nunca é impressa na conta
-mantida. A agência e o número não identificam a conta: o mesmo número em agências diferentes, ou na mesma, são contas
+mantida. Com o id repetido e as duas linhas de `contas` iguais em agência, número e titular, o vínculo de titular
+vigente que só a base externa tem é descartado pela precedência da linha da primeira fonte, e nenhuma recusa o cobre:
+com a conta do Midaz encerrada antes do período, o titular consultado sem outro vínculo sai `SitInfDettPessoa` 02.
+Isso só acontece quando o mesmo id está nas duas bases, o que a premissa (uma conta vive numa base só) exclui.
+A agência e o número não identificam a conta: o mesmo número em agências diferentes, ou na mesma, são contas
 diferentes, cada uma com o seu id, como no arquivo de hoje. A conta de pagamento sem
 agência leva o marcador `-` (`whenBlank` em todas as leituras que alimentam `contas`), que não entra na chave. Dois
 titulares vigentes na mesma conta (ou dois encerrados numa conta sem titular vigente) repetem a chave, o id da conta,

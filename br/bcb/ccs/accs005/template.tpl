@@ -41,7 +41,7 @@ Numeração das obs do ACCS005: 2 vinculado, 3 titular, 4 SitInfDettPessoa, 5 Si
 {%- macro party_of(p, c, cd, from, ref) -%}
 {%- if p.fonte == c.fonte and p.instrumentoId == c.instrumentoId and cd and p.documento == cd and (c.fonte != "base-externa" or party_in_period(p, from, ref)|length != 0) %}s{% endif -%}
 {%- endmacro -%}
-{%- comment %}As partes de uma conta: as linhas de `partes` do mesmo instrumento e da mesma fonte (`instrumentoId`, a chave de `contas`, e `fonte`: o id de uma fonte pode ser o mesmo texto que o de outra, e a parte de uma fonte não é da conta da outra; a agência e o número da conta não ligam a parte à conta, e duas contas de mesmo número têm as suas partes).{% endcomment -%}
+{%- comment %}As partes de uma conta: as linhas de `partes` do mesmo instrumento e da mesma fonte (`instrumentoId`, a chave de `contas`, e `fonte`: a linha de uma fonte nunca é impressa na cópia da conta de outra, e o mesmo id nas duas fontes é tratado como a mesma conta, com a recusa da lacuna `chave-de-conta-entre-fontes`; a agência e o número da conta não ligam a parte à conta, e duas contas de mesmo número têm as suas partes).{% endcomment -%}
 {%- macro party_hits(c, cd, from, ref) -%}
 {%- for p in partes %}{% if party_of(p, c, cd, from, ref)|length != 0 %}s{% endif %}{% endfor -%}
 {%- endmacro -%}
