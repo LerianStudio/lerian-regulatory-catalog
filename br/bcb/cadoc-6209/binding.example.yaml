@@ -66,7 +66,8 @@ queries:
 
   # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas. Uma rota usada sem a chave
   # `cadoc6209Papel` continua recusada em `papel_da_perna`; aqui ela não entra na lista. A rota da perna de ponte de um
-  # grupo entre ledgers também não entra: o pagador dela é usuário nos dois modos do ledger.
+  # grupo entre ledgers também não entra: o pagador da ponte é usuário nos dois modos do ledger. A exceção é da perna,
+  # não da rota: as três consultas seguintes tiram do uso a perna que não é de ponte e usa uma rota de ponte.
   - name: rotas_sem_papel_principal
     description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz usuário.
     dataSource: midaz_transaction_mongodb
@@ -75,6 +76,48 @@ queries:
     filters:
       - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
       - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte, column: route_id}]}
+
+  # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A perna que não é de
+  # ponte e usa uma delas (a devolução de Pix na rota da ponte, a tarifa) não faz usuário; as duas consultas abaixo as
+  # leem por perna.
+  - name: rotas_de_ponte_sem_papel_principal
+    description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou fora.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+      - {field: entity_id, operator: in, values: [{query: rotas_de_ponte, column: route_id}]}
+  - name: pernas_comuns_em_rota_de_ponte
+    description: Os créditos do trimestre, de conta que não é a externa, numa rota de ponte de papel não principal.
+    dataSource: midaz_transaction
+    table: operation
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: route_id, operator: in, values: [{query: rotas_de_ponte_sem_papel_principal, column: entity_id}]}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+    select: [id]
+  - name: pernas_externas_fora_de_grupo_em_rota_de_ponte
+    description: Os créditos do trimestre da conta externa fora de um grupo, numa rota de ponte de papel não principal.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {grupo: group_id}
+        type: inner
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: route_id, operator: in, values: [{query: rotas_de_ponte_sem_papel_principal, column: entity_id}]}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+    select: [id]
 
   # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as transações de
   # empréstimo: uma rota usada que não tem a chave continua recusada em `partes_da_rota`.
@@ -970,6 +1013,7 @@ queries:
   # sem rota de operação: numa transferência entre ledgers, o crédito da parte de origem é o da ponte,
   # que não tem rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota`
   # e de `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo.
+  # O filtro `id nin` tira a perna que não é de ponte e usa a rota de uma ponte de papel não principal.
   # O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido
     description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.
@@ -999,6 +1043,7 @@ queries:
       - {field: estornaDe, operator: isNull}
       - {field: estornadaPor, operator: isNull}
       - {field: route_id, operator: nin, values: [{query: rotas_sem_papel_principal, column: entity_id}]}
+      - {field: id, operator: nin, values: [{query: pernas_comuns_em_rota_de_ponte, column: id}, {query: pernas_externas_fora_de_grupo_em_rota_de_ponte, column: id}]}
       - {field: type, operator: eq, values: [CREDIT]}
       - {field: tipoOrigem, operator: eq, values: [DEBIT]}
       - {field: ladoOrigem, operator: eq, values: [debit]}

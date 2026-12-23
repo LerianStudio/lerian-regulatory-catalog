@@ -848,7 +848,7 @@ class Conglomerado(unittest.TestCase):
     def test_a_copia_conta_as_consultas(self):
         texto = gerador.conglomerado(ler_referencia(), ORGANIZACAO_B, "_b")
         self.assertEqual(len(yaml.safe_load(texto)["queries"]), gerador.quantas_consultas(texto))
-        self.assertEqual(43, gerador.quantas_consultas(texto))
+        self.assertEqual(46, gerador.quantas_consultas(texto))
         # a forma por metadado traz mais consultas por empresa (a leitura por transação e a do canal)
         metadado = gerador.montar(ler_referencia(), ["canal-metadado"], None)
         mais = gerador.conglomerado(metadado, ORGANIZACAO_B, "_b")
@@ -889,7 +889,7 @@ class Conglomerado(unittest.TestCase):
         self.assertIn("sufixo", str(erro.exception))
         # outro sufixo, outra empresa: segue
         outra = gerador.conglomerado(uma, "44444444-4444-4444-8444-444444444444", "_c")
-        self.assertEqual(43, gerador.quantas_consultas(outra))
+        self.assertEqual(46, gerador.quantas_consultas(outra))
 
     def test_a_copia_nao_pede_outra_entrada_alem_da_organizacao_e_do_sufixo(self):
         # a mesma líder, outra organização: só o filtro muda
@@ -913,7 +913,7 @@ class Conglomerado(unittest.TestCase):
         nomes = [q["name"] for q in dados["queries"]]
         original = [q["name"] for q in yaml.safe_load(ref)["queries"]]
         self.assertEqual(original, nomes[:len(original)])
-        self.assertEqual(43, len(nomes) - len(original))
+        self.assertEqual(46, len(nomes) - len(original))
         self.assertEqual("operacoes_trimestre_b", dados["datasets"]["operacoes"]["also"][0]["from"]["query"])
         self.assertNotIn("also", dados["datasets"]["intrabancarias"])
         # o que a montagem não troca fica byte a byte: a líder igual, com a cópia só no fim
@@ -934,7 +934,7 @@ class Conglomerado(unittest.TestCase):
         self.assertEqual(["usuarios_trimestre_b", "usuarios_trimestre_c"],
                          [a["from"]["query"] for a in duas["datasets"]["usuarios"]["also"]])
         # a cópia da outra empresa é a da primeira com o sufixo e a organização dela
-        self.assertEqual(86, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
+        self.assertEqual(92, len([q for q in duas["queries"] if q["name"][-2:] in ("_b", "_c")]))
 
     def test_a_copia_leva_o_canal_da_forma_escolhida(self):
         coluna = gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS)
@@ -1795,56 +1795,74 @@ class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
                          ("account_alias", "eq", ["@external/BRL"])):
             self.assertIn(esperado, filtros)
 
+    def _uso_das_pernas(self, pernas, rotas):
+        """As pernas que `uso_lido` mantém, com os filtros e as listas de valores do mapeamento de referência: cada
+        `{query, column}` é lido da consulta que o nomeia (a lista de rotas lê `operationroute`; as pernas lêem
+        `operation`). As linhas já trazem as colunas juntas; os filtros de data e de transação viva, que as linhas do
+        teste cumprem todas, não são avaliados. Não é o motor: o motor roda no caso de ledger `t-usuremot`."""
+        q = self.consultas()
+        tabelas = {"operation": pernas, "operationroute": rotas}
+
+        def passa(linha, f, valores):
+            v = linha.get(f["field"])
+            return {"notNull": lambda: v is not None, "isNull": lambda: v is None,
+                    "eq": lambda: v == valores[0], "in": lambda: v in valores,
+                    "nin": lambda: v is None or v not in valores}[f["operator"]]()
+
+        def le(nome):
+            consulta = q[nome]
+            saida = tabelas[consulta["table"]]
+            for f in consulta.get("filters") or []:
+                if f["field"] in ("created_at", "deleted_at") or any(
+                        isinstance(v, dict) and "parameter" in v for v in f.get("values") or []):
+                    continue
+                valores = []
+                for v in f.get("values") or []:
+                    if isinstance(v, dict) and "query" in v:
+                        valores += [l.get(v["column"]) for l in le(v["query"])]
+                    else:
+                        valores.append(v)
+                saida = [l for l in saida if passa(l, f, valores)]
+            return saida
+
+        return le("uso_lido")
+
     def test_o_pagador_da_ponte_conta_nos_dois_modos_do_ledger(self):
         # a transferência entre ledgers: a parte de origem tem o débito do pagador e o crédito da ponte. Num ledger que
         # valida rotas o crédito leva a rota `fora` da ponte; noutro, não leva rota. O pagador conta nos dois modos.
-        # Aplica os filtros do mapeamento (`in`, `nin`, `eq`, `notNull`; o `nin` mantém a linha sem valor) às linhas.
-        q = self.consultas()
-
-        def passa(linha, f):
-            v = linha.get(f["field"])
-            if f["operator"] == "notNull":
-                return v is not None
-            if f["operator"] == "eq":
-                return v == f["values"][0]
-            if f["operator"] == "in":
-                return v in f["values"]
-            if f["operator"] == "nin":
-                return v is None or v not in f["values"]
-            return True  # data, `deleted_at`: as linhas do teste ficam todas no trimestre
-
-        def le(nome, linhas, listas):
-            fs = [dict(f, values=[x for v in f.get("values", []) for x in
-                                  (listas[v["query"]] if isinstance(v, dict) and "query" in v else [v])])
-                  for f in q[nome]["filters"] if f["field"] not in ("created_at", "deleted_at")]
-            return [l for l in linhas if all(passa(l, f) for f in fs)]
-
-        papeis = {"ponte": "fora", "devolucao": "fora", "cliente": "principal", "tarifa": "tarifa"}
+        # A exceção é da perna: a outra perna que usa a mesma rota de ponte (a devolução de Pix na rota da ponte) não conta.
+        papeis = {"ponte": "fora", "devolucao": "fora", "cliente": "principal", "tarifa": "tarifa",
+                  "ponte-principal": "principal"}
         rotas = [{"entity_id": r, "metadata.cadoc6209Papel": p} for r, p in papeis.items()]
 
-        def usuarios(ponte_com_rota):
-            pernas = [
-                # transferência entre ledgers: a ponte é a conta externa de um grupo
-                {"route_id": "ponte" if ponte_com_rota else None, "account_alias": "@external/BRL", "grupo": "g1"},
-                # Pix recebido devolvido numa rota própria de papel `fora`: fora de grupo
-                {"route_id": "devolucao", "account_alias": "@external/BRL", "grupo": None},
-                {"route_id": "tarifa", "account_alias": "tarifas", "grupo": None},
-            ]
-            de_ponte = [{"route_id": l["route_id"]} for l in le("rotas_de_ponte", pernas, {})]
-            listas = {"rotas_de_ponte": [l["route_id"] for l in de_ponte]}
-            lista = [r["entity_id"] for r in le("rotas_sem_papel_principal", rotas, listas)
-                     if r["metadata.cadoc6209Papel"] in ("retencao", "tarifa", "fora")]
-            listas["rotas_sem_papel_principal"] = lista
-            filtro = [f for f in q["uso_lido"]["filters"] if f["field"] == "route_id"]
-            return [l for l in pernas if all(passa(l, f) for f in
-                    [dict(f, values=listas[f["values"][0]["query"]]) for f in filtro])]
+        def perna(nome, rota, alias, grupo):
+            return {"id": nome, "route_id": rota, "account_alias": alias, "grupo": grupo, "type": "CREDIT",
+                    "balance_affected": True, "asset_code": "BRL", "situacao": "APPROVED", "estornaDe": None,
+                    "estornadaPor": None, "tipoOrigem": "DEBIT", "ladoOrigem": "debit"}
 
-        validando, sem_rotas = usuarios(True), usuarios(False)
-        # o crédito da ponte fica nos dois modos; a devolução de papel `fora` e a tarifa saem nos dois
-        self.assertEqual(["g1"], [l["grupo"] for l in validando if l["grupo"]])
-        self.assertEqual(["g1"], [l["grupo"] for l in sem_rotas if l["grupo"]])
-        self.assertEqual(1, len(validando))
-        self.assertEqual(1, len(sem_rotas))
+        def mantidas(ponte_com_rota):
+            ponte = "ponte" if ponte_com_rota else None
+            pernas = [
+                perna("ponte-g1", ponte, "@external/BRL", "g1"),
+                # Pix recebido devolvido numa rota própria de papel `fora`: fora de grupo
+                perna("devolucao", "devolucao", "@external/BRL", None),
+                # a devolução na rota da ponte (o mesmo `fora`), fora de grupo, e a tarifa na mesma rota
+                perna("devolucao-na-ponte", "ponte", "@external/BRL", None),
+                perna("tarifa-na-ponte", "ponte", "tarifas", None),
+                perna("tarifa", "tarifa", "tarifas", None),
+                perna("cliente", "cliente", "@ana", None),
+                # a rota da ponte de papel `principal` serve a ponte e a perna comum: as duas contam
+                perna("ponte-principal-g2", "ponte-principal", "@external/BRL", "g2"),
+                perna("comum-na-ponte-principal", "ponte-principal", "@ana", None),
+            ]
+            return sorted(l["id"] for l in self._uso_das_pernas(pernas, rotas))
+
+        sem_ponte_principal = ["cliente", "comum-na-ponte-principal", "ponte-principal-g2"]
+        validando, sem_rotas = mantidas(True), mantidas(False)
+        # o crédito da ponte fica nos dois modos; a devolução de papel `fora` e a tarifa saem nos dois, também na rota
+        # da ponte; a rota de ponte de papel `principal` não perde a perna comum
+        self.assertEqual(sorted(["ponte-g1"] + sem_ponte_principal), validando)
+        self.assertEqual(sorted(["ponte-g1"] + sem_ponte_principal), sem_rotas)
 
     def test_uso_lido_nao_tem_filtro_de_tipo_morto(self):
         # `type eq CREDIT` já implica qualquer `type nin [...]` sobre a mesma coluna: o `nin` nunca exclui linha
@@ -1863,15 +1881,6 @@ class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
         self.assertEqual("operationroute", rotas["table"])
         self.assertEqual({"field": "metadata.cadoc6209Papel", "operator": "in",
                           "values": ["retencao", "tarifa", "fora"]}, rotas["filters"][0])
-
-    def test_o_nin_do_uso_mantem_a_perna_sem_rota_e_tira_a_de_papel_fora(self):
-        # o avaliador espelha o `nin` do motor (`rows_compare.go:131-139`; no PostgreSQL, `connector_postgres.go:1080`):
-        # a perna sem rota (`route_id` ausente) fica; a de rota listada sai
-        f = [x for x in self.consultas()["uso_lido"]["filters"] if x["field"] == "route_id"][0]
-        mapa = {"queries": [{"name": "q", "filters": [{"field": "route_id", "operator": "nin", "values": ["fora-1"]}]}]}
-        saida, _ = avaliar(mapa, ["q"], [{"route_id": None}, {}, {"route_id": "principal-1"}, {"route_id": "fora-1"}])
-        self.assertEqual([None, None, "principal-1"], [x.get("route_id") for x in saida])
-        self.assertEqual("nin", f["operator"])
 
     def test_o_cotitular_do_usuremot_nao_tem_recusa_morta(self):
         # a leitura do CRM já guarda `related_parties.role eq PRIMARY_HOLDER` item a item (`crm.KeepTheItemsAsked`): o
