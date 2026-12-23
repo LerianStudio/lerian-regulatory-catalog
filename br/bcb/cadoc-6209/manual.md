@@ -990,11 +990,12 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
 
 **Estorno de tarifa maior que as cobranças.**
 
-1. Fato do mapeamento: a OPEINTRA 09 vale as cobranças menos as devoluções do trimestre.
-   Quando a devolução passa das cobranças, o valor seria negativo.
-2. A geração recusa. O campo `valor` de `intrabancarias` tem o padrão
-   `'^[0-9]{1,13}\.[0-9]{2}$'` no contrato, e esse padrão não aceita o sinal de menos. O
-   leiaute não tem sinal (leitura nossa).
+1. Regra do Banco Central: o montante das tarifas estornadas "deve ser subtraído" do valor
+   da operação 09 (FAQ 6.5.6, M p.34). Com isso, a OPEINTRA 09 vale as cobranças menos as
+   devoluções do trimestre. Quando a devolução passa das cobranças, o valor seria negativo.
+2. Regra do Banco Central: o campo `valor` da OPEINTRA tem 15 posições numéricas, sem posição
+   de sinal (M p.20). A geração recusa: o campo `valor` de `intrabancarias` tem o padrão
+   `'^[0-9]{1,13}\.[0-9]{2}$'` no contrato, e esse padrão não aceita o sinal de menos.
 3. Correção provisória (escolha da Lerian), em cinco passos:
    1. Antes de editar, leia a prévia de `tarifas_trimestre`: `quantidadeTarifas` é a
       quantidade das cobranças que a 09 declarada leva. A prévia de `lancamentos_de_tarifa`
@@ -1010,7 +1011,13 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
    5. No trimestre seguinte, ponha o `opening` de volta nas duas linhas `running` e tire a
       linha da 09 de `intrabancariasDeclaradas`. Sem isso, a 09 sai só com a linha
       declarada.
-4. O manual do 6308 só entra por analogia. Ele não é regra deste documento.
+4. Analogia: o manual do documento 6308, v2.1.2, do mesmo departamento, zera a diferença
+   negativa e não leva o excedente adiante: "como a diferença foi negativa e os valores a
+   serem informados devem ser positivos ou zero, o total financiado em março seria zero"
+   (6308 seção 5.2, p.24 e 25). Daí vem a linha com `0.00`. Ele não é regra deste documento.
+5. Leitura nossa: o Banco Central não diz o que fazer com o excedente nem em que trimestre a
+   devolução se subtrai. Escrever zero sem aviso esconde o excedente, e por isso o passo 4
+   da correção provisória o anota em `origem`.
 
 ### O empréstimo e a chave `cadoc6209Emprestimo`
 
