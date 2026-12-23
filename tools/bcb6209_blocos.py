@@ -321,8 +321,8 @@ def _consulta_de_canal_da_transacao(leituras):
     return (
         "  # O canal gravado pela instituição na metadata da transação (troque `metadata.%s` pela chave dela). A coleção\n"
         "  # `transaction` não tem organização: o escopo da instituição a marca como compartilhada, e a junção por\n"
-        "  # `transaction_id` = `entity_id` deixa a leitura dentro do trimestre. Esta forma serve até cerca de um milhão\n"
-        "  # de transações no trimestre. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação sem\n"
+        "  # `transaction_id` = `entity_id` deixa a leitura dentro do trimestre. Esta forma serve até o teto de linhas da\n"
+        "  # fonte (a leitura traz no mínimo duas por transação; padrão: cerca de 75.000 transações de duas pernas). Esta consulta só devolve o valor cru (`canalCru`), vazio na transação sem\n"
         "  # documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e o `case` do código\n"
         "  # fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.\n"
         "  - name: canal_da_transacao\n"
@@ -358,7 +358,9 @@ def _leituras_por_transacao(c, saida, pares, liberacoes_so=False):
         leitura = _trocar(leitura, "description: Os lançamentos do trimestre, somados por rota.",
                           "description: Os lançamentos do trimestre, somados por rota e por transação.")
         saida["lancamentos_por_transacao"] = (
-            "  # Uma linha por transação: a metadata de cada uma é lida por `canal_da_transacao` e juntada em `lancamentos`.\n"
+            "  # Uma linha por grupo de perna, no mínimo duas por transação: `canal_da_transacao` lê a metadata de cada\n"
+            "  # transação e `lancamentos` a junta. O teto de linhas da fonte conta essas linhas (padrão: cerca de 75.000\n"
+            "  # transações de duas pernas).\n"
             + leitura)
         saida["lancamentos_com_canal"] = (
             "\n".join(comentarios) + "\n"
@@ -546,20 +548,20 @@ _AJUDA_DA_COLUNA = (
     "  # `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`.\n")
 _AJUDA_DA_COLUNA_NO_PIX = (
     "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
-    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em\n"
     "  # `uso_lido`, e no bloco `canal-coluna`, em `liberacoes_lidas` (as três leituras leem a coluna). Escreva os\n"
     "  # valores em maiúscula no `case` de `lancamentos_por_transacao`, de `uso_lido` e de `uso_por_mes`, e, no bloco\n"
     "  # `canal-coluna`, no de `operacoes_por_mes`, de `liberacoes_trimestre` e de `uso_de_liberacoes`.\n")
 _AJUDA_DA_COLUNA_NO_LENDER = (
     "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
-    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos` e em `uso_lido` (as duas\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `uso_lido` (as duas\n"
     "  # leituras da coluna; `liberacoes_lidas` lê a metadata) e escreva os valores em maiúscula no `case` de\n"
     "  # `lancamentos`, de `uso_lido`, de `operacoes_por_mes` e de `uso_por_mes`. No de `liberacoes_lidas`, de\n"
     "  # `liberacoes_trimestre` e de `uso_de_liberacoes` valem os valores da metadata.\n")
 
 _AJUDA_DA_COLUNA_NO_PIX_E_LENDER = (
     "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
-    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `lancamentos_por_transacao` e em\n"
+    "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em\n"
     "  # `uso_lido` (as duas leituras da coluna; `liberacoes_lidas` lê a metadata). Escreva os valores em maiúscula no\n"
     "  # `case` de `lancamentos_por_transacao`, de `uso_lido`, de `uso_por_mes` e, no bloco `canal-coluna`, no de\n"
     "  # `operacoes_por_mes`. No de `liberacoes_lidas`, de `liberacoes_trimestre` e de `uso_de_liberacoes` valem os\n"
@@ -644,7 +646,9 @@ def _corpo_canal_metadado(pares):
         "# `midaz_transaction_mongodb`. Cada leitura vira três consultas: a leitura por transação, a composição que\n"
         "# junta o valor de `canal_da_transacao` e a que preenche o canal (`semCanal` onde falta) e, onde a\n"
         "# leitura agrupa, agrupa. Marque a coleção `transaction` como compartilhada no\n"
-        "# escopo da instituição (ela não tem organização). Serve até cerca de um milhão de transações no trimestre.\n"
+        "# escopo da instituição (ela não tem organização). A leitura traz uma linha por grupo\n"
+        "# de perna, no mínimo duas por transação, e o teto de linhas da fonte conta essas linhas: no padrão, cerca de\n"
+        "# 75.000 transações de duas pernas. Dimensione o teto por esse número.\n"
         % CHAVE_DO_CANAL))
 
 

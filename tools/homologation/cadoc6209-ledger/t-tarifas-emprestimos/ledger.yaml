@@ -11,8 +11,8 @@ runs:
   - name: 2027-03
     parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
   # 2026-12: o gabarito do USUREMOT (sem registro) foi escrito à mão: nenhuma transação desta rodada faz
-  # usuário (só a tarifa de 4T2026). A comparação da rodada confere que o motor dá o mesmo, e o
-  # NUMEROS de tools/test_bcb6209_blocos.py conta os registros.
+  # usuário (só a tarifa de 4T2026). Enquanto o teste do ledger compara um arquivo só (o BACEN.ZIP), a rodada
+  # não confere este gabarito: quem conta os registros do USUREMOT é o NUMEROS de tools/test_bcb6209_blocos.py.
   - name: 2026-12
     parameters: {dataBase: "2026-12", dataGeracao: "2027-01-15"}
 mutants:

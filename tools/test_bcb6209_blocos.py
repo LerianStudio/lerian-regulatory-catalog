@@ -2448,6 +2448,24 @@ class Manual(unittest.TestCase):
         secao = corrido(secao[:secao.index("\n### ", 10)])
         self.assertIn("USUREMOT", secao)
 
+    def test_o_comentario_do_canal_metadado_conta_linhas_por_grupo_de_perna(self):
+        """Vermelho antes da correção: o comentário da leitura `lancamentos_por_transacao` dizia "Uma linha por
+        transação" e o cabeçalho "até cerca de um milhão de transações", contra o texto do manual (uma linha por grupo
+        de perna, no mínimo duas por transação, e o teto conta essas linhas)."""
+        for nome in ("canal-metadado", "conglomerado-canal-metadado"):
+            texto = corrido(gerador.bloco(nome) if nome == "canal-metadado" else gerador.bloco(nome))
+            self.assertNotIn("Uma linha por transação: a metadata", texto, nome)
+            self.assertNotIn("cerca de um milhão de transações", texto, nome)
+            self.assertIn("grupo de perna", texto, nome)
+            self.assertIn("75.000", texto, nome)
+
+    def test_a_instrucao_de_scheme_nao_nomeia_a_consulta_que_ela_comenta(self):
+        """Vermelho antes da correção: a instrução, posta sobre a leitura da coluna, dizia "aqui, em `lancamentos`" e
+        nomeava a mesma consulta duas vezes (o "aqui" e o nome)."""
+        for nome in gerador.BLOCOS:
+            texto = corrido(gerador.bloco(nome))
+            self.assertIsNone(re.search(r"`scheme` aqui, em `lancamentos\w*`", texto), nome)
+
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
         nomes = [n for n, _ in self.blocos_do_manual(texto)]
