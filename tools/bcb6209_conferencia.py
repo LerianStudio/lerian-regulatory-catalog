@@ -29,7 +29,7 @@ ERRO (não envie):
   * CONGLOME com nome em branco ou alinhado à direita, com ISPB ou raiz do CNPJ fora do
     formato, ou com a instituição líder fora da primeira linha (§3.1);
   * data de geração que não passa do último dia do trimestre da data-base (VCRD5001, M p.27);
-  * TRANSOPA com canal 99 num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
+  * TRANSOPA com canal 99 (o registro é nomeado) num arquivo gerado antes de 01/04/2027 (a tabela da M p.16 vai
     até 31/03/2027, sem o 99; a nota 1 manda o caso ao 05);
   * USUREMOT com mais de um registro (§3.2);
   * entrada do zip fora do Deflate convencional (FAQ do STA, item 2.4: Deflate64, LZMA, BZIP2, PPMd...); só a
@@ -42,16 +42,22 @@ ERRO (não envie):
 AVISO (quem aprova decide):
   * TRANSOPA sem registro (pode ser erro de escopo do mapeamento);
   * USUREMOT só com o cabeçalho, que a nota 1 da M p.8 reserva para quem não oferece o canal
-    ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01, 03 ou 08;
-  * ESTATATM sem registro quando o TRANSOPA tem o canal 06 (a rede pode ter fechado antes do
+    ao cliente; um aviso só, mais forte, quando o TRANSOPA tem quantidade no canal 01 ou 03 (o 08,
+    API, vai para "fora" por leitura nossa, e o usuário do BaaS não tem posição no registro);
+  * TRANSOPA com quantidade no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, nota 5)
+    sem terminal de compartilhamento 02 ou 03 com quantidade no ESTATATM (M p.13); leitura nossa:
+    o 03 (compartilhado, aberto a não-clientes) também conta como aberto;
+  * ESTATATM sem registro quando o TRANSOPA tem quantidade no canal 06 (a rede pode ter fechado antes do
     fim do trimestre, FAQ 6.3.1);
   * canal 99 no TRANSOPA com data de geração desde 01/04/2027 e data-base até 2026-12: o BCB
     não disse se a tabela de canal segue a data do envio ou a data-base (VCRD0029, M p.27);
   * identificador do cabeçalho com letras quando o CONGLOME tem registro: o cabeçalho leva o
     ISPB da líder (M p.25, item 4);
-  * entrada do zip sem compressão, e arquivo com nome diferente de BACEN.ZIP (FAQ do STA, item 2.4);
-  * CONTATOS com nome ou cargo cuja palavra começa com minúscula, fora as partículas de, da, do, das,
-    dos e e (iniciais em maiúsculas, M p.23);
+  * entrada do zip sem compressão (FAQ do STA, item 2.4), e arquivo com nome diferente de BACEN.ZIP,
+    sem distinguir maiúscula de minúscula (o nome vem da M p.25, item 1; o FAQ 2.4 pede só o final .zip);
+  * CONTATOS com nome ou cargo que tem uma palavra começando com minúscula (iniciais em maiúsculas,
+    M p.23), fora os artigos e as preposições a, o, as, os, e, em, no, na, nos, nas, para, por, com,
+    ao, aos, à, às, de, da, do, das e dos (leitura nossa: o manual não lista exceções);
   * com `--esperado`, CONTATOS que difere do esperado: na retificação os contatos são os de hoje
     (M p.22), e só os outros sete arquivos são comparados com erro;
   * data de geração dos cabeçalhos que não é a de hoje (a pessoa informa `dataGeracao` =
@@ -132,7 +138,9 @@ KEYS = {
 }
 RECORD_WIDTHS = {name: 5 + sum(f[1] for f in fields) for name, fields in FIELDS.items()}
 DIRECTOR_TITLE = "Diretor de SPB"
-PARTICLES = {"de", "da", "do", "das", "dos", "e"}
+# Leitura nossa: artigos e preposições que o manual não lista como exceção à inicial maiúscula (M p.23).
+PARTICLES = {"a", "o", "as", "os", "e", "em", "no", "na", "nos", "nas", "para", "por", "com", "ao", "aos",
+             "à", "às", "de", "da", "do", "das", "dos"}
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 CONTROL = re.compile(r"[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
@@ -261,23 +269,31 @@ def _date_rules(headers: dict[str, tuple[str, str]], records: dict[str, list[str
                 report: Report) -> None:
     """Regras que cruzam a data de geração, a data-base, o canal 99 e o identificador do cabeçalho."""
     dates = {h[0] for h in headers.values()}
-    if len(dates) == 1 and _valid_date(next(iter(dates))) and re.fullmatch(r"[0-9]{4}(03|06|09|12)", base):
+    if (len(dates) == 1 and _valid_date(next(iter(dates))) and re.fullmatch(r"[0-9]{4}(03|06|09|12)", base)
+            and base >= "201812"):
         sent = next(iter(dates))
-        # O último dia do trimestre da data-base: o dia 1 do mês seguinte menos um dia.
+        # O último dia do trimestre da data-base: o dia 1 do mês seguinte menos um dia (dezembro: dia 31,
+        # sem passar pelo ano seguinte, que estoura em 9999).
         year, month = int(base[:4]), int(base[4:])
-        end = (date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)).strftime("%Y%m%d")
+        if month == 12:
+            end = base + "31"
+        else:
+            end = (date(year, month + 1, 1) - timedelta(days=1)).strftime("%Y%m%d")
         if sent <= end:
             report.error("BACEN.ZIP: a data de geração dos cabeçalhos não passa do último dia do trimestre da data-base "
                          "(VCRD5001, M p.27); dataGeracao é a do envio, depois do fim do trimestre")
     transopa = headers.get("TRANSOPA")
     if transopa and _valid_date(transopa[0]):
-        has_99 = any(len(line) >= 7 and line[5:7] == "99" for line in records.get("TRANSOPA", []))
-        if has_99 and transopa[0] < CHANNEL_99_FROM:
-            report.error("TRANSOPA.TXT: tem canal 99 num arquivo gerado antes de 01/04/2027; até 31/03/2027 vale a "
-                         "tabela de canal da M p.16, sem o 99; use o 05 (nota 1)")
-        elif has_99 and re.fullmatch(r"[0-9]{6}", base) and base <= "202612":
-            report.warn("TRANSOPA.TXT: tem canal 99 com data-base até 2026-12; o BCB não disse se a tabela de canal "
-                        "segue a data do envio ou a data-base (VCRD0029, M p.27)")
+        for n, line in enumerate(records.get("TRANSOPA", []), 1):
+            if len(line) < 7 or line[5:7] != "99":
+                continue
+            where = f"TRANSOPA.TXT registro {n}"
+            if transopa[0] < CHANNEL_99_FROM:
+                report.error(f"{where}: tem canal 99 num arquivo gerado antes de 01/04/2027; até 31/03/2027 vale a "
+                             "tabela de canal da M p.16, sem o 99; use o 05 (nota 1)")
+            elif re.fullmatch(r"[0-9]{6}", base) and base <= "202612":
+                report.warn(f"{where}: tem canal 99 com data-base até 2026-12; o BCB não disse se a tabela de canal "
+                            "segue a data do envio ou a data-base (VCRD0029, M p.27)")
     ident = next((h[1] for h in headers.values()), "")
     if records.get("CONGLOME") and re.search(r"[A-Z]", ident):
         report.warn("CONGLOME.TXT: o conglomerado tem registro e o identificador do cabeçalho tem letras; o cabeçalho "
@@ -358,8 +374,8 @@ def _record_rules(name: str, n: int, v: dict[str, str], report: Report) -> None:
             report.error(f"{where}: campo alinhado à direita")
         for field in ("nome", "cargo"):
             if any(w[0].islower() and w not in PARTICLES for w in v[field].split()):
-                report.warn(f"{where}: o {field} começa com minúscula; o manual pede iniciais em maiúsculas (M p.23), "
-                            "fora as partículas de, da, do, das, dos e e")
+                report.warn(f"{where}: uma palavra do {field} começa com minúscula; o manual pede iniciais em "
+                            "maiúsculas (M p.23), fora artigos e preposições como de, da, do, em, para e com")
 
 
 def _set_rules(name: str, values: list[dict[str, str] | None], ident: str, empty: bool, report: Report) -> None:
@@ -387,17 +403,26 @@ def _cross_rules(parsed: dict[str, list[dict[str, str] | None]], report: Report)
     transopa = [v for v in parsed.get("TRANSOPA", []) if v is not None]
     if "USUREMOT" in parsed and not parsed["USUREMOT"]:
         # Nota 1 da M p.8: o USUREMOT só com o cabeçalho é para quem não oferece o canal ao cliente.
-        used = any(v["canal"] in ("01", "03", "08") and v["quantidade"].strip("0") for v in transopa)
+        used = any(v["canal"] in ("01", "03") and v["quantidade"].strip("0") for v in transopa)
         if used:
-            report.warn("USUREMOT.TXT: só o cabeçalho, mas o TRANSOPA tem quantidade no canal 01, 03 ou 08 "
-                        "(aplicativo, navegador ou API); a nota 1 da M p.8 reserva o arquivo só com o cabeçalho "
+            report.warn("USUREMOT.TXT: só o cabeçalho, mas o TRANSOPA tem quantidade no canal 01 ou 03 "
+                        "(aplicativo ou navegador); a nota 1 da M p.8 reserva o arquivo só com o cabeçalho "
                         "para a instituição que não oferece o canal ao cliente")
         else:
             report.warn("USUREMOT.TXT: só o cabeçalho; vale para a instituição que não oferece o canal ao cliente "
                         "(M p.8, nota 1)")
-    if "ESTATATM" in parsed and not parsed["ESTATATM"] and any(v["canal"] == "06" for v in transopa):
+    if "ESTATATM" in parsed and not parsed["ESTATATM"] and any(
+            v["canal"] == "06" and v["quantidade"].strip("0") for v in transopa):
         report.warn("ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06 (caixa eletrônico); "
                     "a rede pode ter fechado antes do fim do trimestre (FAQ 6.3.1)")
+    if "ESTATATM" in parsed and any(v["acesso"] in ("02", "03") and v["quantidade"].strip("0") for v in transopa):
+        # M p.19, nota 5: "acesso aberto" do TRANSOPA é o da tabela de compartilhamento do ESTATATM (M p.13).
+        opened = any(v["compartilhamento"] in ("02", "03") and v["quantidade"].strip("0")
+                     for v in parsed["ESTATATM"] if v is not None)
+        if not opened:
+            report.warn("TRANSOPA.TXT: tem transação no acesso ATM 02 ou 03 (terminal de acesso aberto, M p.19, "
+                        "nota 5), e o ESTATATM não tem terminal de compartilhamento 02 ou 03 com quantidade "
+                        "(M p.13); confira a rede de caixas")
 
 
 class ReadError(Exception):
@@ -452,8 +477,9 @@ def container_rules(path: Path, methods: list[tuple[str, int]], report: Report) 
             report.error(f"BACEN.ZIP: a entrada {_safe(repr(name))} não está em Deflate convencional (método {method}); "
                          "o STA pede Deflate, não Deflate64, LZMA, BZIP2 ou outro (FAQ do STA, item 2.4); "
                          "compacte de novo com uma ferramenta padrão")
-    if path.name != "BACEN.ZIP":
-        report.warn(f"o arquivo se chama {_safe(repr(path.name))}, e o STA espera BACEN.ZIP (FAQ do STA, item 2.4)")
+    if path.name.upper() != "BACEN.ZIP":
+        report.warn(f"o arquivo se chama {_safe(repr(path.name))}, e o nome é BACEN.ZIP (M p.25, item 1); renomeie o "
+                    "arquivo para BACEN.ZIP antes do envio; o STA pede só nome terminado em .zip (FAQ 2.4)")
     return ilegivel
 
 

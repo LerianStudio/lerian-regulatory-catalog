@@ -499,8 +499,8 @@ class ConferenciaTest(unittest.TestCase):
         self.assert_says(report.warnings, "M p.8, nota 1")
         self.assertFalse(any("confirme que não houve operação" in t for t in report.warnings))
 
-    def test_transopa_nos_canais_01_03_ou_08_sem_usuremot_avisa_uma_vez(self) -> None:
-        for canal in ("01", "03", "08"):
+    def test_transopa_nos_canais_01_ou_03_sem_usuremot_avisa_uma_vez(self) -> None:
+        for canal in ("01", "03"):
             with self.subTest(canal):
                 d = certo()
                 d["TRANSOPA.TXT"] = arquivo("TRANSOPA", "20271" + canal + "0904" + "0" * 11 + "1" + "0" * 15)
@@ -508,7 +508,18 @@ class ConferenciaTest(unittest.TestCase):
                 report = conf.conferir(d, hoje=HOJE)
                 self.assertEqual([], report.errors)
                 self.assertEqual(1, len(report.warnings), report.warnings)
-                self.assert_says(report.warnings, "o TRANSOPA tem quantidade no canal 01, 03 ou 08")
+                self.assert_says(report.warnings, "o TRANSOPA tem quantidade no canal 01 ou 03")
+
+    def test_transopa_no_canal_08_sem_usuremot_nao_da_o_aviso_forte(self) -> None:
+        # Leitura nossa: o 08 (API) vai para "fora", e o usuário do BaaS fica sem posição no USUREMOT.
+        d = certo()
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", "20271080904" + "0" * 11 + "1" + "0" * 15)
+        d["USUREMOT.TXT"] = arquivo("USUREMOT")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertEqual(1, len(report.warnings), report.warnings)
+        self.assertFalse(any("o TRANSOPA tem quantidade" in t for t in report.warnings), report.warnings)
+        self.assert_says(report.warnings, "M p.8, nota 1")
 
     def test_canal_com_quantidade_zero_ou_outro_canal_nao_pede_usuremot(self) -> None:
         for registro in ("20271010904" + "0" * 27, "20271020904" + "0" * 11 + "1" + "0" * 15):
@@ -523,10 +534,20 @@ class ConferenciaTest(unittest.TestCase):
     def test_canal_06_sem_registro_no_estatatm_avisa(self) -> None:
         d = certo()
         d["ESTATATM.TXT"] = arquivo("ESTATATM")
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_1, TRANSOPA_2, TRANSOPA_3[:-27] + "0" * 11 + "1" + "0" * 15)
         report = conf.conferir(d, hoje=HOJE)
         self.assertEqual([], report.errors)
         self.assertEqual(1, len(report.warnings), report.warnings)
         self.assert_says(report.warnings, "ESTATATM.TXT: não tem registro, e o TRANSOPA tem o canal 06")
+
+    def test_canal_06_com_quantidade_zero_nao_pede_estatatm(self) -> None:
+        # Como a regra do USUREMOT: o registro do TRANSOPA com quantidade 0 não conta.
+        d = certo()
+        d["ESTATATM.TXT"] = arquivo("ESTATATM")
+        self.assertIn(b(TRANSOPA_3), d["TRANSOPA.TXT"])
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertEqual([], report.errors)
+        self.assertEqual([], report.warnings)
 
     def test_estatatm_vazio_sem_canal_06_nao_avisa(self) -> None:
         d = certo()
@@ -689,6 +710,115 @@ class DatasECanalTest(unittest.TestCase):
         d["CONGLOME.TXT"] = arquivo("CONGLOME", ident="1234ABCD")
         report = conf.conferir(d, hoje=HOJE)
         self.assertFalse(self.says(report.warnings, "ISPB da líder"), report.warnings)
+
+
+    def test_canal_99_diz_o_registro_no_erro_e_no_aviso(self) -> None:
+        erro = conf.conferir(com("20270331", base="202612"), hoje=date(2027, 3, 31))
+        self.assertTrue(self.says(erro.errors, "TRANSOPA.TXT registro 2: tem canal 99"), erro.errors)
+        aviso = conf.conferir(com("20270401", base="202612"), hoje=date(2027, 4, 1))
+        self.assertTrue(self.says(aviso.warnings, "TRANSOPA.TXT registro 2: tem canal 99"), aviso.warnings)
+
+    def test_erro_e_aviso_do_canal_99_nunca_saem_juntos_para_o_mesmo_registro(self) -> None:
+        for data in ("20270101", "20270331", "20270401", "20270415"):
+            for base in ("202603", "202612", "202703"):
+                with self.subTest(data=data, base=base):
+                    report = conf.conferir(com(data, base=base), hoje=date(2027, 4, 15))
+                    for n in (1, 2, 3):
+                        marca = "TRANSOPA.TXT registro %d: tem canal 99" % n
+                        self.assertFalse(self.says(report.errors, marca) and self.says(report.warnings, marca),
+                                         (report.errors, report.warnings))
+
+    def test_data_base_com_ano_zero_nao_derruba_o_conferidor(self) -> None:
+        d = certo()
+        d["DATABASE.TXT"] = d["DATABASE.TXT"].replace(b"202703", b"000003")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertTrue(self.says(report.errors, "último mês de um trimestre desde 201812"), report.errors)
+
+    def test_data_base_999912_nao_derruba_o_conferidor_e_a_geracao_nao_passa_dela(self) -> None:
+        d = certo()
+        d["DATABASE.TXT"] = d["DATABASE.TXT"].replace(b"202703", b"999912")
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertTrue(self.says(report.errors, "não passa do último dia do trimestre"), report.errors)
+
+    def test_data_base_ano_zero_e_999912_saem_com_1_sem_traceback(self) -> None:
+        for base in (b"000003", b"999912"):
+            with self.subTest(base):
+                d = certo()
+                d["DATABASE.TXT"] = d["DATABASE.TXT"].replace(b"202703", base)
+                with tempfile.TemporaryDirectory() as tmp:
+                    zip_ = Path(tmp) / "BACEN.ZIP"
+                    zip_.write_bytes(monta_zip(d))
+                    r = subprocess.run([sys.executable, str(TOOLS / "bcb6209_conferencia.py"), str(zip_)],
+                                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                self.assertEqual(1, r.returncode, r.stdout + r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
+
+class CrossRulesTest(unittest.TestCase):
+    def says(self, textos: list[str], fragmento: str) -> bool:
+        return any(fragmento in t for t in textos)
+
+    def test_registro_de_largura_errada_nao_derruba_as_regras_entre_arquivos(self) -> None:
+        # Pina o filtro `v is not None`: sem ele, o conferidor cai no registro que falhou na largura.
+        d = certo()
+        d["USUREMOT.TXT"] = arquivo("USUREMOT")
+        d["ESTATATM.TXT"] = arquivo("ESTATATM")
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", TRANSOPA_1[:-1], TRANSOPA_3[:-27] + "0" * 11 + "1" + "0" * 15)
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertTrue(self.says(report.errors, "TRANSOPA.TXT registro 1: tem 37 posições"), report.errors)
+        self.assertTrue(self.says(report.warnings, "ESTATATM.TXT: não tem registro"), report.warnings)
+
+    def atm(self, acesso: str) -> str:
+        """Um registro do TRANSOPA no canal 06, com quantidade 1 e o acesso dado."""
+        return "20271" + "06" + "01" + acesso + "0" * 11 + "1" + "0" * 15
+
+    def relata(self, acesso: str, *estatatm: str) -> conf.Report:
+        d = certo()
+        d["ESTATATM.TXT"] = arquivo("ESTATATM", *estatatm)
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", self.atm(acesso))
+        return conf.conferir(d, hoje=HOJE)
+
+    def test_estatatm_de_largura_errada_nao_derruba_a_regra_do_acesso_aberto(self) -> None:
+        report = self.relata("02", ESTATATM_1[:-1])
+        self.assertTrue(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
+
+    def test_acesso_aberto_sem_terminal_aberto_no_estatatm_avisa(self) -> None:
+        # O c01 do audit: acesso 02 com caixa só restrito (compartilhamento 01).
+        for acesso in ("02", "03"):
+            with self.subTest(acesso):
+                report = self.relata(acesso, ESTATATM_1)
+                self.assertEqual([], report.errors)
+                self.assertEqual(1, len(report.warnings), report.warnings)
+                self.assertTrue(self.says(report.warnings, "TRANSOPA.TXT: tem transação no acesso ATM 02 ou 03"),
+                                report.warnings)
+                self.assertTrue(self.says(report.warnings, "M p.19, nota 5"), report.warnings)
+
+    def test_acesso_aberto_com_terminal_aberto_no_estatatm_nao_avisa(self) -> None:
+        for compartilhamento in ("02", "03"):
+            with self.subTest(compartilhamento):
+                aberto = ESTATATM_1[:9] + compartilhamento + ESTATATM_1[11:]
+                report = self.relata("02", ESTATATM_1, aberto.replace("20271010", "20271020"))
+                self.assertEqual([], report.errors)
+                self.assertEqual([], report.warnings)
+
+    def test_acesso_aberto_com_terminal_aberto_de_quantidade_zero_avisa(self) -> None:
+        zero = ESTATATM_1[:9] + "02" + ESTATATM_1[11:-9] + "0" * 9
+        report = self.relata("02", zero)
+        self.assertTrue(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
+
+    def test_acesso_restrito_ou_nao_aplicavel_nao_pede_terminal_aberto(self) -> None:
+        for acesso in ("01", "04"):
+            with self.subTest(acesso):
+                d = certo()
+                d["TRANSOPA.TXT"] = arquivo("TRANSOPA", self.atm("01") if acesso == "01" else TRANSOPA_1)
+                report = conf.conferir(d, hoje=HOJE)
+                self.assertFalse(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
+
+    def test_acesso_aberto_com_quantidade_zero_nao_avisa(self) -> None:
+        d = certo()
+        d["TRANSOPA.TXT"] = arquivo("TRANSOPA", "20271060102" + "0" * 27)
+        report = conf.conferir(d, hoje=HOJE)
+        self.assertFalse(self.says(report.warnings, "acesso ATM 02 ou 03"), report.warnings)
 
 
 class LinhaDeComandoTest(unittest.TestCase):
@@ -1123,11 +1253,20 @@ class ContainerETextoTest(unittest.TestCase):
     def test_nome_do_zip_diferente_de_bacen_zip_avisa(self) -> None:
         code, out, _ = self.roda(self.grava(monta_zip(certo()), "RASCUNHO_BACEN.ZIP"))
         self.assertEqual(0, code, out)
-        self.assertIn("AVISO: o arquivo se chama 'RASCUNHO_BACEN.ZIP', e o STA espera BACEN.ZIP", out)
+        self.assertIn("AVISO: o arquivo se chama 'RASCUNHO_BACEN.ZIP', e o nome é BACEN.ZIP (M p.25, item 1)", out)
+        self.assertIn("renomeie o arquivo para BACEN.ZIP antes do envio", out)
+        self.assertIn("só nome terminado em .zip (FAQ 2.4)", out)
+
+    def test_nome_do_zip_sem_diferenca_de_caixa_nao_avisa(self) -> None:
+        for nome in ("BACEN.zip", "bacen.zip", "Bacen.Zip"):
+            with self.subTest(nome):
+                code, out, _ = self.roda(self.grava(monta_zip(certo()), nome))
+                self.assertEqual(0, code, out)
+                self.assertNotIn("o arquivo se chama", out)
 
     def test_nome_bacen_zip_nao_avisa(self) -> None:
         _, out, _ = self.roda(self.grava_zip())
-        self.assertNotIn("o STA espera", out)
+        self.assertNotIn("o arquivo se chama", out)
 
     def test_contato_com_minuscula_no_inicio_avisa(self) -> None:
         d = certo()
@@ -1135,8 +1274,8 @@ class ContainerETextoTest(unittest.TestCase):
             .replace(b("Analista Exemplo Um"), b("analista Exemplo Um"))
         report = conf.conferir(d, hoje=HOJE)
         self.assertEqual([], report.errors)
-        self.assert_says(report.warnings, "CONTATOS.TXT registro 2: o nome começa com minúscula")
-        self.assert_says(report.warnings, "CONTATOS.TXT registro 2: o cargo começa com minúscula")
+        self.assert_says(report.warnings, "CONTATOS.TXT registro 2: uma palavra do nome começa com minúscula")
+        self.assert_says(report.warnings, "CONTATOS.TXT registro 2: uma palavra do cargo começa com minúscula")
         for texto in report.warnings:
             self.assertNotIn("pessoa", texto)
             self.assertNotIn("analista", texto)
@@ -1152,11 +1291,26 @@ class ContainerETextoTest(unittest.TestCase):
         self.assertEqual([], report.errors)
         self.assertEqual([], report.warnings)
 
+    def test_artigos_e_preposicoes_em_minuscula_no_contato_nao_avisam(self) -> None:
+        # Leitura nossa: a lista de partículas vai além de "de, da, do, das, dos e e".
+        for particula in ("a", "o", "as", "os", "e", "em", "no", "na", "nos", "nas", "para", "por", "com",
+                          "ao", "aos", "\xe0", "\xe0s", "de", "da", "do", "das", "dos"):
+            with self.subTest(particula):
+                d = certo()
+                d["CONTATOS.TXT"] = arquivo(
+                    "CONTATOS", CONTATO_D,
+                    contato("T", "Pessoa %s Exemplo Dois" % particula, "Analista Exemplo Um", "(00) 0000-0002",
+                            "dois@exemplo.test"),
+                    CONTATO_T2, CONTATO_I)
+                report = conf.conferir(d, hoje=HOJE)
+                self.assertEqual([], report.errors)
+                self.assertEqual([], report.warnings)
+
     def test_minuscula_com_acento_inicial_avisa(self) -> None:
         d = certo()
         d["CONTATOS.TXT"] = d["CONTATOS.TXT"].replace(b("Pessoa Exemplo Tres"), b("Pessoa \xe9xemplo Tres"))
         report = conf.conferir(d, hoje=HOJE)
-        self.assert_says(report.warnings, "registro 3: o nome começa com minúscula")
+        self.assert_says(report.warnings, "registro 3: uma palavra do nome começa com minúscula")
 
 
 if __name__ == "__main__":
