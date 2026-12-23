@@ -386,7 +386,8 @@ func TestTheHoldersOwnRowOnlyInTheAccountBaseDoesNotRefuseWhenTheConsultedPerson
 // The holder's own row is dropped only when it is not the answer's: with the BDV of the Midaz copy not printed (the holder
 // link of the copy is outside the period) nothing comes out for the consulted holder from the copy, and her own row of the
 // account base is the link of hers in the period that the answer would leave out, saying 02. The generation is refused. The
-// control is the same account with no row of hers besides the holder link: no refusal, and the answer is 02.
+// control is the same account with no row of hers besides the holder link: no refusal, and the answer is 02, although the
+// account base has her current holder link, which the `contas` row of the Midaz takes precedence over.
 func TestTheHoldersOwnRowOnlyInTheAccountBaseRefusesWhenTheBDVOfTheMidazCopyIsNotPrinted(t *testing.T) {
 	for doc, tag := range bdvTag {
 		control, err := renderExternalOrRefusal(t, "hw-titular-consultado-com-a-conta-do-midaz-fora-do-periodo-sem-linha-propria-na-base-externa", doc)
