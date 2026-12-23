@@ -257,7 +257,7 @@ linha de `contas` e elas divergem em agência, número ou titular, quem recusa �
 | `fw-` | outra agência e outro número; Maria e Joao só como partes na base externa, sem linha de `contas` dela | recusa (a linha de Joao sairia no BDV de Maria) |
 | `ha-` | outra agência e outro número; vínculo de titular encerrado de Pedro, no período | recusa |
 | `ie-` | número `0e5` no Midaz e `0` na base externa; Pedro só na base externa (como `fx-`) | recusa |
-| `ip-` | agência do Midaz com um espaço sem quebra (U+00A0) antes; Pedro só na base externa | recusa |
+| `ip-` | agência do Midaz cercada de espaço sem quebra (U+00A0); Pedro só na base externa | recusa |
 | `hx-` | como `fw-`, com as linhas da base externa encerradas antes do período | não recusa; um BDV, o do Midaz |
 | `hy-` | como `ha-`, com a conta da base externa sob outro id | não recusa; um BDV, o do Midaz |
 | `hz-` | como `ha-`, com a conta do Midaz encerrada antes do período | não recusa; `SitInfDettPessoa` 02 |
