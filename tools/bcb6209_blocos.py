@@ -651,8 +651,10 @@ registrar("canal-lender", _corpo_canal_lender, base="canal-coluna", canal=True)
 
 # O que o escopo da instituição compartilha não tem organização: a leitura da cópia não leva o filtro dele (FC11).
 _COMPARTILHADAS = {("midaz_transaction_mongodb", "transactionroute"), ("midaz_transaction_mongodb", "operationroute"),
-                   ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit"),
-                   ("midaz_transaction_mongodb", "partition_archive_unit")}
+                   ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit")}
+# A guarda que lê uma tabela compartilhada (sem organização) devolve à cópia as mesmas linhas que devolve à líder: a
+# guarda da líder já vale para a cópia, e a cópia não a leva nem a junta.
+_GUARDAS_DA_LIDER = ("trimestre_arquivado",)
 # Os dois conjuntos que as outras empresas alimentam por `also`: o OPEINTRA delas é declarado.
 _CONJUNTOS_COM_ALSO = ("operacoes", "usuarios")
 ORGANIZACAO_DE_EXEMPLO = "00000000-0000-4000-8000-0000000000b0"
@@ -679,12 +681,13 @@ def _consultas_citadas(consulta):
     return citadas
 
 
-def _fecho(consultas, raizes):
-    """Os nomes do fecho das consultas `raizes`, na ordem em que `consultas` (nome -> texto) as traz."""
+def _fecho(consultas, raizes, sem=()):
+    """Os nomes do fecho das consultas `raizes`, na ordem em que `consultas` (nome -> texto) as traz. As consultas
+    de `sem` não entram no fecho."""
     achados, pilha = set(), list(raizes)
     while pilha:
         nome = pilha.pop()
-        if nome in achados:
+        if nome in achados or nome in sem:
             continue
         if nome not in consultas:
             raise ValueError("a consulta '%s' não está no mapeamento" % nome)
@@ -705,6 +708,21 @@ def _com_sufixo(texto, nomes, sufixo):
             saida.append(crases.sub(lambda m: "`%s%s`" % (m.group(1), sufixo), linha))
         else:
             saida.append(citacao.sub(lambda m: m.group(1) + m.group(2) + sufixo, linha))
+    return "\n".join(saida)
+
+
+def _sem_juncao(texto, nomes):
+    """O texto de uma consulta sem os itens de `join` que juntam uma consulta de `nomes` (o item e as chaves dele)."""
+    linhas, saida, i = texto.split("\n"), [], 0
+    itens = ["      - query: %s" % n for n in nomes]
+    while i < len(linhas):
+        if linhas[i].rstrip() in itens:
+            i += 1
+            while i < len(linhas) and not _vazia(linhas[i]) and _recuo(linhas[i]) >= 8:
+                i += 1
+            continue
+        saida.append(linhas[i])
+        i += 1
     return "\n".join(saida)
 
 
@@ -744,7 +762,8 @@ def _fonte_do_conjunto(campos, consulta, recuo):
 def conglomerado(referencia, organization_id, sufixo):
     """O corpo do bloco `conglomerado`: a cópia, para OUTRA empresa do conglomerado, de toda consulta do fecho de
     `operacoes_trimestre` e de `usuarios_trimestre` do mapeamento `referencia` (o TRANSOPA com a cadeia do 08 e as
-    duas guardas dos empréstimos, a guarda dos lançamentos sem rota, o USUREMOT e o CRM), e o `also` dos conjuntos
+    duas guardas dos empréstimos, as guardas das pernas sem rota e da perna externa sem rota, o USUREMOT e o CRM), e
+    o `also` dos conjuntos
     `operacoes` e `usuarios` que a liga à líder. `referencia` é o mapeamento da líder já montado (canal e respostas
     incluídos): a cópia segue o canal e as constantes dela. A única entrada da empresa é a `organization_id`.
 
@@ -753,7 +772,9 @@ def conglomerado(referencia, organization_id, sufixo):
     não filtra pelos valores de uma leitura da instituição. Toda leitura de tabela que o escopo não compartilha
     ganha `organization_id`; as rotas, o arquivo de partições e a coleção `transaction` do Mongo do Midaz são
     compartilhados e ficam como estão. Nomes de coluna e mapas de `match` não mudam: a cópia junta as guardas
-    como a líder. O OPEINTRA das outras empresas não entra por aqui: a instituição o declara."""
+    como a líder, menos a do arquivo de partições (`trimestre_arquivado`): ela lê uma tabela sem organização, as
+    mesmas linhas que a da líder, e a da líder já recusa. O OPEINTRA das outras empresas não entra por aqui: a
+    instituição o declara. Uma cópia que repete o sufixo de outra do mesmo mapeamento recusa."""
     if not _UUID.match(organization_id or ""):
         raise ValueError("organization_id tem de ser um UUID em minúsculas: %r" % (organization_id,))
     if not _SUFIXO.match(sufixo or ""):
@@ -767,10 +788,14 @@ def conglomerado(referencia, organization_id, sufixo):
             raise ValueError("o conjunto %s não lê consulta nenhuma neste mapeamento" % nome)
         raizes.append(origem)
     consultas = consultas_do_texto(referencia)
-    fecho = _fecho(consultas, raizes)
+    fecho = _fecho(consultas, raizes, _GUARDAS_DA_LIDER)
+    repetidas = [n + sufixo for n in fecho if n + sufixo in consultas]
+    if repetidas:
+        raise ValueError("o sufixo %r já é de uma cópia deste mapeamento (%s): use outro sufixo para esta empresa"
+                         % (sufixo, repetidas[0]))
     copias = []
     for nome in fecho:
-        texto = _com_sufixo(consultas[nome], fecho, sufixo)
+        texto = _com_sufixo(_sem_juncao(consultas[nome], _GUARDAS_DA_LIDER), fecho, sufixo)
         consulta = _consulta_em_yaml(consultas[nome])
         if "table" in consulta and (consulta["dataSource"], consulta["table"]) not in _COMPARTILHADAS:
             texto = _com_filtro_da_organizacao(texto, organization_id)
@@ -799,6 +824,30 @@ def quantas_consultas(copia):
 
 registrar("conglomerado",
           lambda texto: conglomerado(texto, ORGANIZACAO_DE_EXEMPLO, SUFIXO_DE_EXEMPLO), derivado=True)
+
+
+# A cópia que segue a forma do canal da líder: o bloco se escreve sobre a referência já montada com a forma, e leva o
+# canal das cópias e, no `also`, as colunas `canal`, `acessoAtm` e `canalRemoto` (campos de preenchimento obrigatório).
+# `acessoAtm` leva o código 04 (fora do caixa eletrônico) da resposta de exemplo da líder.
+_FORMAS_DA_COPIA = OrderedDict([
+    ("coluna", ["canal-coluna"]),
+    ("metadado", ["canal-metadado"]),
+    ("rota", ["canal-rota"]),
+    ("lender", ["canal-coluna", "canal-lender"]),
+])
+
+
+def _conglomerado_na_forma(blocos_do_canal):
+    lider = montar(REFERENCIA.read_text(encoding="utf-8"), blocos_do_canal, {"acessoAtm": "04"})
+    return (
+        "# Esta cópia segue a forma do canal da líder (%s): as consultas do canal da cópia e o `also` com `canal`,\n"
+        "# `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da líder (aqui, 04): escreva o dela.\n"
+        "# Os valores crus do canal, e os códigos que eles levam, são os do exemplo da forma: escreva os da empresa.\n"
+        % " + ".join(blocos_do_canal)) + conglomerado(lider, ORGANIZACAO_DE_EXEMPLO, SUFIXO_DE_EXEMPLO)
+
+
+for _forma, _blocos_do_canal in _FORMAS_DA_COPIA.items():
+    registrar("conglomerado-canal-" + _forma, lambda pares, b=_blocos_do_canal: _conglomerado_na_forma(b))
 
 
 # ---------------------------------------------------------------- bloco da variante de tabela

@@ -978,11 +978,21 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
 2. A geração recusa. O campo `valor` de `intrabancarias` tem o padrão
    `'^[0-9]{1,13}\.[0-9]{2}$'` no contrato, e esse padrão não aceita o sinal de menos. O
    leiaute não tem sinal (leitura nossa).
-3. Correção provisória (escolha da Lerian), em três passos:
-   1. Tire do mapeamento a leitura da 09.
-   2. Declare a 09 em `intrabancariasDeclaradas`: a linha com a quantidade das cobranças e
+3. Correção provisória (escolha da Lerian), em cinco passos:
+   1. Antes de editar, leia a prévia de `tarifas_trimestre`: `quantidadeTarifas` é a
+      quantidade das cobranças que a 09 declarada leva. A prévia de `lancamentos_de_tarifa`
+      mostra as pernas que a formam.
+   2. Em `intrabancarias_com_tarifas`, apague o `opening` das duas linhas `running`
+      (`quantidade` e `valor`): o trecho `, opening: {query: tarifas_trimestre, ...}` de cada
+      uma. Só o `opening` sai. A consulta e o resto da linha ficam. A guarda
+      `pernas_externas_sem_rota` não depende dessa leitura: ela fica em `partes_da_rota`, no
+      caminho do TRANSOPA, e segue lida sem o `opening`.
+   3. Declare a 09 em `intrabancariasDeclaradas`: a linha com a quantidade das cobranças e
       o valor `0.00`.
-   3. Escreva o excedente em `origem`.
+   4. Escreva o excedente em `origem`.
+   5. No trimestre seguinte, ponha o `opening` de volta nas duas linhas `running` e tire a
+      linha da 09 de `intrabancariasDeclaradas`. Sem isso, a 09 sai só com a linha
+      declarada.
 4. O manual do 6308 só entra por analogia. Ele não é regra deste documento.
 
 ### O empréstimo e a chave `cadoc6209Emprestimo`
@@ -5059,11 +5069,28 @@ A líder entrega pelo conglomerado. O documento é um só, com a líder como ins
 
 ### A cópia de cada empresa
 
-O bloco `conglomerado` escreve essas cópias. Grave-o uma vez por empresa, depois do bloco do
-canal: ele parte do mapeamento da líder já com o canal e as respostas, e a cópia segue a forma
-do canal que a líder escolheu. A única entrada da empresa é o `organization_id` dela. O
-sufixo `_b` dos nomes muda de empresa para empresa (`_c` na segunda, e assim por diante). O
-bloco abaixo usa uma organização de exemplo.
+Os blocos `conglomerado` escrevem essas cópias. A cópia segue a forma do canal que a líder
+escolheu, e por isso o manual imprime um bloco por forma:
+
+| A líder usa | Bloco da cópia |
+|---|---|
+| nenhum bloco de canal ainda | `conglomerado` |
+| a coluna da transação (`canal-coluna`) | `conglomerado-canal-coluna` |
+| a metadata da transação (`canal-metadado`) | `conglomerado-canal-metadado` |
+| a rota da transação (`canal-rota`) | `conglomerado-canal-rota` |
+| a coluna e o bloco misto do Lender (`canal-coluna` e `canal-lender`) | `conglomerado-canal-lender` |
+
+Grave o bloco da forma da líder uma vez por empresa, depois do bloco do canal. O bloco
+`conglomerado` não leva canal: a cópia dele deixa `canal`, `acessoAtm` e `canalRemoto`, que o
+contrato exige, sem mapeamento, e o mapeamento da cópia não se aprova até você os escrever. Os
+quatro blocos com canal já ligam essas três colunas ao `also`. Neles, o código de `acessoAtm` é o
+da resposta da líder (o exemplo usa 04): escreva o dela. Os valores crus do canal e os
+códigos que eles levam, em cada `case` da cópia, são os do exemplo da forma: escreva os da
+empresa. A única outra entrada da empresa é o `organization_id` dela. O sufixo `_b` dos nomes
+muda de empresa para empresa (`_c` na segunda, e assim por diante); repetir um sufixo de uma
+cópia que já está no mapeamento é erro. Os blocos abaixo usam uma organização de exemplo. Eles
+se diferenciam só nas consultas do canal e nos três campos do `also`: as outras consultas são
+as mesmas.
 
 **Bloco `conglomerado`.**
 
@@ -5349,32 +5376,41 @@ queries:
       groupBy: [mes]
       measures:
         - {as: pernasSemRota, fn: count, of: id}
-  # Guarda: o trimestre que o Midaz já arquivou. Com `partition_config.retain`, o Midaz apaga as
-  # partições antigas, e a leitura de um trimestre apagado sai vazia, sem erro. O Midaz solta as
-  # linhas das tabelas quentes já no estado `sealed`, antes do `dropped`: uma unidade que ficou em
-  # `sealed` também lê vazia. Esta consulta lê as unidades de partição apagadas (`sealed`,
-  # `dropped` ou `done`) depois do início do trimestre. Toda linha que o filtro deixa passa pelo
-  # cálculo, que não lista esses estados: a geração recusa e a mensagem nomeia esta consulta. A
-  # tabela não tem organização: ela é compartilhada no escopo da instituição, sob a fonte
-  # PostgreSQL das transações. O mês da unidade tem nome próprio para que a junção não repita
-  # o nome `mes` de outra guarda.
-  - name: trimestre_arquivado_b
-    description: As unidades de partição do Midaz apagadas depois do início do trimestre. Com uma
-      linha, a geração recusa.
+  # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
+  # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
+  # ledger que não valida rotas. Ela é junta em `partes_da_rota_b`: protege o TRANSOPA (o crédito
+  # do Pix enviado), não a tarifa.
+  - name: pernas_externas_sem_rota_b
+    description: As pernas da conta externa sem rota, fora de um grupo de transações entre
+      ledgers. Com uma linha, a geração recusa.
     dataSource: midaz_transaction
-    table: partition_archive_unit
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, grupo: group_id}
+        type: inner
     derive:
-      - {as: mesArquivado, from: unit_hi, apply: month}
+      - {as: mes, from: created_at, apply: month}
     compute:
-      - as: trimestreArquivado
-        case: {column: state, when: {frozen: {constant: "0"}}, otherwise: refuse}
+      - as: externaSemRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
     filters:
-      - {field: state, operator: in, values: [sealed, dropped, done]}
-      - {field: unit_hi, operator: gt, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
     aggregate:
-      groupBy: [mesArquivado]
+      groupBy: [mes]
       measures:
-        - {as: unidadesArquivadas, fn: count, of: unit_hi}
+        - {as: pernasExternasSemRota, fn: count, of: id}
   # ---------------------------------------------------------------- a tabela de classificação
   - name: papel_da_perna_b
     from: pernas_classificadas_b
@@ -5407,10 +5443,16 @@ queries:
         match: {route_id: rotaOperacao}
       - query: lancamentos_sem_rota_b
         match: {mes: mes}
-      - query: trimestre_arquivado_b
-        match: {mes: mesArquivado}
+  # A guarda da perna externa sem rota entra aqui, no caminho que todo produto do TRANSOPA lê: o
+  # crédito da conta externa sem rota é o `principal` de um Pix enviado, e `lancamentos_b`
+  # (`route_id` não nulo) o deixaria cair sem aviso. Nenhum `compute` desta composição lê coluna
+  # da guarda, e `lancamentos_classificados_b` já junta a outra guarda por `{mes: mes}`: cada
+  # composição junta uma só.
   - name: partes_da_rota_b
     from: lancamentos_classificados_b
+    join:
+      - query: pernas_externas_sem_rota_b
+        match: {mes: mes}
     compute:
       - as: produtoDaRota
         case:
@@ -5626,7 +5668,7 @@ queries:
   # rotas_sem_papel_principal` exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a
   # perna sem rota de operação: numa transferência entre ledgers, o crédito da parte de origem
   # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de
-  # `lancamentos_sem_rota_b` e de `pernas_externas_sem_rota` já recusam toda perna sem rota que
+  # `lancamentos_sem_rota_b` e de `pernas_externas_sem_rota_b` já recusam toda perna sem rota que
   # não seja a ponte de um grupo. O papel não entra no `groupBy`: o motor recusa agrupar por
   # coluna que falta em alguma linha, e a ponte não tem rota.
   - name: uso_lido_b
@@ -5931,6 +5973,4120 @@ datasets:
           cotitulares: {from: query, column: cotitulares}
 ```
 
+**Bloco `conglomerado-canal-coluna` (a líder usa a coluna da transação).**
+
+```yaml
+# bloco conglomerado-canal-coluna
+# Esta cópia segue a forma do canal da líder (canal-coluna): as consultas do canal da cópia e o
+# `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da
+# líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles levam, são os
+# do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
+# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
+# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 43 consultas por empresa.
+queries:
+  # ---------------------------------------------------------------- classificação
+  - name: rotas_classificadas_b
+    description: O produto, a operação intrabancária e o tipo de empréstimo de cada rota de
+      transação.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select:
+      - entity_id
+      - metadata.cadoc6209Produto
+      - metadata.cadoc6209Operacao
+      - metadata.cadoc6209Emprestimo
+  # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de
+  # chave.
+  - name: pernas_classificadas_b
+    description: O papel de cada rota de operação que uma perna do trimestre usa.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_b
+          column: route_id
+        - query: lancamentos_de_tarifa_b
+          column: route_id
+  # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
+  # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
+  # não entra na lista.
+  - name: rotas_sem_papel_principal_b
+    description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
+      usuário.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+  # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
+  # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
+  # `partes_da_rota_b`.
+  - name: rotas_de_emprestimo_b
+    description: As rotas de transação classificadas como empréstimo, bruto ou liquido.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select: [entity_id, metadata.cadoc6209Emprestimo]
+    filters:
+      - {field: metadata.cadoc6209Emprestimo, operator: in, values: [bruto, liquido]}
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
+  # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas_b` e em `uso_lido_b` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos_b`,
+  # de `uso_lido_b`, de `operacoes_por_mes_b`, de `liberacoes_trimestre_b`, de `uso_por_mes_b` e de
+  # `uso_de_liberacoes_b`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar.
+  - name: lancamentos_b
+    description: Os lançamentos do trimestre, somados por rota.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns:
+          situacao: status
+          estornaDe: parent_transaction_id
+          rotaTransacao: route_id
+          canalCru: sub_type
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
+    derive:
+      - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # ------------------------------------------------------- liberações do empréstimo (produto 08)
+  # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
+  # `lancamentos_b`. É leitura de tabela para que a lista de contas ativas possa filtrar por
+  # `account_id`.
+  - name: liberacoes_lidas_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por
+      perna.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns:
+          situacao: status
+          estornaDe: parent_transaction_id
+          rotaTransacao: route_id
+          canalBruto: sub_type
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: type, operator: in, values: [CREDIT, OVERDRAFT]}
+      - {field: direction, operator: eq, values: [credit]}
+      - field: rotaTransacao
+        operator: in
+        values:
+        - query: rotas_de_emprestimo_b
+          column: entity_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao, canalBruto]
+  # Guarda: uma transação de empréstimo dentro de um grupo de transações entre ledgers. A
+  # liberação entre ledgers não é contada: o filtro só deixa passar a transação aprovada, e o
+  # cálculo "liberacaoEntreLedgers" não aceita essa situação. Com uma linha, a geração recusa
+  # e a mensagem nomeia esta consulta.
+  - name: liberacoes_entre_ledgers_b
+    description: As transações de empréstimo do trimestre dentro de um grupo entre ledgers. Com
+      uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: transaction
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: liberacaoEntreLedgers
+        case: {column: status, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: status, operator: eq, values: [APPROVED]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: group_id, operator: notNull}
+      - {field: route_id, operator: in, values: [{query: rotas_de_emprestimo_b, column: entity_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: liberacoesEntreLedgers, fn: count, of: id}
+  # Primeiro passo do valor: só as junções, porque uma composição calcula antes de juntar.
+  - name: liberacoes_com_papel_b
+    from: liberacoes_lidas_b
+    join:
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: rotas_de_emprestimo_b
+        match: {rotaTransacao: entity_id}
+      - query: liberacoes_entre_ledgers_b
+        match: {mes: mes}
+  # Segundo passo: a retenção não soma na liberação líquida.
+  - name: liberacoes_sem_retencao_b
+    from: liberacoes_com_papel_b
+    compute:
+      - as: valorSemRetencao
+        case: {column: papel, when: {retencao: {constant: "0"}}, otherwise: {column: amount}}
+  # Terceiro passo: o crédito já traz a retenção. Com `bruto`, todo crédito; com `liquido`, sem
+  # a retenção.
+  - name: liberacoes_b
+    from: liberacoes_sem_retencao_b
+    compute:
+      - as: valorDaLiberacao
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {column: amount}
+            liquido: {column: valorSemRetencao}
+          otherwise: refuse
+  # O 08 do trimestre: uma transação conta uma vez, qualquer que seja o número de pernas.
+  - name: liberacoes_trimestre_b
+    description: As liberações de empréstimo do trimestre, no produto 08.
+    from: liberacoes_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when: {bruto: {constant: "08"}, liquido: {constant: "08"}}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: countDistinct, of: transaction_id}
+        - {as: valor, fn: sum, of: valorDaLiberacao}
+  # As pernas de tarifa contam pela data de cada lançamento, com sinal: a cobrança soma, a
+  # devolução subtrai (M 6.5.6). Por isso entram também as transações desfeitas e os estornos,
+  # e as pernas FEE_SETTLEMENT e FEE_REFUND; não há anti-junção do estorno. Colunas congeladas:
+  # `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. A instituição lê esta consulta na
+  # prévia, por isso os nomes não mudam.
+  - name: lancamentos_de_tarifa_b
+    description: As pernas do trimestre por rota de operação, com os estornos e as dívidas de
+      tarifa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, route_id, type, direction]
+      measures:
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # Guarda: um lançamento do trimestre sem rota de operação para a geração. A consulta guarda
+  # só as pernas sem rota (fora a conta externa, cuja perna de ponte entre ledgers não tem rota
+  # num ledger que não valida rotas; a outra perna da mesma transação é sempre conferida, e a
+  # conta externa fora de um grupo é conferida na guarda seguinte). Todo lançamento que ela guarda
+  # é da transação aprovada, e o cálculo "semRota" não aceita essa situação: a geração
+  # recusa e a mensagem nomeia esta consulta.
+  - name: lancamentos_sem_rota_b
+    description: Os lançamentos do trimestre sem rota de operação. Com uma linha, a geração
+      recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: semRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasSemRota, fn: count, of: id}
+  # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
+  # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
+  # ledger que não valida rotas. Ela é junta em `partes_da_rota_b`: protege o TRANSOPA (o crédito
+  # do Pix enviado), não a tarifa.
+  - name: pernas_externas_sem_rota_b
+    description: As pernas da conta externa sem rota, fora de um grupo de transações entre
+      ledgers. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, grupo: group_id}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: externaSemRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasExternasSemRota, fn: count, of: id}
+  # ---------------------------------------------------------------- a tabela de classificação
+  - name: papel_da_perna_b
+    from: pernas_classificadas_b
+    compute:
+      - as: rotaOperacao
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: papel
+        case:
+          column: metadata.cadoc6209Papel
+          when:
+            principal:
+              constant: principal
+            retencao:
+              constant: retencao
+            tarifa:
+              constant: tarifa
+            fora:
+              constant: fora
+          otherwise: refuse
+    aggregate:
+      groupBy: [rotaOperacao, papel]
+      measures:
+        - {as: rotasComPapel, fn: count, of: rotaOperacao}
+  - name: lancamentos_classificados_b
+    from: lancamentos_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: lancamentos_sem_rota_b
+        match: {mes: mes}
+  # A guarda da perna externa sem rota entra aqui, no caminho que todo produto do TRANSOPA lê: o
+  # crédito da conta externa sem rota é o `principal` de um Pix enviado, e `lancamentos_b`
+  # (`route_id` não nulo) o deixaria cair sem aviso. Nenhum `compute` desta composição lê coluna
+  # da guarda, e `lancamentos_classificados_b` já junta a outra guarda por `{mes: mes}`: cada
+  # composição junta uma só.
+  - name: partes_da_rota_b
+    from: lancamentos_classificados_b
+    join:
+      - query: pernas_externas_sem_rota_b
+        match: {mes: mes}
+    compute:
+      - as: produtoDaRota
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: operacaoDaRota
+        case:
+          column: metadata.cadoc6209Operacao
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "05": {constant: "05"}
+            "06": {constant: "06"}
+            "07": {constant: "07"}
+            "08": {constant: "08"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: emprestimoDaRota
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {constant: bruto}
+            liquido: {constant: liquido}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: seCredito
+        case:
+          column: direction
+          when:
+            credit:
+              constant: principal
+            debit:
+              constant: fora
+          otherwise: refuse
+      # O companheiro OVERDRAFT completa o valor da perna e não é outra transação.
+      - as: transacoesDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: transacoes
+            CREDIT:
+              column: transacoes
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+      - as: linhasDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: linhas
+            CREDIT:
+              column: linhas
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+  # Guarda: uma perna de tarifa numa transação de empréstimo recusa a geração. O empréstimo
+  # não leva tarifa por perna. Lê `lancamentos_b` (sem FEE_SETTLEMENT nem FEE_REFUND). A linha que
+  # o filtro deixa passa pelo cálculo, que não lista o papel `tarifa`: a geração recusa e a
+  # mensagem nomeia esta consulta.
+  - name: tarifas_em_emprestimo_b
+    description: As pernas de tarifa em transações de empréstimo do trimestre. Com uma linha, a
+      geração recusa.
+    from: partes_da_rota_b
+    filters:
+      - {field: papel, operator: eq, values: [tarifa]}
+      - {field: emprestimoDaRota, operator: in, values: [bruto, liquido]}
+    compute:
+      - as: tarifaEmLiberacao
+        case:
+          column: papel
+          when:
+            principal:
+              constant: '0'
+            retencao:
+              constant: '0'
+            fora:
+              constant: '0'
+          otherwise: refuse
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: tarifasEmLiberacao, fn: count, of: linhas}
+  - name: partes_b
+    from: partes_da_rota_b
+    join:
+      - query: tarifas_em_emprestimo_b
+        match: {mes: mes}
+    compute:
+      - as: parte
+        case:
+          column: papel
+          when:
+            principal: {column: seCredito}
+            retencao: {constant: fora}
+            tarifa: {constant: fora}
+            fora: {constant: fora}
+          otherwise: refuse
+  # ---------------------------------------------------------------- TRANSOPA
+  - name: partes_por_produto_b
+    from: partes_b
+    compute:
+      - as: produto
+        case:
+          column: parte
+          when:
+            principal:
+              column: produtoDaRota
+            fora:
+              constant: fora
+          otherwise: refuse
+      - as: transacoesDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: transacoesDaPerna
+            fora:
+              column: transacoesDaPerna
+          otherwise: refuse
+      - as: valorDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: valor
+            fora:
+              column: valor
+          otherwise: refuse
+  - name: operacoes_por_perna_b
+    from: partes_por_produto_b
+    compute:
+      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  - name: operacoes_por_mes_b
+    from: operacoes_por_perna_b
+      # Troque os valores da instituição pelos códigos do canal (01 a 08, 99). O `case` age só
+      # nas linhas que o filtro de produto mantém. Valor que ele não lista para a geração e a
+      # mensagem nomeia esta consulta e a coluna `canalBruto`.
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeDoProduto}
+        - {as: valor, fn: sum, of: valorDoProduto}
+  # As operações por mês, com o 08 do trimestre na abertura: o total do trimestre abre com as
+  # liberações. O canal vai no `groupBy` (o mês fica por último: o total corrente anda pelo
+  # mês) e no `match` da abertura. O console mostra uma consulta com `running` só para leitura:
+  # grave este bloco pela API do mapeamento, nunca pelo editor.
+  - name: operacoes_com_liberacoes_b
+    from: operacoes_por_mes_b
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidadeDoMes, fn: sum, of: quantidade}
+        - {as: valorDoMes, fn: sum, of: valor}
+      running:
+        - as: quantidadeAcumulada
+          of: quantidadeDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: quantidade
+        - as: valorAcumulado
+          of: valorDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: valor
+  - name: operacoes_trimestre_b
+    from: operacoes_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeAcumulada}
+        - {as: valor, fn: sum, of: valorAcumulado}
+  # ---------------------------------------------------------------- USUREMOT
+  # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
+  # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
+  # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
+  # empréstimo. O canal preenchido entra aqui, como em `lancamentos_b`; o `case` do código fica em
+  # `uso_por_mes_b`. A transação conta pelo crédito da perna cuja rota de operação tem o papel
+  # `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem ninguém
+  # usuário (como em `partes_por_produto_b`). O filtro `route_id nin rotas_sem_papel_principal`
+  # exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a perna sem rota de operação:
+  # numa transferência entre ledgers, o crédito da parte de origem é o da ponte, que não tem
+  # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
+  # `pernas_externas_sem_rota_b` já recusam toda perna sem rota que não seja a ponte de um grupo.
+  # O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e
+  # a ponte não tem rota.
+  - name: uso_lido_b
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns:
+          situacao: status
+          estornaDe: parent_transaction_id
+          rotaTransacao: route_id
+          canalCru: sub_type
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaCliente: account_id, tipoOrigem: type, ladoOrigem: direction}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal_b
+          column: entity_id
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: tipoOrigem, operator: eq, values: [DEBIT]}
+      - {field: ladoOrigem, operator: eq, values: [debit]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, mes]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # Primeiro passo: só a junção da rota, porque uma composição calcula antes de juntar.
+  - name: uso_com_rota_b
+    from: uso_lido_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+  # Segundo passo: o produto da rota. A transação de produto `fora` (tarifa, Pix recebido) não
+  # faz usuário.
+  - name: uso_por_mes_b
+    from: uso_com_rota_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+  # A liberação de empréstimo: a conta de cliente creditada pela perna `principal`. A liberação
+  # do Lender não credita conta de cliente e não faz usuário.
+  - name: uso_de_liberacoes_b
+    description: As contas de cliente creditadas pela perna principal das liberações do trimestre.
+    from: liberacoes_b
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: papel, operator: eq, values: [principal]}
+    aggregate:
+      groupBy: [account_id, canal]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
+  - name: uso_com_liberacoes_b
+    from: uso_por_mes_b
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
+      running:
+        - as: transacoesAcumuladas
+          of: transacoesNoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: uso_de_liberacoes_b
+            match:
+              contaCliente: account_id
+              canal: canal
+            column: transacoes
+  - name: uso_por_conta_b
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
+    from: uso_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [contaCliente, canal]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoesAcumuladas}
+  # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
+  # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
+  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
+  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
+  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
+  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
+  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  - name: contas_ativas_b
+    description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
+      Tipo não listado recusa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - field: id
+        operator: in
+        values:
+        - query: uso_lido_b
+          column: contaCliente
+        - query: liberacoes_lidas_b
+          column: account_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    compute:
+      - as: tipoConta
+        case:
+          column: type
+          when:
+            external: {constant: fora}
+          otherwise: refuse
+    # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
+    select: [id, holder_id]
+  - name: titular_b
+    description: O titular de cada conta que operou, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_ativas_b, column: holder_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [_id, type]
+  # A conta sem holder_id e o titular fora do CRM chegam com type vazio: `pessoa` recusa.
+  - name: uso_com_conta_b
+    from: uso_por_conta_b
+    join:
+      - query: contas_ativas_b
+        match: {contaCliente: id}
+  - name: uso_com_titular_b
+    from: uso_com_conta_b
+    join:
+      - query: titular_b
+        match: {holder_id: _id}
+  - name: usuarios_titulares_b
+    from: uso_com_titular_b
+    compute:
+      - as: pessoa
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: PF}
+            LEGAL_PERSON: {constant: PJ}
+          otherwise: refuse
+      - as: canalRemoto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    filters:
+      - {field: tipoConta, operator: eq, values: [cliente]}
+      - {field: canalRemoto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canalRemoto, pessoa]
+      measures:
+        - {as: quantidade, fn: count, of: contaCliente}
+  # Conta conjunta: cada PRIMARY_HOLDER com vínculo no trimestre, menos o próprio titular, conta
+  # uma vez por conta. Só diagnóstico e teto dos cotitulares declarados; não soma ao campo.
+  - name: titulares_conjuntos_b
+    description: Os titulares principais das contas conjuntas cujo vínculo começou até o fim do
+      trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [NATURAL_PERSON]}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.start_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: end
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select:
+      - account_id
+      - document
+      - related_parties._id
+      - related_parties.document
+      - related_parties.role
+  - name: vinculos_encerrados_b
+    description: Os vínculos de cotitular encerrados antes do início do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.end_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: start
+          of: quarter
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [related_parties._id, related_parties.role]
+  - name: vinculo_encerrado_antes_b
+    from: vinculos_encerrados_b
+    compute:
+      - as: vinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties._id
+          otherwise:
+            column: related_parties._id
+    aggregate:
+      groupBy: [vinculo]
+      measures:
+        - {as: encerrado, fn: count, of: vinculo}
+  - name: vinculos_do_trimestre_b
+    from: titulares_conjuntos_b
+    join:
+      - query: vinculo_encerrado_antes_b
+        match: {related_parties._id: vinculo}
+  - name: cotitular_por_conta_b
+    from: vinculos_do_trimestre_b
+    compute:
+      - as: contaConjunta
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: account_id
+          otherwise:
+            column: account_id
+      - as: pessoaDoVinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties.document
+          otherwise:
+            column: related_parties.document
+    filters:
+      - {field: encerrado, operator: isNull}
+      - {field: related_parties.document, operator: nin, values: [{column: document}]}
+    aggregate:
+      groupBy: [contaConjunta, pessoaDoVinculo]
+      measures:
+        - {as: vinculos, fn: count, of: contaConjunta}
+  # O cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`. O canal vem
+  # da conta.
+  - name: cotitulares_por_canal_b
+    from: cotitular_por_conta_b
+    compute:
+      - as: pessoaConjunta
+        case: {column: contaConjunta, when: {"-": {constant: PF}}, otherwise: {constant: PF}}
+    join:
+      - query: uso_por_conta_b
+        match: {contaConjunta: contaCliente}
+        type: inner
+    aggregate:
+      groupBy: [canal, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: count, of: pessoaDoVinculo}
+  - name: usuarios_trimestre_b
+    description: Os usuários do canal por tipo de pessoa, com o teto dos cotitulares do cadastro.
+    from: usuarios_titulares_b
+    join:
+      - query: cotitulares_por_uso_b
+        match: {canalRemoto: canalConjunto, pessoa: pessoaConjunta}
+  # Leva o canal do cotitular ao acesso remoto, com os mesmos valores de `canalRemoto`.
+  - name: cotitulares_por_uso_b
+    from: cotitulares_por_canal_b
+    compute:
+      - as: canalConjunto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canalConjunto, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: sum, of: cotitulares}
+
+datasets:
+  operacoes:
+    also:
+      - from: {query: operacoes_trimestre_b}
+        fields:
+          produto: {from: query, column: produto}
+          quantidade: {from: query, column: quantidade}
+          valor: {from: query, column: valor}
+          canal: {from: query, column: canal}
+          acessoAtm: {from: constant, value: "04"}
+  usuarios:
+    also:
+      - from: {query: usuarios_trimestre_b}
+        fields:
+          pessoa: {from: query, column: pessoa}
+          quantidade: {from: query, column: quantidade}
+          cotitulares: {from: query, column: cotitulares}
+          canalRemoto: {from: query, column: canalRemoto}
+```
+
+**Bloco `conglomerado-canal-metadado` (a líder usa a metadata da transação).**
+
+```yaml
+# bloco conglomerado-canal-metadado
+# Esta cópia segue a forma do canal da líder (canal-metadado): as consultas do canal da cópia e o
+# `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da
+# líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles levam, são os
+# do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
+# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
+# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 52 consultas por empresa.
+queries:
+  # ---------------------------------------------------------------- classificação
+  - name: rotas_classificadas_b
+    description: O produto, a operação intrabancária e o tipo de empréstimo de cada rota de
+      transação.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select:
+      - entity_id
+      - metadata.cadoc6209Produto
+      - metadata.cadoc6209Operacao
+      - metadata.cadoc6209Emprestimo
+  # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de
+  # chave.
+  - name: pernas_classificadas_b
+    description: O papel de cada rota de operação que uma perna do trimestre usa.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_por_transacao_b
+          column: route_id
+        - query: lancamentos_de_tarifa_b
+          column: route_id
+  # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
+  # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
+  # não entra na lista.
+  - name: rotas_sem_papel_principal_b
+    description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
+      usuário.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+  # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
+  # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
+  # `partes_da_rota_b`.
+  - name: rotas_de_emprestimo_b
+    description: As rotas de transação classificadas como empréstimo, bruto ou liquido.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select: [entity_id, metadata.cadoc6209Emprestimo]
+    filters:
+      - {field: metadata.cadoc6209Emprestimo, operator: in, values: [bruto, liquido]}
+  # Volta ao grão de antes, agrupando pelo canal preenchido, nunca pelo cru. O `case` do código
+  # não fica aqui.
+  - name: lancamentos_b
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
+    from: lancamentos_preenchidos_b
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+        - {as: linhas, fn: sum, of: linhas}
+        - {as: valor, fn: sum, of: valor}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: liberacoes_lidas_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, com o canal
+      preenchido.
+    from: liberacoes_com_canal_b
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+  # Guarda: uma transação de empréstimo dentro de um grupo de transações entre ledgers. A
+  # liberação entre ledgers não é contada: o filtro só deixa passar a transação aprovada, e o
+  # cálculo "liberacaoEntreLedgers" não aceita essa situação. Com uma linha, a geração recusa
+  # e a mensagem nomeia esta consulta.
+  - name: liberacoes_entre_ledgers_b
+    description: As transações de empréstimo do trimestre dentro de um grupo entre ledgers. Com
+      uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: transaction
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: liberacaoEntreLedgers
+        case: {column: status, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: status, operator: eq, values: [APPROVED]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: group_id, operator: notNull}
+      - {field: route_id, operator: in, values: [{query: rotas_de_emprestimo_b, column: entity_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: liberacoesEntreLedgers, fn: count, of: id}
+  # Primeiro passo do valor: só as junções, porque uma composição calcula antes de juntar.
+  - name: liberacoes_com_papel_b
+    from: liberacoes_lidas_b
+    join:
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: rotas_de_emprestimo_b
+        match: {rotaTransacao: entity_id}
+      - query: liberacoes_entre_ledgers_b
+        match: {mes: mes}
+  # Segundo passo: a retenção não soma na liberação líquida.
+  - name: liberacoes_sem_retencao_b
+    from: liberacoes_com_papel_b
+    compute:
+      - as: valorSemRetencao
+        case: {column: papel, when: {retencao: {constant: "0"}}, otherwise: {column: amount}}
+  # Terceiro passo: o crédito já traz a retenção. Com `bruto`, todo crédito; com `liquido`, sem
+  # a retenção.
+  - name: liberacoes_b
+    from: liberacoes_sem_retencao_b
+    compute:
+      - as: valorDaLiberacao
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {column: amount}
+            liquido: {column: valorSemRetencao}
+          otherwise: refuse
+  # O 08 do trimestre: uma transação conta uma vez, qualquer que seja o número de pernas.
+  - name: liberacoes_trimestre_b
+    description: As liberações de empréstimo do trimestre, no produto 08.
+    from: liberacoes_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when: {bruto: {constant: "08"}, liquido: {constant: "08"}}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: countDistinct, of: transaction_id}
+        - {as: valor, fn: sum, of: valorDaLiberacao}
+  # As pernas de tarifa contam pela data de cada lançamento, com sinal: a cobrança soma, a
+  # devolução subtrai (M 6.5.6). Por isso entram também as transações desfeitas e os estornos,
+  # e as pernas FEE_SETTLEMENT e FEE_REFUND; não há anti-junção do estorno. Colunas congeladas:
+  # `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. A instituição lê esta consulta na
+  # prévia, por isso os nomes não mudam.
+  - name: lancamentos_de_tarifa_b
+    description: As pernas do trimestre por rota de operação, com os estornos e as dívidas de
+      tarifa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, route_id, type, direction]
+      measures:
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # Guarda: um lançamento do trimestre sem rota de operação para a geração. A consulta guarda
+  # só as pernas sem rota (fora a conta externa, cuja perna de ponte entre ledgers não tem rota
+  # num ledger que não valida rotas; a outra perna da mesma transação é sempre conferida, e a
+  # conta externa fora de um grupo é conferida na guarda seguinte). Todo lançamento que ela guarda
+  # é da transação aprovada, e o cálculo "semRota" não aceita essa situação: a geração
+  # recusa e a mensagem nomeia esta consulta.
+  - name: lancamentos_sem_rota_b
+    description: Os lançamentos do trimestre sem rota de operação. Com uma linha, a geração
+      recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: semRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasSemRota, fn: count, of: id}
+  # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
+  # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
+  # ledger que não valida rotas. Ela é junta em `partes_da_rota_b`: protege o TRANSOPA (o crédito
+  # do Pix enviado), não a tarifa.
+  - name: pernas_externas_sem_rota_b
+    description: As pernas da conta externa sem rota, fora de um grupo de transações entre
+      ledgers. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, grupo: group_id}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: externaSemRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasExternasSemRota, fn: count, of: id}
+  # ---------------------------------------------------------------- a tabela de classificação
+  - name: papel_da_perna_b
+    from: pernas_classificadas_b
+    compute:
+      - as: rotaOperacao
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: papel
+        case:
+          column: metadata.cadoc6209Papel
+          when:
+            principal:
+              constant: principal
+            retencao:
+              constant: retencao
+            tarifa:
+              constant: tarifa
+            fora:
+              constant: fora
+          otherwise: refuse
+    aggregate:
+      groupBy: [rotaOperacao, papel]
+      measures:
+        - {as: rotasComPapel, fn: count, of: rotaOperacao}
+  - name: lancamentos_classificados_b
+    from: lancamentos_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: lancamentos_sem_rota_b
+        match: {mes: mes}
+  # A guarda da perna externa sem rota entra aqui, no caminho que todo produto do TRANSOPA lê: o
+  # crédito da conta externa sem rota é o `principal` de um Pix enviado, e `lancamentos_b`
+  # (`route_id` não nulo) o deixaria cair sem aviso. Nenhum `compute` desta composição lê coluna
+  # da guarda, e `lancamentos_classificados_b` já junta a outra guarda por `{mes: mes}`: cada
+  # composição junta uma só.
+  - name: partes_da_rota_b
+    from: lancamentos_classificados_b
+    join:
+      - query: pernas_externas_sem_rota_b
+        match: {mes: mes}
+    compute:
+      - as: produtoDaRota
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: operacaoDaRota
+        case:
+          column: metadata.cadoc6209Operacao
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "05": {constant: "05"}
+            "06": {constant: "06"}
+            "07": {constant: "07"}
+            "08": {constant: "08"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: emprestimoDaRota
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {constant: bruto}
+            liquido: {constant: liquido}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: seCredito
+        case:
+          column: direction
+          when:
+            credit:
+              constant: principal
+            debit:
+              constant: fora
+          otherwise: refuse
+      # O companheiro OVERDRAFT completa o valor da perna e não é outra transação.
+      - as: transacoesDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: transacoes
+            CREDIT:
+              column: transacoes
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+      - as: linhasDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: linhas
+            CREDIT:
+              column: linhas
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+  # Guarda: uma perna de tarifa numa transação de empréstimo recusa a geração. O empréstimo
+  # não leva tarifa por perna. Lê `lancamentos_b` (sem FEE_SETTLEMENT nem FEE_REFUND). A linha que
+  # o filtro deixa passa pelo cálculo, que não lista o papel `tarifa`: a geração recusa e a
+  # mensagem nomeia esta consulta.
+  - name: tarifas_em_emprestimo_b
+    description: As pernas de tarifa em transações de empréstimo do trimestre. Com uma linha, a
+      geração recusa.
+    from: partes_da_rota_b
+    filters:
+      - {field: papel, operator: eq, values: [tarifa]}
+      - {field: emprestimoDaRota, operator: in, values: [bruto, liquido]}
+    compute:
+      - as: tarifaEmLiberacao
+        case:
+          column: papel
+          when:
+            principal:
+              constant: '0'
+            retencao:
+              constant: '0'
+            fora:
+              constant: '0'
+          otherwise: refuse
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: tarifasEmLiberacao, fn: count, of: linhas}
+  - name: partes_b
+    from: partes_da_rota_b
+    join:
+      - query: tarifas_em_emprestimo_b
+        match: {mes: mes}
+    compute:
+      - as: parte
+        case:
+          column: papel
+          when:
+            principal: {column: seCredito}
+            retencao: {constant: fora}
+            tarifa: {constant: fora}
+            fora: {constant: fora}
+          otherwise: refuse
+  # ---------------------------------------------------------------- TRANSOPA
+  - name: partes_por_produto_b
+    from: partes_b
+    compute:
+      - as: produto
+        case:
+          column: parte
+          when:
+            principal:
+              column: produtoDaRota
+            fora:
+              constant: fora
+          otherwise: refuse
+      - as: transacoesDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: transacoesDaPerna
+            fora:
+              column: transacoesDaPerna
+          otherwise: refuse
+      - as: valorDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: valor
+            fora:
+              column: valor
+          otherwise: refuse
+  - name: operacoes_por_perna_b
+    from: partes_por_produto_b
+    compute:
+      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  - name: operacoes_por_mes_b
+    from: operacoes_por_perna_b
+      # Troque os valores da instituição pelos códigos do canal (01 a 08, 99). O `case` age só
+      # nas linhas que o filtro de produto mantém. Valor que ele não lista para a geração e a
+      # mensagem nomeia esta consulta e a coluna `canalBruto`.
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeDoProduto}
+        - {as: valor, fn: sum, of: valorDoProduto}
+  # As operações por mês, com o 08 do trimestre na abertura: o total do trimestre abre com as
+  # liberações. O canal vai no `groupBy` (o mês fica por último: o total corrente anda pelo
+  # mês) e no `match` da abertura. O console mostra uma consulta com `running` só para leitura:
+  # grave este bloco pela API do mapeamento, nunca pelo editor.
+  - name: operacoes_com_liberacoes_b
+    from: operacoes_por_mes_b
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidadeDoMes, fn: sum, of: quantidade}
+        - {as: valorDoMes, fn: sum, of: valor}
+      running:
+        - as: quantidadeAcumulada
+          of: quantidadeDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: quantidade
+        - as: valorAcumulado
+          of: valorDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: valor
+  - name: operacoes_trimestre_b
+    from: operacoes_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeAcumulada}
+        - {as: valor, fn: sum, of: valorAcumulado}
+  # Agrupa pelo canal preenchido, nunca pelo cru; o `case` do código fica em `uso_por_mes_b`.
+  - name: uso_lido_b
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
+    from: uso_preenchido_b
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, mes]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+  # Primeiro passo: só a junção da rota, porque uma composição calcula antes de juntar.
+  - name: uso_com_rota_b
+    from: uso_lido_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+  # Segundo passo: o produto da rota. A transação de produto `fora` (tarifa, Pix recebido) não
+  # faz usuário.
+  - name: uso_por_mes_b
+    from: uso_com_rota_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+  # A liberação de empréstimo: a conta de cliente creditada pela perna `principal`. A liberação
+  # do Lender não credita conta de cliente e não faz usuário.
+  - name: uso_de_liberacoes_b
+    description: As contas de cliente creditadas pela perna principal das liberações do trimestre.
+    from: liberacoes_b
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: papel, operator: eq, values: [principal]}
+    aggregate:
+      groupBy: [account_id, canal]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
+  - name: uso_com_liberacoes_b
+    from: uso_por_mes_b
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
+      running:
+        - as: transacoesAcumuladas
+          of: transacoesNoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: uso_de_liberacoes_b
+            match:
+              contaCliente: account_id
+              canal: canal
+            column: transacoes
+  - name: uso_por_conta_b
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
+    from: uso_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [contaCliente, canal]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoesAcumuladas}
+  # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
+  # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
+  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
+  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
+  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
+  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
+  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  - name: contas_ativas_b
+    description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
+      Tipo não listado recusa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - field: id
+        operator: in
+        values:
+        - query: uso_por_transacao_b
+          column: contaCliente
+        - query: liberacoes_por_transacao_b
+          column: account_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    compute:
+      - as: tipoConta
+        case:
+          column: type
+          when:
+            external: {constant: fora}
+          otherwise: refuse
+    # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
+    select: [id, holder_id]
+  - name: titular_b
+    description: O titular de cada conta que operou, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_ativas_b, column: holder_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [_id, type]
+  # A conta sem holder_id e o titular fora do CRM chegam com type vazio: `pessoa` recusa.
+  - name: uso_com_conta_b
+    from: uso_por_conta_b
+    join:
+      - query: contas_ativas_b
+        match: {contaCliente: id}
+  - name: uso_com_titular_b
+    from: uso_com_conta_b
+    join:
+      - query: titular_b
+        match: {holder_id: _id}
+  - name: usuarios_titulares_b
+    from: uso_com_titular_b
+    compute:
+      - as: pessoa
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: PF}
+            LEGAL_PERSON: {constant: PJ}
+          otherwise: refuse
+      - as: canalRemoto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    filters:
+      - {field: tipoConta, operator: eq, values: [cliente]}
+      - {field: canalRemoto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canalRemoto, pessoa]
+      measures:
+        - {as: quantidade, fn: count, of: contaCliente}
+  # Conta conjunta: cada PRIMARY_HOLDER com vínculo no trimestre, menos o próprio titular, conta
+  # uma vez por conta. Só diagnóstico e teto dos cotitulares declarados; não soma ao campo.
+  - name: titulares_conjuntos_b
+    description: Os titulares principais das contas conjuntas cujo vínculo começou até o fim do
+      trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [NATURAL_PERSON]}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.start_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: end
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select:
+      - account_id
+      - document
+      - related_parties._id
+      - related_parties.document
+      - related_parties.role
+  - name: vinculos_encerrados_b
+    description: Os vínculos de cotitular encerrados antes do início do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.end_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: start
+          of: quarter
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [related_parties._id, related_parties.role]
+  - name: vinculo_encerrado_antes_b
+    from: vinculos_encerrados_b
+    compute:
+      - as: vinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties._id
+          otherwise:
+            column: related_parties._id
+    aggregate:
+      groupBy: [vinculo]
+      measures:
+        - {as: encerrado, fn: count, of: vinculo}
+  - name: vinculos_do_trimestre_b
+    from: titulares_conjuntos_b
+    join:
+      - query: vinculo_encerrado_antes_b
+        match: {related_parties._id: vinculo}
+  - name: cotitular_por_conta_b
+    from: vinculos_do_trimestre_b
+    compute:
+      - as: contaConjunta
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: account_id
+          otherwise:
+            column: account_id
+      - as: pessoaDoVinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties.document
+          otherwise:
+            column: related_parties.document
+    filters:
+      - {field: encerrado, operator: isNull}
+      - {field: related_parties.document, operator: nin, values: [{column: document}]}
+    aggregate:
+      groupBy: [contaConjunta, pessoaDoVinculo]
+      measures:
+        - {as: vinculos, fn: count, of: contaConjunta}
+  # O cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`. O canal vem
+  # da conta.
+  - name: cotitulares_por_canal_b
+    from: cotitular_por_conta_b
+    compute:
+      - as: pessoaConjunta
+        case: {column: contaConjunta, when: {"-": {constant: PF}}, otherwise: {constant: PF}}
+    join:
+      - query: uso_por_conta_b
+        match: {contaConjunta: contaCliente}
+        type: inner
+    aggregate:
+      groupBy: [canal, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: count, of: pessoaDoVinculo}
+  - name: usuarios_trimestre_b
+    description: Os usuários do canal por tipo de pessoa, com o teto dos cotitulares do cadastro.
+    from: usuarios_titulares_b
+    join:
+      - query: cotitulares_por_uso_b
+        match: {canalRemoto: canalConjunto, pessoa: pessoaConjunta}
+  # Uma linha por transação: a metadata de cada uma é lida por `canal_da_transacao_b` e juntada
+  # em `lancamentos_b`.
+  - name: lancamentos_por_transacao_b
+    description: Os lançamentos do trimestre, somados por rota e por transação.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, transaction_id, type, direction]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
+  # junção o deixa vazio na transação sem documento: o preenchimento fica na consulta de baixo,
+  # e o agrupamento, depois dela.
+  - name: lancamentos_com_canal_b
+    description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.
+    from: lancamentos_por_transacao_b
+    join:
+      - query: canal_da_transacao_b
+        match: {transaction_id: transacaoDoCanal}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: lancamentos_preenchidos_b
+    description: Os lançamentos por transação com o canal preenchido em toda linha.
+    from: lancamentos_com_canal_b
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+  # ------------------------------------------------------- liberações do empréstimo (produto 08)
+  # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
+  # `lancamentos_b`. É leitura de tabela para que a lista de contas ativas possa filtrar por
+  # `account_id`.
+  - name: liberacoes_por_transacao_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por
+      perna.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: type, operator: in, values: [CREDIT, OVERDRAFT]}
+      - {field: direction, operator: eq, values: [credit]}
+      - field: rotaTransacao
+        operator: in
+        values:
+        - query: rotas_de_emprestimo_b
+          column: entity_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]
+  # Junta o valor cru do canal da metadata à perna da liberação. O preenchimento e o `case` do
+  # código ficam nas consultas de baixo (`liberacoes_lidas_b` e `liberacoes_trimestre_b`).
+  - name: liberacoes_com_canal_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, com o valor cru
+      do canal.
+    from: liberacoes_por_transacao_b
+    join:
+      - query: canal_da_transacao_b
+        match: {transaction_id: transacaoDoCanal}
+  # Uma linha por transação e conta: `canal_da_transacao_b` lê o canal de cada transação e
+  # `uso_lido_b` o junta.
+  - name: uso_por_transacao_b
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaCliente: account_id, tipoOrigem: type, ladoOrigem: direction}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal_b
+          column: entity_id
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: tipoOrigem, operator: eq, values: [DEBIT]}
+      - {field: ladoOrigem, operator: eq, values: [debit]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, transaction_id, mes]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # ---------------------------------------------------------------- USUREMOT
+  # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
+  # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
+  # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
+  # empréstimo. A transação conta pelo crédito da perna cuja rota de operação tem o papel
+  # `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem ninguém
+  # usuário (como em `partes_por_produto_b`). O filtro `route_id nin rotas_sem_papel_principal`
+  # exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a perna sem rota de operação:
+  # numa transferência entre ledgers, o crédito da parte de origem é o da ponte, que não tem
+  # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
+  # `pernas_externas_sem_rota_b` já recusam toda perna sem rota que não seja a ponte de um grupo.
+  # O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e
+  # a ponte não tem rota. O valor cru do canal entra aqui, como em `lancamentos_com_canal_b`; o
+  # preenchimento fica na consulta de baixo.
+  - name: uso_com_canal_b
+    description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.
+    from: uso_por_transacao_b
+    join:
+      - query: canal_da_transacao_b
+        match: {transaction_id: transacaoDoCanal}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: uso_preenchido_b
+    description: Os créditos do trimestre por transação com o canal preenchido.
+    from: uso_com_canal_b
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+  # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
+  # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
+  # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
+  # trimestre. Esta forma serve até cerca de um milhão de transações no trimestre. Esta consulta
+  # só devolve o valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma
+  # composição de baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do
+  # filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.
+  - name: canal_da_transacao_b
+    description: O valor cru do canal que a instituição gravou na metadata de cada transação
+      lida.
+    dataSource: midaz_transaction_mongodb
+    table: transaction
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_por_transacao_b
+          column: transaction_id
+    compute:
+      - as: transacaoDoCanal
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: canalCru
+        case:
+          column: metadata.canal
+          when:
+            '-':
+              column: metadata.canal
+          otherwise:
+            column: metadata.canal
+    select: [metadata.canal]
+  # Leva o canal do cotitular ao acesso remoto, com os mesmos valores de `canalRemoto`.
+  - name: cotitulares_por_uso_b
+    from: cotitulares_por_canal_b
+    compute:
+      - as: canalConjunto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canalConjunto, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: sum, of: cotitulares}
+
+datasets:
+  operacoes:
+    also:
+      - from: {query: operacoes_trimestre_b}
+        fields:
+          produto: {from: query, column: produto}
+          quantidade: {from: query, column: quantidade}
+          valor: {from: query, column: valor}
+          canal: {from: query, column: canal}
+          acessoAtm: {from: constant, value: "04"}
+  usuarios:
+    also:
+      - from: {query: usuarios_trimestre_b}
+        fields:
+          pessoa: {from: query, column: pessoa}
+          quantidade: {from: query, column: quantidade}
+          cotitulares: {from: query, column: cotitulares}
+          canalRemoto: {from: query, column: canalRemoto}
+```
+
+**Bloco `conglomerado-canal-rota` (a líder usa a rota da transação).**
+
+```yaml
+# bloco conglomerado-canal-rota
+# Esta cópia segue a forma do canal da líder (canal-rota): as consultas do canal da cópia e o
+# `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da resposta da
+# líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles levam, são os
+# do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
+# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
+# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 43 consultas por empresa.
+queries:
+  # ---------------------------------------------------------------- classificação
+  - name: rotas_classificadas_b
+    description: O produto, a operação intrabancária e o tipo de empréstimo de cada rota de
+      transação.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select:
+      - entity_id
+      - metadata.cadoc6209Produto
+      - metadata.cadoc6209Operacao
+      - metadata.cadoc6209Emprestimo
+  # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de
+  # chave.
+  - name: pernas_classificadas_b
+    description: O papel de cada rota de operação que uma perna do trimestre usa.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_b
+          column: route_id
+        - query: lancamentos_de_tarifa_b
+          column: route_id
+  # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
+  # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
+  # não entra na lista.
+  - name: rotas_sem_papel_principal_b
+    description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
+      usuário.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+  # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
+  # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
+  # `partes_da_rota_b`.
+  - name: rotas_de_emprestimo_b
+    description: As rotas de transação classificadas como empréstimo, bruto ou liquido.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select: [entity_id, metadata.cadoc6209Emprestimo]
+    filters:
+      - {field: metadata.cadoc6209Emprestimo, operator: in, values: [bruto, liquido]}
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita.
+  - name: lancamentos_b
+    description: Os lançamentos do trimestre, somados por rota.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, type, direction]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # ------------------------------------------------------- liberações do empréstimo (produto 08)
+  # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
+  # `lancamentos_b`. É leitura de tabela para que a lista de contas ativas possa filtrar por
+  # `account_id`.
+  - name: liberacoes_lidas_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por
+      perna.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: type, operator: in, values: [CREDIT, OVERDRAFT]}
+      - {field: direction, operator: eq, values: [credit]}
+      - field: rotaTransacao
+        operator: in
+        values:
+        - query: rotas_de_emprestimo_b
+          column: entity_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]
+  # Guarda: uma transação de empréstimo dentro de um grupo de transações entre ledgers. A
+  # liberação entre ledgers não é contada: o filtro só deixa passar a transação aprovada, e o
+  # cálculo "liberacaoEntreLedgers" não aceita essa situação. Com uma linha, a geração recusa
+  # e a mensagem nomeia esta consulta.
+  - name: liberacoes_entre_ledgers_b
+    description: As transações de empréstimo do trimestre dentro de um grupo entre ledgers. Com
+      uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: transaction
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: liberacaoEntreLedgers
+        case: {column: status, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: status, operator: eq, values: [APPROVED]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: group_id, operator: notNull}
+      - {field: route_id, operator: in, values: [{query: rotas_de_emprestimo_b, column: entity_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: liberacoesEntreLedgers, fn: count, of: id}
+  # Primeiro passo do valor: só as junções, porque uma composição calcula antes de juntar.
+  - name: liberacoes_com_papel_b
+    from: liberacoes_lidas_b
+    join:
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: rotas_de_emprestimo_b
+        match: {rotaTransacao: entity_id}
+      - query: liberacoes_entre_ledgers_b
+        match: {mes: mes}
+  # Segundo passo: a retenção não soma na liberação líquida.
+  - name: liberacoes_sem_retencao_b
+    from: liberacoes_com_papel_b
+    compute:
+      - as: valorSemRetencao
+        case: {column: papel, when: {retencao: {constant: "0"}}, otherwise: {column: amount}}
+  # Terceiro passo: o crédito já traz a retenção. Com `bruto`, todo crédito; com `liquido`, sem
+  # a retenção.
+  - name: liberacoes_b
+    from: liberacoes_sem_retencao_b
+    compute:
+      - as: valorDaLiberacao
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {column: amount}
+            liquido: {column: valorSemRetencao}
+          otherwise: refuse
+  # O 08 do trimestre: uma transação conta uma vez, qualquer que seja o número de pernas.
+  - name: liberacoes_trimestre_b
+    description: As liberações de empréstimo do trimestre, no produto 08.
+    from: liberacoes_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when: {bruto: {constant: "08"}, liquido: {constant: "08"}}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: rotaTransacao
+          when:
+            "00000000-0000-4000-8000-00000000a001": {constant: "01"}
+            "00000000-0000-4000-8000-00000000a002": {constant: "03"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: countDistinct, of: transaction_id}
+        - {as: valor, fn: sum, of: valorDaLiberacao}
+  # As pernas de tarifa contam pela data de cada lançamento, com sinal: a cobrança soma, a
+  # devolução subtrai (M 6.5.6). Por isso entram também as transações desfeitas e os estornos,
+  # e as pernas FEE_SETTLEMENT e FEE_REFUND; não há anti-junção do estorno. Colunas congeladas:
+  # `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. A instituição lê esta consulta na
+  # prévia, por isso os nomes não mudam.
+  - name: lancamentos_de_tarifa_b
+    description: As pernas do trimestre por rota de operação, com os estornos e as dívidas de
+      tarifa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, route_id, type, direction]
+      measures:
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # Guarda: um lançamento do trimestre sem rota de operação para a geração. A consulta guarda
+  # só as pernas sem rota (fora a conta externa, cuja perna de ponte entre ledgers não tem rota
+  # num ledger que não valida rotas; a outra perna da mesma transação é sempre conferida, e a
+  # conta externa fora de um grupo é conferida na guarda seguinte). Todo lançamento que ela guarda
+  # é da transação aprovada, e o cálculo "semRota" não aceita essa situação: a geração
+  # recusa e a mensagem nomeia esta consulta.
+  - name: lancamentos_sem_rota_b
+    description: Os lançamentos do trimestre sem rota de operação. Com uma linha, a geração
+      recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: semRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasSemRota, fn: count, of: id}
+  # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
+  # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
+  # ledger que não valida rotas. Ela é junta em `partes_da_rota_b`: protege o TRANSOPA (o crédito
+  # do Pix enviado), não a tarifa.
+  - name: pernas_externas_sem_rota_b
+    description: As pernas da conta externa sem rota, fora de um grupo de transações entre
+      ledgers. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, grupo: group_id}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: externaSemRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasExternasSemRota, fn: count, of: id}
+  # ---------------------------------------------------------------- a tabela de classificação
+  - name: papel_da_perna_b
+    from: pernas_classificadas_b
+    compute:
+      - as: rotaOperacao
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: papel
+        case:
+          column: metadata.cadoc6209Papel
+          when:
+            principal:
+              constant: principal
+            retencao:
+              constant: retencao
+            tarifa:
+              constant: tarifa
+            fora:
+              constant: fora
+          otherwise: refuse
+    aggregate:
+      groupBy: [rotaOperacao, papel]
+      measures:
+        - {as: rotasComPapel, fn: count, of: rotaOperacao}
+  - name: lancamentos_classificados_b
+    from: lancamentos_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: lancamentos_sem_rota_b
+        match: {mes: mes}
+  # A guarda da perna externa sem rota entra aqui, no caminho que todo produto do TRANSOPA lê: o
+  # crédito da conta externa sem rota é o `principal` de um Pix enviado, e `lancamentos_b`
+  # (`route_id` não nulo) o deixaria cair sem aviso. Nenhum `compute` desta composição lê coluna
+  # da guarda, e `lancamentos_classificados_b` já junta a outra guarda por `{mes: mes}`: cada
+  # composição junta uma só.
+  - name: partes_da_rota_b
+    from: lancamentos_classificados_b
+    join:
+      - query: pernas_externas_sem_rota_b
+        match: {mes: mes}
+    compute:
+      - as: produtoDaRota
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: operacaoDaRota
+        case:
+          column: metadata.cadoc6209Operacao
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "05": {constant: "05"}
+            "06": {constant: "06"}
+            "07": {constant: "07"}
+            "08": {constant: "08"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: emprestimoDaRota
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {constant: bruto}
+            liquido: {constant: liquido}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: seCredito
+        case:
+          column: direction
+          when:
+            credit:
+              constant: principal
+            debit:
+              constant: fora
+          otherwise: refuse
+      # O companheiro OVERDRAFT completa o valor da perna e não é outra transação.
+      - as: transacoesDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: transacoes
+            CREDIT:
+              column: transacoes
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+      - as: linhasDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: linhas
+            CREDIT:
+              column: linhas
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+  # Guarda: uma perna de tarifa numa transação de empréstimo recusa a geração. O empréstimo
+  # não leva tarifa por perna. Lê `lancamentos_b` (sem FEE_SETTLEMENT nem FEE_REFUND). A linha que
+  # o filtro deixa passa pelo cálculo, que não lista o papel `tarifa`: a geração recusa e a
+  # mensagem nomeia esta consulta.
+  - name: tarifas_em_emprestimo_b
+    description: As pernas de tarifa em transações de empréstimo do trimestre. Com uma linha, a
+      geração recusa.
+    from: partes_da_rota_b
+    filters:
+      - {field: papel, operator: eq, values: [tarifa]}
+      - {field: emprestimoDaRota, operator: in, values: [bruto, liquido]}
+    compute:
+      - as: tarifaEmLiberacao
+        case:
+          column: papel
+          when:
+            principal:
+              constant: '0'
+            retencao:
+              constant: '0'
+            fora:
+              constant: '0'
+          otherwise: refuse
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: tarifasEmLiberacao, fn: count, of: linhas}
+  - name: partes_b
+    from: partes_da_rota_b
+    join:
+      - query: tarifas_em_emprestimo_b
+        match: {mes: mes}
+    compute:
+      - as: parte
+        case:
+          column: papel
+          when:
+            principal: {column: seCredito}
+            retencao: {constant: fora}
+            tarifa: {constant: fora}
+            fora: {constant: fora}
+          otherwise: refuse
+  # ---------------------------------------------------------------- TRANSOPA
+  - name: partes_por_produto_b
+    from: partes_b
+    compute:
+      - as: produto
+        case:
+          column: parte
+          when:
+            principal:
+              column: produtoDaRota
+            fora:
+              constant: fora
+          otherwise: refuse
+      - as: transacoesDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: transacoesDaPerna
+            fora:
+              column: transacoesDaPerna
+          otherwise: refuse
+      - as: valorDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: valor
+            fora:
+              column: valor
+          otherwise: refuse
+  - name: operacoes_por_perna_b
+    from: partes_por_produto_b
+    compute:
+      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  - name: operacoes_por_mes_b
+    from: operacoes_por_perna_b
+      # Troque os valores da instituição pelos códigos do canal (01 a 08, 99). O `case` age só
+      # nas linhas que o filtro de produto mantém. Valor que ele não lista para a geração e a
+      # mensagem nomeia esta consulta e a coluna `rotaTransacao`.
+    compute:
+      - as: canal
+        case:
+          column: rotaTransacao
+          when:
+            "00000000-0000-4000-8000-00000000a001": {constant: "01"}
+            "00000000-0000-4000-8000-00000000a002": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeDoProduto}
+        - {as: valor, fn: sum, of: valorDoProduto}
+  # As operações por mês, com o 08 do trimestre na abertura: o total do trimestre abre com as
+  # liberações. O canal vai no `groupBy` (o mês fica por último: o total corrente anda pelo
+  # mês) e no `match` da abertura. O console mostra uma consulta com `running` só para leitura:
+  # grave este bloco pela API do mapeamento, nunca pelo editor.
+  - name: operacoes_com_liberacoes_b
+    from: operacoes_por_mes_b
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidadeDoMes, fn: sum, of: quantidade}
+        - {as: valorDoMes, fn: sum, of: valor}
+      running:
+        - as: quantidadeAcumulada
+          of: quantidadeDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: quantidade
+        - as: valorAcumulado
+          of: valorDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: valor
+  - name: operacoes_trimestre_b
+    from: operacoes_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeAcumulada}
+        - {as: valor, fn: sum, of: valorAcumulado}
+  # ---------------------------------------------------------------- USUREMOT
+  # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
+  # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
+  # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
+  # empréstimo. A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da
+  # conta é só a conta. A transação conta pelo crédito da perna cuja rota de operação tem o
+  # papel `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem
+  # ninguém usuário (como em `partes_por_produto_b`). O filtro `route_id nin
+  # rotas_sem_papel_principal` exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a
+  # perna sem rota de operação: numa transferência entre ledgers, o crédito da parte de origem
+  # é o da ponte, que não tem rota de operação num ledger que não valida rotas. As guardas de
+  # `lancamentos_sem_rota_b` e de `pernas_externas_sem_rota_b` já recusam toda perna sem rota que
+  # não seja a ponte de um grupo. O papel não entra no `groupBy`: o motor recusa agrupar por
+  # coluna que falta em alguma linha, e a ponte não tem rota.
+  - name: uso_lido_b
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaCliente: account_id, tipoOrigem: type, ladoOrigem: direction}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal_b
+          column: entity_id
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: tipoOrigem, operator: eq, values: [DEBIT]}
+      - {field: ladoOrigem, operator: eq, values: [debit]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, mes]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # Primeiro passo: só a junção da rota, porque uma composição calcula antes de juntar.
+  - name: uso_com_rota_b
+    from: uso_lido_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+  # Segundo passo: o produto da rota. A transação de produto `fora` (tarifa, Pix recebido) não
+  # faz usuário.
+  - name: uso_por_mes_b
+    from: uso_com_rota_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: rotaTransacao
+          when:
+            "00000000-0000-4000-8000-00000000a001": {constant: "01"}
+            "00000000-0000-4000-8000-00000000a002": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+  # A liberação de empréstimo: a conta de cliente creditada pela perna `principal`. A liberação
+  # do Lender não credita conta de cliente e não faz usuário.
+  - name: uso_de_liberacoes_b
+    description: As contas de cliente creditadas pela perna principal das liberações do trimestre.
+    from: liberacoes_b
+    compute:
+      - as: canal
+        case:
+          column: rotaTransacao
+          when:
+            "00000000-0000-4000-8000-00000000a001": {constant: "01"}
+            "00000000-0000-4000-8000-00000000a002": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: papel, operator: eq, values: [principal]}
+    aggregate:
+      groupBy: [account_id, canal]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
+  - name: uso_com_liberacoes_b
+    from: uso_por_mes_b
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
+      running:
+        - as: transacoesAcumuladas
+          of: transacoesNoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: uso_de_liberacoes_b
+            match:
+              contaCliente: account_id
+              canal: canal
+            column: transacoes
+  - name: uso_por_conta_b
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
+    from: uso_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [contaCliente, canal]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoesAcumuladas}
+  # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
+  # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
+  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
+  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
+  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
+  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
+  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  - name: contas_ativas_b
+    description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
+      Tipo não listado recusa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - field: id
+        operator: in
+        values:
+        - query: uso_lido_b
+          column: contaCliente
+        - query: liberacoes_lidas_b
+          column: account_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    compute:
+      - as: tipoConta
+        case:
+          column: type
+          when:
+            external: {constant: fora}
+          otherwise: refuse
+    # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
+    select: [id, holder_id]
+  - name: titular_b
+    description: O titular de cada conta que operou, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_ativas_b, column: holder_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [_id, type]
+  # A conta sem holder_id e o titular fora do CRM chegam com type vazio: `pessoa` recusa.
+  - name: uso_com_conta_b
+    from: uso_por_conta_b
+    join:
+      - query: contas_ativas_b
+        match: {contaCliente: id}
+  - name: uso_com_titular_b
+    from: uso_com_conta_b
+    join:
+      - query: titular_b
+        match: {holder_id: _id}
+  - name: usuarios_titulares_b
+    from: uso_com_titular_b
+    compute:
+      - as: pessoa
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: PF}
+            LEGAL_PERSON: {constant: PJ}
+          otherwise: refuse
+      - as: canalRemoto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    filters:
+      - {field: tipoConta, operator: eq, values: [cliente]}
+      - {field: canalRemoto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canalRemoto, pessoa]
+      measures:
+        - {as: quantidade, fn: count, of: contaCliente}
+  # Conta conjunta: cada PRIMARY_HOLDER com vínculo no trimestre, menos o próprio titular, conta
+  # uma vez por conta. Só diagnóstico e teto dos cotitulares declarados; não soma ao campo.
+  - name: titulares_conjuntos_b
+    description: Os titulares principais das contas conjuntas cujo vínculo começou até o fim do
+      trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [NATURAL_PERSON]}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.start_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: end
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select:
+      - account_id
+      - document
+      - related_parties._id
+      - related_parties.document
+      - related_parties.role
+  - name: vinculos_encerrados_b
+    description: Os vínculos de cotitular encerrados antes do início do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.end_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: start
+          of: quarter
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [related_parties._id, related_parties.role]
+  - name: vinculo_encerrado_antes_b
+    from: vinculos_encerrados_b
+    compute:
+      - as: vinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties._id
+          otherwise:
+            column: related_parties._id
+    aggregate:
+      groupBy: [vinculo]
+      measures:
+        - {as: encerrado, fn: count, of: vinculo}
+  - name: vinculos_do_trimestre_b
+    from: titulares_conjuntos_b
+    join:
+      - query: vinculo_encerrado_antes_b
+        match: {related_parties._id: vinculo}
+  - name: cotitular_por_conta_b
+    from: vinculos_do_trimestre_b
+    compute:
+      - as: contaConjunta
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: account_id
+          otherwise:
+            column: account_id
+      - as: pessoaDoVinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties.document
+          otherwise:
+            column: related_parties.document
+    filters:
+      - {field: encerrado, operator: isNull}
+      - {field: related_parties.document, operator: nin, values: [{column: document}]}
+    aggregate:
+      groupBy: [contaConjunta, pessoaDoVinculo]
+      measures:
+        - {as: vinculos, fn: count, of: contaConjunta}
+  # O cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`. O canal vem
+  # da conta.
+  - name: cotitulares_por_canal_b
+    from: cotitular_por_conta_b
+    compute:
+      - as: pessoaConjunta
+        case: {column: contaConjunta, when: {"-": {constant: PF}}, otherwise: {constant: PF}}
+    join:
+      - query: uso_por_conta_b
+        match: {contaConjunta: contaCliente}
+        type: inner
+    aggregate:
+      groupBy: [canal, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: count, of: pessoaDoVinculo}
+  - name: usuarios_trimestre_b
+    description: Os usuários do canal por tipo de pessoa, com o teto dos cotitulares do cadastro.
+    from: usuarios_titulares_b
+    join:
+      - query: cotitulares_por_uso_b
+        match: {canalRemoto: canalConjunto, pessoa: pessoaConjunta}
+  # Leva o canal do cotitular ao acesso remoto, com os mesmos valores de `canalRemoto`.
+  - name: cotitulares_por_uso_b
+    from: cotitulares_por_canal_b
+    compute:
+      - as: canalConjunto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canalConjunto, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: sum, of: cotitulares}
+
+datasets:
+  operacoes:
+    also:
+      - from: {query: operacoes_trimestre_b}
+        fields:
+          produto: {from: query, column: produto}
+          quantidade: {from: query, column: quantidade}
+          valor: {from: query, column: valor}
+          canal: {from: query, column: canal}
+          acessoAtm: {from: constant, value: "04"}
+  usuarios:
+    also:
+      - from: {query: usuarios_trimestre_b}
+        fields:
+          pessoa: {from: query, column: pessoa}
+          quantidade: {from: query, column: quantidade}
+          cotitulares: {from: query, column: cotitulares}
+          canalRemoto: {from: query, column: canalRemoto}
+```
+
+**Bloco `conglomerado-canal-lender` (a líder usa a coluna e o bloco misto do Lender).**
+
+```yaml
+# bloco conglomerado-canal-lender
+# Esta cópia segue a forma do canal da líder (canal-coluna + canal-lender): as consultas do canal
+# da cópia e o `also` com `canal`, `acessoAtm` e `canalRemoto`. O código de `acessoAtm` é o da
+# resposta da líder (aqui, 04): escreva o dela. Os valores crus do canal, e os códigos que eles
+# levam, são os do exemplo da forma: escreva os da empresa. A cópia das consultas da organização
+# 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do conglomerado. O `also` de
+# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 46 consultas por empresa.
+queries:
+  # ---------------------------------------------------------------- classificação
+  - name: rotas_classificadas_b
+    description: O produto, a operação intrabancária e o tipo de empréstimo de cada rota de
+      transação.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select:
+      - entity_id
+      - metadata.cadoc6209Produto
+      - metadata.cadoc6209Operacao
+      - metadata.cadoc6209Emprestimo
+  # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de
+  # chave.
+  - name: pernas_classificadas_b
+    description: O papel de cada rota de operação que uma perna do trimestre usa.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_b
+          column: route_id
+        - query: lancamentos_de_tarifa_b
+          column: route_id
+  # As rotas de operação cujo papel não é `principal`: o USUREMOT não conta o crédito delas.
+  # Uma rota usada sem a chave `cadoc6209Papel` continua recusada em `papel_da_perna_b`; aqui ela
+  # não entra na lista.
+  - name: rotas_sem_papel_principal_b
+    description: As rotas de operação de papel retenção, tarifa ou fora, cujo crédito não faz
+      usuário.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - {field: metadata.cadoc6209Papel, operator: in, values: [retencao, tarifa, fora]}
+  # As rotas de transação dos empréstimos (bruto ou liquido). Este filtro só separa as
+  # transações de empréstimo: uma rota usada que não tem a chave continua recusada em
+  # `partes_da_rota_b`.
+  - name: rotas_de_emprestimo_b
+    description: As rotas de transação classificadas como empréstimo, bruto ou liquido.
+    dataSource: midaz_transaction_mongodb
+    table: transactionroute
+    select: [entity_id, metadata.cadoc6209Emprestimo]
+    filters:
+      - {field: metadata.cadoc6209Emprestimo, operator: in, values: [bruto, liquido]}
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
+  # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas_b` e em `uso_lido_b` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos_b`,
+  # de `uso_lido_b`, de `operacoes_por_mes_b`, de `liberacoes_trimestre_b`, de `uso_por_mes_b` e de
+  # `uso_de_liberacoes_b`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar.
+  - name: lancamentos_b
+    description: Os lançamentos do trimestre, somados por rota.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns:
+          situacao: status
+          estornaDe: parent_transaction_id
+          rotaTransacao: route_id
+          canalCru: sub_type
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
+    derive:
+      - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: liberacoes_lidas_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, com o canal
+      preenchido.
+    from: liberacoes_com_canal_b
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+  # Guarda: uma transação de empréstimo dentro de um grupo de transações entre ledgers. A
+  # liberação entre ledgers não é contada: o filtro só deixa passar a transação aprovada, e o
+  # cálculo "liberacaoEntreLedgers" não aceita essa situação. Com uma linha, a geração recusa
+  # e a mensagem nomeia esta consulta.
+  - name: liberacoes_entre_ledgers_b
+    description: As transações de empréstimo do trimestre dentro de um grupo entre ledgers. Com
+      uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: transaction
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: liberacaoEntreLedgers
+        case: {column: status, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: status, operator: eq, values: [APPROVED]}
+      - {field: deleted_at, operator: isNull}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: group_id, operator: notNull}
+      - {field: route_id, operator: in, values: [{query: rotas_de_emprestimo_b, column: entity_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: liberacoesEntreLedgers, fn: count, of: id}
+  # Primeiro passo do valor: só as junções, porque uma composição calcula antes de juntar.
+  - name: liberacoes_com_papel_b
+    from: liberacoes_lidas_b
+    join:
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: rotas_de_emprestimo_b
+        match: {rotaTransacao: entity_id}
+      - query: liberacoes_entre_ledgers_b
+        match: {mes: mes}
+  # Segundo passo: a retenção não soma na liberação líquida.
+  - name: liberacoes_sem_retencao_b
+    from: liberacoes_com_papel_b
+    compute:
+      - as: valorSemRetencao
+        case: {column: papel, when: {retencao: {constant: "0"}}, otherwise: {column: amount}}
+  # Terceiro passo: o crédito já traz a retenção. Com `bruto`, todo crédito; com `liquido`, sem
+  # a retenção.
+  - name: liberacoes_b
+    from: liberacoes_sem_retencao_b
+    compute:
+      - as: valorDaLiberacao
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {column: amount}
+            liquido: {column: valorSemRetencao}
+          otherwise: refuse
+  # O 08 do trimestre: uma transação conta uma vez, qualquer que seja o número de pernas.
+  - name: liberacoes_trimestre_b
+    description: As liberações de empréstimo do trimestre, no produto 08.
+    from: liberacoes_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when: {bruto: {constant: "08"}, liquido: {constant: "08"}}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: countDistinct, of: transaction_id}
+        - {as: valor, fn: sum, of: valorDaLiberacao}
+  # As pernas de tarifa contam pela data de cada lançamento, com sinal: a cobrança soma, a
+  # devolução subtrai (M 6.5.6). Por isso entram também as transações desfeitas e os estornos,
+  # e as pernas FEE_SETTLEMENT e FEE_REFUND; não há anti-junção do estorno. Colunas congeladas:
+  # `mes`, `route_id`, `type`, `direction`, `linhas` e `valor`. A instituição lê esta consulta na
+  # prévia, por isso os nomes não mudam.
+  - name: lancamentos_de_tarifa_b
+    description: As pernas do trimestre por rota de operação, com os estornos e as dívidas de
+      tarifa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: notNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes, route_id, type, direction]
+      measures:
+        - {as: linhas, fn: count, of: id}
+        - {as: valor, fn: sum, of: amount}
+  # Guarda: um lançamento do trimestre sem rota de operação para a geração. A consulta guarda
+  # só as pernas sem rota (fora a conta externa, cuja perna de ponte entre ledgers não tem rota
+  # num ledger que não valida rotas; a outra perna da mesma transação é sempre conferida, e a
+  # conta externa fora de um grupo é conferida na guarda seguinte). Todo lançamento que ela guarda
+  # é da transação aprovada, e o cálculo "semRota" não aceita essa situação: a geração
+  # recusa e a mensagem nomeia esta consulta.
+  - name: lancamentos_sem_rota_b
+    description: Os lançamentos do trimestre sem rota de operação. Com uma linha, a geração
+      recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: semRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: nin, values: ["@external/BRL"]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasSemRota, fn: count, of: id}
+  # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
+  # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
+  # ledger que não valida rotas. Ela é junta em `partes_da_rota_b`: protege o TRANSOPA (o crédito
+  # do Pix enviado), não a tarifa.
+  - name: pernas_externas_sem_rota_b
+    description: As pernas da conta externa sem rota, fora de um grupo de transações entre
+      ledgers. Com uma linha, a geração recusa.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, grupo: group_id}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    compute:
+      - as: externaSemRota
+        case: {column: situacao, when: {NOTED: {constant: "0"}}, otherwise: refuse}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: type, operator: nin, values: [ON_HOLD, RELEASE, BLOCK, UNBLOCK, OVERDRAFT]}
+      - {field: route_id, operator: isNull}
+      - {field: account_alias, operator: eq, values: ["@external/BRL"]}
+      - {field: grupo, operator: isNull}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: pernasExternasSemRota, fn: count, of: id}
+  # ---------------------------------------------------------------- a tabela de classificação
+  - name: papel_da_perna_b
+    from: pernas_classificadas_b
+    compute:
+      - as: rotaOperacao
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: papel
+        case:
+          column: metadata.cadoc6209Papel
+          when:
+            principal:
+              constant: principal
+            retencao:
+              constant: retencao
+            tarifa:
+              constant: tarifa
+            fora:
+              constant: fora
+          otherwise: refuse
+    aggregate:
+      groupBy: [rotaOperacao, papel]
+      measures:
+        - {as: rotasComPapel, fn: count, of: rotaOperacao}
+  - name: lancamentos_classificados_b
+    from: lancamentos_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+      - query: papel_da_perna_b
+        match: {route_id: rotaOperacao}
+      - query: lancamentos_sem_rota_b
+        match: {mes: mes}
+  # A guarda da perna externa sem rota entra aqui, no caminho que todo produto do TRANSOPA lê: o
+  # crédito da conta externa sem rota é o `principal` de um Pix enviado, e `lancamentos_b`
+  # (`route_id` não nulo) o deixaria cair sem aviso. Nenhum `compute` desta composição lê coluna
+  # da guarda, e `lancamentos_classificados_b` já junta a outra guarda por `{mes: mes}`: cada
+  # composição junta uma só.
+  - name: partes_da_rota_b
+    from: lancamentos_classificados_b
+    join:
+      - query: pernas_externas_sem_rota_b
+        match: {mes: mes}
+    compute:
+      - as: produtoDaRota
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: operacaoDaRota
+        case:
+          column: metadata.cadoc6209Operacao
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "05": {constant: "05"}
+            "06": {constant: "06"}
+            "07": {constant: "07"}
+            "08": {constant: "08"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: emprestimoDaRota
+        case:
+          column: metadata.cadoc6209Emprestimo
+          when:
+            bruto: {constant: bruto}
+            liquido: {constant: liquido}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: seCredito
+        case:
+          column: direction
+          when:
+            credit:
+              constant: principal
+            debit:
+              constant: fora
+          otherwise: refuse
+      # O companheiro OVERDRAFT completa o valor da perna e não é outra transação.
+      - as: transacoesDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: transacoes
+            CREDIT:
+              column: transacoes
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+      - as: linhasDaPerna
+        case:
+          column: type
+          when:
+            DEBIT:
+              column: linhas
+            CREDIT:
+              column: linhas
+            OVERDRAFT:
+              constant: '0'
+          otherwise: refuse
+  # Guarda: uma perna de tarifa numa transação de empréstimo recusa a geração. O empréstimo
+  # não leva tarifa por perna. Lê `lancamentos_b` (sem FEE_SETTLEMENT nem FEE_REFUND). A linha que
+  # o filtro deixa passa pelo cálculo, que não lista o papel `tarifa`: a geração recusa e a
+  # mensagem nomeia esta consulta.
+  - name: tarifas_em_emprestimo_b
+    description: As pernas de tarifa em transações de empréstimo do trimestre. Com uma linha, a
+      geração recusa.
+    from: partes_da_rota_b
+    filters:
+      - {field: papel, operator: eq, values: [tarifa]}
+      - {field: emprestimoDaRota, operator: in, values: [bruto, liquido]}
+    compute:
+      - as: tarifaEmLiberacao
+        case:
+          column: papel
+          when:
+            principal:
+              constant: '0'
+            retencao:
+              constant: '0'
+            fora:
+              constant: '0'
+          otherwise: refuse
+    aggregate:
+      groupBy: [mes]
+      measures:
+        - {as: tarifasEmLiberacao, fn: count, of: linhas}
+  - name: partes_b
+    from: partes_da_rota_b
+    join:
+      - query: tarifas_em_emprestimo_b
+        match: {mes: mes}
+    compute:
+      - as: parte
+        case:
+          column: papel
+          when:
+            principal: {column: seCredito}
+            retencao: {constant: fora}
+            tarifa: {constant: fora}
+            fora: {constant: fora}
+          otherwise: refuse
+  # ---------------------------------------------------------------- TRANSOPA
+  - name: partes_por_produto_b
+    from: partes_b
+    compute:
+      - as: produto
+        case:
+          column: parte
+          when:
+            principal:
+              column: produtoDaRota
+            fora:
+              constant: fora
+          otherwise: refuse
+      - as: transacoesDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: transacoesDaPerna
+            fora:
+              column: transacoesDaPerna
+          otherwise: refuse
+      - as: valorDoProduto
+        case:
+          column: parte
+          when:
+            principal:
+              column: valor
+            fora:
+              column: valor
+          otherwise: refuse
+  - name: operacoes_por_perna_b
+    from: partes_por_produto_b
+    compute:
+      # No produto 03, cada beneficiário creditado é uma transação (M p.19, nota 2).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  - name: operacoes_por_mes_b
+    from: operacoes_por_perna_b
+      # Troque os valores da instituição pelos códigos do canal (01 a 08, 99). O `case` age só
+      # nas linhas que o filtro de produto mantém. Valor que ele não lista para a geração e a
+      # mensagem nomeia esta consulta e a coluna `canalBruto`.
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeDoProduto}
+        - {as: valor, fn: sum, of: valorDoProduto}
+  # As operações por mês, com o 08 do trimestre na abertura: o total do trimestre abre com as
+  # liberações. O canal vai no `groupBy` (o mês fica por último: o total corrente anda pelo
+  # mês) e no `match` da abertura. O console mostra uma consulta com `running` só para leitura:
+  # grave este bloco pela API do mapeamento, nunca pelo editor.
+  - name: operacoes_com_liberacoes_b
+    from: operacoes_por_mes_b
+    aggregate:
+      groupBy: [canal, produto, mes]
+      measures:
+        - {as: quantidadeDoMes, fn: sum, of: quantidade}
+        - {as: valorDoMes, fn: sum, of: valor}
+      running:
+        - as: quantidadeAcumulada
+          of: quantidadeDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: quantidade
+        - as: valorAcumulado
+          of: valorDoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: liberacoes_trimestre_b
+            match:
+              canal: canal
+              produto: produto
+            column: valor
+  - name: operacoes_trimestre_b
+    from: operacoes_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [canal, produto]
+      measures:
+        - {as: quantidade, fn: sum, of: quantidadeAcumulada}
+        - {as: valor, fn: sum, of: valorAcumulado}
+  # ---------------------------------------------------------------- USUREMOT
+  # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
+  # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
+  # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
+  # empréstimo. O canal preenchido entra aqui, como em `lancamentos_b`; o `case` do código fica em
+  # `uso_por_mes_b`. A transação conta pelo crédito da perna cuja rota de operação tem o papel
+  # `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem ninguém
+  # usuário (como em `partes_por_produto_b`). O filtro `route_id nin rotas_sem_papel_principal`
+  # exclui a perna de papel `retencao`, `tarifa` ou `fora` e mantém a perna sem rota de operação:
+  # numa transferência entre ledgers, o crédito da parte de origem é o da ponte, que não tem
+  # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota_b` e de
+  # `pernas_externas_sem_rota_b` já recusam toda perna sem rota que não seja a ponte de um grupo.
+  # O papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e
+  # a ponte não tem rota.
+  - name: uso_lido_b
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns:
+          situacao: status
+          estornaDe: parent_transaction_id
+          rotaTransacao: route_id
+          canalCru: sub_type
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaCliente: account_id, tipoOrigem: type, ladoOrigem: direction}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal_b
+          column: entity_id
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: tipoOrigem, operator: eq, values: [DEBIT]}
+      - {field: ladoOrigem, operator: eq, values: [debit]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, mes]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # Primeiro passo: só a junção da rota, porque uma composição calcula antes de juntar.
+  - name: uso_com_rota_b
+    from: uso_lido_b
+    join:
+      - query: rotas_classificadas_b
+        match: {rotaTransacao: entity_id}
+  # Segundo passo: o produto da rota. A transação de produto `fora` (tarifa, Pix recebido) não
+  # faz usuário.
+  - name: uso_por_mes_b
+    from: uso_com_rota_b
+    compute:
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+  # A liberação de empréstimo: a conta de cliente creditada pela perna `principal`. A liberação
+  # do Lender não credita conta de cliente e não faz usuário.
+  - name: uso_de_liberacoes_b
+    description: As contas de cliente creditadas pela perna principal das liberações do trimestre.
+    from: liberacoes_b
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: papel, operator: eq, values: [principal]}
+    aggregate:
+      groupBy: [account_id, canal]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
+  - name: uso_com_liberacoes_b
+    from: uso_por_mes_b
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
+      running:
+        - as: transacoesAcumuladas
+          of: transacoesNoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: uso_de_liberacoes_b
+            match:
+              contaCliente: account_id
+              canal: canal
+            column: transacoes
+  - name: uso_por_conta_b
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
+    from: uso_com_liberacoes_b
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [contaCliente, canal]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoesAcumuladas}
+  # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
+  # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
+  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
+  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
+  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
+  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
+  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  - name: contas_ativas_b
+    description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
+      Tipo não listado recusa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - field: id
+        operator: in
+        values:
+        - query: uso_lido_b
+          column: contaCliente
+        - query: liberacoes_por_transacao_b
+          column: account_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    compute:
+      - as: tipoConta
+        case:
+          column: type
+          when:
+            external: {constant: fora}
+          otherwise: refuse
+    # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
+    select: [id, holder_id]
+  - name: titular_b
+    description: O titular de cada conta que operou, pelo cadastro do CRM.
+    dataSource: plugin_crm
+    table: holders
+    filters:
+      - {field: _id, operator: in, values: [{query: contas_ativas_b, column: holder_id}]}
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [_id, type]
+  # A conta sem holder_id e o titular fora do CRM chegam com type vazio: `pessoa` recusa.
+  - name: uso_com_conta_b
+    from: uso_por_conta_b
+    join:
+      - query: contas_ativas_b
+        match: {contaCliente: id}
+  - name: uso_com_titular_b
+    from: uso_com_conta_b
+    join:
+      - query: titular_b
+        match: {holder_id: _id}
+  - name: usuarios_titulares_b
+    from: uso_com_titular_b
+    compute:
+      - as: pessoa
+        case:
+          column: type
+          when:
+            NATURAL_PERSON: {constant: PF}
+            LEGAL_PERSON: {constant: PJ}
+          otherwise: refuse
+      - as: canalRemoto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    filters:
+      - {field: tipoConta, operator: eq, values: [cliente]}
+      - {field: canalRemoto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [canalRemoto, pessoa]
+      measures:
+        - {as: quantidade, fn: count, of: contaCliente}
+  # Conta conjunta: cada PRIMARY_HOLDER com vínculo no trimestre, menos o próprio titular, conta
+  # uma vez por conta. Só diagnóstico e teto dos cotitulares declarados; não soma ao campo.
+  - name: titulares_conjuntos_b
+    description: Os titulares principais das contas conjuntas cujo vínculo começou até o fim do
+      trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: type, operator: eq, values: [NATURAL_PERSON]}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.start_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: end
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select:
+      - account_id
+      - document
+      - related_parties._id
+      - related_parties.document
+      - related_parties.role
+  - name: vinculos_encerrados_b
+    description: Os vínculos de cotitular encerrados antes do início do trimestre.
+    dataSource: plugin_crm
+    table: aliases
+    expand: related_parties
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: related_parties.role, operator: eq, values: [PRIMARY_HOLDER]}
+      - field: related_parties.end_date
+        operator: lt
+        civilDate: true
+        values:
+        - parameter: dataBase
+          at: start
+          of: quarter
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [related_parties._id, related_parties.role]
+  - name: vinculo_encerrado_antes_b
+    from: vinculos_encerrados_b
+    compute:
+      - as: vinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties._id
+          otherwise:
+            column: related_parties._id
+    aggregate:
+      groupBy: [vinculo]
+      measures:
+        - {as: encerrado, fn: count, of: vinculo}
+  - name: vinculos_do_trimestre_b
+    from: titulares_conjuntos_b
+    join:
+      - query: vinculo_encerrado_antes_b
+        match: {related_parties._id: vinculo}
+  - name: cotitular_por_conta_b
+    from: vinculos_do_trimestre_b
+    compute:
+      - as: contaConjunta
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: account_id
+          otherwise:
+            column: account_id
+      - as: pessoaDoVinculo
+        case:
+          column: related_parties.role
+          when:
+            PRIMARY_HOLDER:
+              column: related_parties.document
+          otherwise:
+            column: related_parties.document
+    filters:
+      - {field: encerrado, operator: isNull}
+      - {field: related_parties.document, operator: nin, values: [{column: document}]}
+    aggregate:
+      groupBy: [contaConjunta, pessoaDoVinculo]
+      measures:
+        - {as: vinculos, fn: count, of: contaConjunta}
+  # O cotitular é sempre de pessoa física: a chave constante `PF` casa com `pessoa`. O canal vem
+  # da conta.
+  - name: cotitulares_por_canal_b
+    from: cotitular_por_conta_b
+    compute:
+      - as: pessoaConjunta
+        case: {column: contaConjunta, when: {"-": {constant: PF}}, otherwise: {constant: PF}}
+    join:
+      - query: uso_por_conta_b
+        match: {contaConjunta: contaCliente}
+        type: inner
+    aggregate:
+      groupBy: [canal, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: count, of: pessoaDoVinculo}
+  - name: usuarios_trimestre_b
+    description: Os usuários do canal por tipo de pessoa, com o teto dos cotitulares do cadastro.
+    from: usuarios_titulares_b
+    join:
+      - query: cotitulares_por_uso_b
+        match: {canalRemoto: canalConjunto, pessoa: pessoaConjunta}
+  # Leva o canal do cotitular ao acesso remoto, com os mesmos valores de `canalRemoto`.
+  - name: cotitulares_por_uso_b
+    from: cotitulares_por_canal_b
+    compute:
+      - as: canalConjunto
+        case:
+          column: canal
+          when:
+            "01": {constant: "mobile"}
+            "02": {constant: "fora"}
+            "03": {constant: "internet"}
+            "04": {constant: "fora"}
+            "05": {constant: "fora"}
+            "06": {constant: "fora"}
+            "07": {constant: "fora"}
+            "08": {constant: "fora"}
+            "99": {constant: "fora"}
+          otherwise: refuse
+    aggregate:
+      groupBy: [canalConjunto, pessoaConjunta]
+      measures:
+        - {as: cotitulares, fn: sum, of: cotitulares}
+  # ------------------------------------------------------- liberações do empréstimo (produto 08)
+  # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
+  # `lancamentos_b`. É leitura de tabela para que a lista de contas ativas possa filtrar por
+  # `account_id`.
+  - name: liberacoes_por_transacao_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por
+      perna.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: transaction  # anti-junção: esta transação foi desfeita?
+        match: {transaction_id: parent_transaction_id}
+        columns: {estornadaPor: parent_transaction_id}
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - field: type
+        operator: nin
+        values:
+        - ON_HOLD
+        - RELEASE
+        - BLOCK
+        - UNBLOCK
+        - FEE_SETTLEMENT
+        - FEE_REFUND
+      - {field: route_id, operator: notNull}
+      - {field: estornaDe, operator: isNull}
+      - {field: estornadaPor, operator: isNull}
+      - {field: type, operator: in, values: [CREDIT, OVERDRAFT]}
+      - {field: direction, operator: eq, values: [credit]}
+      - field: rotaTransacao
+        operator: in
+        values:
+        - query: rotas_de_emprestimo_b
+          column: entity_id
+      - {field: organization_id, operator: eq, values: ["00000000-0000-4000-8000-0000000000b0"]}
+    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]
+  # Junta o valor cru do canal da metadata à perna da liberação. O preenchimento e o `case` do
+  # código ficam nas consultas de baixo (`liberacoes_lidas_b` e `liberacoes_trimestre_b`).
+  - name: liberacoes_com_canal_b
+    description: As pernas de crédito das transações de empréstimo do trimestre, com o valor cru
+      do canal.
+    from: liberacoes_por_transacao_b
+    join:
+      - query: canal_da_transacao_b
+        match: {transaction_id: transacaoDoCanal}
+  # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
+  # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
+  # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
+  # trimestre. Esta forma serve até cerca de um milhão de transações no trimestre. Esta consulta
+  # só devolve o valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma
+  # composição de baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do
+  # filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.
+  - name: canal_da_transacao_b
+    description: O valor cru do canal que a instituição gravou na metadata de cada transação
+      lida.
+    dataSource: midaz_transaction_mongodb
+    table: transaction
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: liberacoes_por_transacao_b
+          column: transaction_id
+    compute:
+      - as: transacaoDoCanal
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: canalCru
+        case:
+          column: metadata.canal
+          when:
+            '-':
+              column: metadata.canal
+          otherwise:
+            column: metadata.canal
+    select: [metadata.canal]
+
+datasets:
+  operacoes:
+    also:
+      - from: {query: operacoes_trimestre_b}
+        fields:
+          produto: {from: query, column: produto}
+          quantidade: {from: query, column: quantidade}
+          valor: {from: query, column: valor}
+          canal: {from: query, column: canal}
+          acessoAtm: {from: constant, value: "04"}
+  usuarios:
+    also:
+      - from: {query: usuarios_trimestre_b}
+        fields:
+          pessoa: {from: query, column: pessoa}
+          quantidade: {from: query, column: quantidade}
+          cotitulares: {from: query, column: cotitulares}
+          canalRemoto: {from: query, column: canalRemoto}
+```
+
 O que a cópia leva, lido do bloco:
 
 - **O TRANSOPA.** As leituras de rotas, de lançamentos e de tarifas, as partes, a cadeia do 08
@@ -5945,23 +10101,28 @@ O que a cópia leva, lido do bloco:
   organização que o `organization_id` dela nomeia, e não a da líder.
 - **`lancamentos_sem_rota_b`.** Um lançamento sem rota de operação, numa outra empresa, recusa
   a geração da instituição inteira. A implantação acha essa lacuna antes, na própria empresa.
-- **A guarda do arquivo de partições.** Uma consulta de guarda lê `partition_archive_unit`, as
-  unidades que o Midaz apagou (estado `sealed`, `dropped` ou `done`) e que passam do início do
-  trimestre. A geração recusa em vez de ler um trimestre vazio. A tabela é compartilhada no
-  escopo, e a cópia a lê sem o filtro da organização.
+- **`pernas_externas_sem_rota_b`.** O crédito da conta externa sem rota, fora de um grupo entre
+  ledgers, é o `principal` de um Pix enviado, e `lancamentos_b` o deixaria cair sem aviso
+  (`route_id` não nulo). A guarda recusa a geração, como a da líder, e está em
+  `partes_da_rota_b`, no caminho de todo produto do TRANSOPA da empresa.
+- **A guarda do arquivo de partições não vem na cópia.** `partition_archive_unit` é uma tabela
+  do PostgreSQL das transações, sem organização: a cópia leria as mesmas linhas que a guarda da
+  líder lê, e a da líder já recusa a geração. A cópia não a repete nem a junta.
 - **O filtro da organização.** Toda leitura de tabela que o escopo não compartilha ganha o
-  filtro `organization_id` da empresa. As tabelas compartilhadas (as rotas, a coleção
-  `transaction` do MongoDB e `partition_archive_unit`) ficam como estão, porque não têm
-  organização.
-- **As junções das guardas.** A cópia repete as junções da líder, com os mesmos mapas de
-  colunas. Não escreva uma junção de guarda à mão na cópia: copie o bloco.
+  filtro `organization_id` da empresa. As tabelas compartilhadas (as rotas e a coleção
+  `transaction` do MongoDB) ficam como estão, porque não têm organização.
+- **As junções das guardas.** A cópia repete as junções das guardas da líder, com os mesmos
+  mapas de colunas, menos a do arquivo de partições. Não escreva uma junção de guarda à mão na
+  cópia: copie o bloco.
 
 O `also` do bloco liga as cópias a `operacoes` e a `usuarios`. O OPEINTRA não entra por aqui.
 
-**O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz: são 42
-consultas por empresa. A cópia lê as pernas e as contas da empresa inteira: meça o tempo da
-geração no volume do conglomerado antes de entregar. O número é o do bloco, e muda se o bloco
-mudar.
+**O custo.** Cada empresa a mais soma, às consultas da líder, o que o bloco traz. Sem canal,
+são 42 consultas por empresa. Com a forma por coluna, são 43 consultas por empresa; por
+metadata, são 52 consultas por empresa; por rota, são 43 consultas por empresa; com o bloco
+misto do Lender, são 46 consultas por empresa. A cópia lê as pernas e as contas da empresa
+inteira: meça o tempo da geração no volume do conglomerado antes de entregar. Os números são
+os dos blocos, e mudam se o bloco mudar.
 
 ### O OPEINTRA e a saída de reserva
 
@@ -6395,7 +10556,7 @@ roda para cada organização que o mapeamento lê, e cada linha leva a organiza�
    `rotas_de_operacao_do_trimestre` mostram o que falta. A geração recusa sem elas (RPT-0285).
 2. **As pernas sem rota.** A guarda `lancamentos_sem_rota` acha as pernas sem rota de operação,
    fora a conta externa. A guarda `pernas_externas_sem_rota` acha as da conta externa fora de
-   um grupo entre ledgers. A conferência as lista com a origem de cada uma: a cobrança de
+   um grupo entre ledgers; ela fica em `partes_da_rota`, e a cópia de cada empresa a leva. A conferência as lista com a origem de cada uma: a cobrança de
    manutenção ou a tarifa avulsa (`billingChargeId` ou `feeChargeId` na metadata da transação)
    ou o Lender. Ela lista também as pernas de tarifa (`metadata.feeLeg` igual a `"true"`, em
    texto, nunca o booleano) sem rota, e todas as pernas de tarifa por título da rota de
@@ -6479,8 +10640,12 @@ a **mantém**. Isto vale para o que o Reporter guarda:
   também as linhas escritas à mão num conjunto que a referência ainda deixa para escrever,
   quando o contrato da versão aceita toda linha (campos, obrigatórios, valores e grão). Ficam
   as fontes adicionais do conglomerado e as consultas que só elas leem (as cópias da seção
-  "Conglomerado"), quando a referência tem o conjunto para recebê-las. Se a referência nova
-  traz uma consulta com o nome de uma cópia, o recomeço recusa e diz o nome: renomeie a cópia.
+  "Conglomerado"), quando a referência tem o conjunto para recebê-las. Ficam com elas as
+  guardas da cópia (`lancamentos_sem_rota_b`, `pernas_externas_sem_rota_b` e as duas dos
+  empréstimos) e a forma do canal que a cópia tem; a cópia fica como estava, e a opção que a
+  líder trocou depois (outra forma do canal, uma cadeia de mesma titularidade, a marca do Pix)
+  não chega a ela. Se a referência nova traz uma consulta com o nome de uma cópia, o recomeço
+  recusa e diz o nome: renomeie a cópia.
 - **Volta como pendência:** a ligação do canal, porque o recomeço traz a consulta de canal da
   referência. Voltam os blocos de opção (devolução de Pix, mesma titularidade, canal do 03 e
   os outros), que trocam consultas da referência: escreva-os de novo pelos blocos deste manual.

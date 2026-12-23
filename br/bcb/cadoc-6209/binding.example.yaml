@@ -264,6 +264,7 @@ queries:
   # Guarda: a perna da conta externa sem rota e fora de um grupo de transações entre ledgers para
   # a geração, do mesmo modo. A perna de ponte de um grupo não recusa: ela só fica sem rota num
   # ledger que não valida rotas.
+  # Ela é junta em `partes_da_rota`: protege o TRANSOPA (o crédito do Pix enviado), não a tarifa.
   - name: pernas_externas_sem_rota
     description: As pernas da conta externa sem rota, fora de um grupo de transações entre ledgers. Com uma linha, a geração recusa.
     dataSource: midaz_transaction
@@ -344,8 +345,15 @@ queries:
         match: {mes: mes}
       - query: trimestre_arquivado
         match: {mes: mesArquivado}
+  # A guarda da perna externa sem rota entra aqui, no caminho que todo produto do TRANSOPA lê: o crédito da conta
+  # externa sem rota é o `principal` de um Pix enviado, e `lancamentos` (`route_id` não nulo) o deixaria cair sem
+  # aviso. Nenhum `compute` desta composição lê coluna da guarda, e `lancamentos_classificados` já junta a outra
+  # guarda por `{mes: mes}`: cada composição junta uma só.
   - name: partes_da_rota
     from: lancamentos_classificados
+    join:
+      - query: pernas_externas_sem_rota
+        match: {mes: mes}
     compute:
       - as: produtoDaRota
         case:
@@ -492,12 +500,12 @@ queries:
     join:
       - query: papel_da_perna
         match: {route_id: rotaOperacao}
-      - query: pernas_externas_sem_rota
-        match: {mes: mes}
   # A 09 pode sair negativa (as devoluções do trimestre passam das cobranças). A geração então
   # recusa: `intrabancarias.valor` tem o padrão '^[0-9]{1,13}\.[0-9]{2}$' no contrato, que um `-`
-  # quebra. A instituição tira a 09 lida do mapeamento e declara a 09 em `intrabancariasDeclaradas`,
-  # com a quantidade das cobranças, valor 0,00 e o excesso escrito em `origem`.
+  # quebra. A instituição tira a 09 lida do mapeamento (apaga o `opening` das duas linhas `running` de
+  # `intrabancarias_com_tarifas`) e declara a 09 em `intrabancariasDeclaradas`, com a quantidade das
+  # cobranças, valor 0,00 e o excesso escrito em `origem`. A guarda `pernas_externas_sem_rota` não depende
+  # dessa leitura: ela está em `partes_da_rota`, no caminho do TRANSOPA.
   - name: tarifas_por_perna
     from: tarifas_com_papel
     compute:

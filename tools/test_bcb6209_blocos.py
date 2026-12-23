@@ -29,6 +29,7 @@ import bcb6209_blocos as gerador  # noqa: E402
 DOC = ROOT / "br" / "bcb" / "cadoc-6209"
 REFERENCIA = DOC / "binding.example.yaml"
 MANUAL = DOC / "manual.md"
+CONTRATO = DOC / "contract.yaml"
 
 # As respostas do cliente que não são do canal: o que a implantação escreve de uma vez (síntese, sem pessoa real).
 RESPOSTAS = {
@@ -48,6 +49,14 @@ RESPOSTAS = {
         {"linha": "I", "email": "institucional@exemplo.test"},
     ],
 }
+
+# A variante com cópia de outra empresa não diz que a instituição não é de conglomerado: a líder e a outra empresa
+# entram em `participantes`, e o OPEINTRA da outra empresa, que a cópia não traz, se declara.
+RESPOSTAS_DO_CONGLOMERADO = dict(
+    RESPOSTAS,
+    participantes=[{"nome": "Lider Exemplo", "ispb": "12345678"}, {"nome": "Empresa B Exemplo", "ispb": "00000002"}],
+    intrabancariasDeclaradas=[{"operacao": "03", "quantidade": 10, "valor": "1000.00",
+                               "origem": "empresa B, organização 33333333-3333-4333-8333-333333333333"}])
 
 # A variante de tabela escreve ela mesma os três conjuntos declarados que lê da tabela do cliente.
 RESPOSTAS_SEM_OS_TRES_DECLARADOS = {k: v for k, v in RESPOSTAS.items()
@@ -107,11 +116,23 @@ VARIANTES = {
     "cliente-rota": {"blocos": ["canal-rota"], "respostas": RESPOSTAS, "lacunas": []},
     "cliente-lender": {"blocos": ["canal-coluna", "canal-lender"], "respostas": RESPOSTAS, "lacunas": []},
     # a cópia de uma outra empresa: sem bloco de canal, ficam as duas lacunas do canal; com a coluna, nenhuma
-    "conglomerado": {"blocos": ["conglomerado"], "respostas": RESPOSTAS,
+    "conglomerado": {"blocos": ["conglomerado"], "respostas": RESPOSTAS_DO_CONGLOMERADO,
                      "lacunas": ["operacoes.canal", "usuarios.canalRemoto"]},
-    "conglomerado-coluna": {"blocos": ["canal-coluna", "conglomerado"], "respostas": RESPOSTAS, "lacunas": []},
+    "conglomerado-coluna": {"blocos": ["canal-coluna", "conglomerado"], "respostas": RESPOSTAS_DO_CONGLOMERADO,
+                            "lacunas": []},
     # na forma por metadado a leitura do canal é da coleção compartilhada: a cópia a lê sem organização
-    "conglomerado-metadado": {"blocos": ["canal-metadado", "conglomerado"], "respostas": RESPOSTAS, "lacunas": []},
+    "conglomerado-metadado": {"blocos": ["canal-metadado", "conglomerado"], "respostas": RESPOSTAS_DO_CONGLOMERADO,
+                              "lacunas": []},
+    # a cópia que o manual imprime para cada forma do canal, emendada na líder com a mesma forma: zero lacunas, e as
+    # colunas obrigatórias do canal chegam pelo `also`
+    "copia-na-forma-coluna": {"blocos": ["canal-coluna", "conglomerado-canal-coluna"],
+                              "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-na-forma-metadado": {"blocos": ["canal-metadado", "conglomerado-canal-metadado"],
+                                "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-na-forma-rota": {"blocos": ["canal-rota", "conglomerado-canal-rota"],
+                            "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-na-forma-lender": {"blocos": ["canal-coluna", "canal-lender", "conglomerado-canal-lender"],
+                              "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
     # a variante de tabela esvazia `operacoes`, `intrabancarias` e `usuarios` (sem lacuna) e lê os três conjuntos
     # declarados da tabela do cliente; os outros quatro conjuntos declarados e `institution` seguem as respostas
     # (conferido à mão contra a tabela de conjuntos do FC3: nenhum campo `from: manual` sobra).
@@ -356,7 +377,7 @@ class Variantes(unittest.TestCase):
             q = {x["name"]: x for x in dados["queries"]}
             # a cadeia da líder e, havendo cópia, a de cada cópia (os nomes dela levam o sufixo)
             sufixos = [""] + [s for s in ("_b",) if "operacoes_trimestre" + s in q]
-            if "conglomerado" in v["blocos"]:
+            if any(b.startswith("conglomerado") for b in v["blocos"]):
                 self.assertEqual(["", "_b"], sufixos, nome)
 
             def agrupa(n):
@@ -617,8 +638,7 @@ def referencias_de_consulta(q):
 
 # O que o escopo da instituição não compartilha tem organização; o que ele compartilha não tem (FC11).
 COMPARTILHADAS = {("midaz_transaction_mongodb", "transactionroute"), ("midaz_transaction_mongodb", "operationroute"),
-                  ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit"),
-                  ("midaz_transaction_mongodb", "partition_archive_unit")}
+                  ("midaz_transaction_mongodb", "transaction"), ("midaz_transaction", "partition_archive_unit")}
 FILTRO_DA_ORGANIZACAO = {"field": "organization_id", "operator": "eq", "values": [ORGANIZACAO_B]}
 
 
@@ -635,8 +655,15 @@ class Conglomerado(unittest.TestCase):
                   "lancamentos_sem_rota", "usuarios_trimestre", "uso_por_mes", "uso_de_liberacoes", "titular",
                   "cotitulares_por_canal", "vinculos_encerrados"):
             self.assertIn(n + "_b", q, n)
-        # a guarda do OPEINTRA fica fora do fecho dos dois conjuntos
-        self.assertNotIn("pernas_externas_sem_rota_b", q)
+        # a guarda da perna externa protege o TRANSOPA: a cópia a lê e a junta onde a líder a junta (`partes_da_rota`)
+        self.assertIn("pernas_externas_sem_rota_b", q)
+        self.assertEqual(["pernas_externas_sem_rota_b"],
+                         [j["query"] for j in q["partes_da_rota_b"]["join"] if j.get("match") == {"mes": "mes"}])
+        self.assertEqual("@external/BRL", [f for f in q["pernas_externas_sem_rota_b"]["filters"]
+                                           if f["field"] == "account_alias"][0]["values"][0])
+        # a guarda do arquivo lê uma tabela sem organização: a da líder já vale para a cópia, e a cópia não a repete
+        self.assertNotIn("trimestre_arquivado_b", q)
+        self.assertNotIn("trimestre_arquivado_b", [j.get("query") for j in q["lancamentos_classificados_b"]["join"]])
         self.assertTrue(all(n.endswith("_b") for n in q))
         # a cópia não tem consulta que a líder não tem
         ref = {x["name"] for x in yaml.safe_load(ler_referencia())["queries"]}
@@ -675,7 +702,9 @@ class Conglomerado(unittest.TestCase):
         lider = {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}
         for n, consulta in q.items():
             original = lider[n[:-2]]
-            self.assertEqual([j.get("match") for j in original.get("join") or []],
+            # a única junção que a cópia não repete é a da guarda do arquivo (a da líder já vale para ela)
+            self.assertEqual([j.get("match") for j in original.get("join") or []
+                              if j.get("query") != "trimestre_arquivado"],
                              [j.get("match") for j in consulta.get("join") or []], n)
             self.assertEqual([(r["opening"].get("match"), r["opening"].get("column"))
                               for r in (original.get("aggregate") or {}).get("running") or []],
@@ -714,6 +743,38 @@ class Conglomerado(unittest.TestCase):
         self.assertEqual([], [f for f in q["canal_da_transacao_b"]["filters"] if f["field"] == "organization_id"])
         for correndo in q["canal_da_transacao_b"]["filters"][0]["values"]:
             self.assertTrue(correndo["query"].endswith("_b"))
+
+    def test_a_copia_na_forma_do_canal_da_lider_traz_os_campos_obrigatorios(self):
+        """O bloco que o manual imprime para cada forma do canal liga ao `also` toda coluna obrigatória do contrato que
+        a líder mapeia por consulta ou constante: sem `canal`, `acessoAtm` ou `canalRemoto` o planejador marca a
+        fonte adicional com lacuna obrigatória, e o mapeamento não se aprova."""
+        contrato = yaml.safe_load(CONTRATO.read_text(encoding="utf-8"))
+        obrigatorios = {d["name"]: {f["name"] for f in d["fields"] if f.get("required")}
+                        for d in contrato["datasets"] if d["name"] in ("operacoes", "usuarios")}
+        for forma in ("coluna", "metadado", "rota", "lender"):
+            nome = "conglomerado-canal-" + forma
+            self.assertFalse(gerador.BLOCOS[nome]["canal"], nome)
+            dados = yaml.safe_load(gerador.bloco(nome))
+            for conjunto, campos in obrigatorios.items():
+                also = dados["datasets"][conjunto]["also"]
+                self.assertEqual(1, len(also), nome)
+                self.assertEqual(set(), campos - set(also[0]["fields"]), "%s: %s" % (nome, conjunto))
+            # o `also` de cada forma lê a cadeia que ela copiou, com o canal preenchido antes de todo agrupamento
+            q = {x["name"]: x for x in dados["queries"]}
+            self.assertIn("canal", q["operacoes_trimestre_b"]["aggregate"]["groupBy"], nome)
+            # a cópia sem canal deixa as duas colunas do canal por escrever, e por isso o manual a imprime à parte
+        sem_canal = yaml.safe_load(gerador.bloco("conglomerado"))["datasets"]
+        self.assertEqual({"canal", "acessoAtm"}, obrigatorios["operacoes"] - set(sem_canal["operacoes"]["also"][0]["fields"]))
+        self.assertEqual({"canalRemoto"}, obrigatorios["usuarios"] - set(sem_canal["usuarios"]["also"][0]["fields"]))
+
+    def test_o_sufixo_repetido_recusa(self):
+        uma = gerador.montar(ler_referencia(), ["conglomerado"], None)
+        with self.assertRaises(ValueError) as erro:
+            gerador.conglomerado(uma, "44444444-4444-4444-8444-444444444444", "_b")
+        self.assertIn("sufixo", str(erro.exception))
+        # outro sufixo, outra empresa: segue
+        outra = gerador.conglomerado(uma, "44444444-4444-4444-8444-444444444444", "_c")
+        self.assertEqual(42, gerador.quantas_consultas(outra))
 
     def test_a_copia_nao_pede_outra_entrada_alem_da_organizacao_e_do_sufixo(self):
         # a mesma líder, outra organização: só o filtro muda
@@ -1898,10 +1959,14 @@ class Manual(unittest.TestCase):
             self.assertEqual(1, nomes.count(nome), "o bloco `%s` tem de estar no manual uma vez" % nome)
 
     def test_manual_diz_quantas_consultas_tem_a_copia(self):
-        # o custo de uma cópia do conglomerado é o número do gerador: o manual o escreve e o teste o confere
+        # o custo de uma cópia do conglomerado é o número do gerador, por forma de canal (sem canal, coluna, metadado,
+        # rota e Lender): o manual o escreve e o teste o confere
         texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
         ditos = re.findall(r"são (\d+)\s+consultas por empresa", texto)
-        self.assertEqual([str(gerador.quantas_consultas(gerador.bloco("conglomerado")))], ditos)
+        esperados = [str(gerador.quantas_consultas(gerador.bloco(n)))
+                     for n in ("conglomerado", "conglomerado-canal-coluna", "conglomerado-canal-metadado",
+                               "conglomerado-canal-rota", "conglomerado-canal-lender")]
+        self.assertEqual(esperados, ditos)
 
     def test_bloco_do_manual_cabe_em_cem_bytes(self):
         for nome in gerador.BLOCOS:
@@ -2191,25 +2256,100 @@ class GuardaDoArquivo(unittest.TestCase):
         quem = [n for n, q in consultas.items() if self.GUARDA in [j.get("query") for j in q.get("join") or []]]
         self.assertEqual(["lancamentos_classificados"], quem)
         self.assertEqual([], self.juncoes_por_mes(consultas))
-        # cada variante montada leva a guarda e a junção uma vez cada (a cópia do conglomerado, a dela)
+        # cada variante montada leva a guarda e a junção uma vez cada; a cópia do conglomerado não leva a dela (lê a
+        # mesma tabela sem organização, e a da líder já recusa)
         for nome, v in VARIANTES.items():
             texto = gerador.montar(ref, v["blocos"], v["respostas"])
             self.confere_texto(texto, self.GUARDA, nome)
-            if nome.startswith("conglomerado"):
-                self.confere_texto(texto, self.GUARDA + SUFIXO_DA_COPIA, nome)
+            if any(b.startswith("conglomerado") for b in v["blocos"]):
+                self.assertNotIn(self.GUARDA + SUFIXO_DA_COPIA, texto, nome)
             self.assertEqual([], self.juncoes_por_mes({q["name"]: q for q in yaml.safe_load(texto)["queries"]}), nome)
-        # a recusa: o filtro mantém só a unidade apagada depois do início do trimestre, e toda linha mantida cai no
-        # `otherwise`, que recusa
-        casos = [("dropped", "2027-02-01T00:00:00-03:00", True), ("done", "2027-04-01T00:00:00-03:00", True),
-                 ("sealed", "2027-02-01T00:00:00-03:00", True), ("pending", "2027-02-01T00:00:00-03:00", False),
-                 ("dropped", "2026-12-01T00:00:00-03:00", False),
-                 ("dropped", "2027-01-01T00:00:00-03:00", False)]
-        for estado, unidade, mantida in casos:
-            linha = {"state": estado, "unit_hi": unidade}
-            self.assertEqual(mantida, self.mantida(linha, filtros), (estado, unidade))
-            if mantida:
-                self.assertNotIn(linha[caso["column"]], caso["when"], (estado, unidade))
-                self.assertEqual("refuse", caso["otherwise"])
+        # a recusa. O Midaz grava `state` em sete valores (`frozen`, `anchored`, `exported`, `verified`, `sealed`,
+        # `dropped`, `done`; migração 000062) e só esses. O filtro mantém `sealed`, `dropped` e `done` depois do início
+        # do trimestre; `verified` (a unidade selada para exportação, ainda com as linhas nas tabelas quentes) fica de
+        # fora, e `sealed` (o passo em que o Midaz solta as linhas) entra: a fronteira é `verified` | `sealed`.
+        estados = ("frozen", "anchored", "exported", "verified", "sealed", "dropped", "done")
+        mantidos = ("sealed", "dropped", "done")
+        depois, antes, no_inicio = "2027-02-01T00:00:00-03:00", "2026-12-01T00:00:00-03:00", self.INICIO_DO_TRIMESTRE
+        for estado in estados:
+            for unidade, quando in ((depois, "depois"), (antes, "antes"), (no_inicio, "no início")):
+                linha = {"state": estado, "unit_hi": unidade}
+                esperado = estado in mantidos and quando == "depois"
+                self.assertEqual(esperado, self.mantida(linha, filtros), (estado, quando))
+                decisao = self.decide(linha, filtros, g["compute"][0])
+                self.assertEqual("refuse" if esperado else "passa", decisao, (estado, quando))
+        # uma unidade posterior ao trimestre (o apagamento de um trimestre mais novo) também recusa
+        self.assertEqual("refuse", self.decide({"state": "done", "unit_hi": "2027-04-01T00:00:00-03:00"},
+                                               filtros, g["compute"][0]))
+        # a fronteira que a correção do `sealed` fixou: tirar `sealed` do filtro deixa passar a unidade selada
+        sem_sealed = [dict(f, values=[v for v in f["values"] if v != "sealed"]) if f["field"] == "state" else f
+                      for f in filtros]
+        self.assertFalse(self.mantida({"state": "sealed", "unit_hi": depois}, sem_sealed))
+        self.assertTrue(self.mantida({"state": "sealed", "unit_hi": depois}, filtros))
+        # o `case` não lista nenhum estado que o filtro mantém
+        self.assertEqual(set(), set(caso["when"]) & set(mantidos))
+
+    def decide(self, linha, filtros, calculo):
+        """O que o motor faz com a linha: fora do filtro ela passa sem o `case`; dentro dele o `case` decide, e um
+        valor que o `when` não lista cai no `otherwise`."""
+        if not self.mantida(linha, filtros):
+            return "passa"
+        caso = calculo["case"]
+        return "passa" if linha[caso["column"]] in caso["when"] else caso["otherwise"]
+
+
+class GuardaDePernaExterna(unittest.TestCase):
+    """A guarda `pernas_externas_sem_rota` protege o TRANSOPA (o crédito da conta externa sem rota é o `principal` de
+    um Pix enviado): ela fica no caminho que o TRANSOPA lê, e não na cadeia da tarifa do OPEINTRA. Sem o motor: a
+    prova de que ela é LIDA é a caminhada pelo fecho das fontes dos conjuntos, como o planejador a faz (o que
+    nenhum conjunto lê, o motor não extrai e não avisa)."""
+
+    GUARDA = "pernas_externas_sem_rota"
+    ABERTURA = re.compile(r", opening: \{query: tarifas_trimestre, match: \{operacao: cobranca\}, column: \w+\}")
+
+    def fecho_dos_conjuntos(self, texto):
+        dados = yaml.safe_load(texto)
+        consultas = {q["name"]: q for q in dados["queries"]}
+        raizes = []
+        for conjunto in (dados.get("datasets") or {}).values():
+            raizes += [conjunto["from"]["query"]] if "query" in (conjunto.get("from") or {}) else []
+            raizes += [a["from"]["query"] for a in conjunto.get("also") or []]
+        lidas, pilha = set(), list(raizes)
+        while pilha:
+            nome = pilha.pop()
+            if nome in lidas:
+                continue
+            lidas.add(nome)
+            pilha += referencias_de_consulta(consultas[nome])
+        return consultas, lidas
+
+    def test_a_guarda_fica_no_caminho_do_transopa(self):
+        ref = ler_referencia()
+        consultas, lidas = self.fecho_dos_conjuntos(ref)
+        quem = [n for n, q in consultas.items() if self.GUARDA in [j.get("query") for j in q.get("join") or []]]
+        self.assertEqual(["partes_da_rota"], quem)
+        junta = [j for j in consultas["partes_da_rota"]["join"] if j.get("query") == self.GUARDA]
+        self.assertEqual([{"query": self.GUARDA, "match": {"mes": "mes"}}], junta)
+        self.assertNotIn(self.GUARDA, [j.get("query") for j in consultas["tarifas_com_papel"]["join"]])
+        self.assertIn(self.GUARDA, lidas)
+
+    def test_a_guarda_e_lida_sem_a_leitura_da_09(self):
+        """O remédio do estorno maior que a tarifa tira as duas aberturas de `tarifas_trimestre`: a guarda segue lida."""
+        ref = ler_referencia()
+        sem_09 = self.ABERTURA.sub("", ref)
+        self.assertEqual(2, len(self.ABERTURA.findall(ref)))
+        self.assertNotIn("tarifas_trimestre", self.fecho_dos_conjuntos(sem_09)[1])
+        self.assertIn(self.GUARDA, self.fecho_dos_conjuntos(sem_09)[1])
+
+    def test_toda_variante_le_a_guarda_e_a_da_copia(self):
+        ref = ler_referencia()
+        for nome, v in VARIANTES.items():
+            if nome == "variante-tabela":
+                continue
+            _, lidas = self.fecho_dos_conjuntos(gerador.montar(ref, v["blocos"], v["respostas"]))
+            self.assertIn(self.GUARDA, lidas, nome)
+            if any(b.startswith("conglomerado") for b in v["blocos"]):
+                self.assertIn(self.GUARDA + SUFIXO_DA_COPIA, lidas, nome)
 
 
 class Gabaritos(unittest.TestCase):
