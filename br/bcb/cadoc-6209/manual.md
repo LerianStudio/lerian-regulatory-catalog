@@ -3041,7 +3041,14 @@ Cada trilho de Pix da Lerian grava a devolução de um jeito, e cada forma tem o
   rota. Não há bloco.
 - Forma (2), marca na transação: o bloco `devolucao-pix-<trilho>` lê a marca.
 - Forma (3), reversão do Midaz de um Pix recebido: nenhum trilho da Lerian a usa. O valor `fora` é
-  a própria referência. O bloco `devolucao-pix-revert-conta` existe para quem a use.
+  a própria referência. O bloco `devolucao-pix-revert-conta` existe para quem a use. O valor da
+  devolução é o da perna de crédito de papel `principal`: a reversão inverte toda perna do Pix
+  recebido, a de tarifa inclusive, e a perna de tarifa não entra no 09. O canal da devolução é
+  declarado no bloco, não lido da transação: a reversão leva o `sub_type` do Pix recebido (o
+  Midaz o copia), e o canal do Pix recebido não é o da devolução. A instituição troca
+  `ESCREVA-O-CANAL` pelo código do canal (01 a 08, 99) em `devolucoes_pix_por_mes` e em
+  `uso_revertidas_por_mes`; enquanto o valor é esse, a geração recusa, porque ele não é um
+  código do canal. O titular que a reversão debita é usuário do canal.
 
 Cada bloco lê a marca do trilho só nas linhas do produto 09 e deixa toda outra linha passar sem
 mudança. O USUREMOT segue a mesma marca, no mesmo lugar: uma perna que o bloco tira do 09
@@ -4681,49 +4688,53 @@ queries:
 # Devolução de Pix enviada pela instituição, valor `conta`, na forma (3): a devolução é uma
 # reversão do Midaz de um Pix recebido, e conta no 09. O valor `fora` é a própria referência: a
 # reversão e a transação desfeita saem do 09, e este bloco não é preciso. Este bloco lê as
-# reversões das rotas de transação do Pix recebido (a lista de ids que a instituição escreve) e
-# as soma ao 09 pela abertura do total corrente. Nenhum trilho de Pix da Lerian grava a devolução
-# desse jeito: o bloco serve a um trilho que a grava. O TED não é Pix: as devoluções dele não
-# entram nesta opção. Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro).
-# O motor carrega e planeja este bloco; o cenário de homologação desta opção o executa sobre
-# lançamentos.
+# reversões das rotas de transação do Pix recebido (a lista de ids que a instituição escreve)
+# e as soma ao 09 pela abertura do total corrente. O valor é o da perna de crédito de papel
+# `principal`: a reversão devolve também a tarifa do Pix recebido, e essa perna fica fora. O
+# canal da devolução é declarado: a reversão leva o `sub_type` do Pix recebido, e o canal do
+# Pix recebido não é o da devolução. Troque `ESCREVA-O-CANAL` pelo código do canal (01 a 08,
+# 99) em `devolucoes_pix_por_mes` e em `uso_revertidas_por_mes`. O titular que a reversão debita
+# é usuário do canal. Nenhum trilho de Pix da Lerian grava a devolução desse jeito: o bloco
+# serve a um trilho que a grava. O TED não é Pix: as devoluções dele não entram nesta opção.
+# Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro). O motor carrega e
+# planeja este bloco; nenhum cenário de homologação o executa sobre lançamentos.
 queries:
+  # Só as rotas de operação que uma perna do trimestre usa: uma rota sem uso não precisa de
+  # chave.
+  - name: pernas_classificadas
+    description: O papel de cada rota de operação que uma perna do trimestre usa.
+    dataSource: midaz_transaction_mongodb
+    table: operationroute
+    select: [entity_id, metadata.cadoc6209Papel]
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos
+          column: route_id
+        - query: lancamentos_de_tarifa
+          column: route_id
+        - query: devolucoes_pix_revertidas
+          column: route_id
   # A devolução de Pix pela reversão do Midaz. Troque os ids de `rotaTransacao` pelos das rotas
   # de TRANSAÇÃO do Pix recebido da instituição (a coluna que a junção da transação traz,
   # nunca o `route_id` da operação). O filtro supõe que a reversão leva a rota da transação
-  # que ela desfaz. Lê a perna de crédito de cada reversão: uma transação, uma linha. Os demais
-  # filtros são os de `lancamentos`.
+  # que ela desfaz. Lê as pernas de crédito de cada reversão por rota de operação: a reversão
+  # inverte toda perna do Pix recebido, a de tarifa inclusive, e a consulta de baixo fica só com a
+  # perna `principal`. Sem a anti-junção: uma reversão não é desfeita por outra. O canal não
+  # se lê aqui: o `sub_type` da reversão é o do Pix recebido.
   - name: devolucoes_pix_revertidas
-    description: As reversões do Midaz das transações de Pix recebido, por mês e canal cru.
+    description: As pernas de crédito das reversões do Midaz das transações de Pix recebido, por
+      mês e rota.
     dataSource: midaz_transaction
     table: operation
     join:
       - table: transaction
         match: {transaction_id: id}
-        columns:
-          situacao: status
-          estornaDe: parent_transaction_id
-          rotaTransacao: route_id
-          canalCru: sub_type
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
         type: inner
-      - table: transaction  # anti-junção: esta transação foi desfeita?
-        match: {transaction_id: parent_transaction_id}
-        columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
-      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
-      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
-      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
-      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
-      # sem canal. Esta leitura não mapeia código nenhum.
-    compute:
-      - as: canalBruto
-        case:
-          column: canalCru
-          when:
-            "app": {column: canalCru}
-            "internet": {column: canalCru}
-          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -4748,40 +4759,52 @@ queries:
         - 00000000-0000-4000-8000-00000000c001
         - 00000000-0000-4000-8000-00000000c002
       - {field: direction, operator: eq, values: [credit]}
-      - {field: estornadaPor, operator: isNull}
     aggregate:
-      groupBy: [mes, canalBruto]
+      groupBy: [mes, route_id]
       measures:
-        - {as: quantidade, fn: countDistinct, of: transaction_id}
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
         - {as: valor, fn: sum, of: amount}
-  # Dá o produto 09 a toda reversão lida: a leitura já guarda só as reversões do Pix recebido.
-  - name: devolucoes_pix_do_09
-    description: As reversões lidas, no produto 09.
+  # Junta o papel da rota de operação de cada perna. Uma rota sem a chave `cadoc6209Papel` recusa
+  # em `papel_da_perna`, como em toda perna do trimestre.
+  - name: devolucoes_pix_com_papel
+    description: As pernas de crédito das reversões lidas, com o papel da rota de operação.
     from: devolucoes_pix_revertidas
+    join:
+      - query: papel_da_perna
+        match: {route_id: rotaOperacao}
+  # Só a perna `principal` conta no 09: a de retenção, a de tarifa e a de papel `fora` saem no
+  # filtro. O canal é o que a instituição declara: troque `ESCREVA-O-CANAL` pelo código do canal
+  # (01 a 08, 99), nos dois lugares em que ele aparece neste bloco. Enquanto o valor é
+  # `ESCREVA-O-CANAL`, a geração recusa, porque ele não é um código do canal. O total corrente
+  # abre com o 08 do trimestre (a abertura é a única união do motor), e o mês fica por último
+  # no `groupBy`.
+  - name: devolucoes_pix_por_mes
+    description: As reversões por mês, só da perna principal, com o 08 do trimestre na abertura.
+    from: devolucoes_pix_com_papel
     compute:
       - as: produto
-        case: {column: canalBruto, when: {"-": {constant: "09"}}, otherwise: {constant: "09"}}
-  # A reversão tem o canal da própria transação, pelo mesmo `case` do canal da cadeia: troque os
-  # valores da instituição pelos códigos do canal. O filtro de produto é o da cadeia do canal. O
-  # total corrente abre com o 08 do trimestre (a abertura é a única união do motor), e o mês
-  # fica por último no `groupBy`.
-  - name: devolucoes_pix_por_mes
-    description: As reversões por mês, com o 08 do trimestre na abertura.
-    from: devolucoes_pix_do_09
-    compute:
+        case:
+          column: papel
+          when:
+            principal: {constant: "09"}
+            retencao: {constant: fora}
+            tarifa: {constant: fora}
+            fora: {constant: fora}
+          otherwise: refuse
       - as: canal
         case:
-          column: canalBruto
+          column: papel
           when:
-            "app": {constant: "01"}
-            "internet": {constant: "03"}
-          otherwise: refuse
+            '-':
+              constant: ESCREVA-O-CANAL
+          otherwise:
+            constant: ESCREVA-O-CANAL
     filters:
       - {field: produto, operator: nin, values: [fora]}
     aggregate:
       groupBy: [canal, produto, mes]
       measures:
-        - {as: quantidadeDoMes, fn: sum, of: quantidade}
+        - {as: quantidadeDoMes, fn: sum, of: transacoes}
         - {as: valorDoMes, fn: sum, of: valor}
       running:
         - as: quantidadeAcumulada
@@ -4858,6 +4881,144 @@ queries:
               canal: canal
               produto: produto
             column: valor
+  # O titular que a reversão debita (a perna de origem da reversão) é usuário do canal, porque a
+  # devolução conta no 09. Mesma leitura de `uso_lido`, só das reversões das mesmas rotas, sem a
+  # anti-junção e sem o canal da transação (é o do Pix recebido).
+  - name: uso_revertidas
+    description: Os créditos das reversões do trimestre com a conta da perna de origem, por mês.
+    dataSource: midaz_transaction
+    table: operation
+    join:
+      - table: transaction
+        match: {transaction_id: id}
+        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}
+        type: inner
+      - table: operation
+        match: {transaction_id: transaction_id}
+        columns: {contaCliente: account_id, tipoOrigem: type, ladoOrigem: direction}
+        type: inner
+    derive:
+      - {as: mes, from: created_at, apply: month}
+    filters:
+      - {field: deleted_at, operator: isNull}
+      - {field: balance_affected, operator: eq, values: [true]}
+      - {field: asset_code, operator: eq, values: [BRL]}
+      - {field: created_at, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+      - {field: created_at, operator: lt, values: [{parameter: dataBase, at: end}]}
+      - {field: situacao, operator: eq, values: [APPROVED]}
+      - {field: estornaDe, operator: notNull}
+      - field: rotaTransacao
+        operator: in
+        values:
+        - 00000000-0000-4000-8000-00000000c001
+        - 00000000-0000-4000-8000-00000000c002
+      - field: route_id
+        operator: nin
+        values:
+        - query: rotas_sem_papel_principal
+          column: entity_id
+      - {field: type, operator: eq, values: [CREDIT]}
+      - {field: tipoOrigem, operator: eq, values: [DEBIT]}
+      - {field: ladoOrigem, operator: eq, values: [debit]}
+    aggregate:
+      groupBy: [contaCliente, mes]
+      measures:
+        - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # As contas por mês, com o canal declarado e as liberações do trimestre na abertura, como
+  # `uso_com_liberacoes`.
+  - name: uso_revertidas_por_mes
+    description: As contas debitadas por reversão, por mês, com as liberações do trimestre na
+      abertura.
+    from: uso_revertidas
+    compute:
+      - as: canal
+        case:
+          column: contaCliente
+          when:
+            '-':
+              constant: ESCREVA-O-CANAL
+          otherwise:
+            constant: ESCREVA-O-CANAL
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoes}
+      running:
+        - as: transacoesAcumuladas
+          of: transacoesNoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: uso_de_liberacoes
+            match:
+              contaCliente: account_id
+              canal: canal
+            column: transacoes
+  # As contas das reversões e das liberações do trimestre numa consulta só: é ela que abre
+  # `uso_com_liberacoes`.
+  - name: aberturas_de_uso
+    description: A abertura do uso por conta, com as liberações e as reversões do trimestre.
+    from: uso_revertidas_por_mes
+    filters:
+      - {field: mes, operator: eq, values: [{parameter: dataBase}]}
+    aggregate:
+      groupBy: [contaCliente, canal]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoesAcumuladas}
+  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
+  - name: uso_com_liberacoes
+    from: uso_por_mes
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
+      running:
+        - as: transacoesAcumuladas
+          of: transacoesNoMes
+          along: mes
+          span:
+            parameter: dataBase
+            of: semester
+          opening:
+            query: aberturas_de_uso
+            match:
+              contaCliente: contaCliente
+              canal: canal
+            column: transacoes
+  # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
+  # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
+  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
+  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
+  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
+  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
+  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  - name: contas_ativas
+    description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
+      Tipo não listado recusa.
+    dataSource: midaz_onboarding
+    table: account
+    filters:
+      - field: id
+        operator: in
+        values:
+        - query: uso_lido
+          column: contaCliente
+        - query: uso_revertidas
+          column: contaCliente
+        - query: liberacoes_lidas
+          column: account_id
+    compute:
+      - as: tipoConta
+        case:
+          column: type
+          when:
+            external: {constant: fora}
+          otherwise: refuse
+    # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
+    select: [id, holder_id]
 ```
 
 
