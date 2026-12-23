@@ -1366,7 +1366,9 @@ Quando o canal 06 tem mais de um tipo de acesso, declare essas operações em
 ### As três formas do canal
 
 Nenhuma forma é o padrão: a instituição escolhe uma. As três recusam a geração (RPT-0285)
-quando uma transação do trimestre não tem canal ou tem um valor que o mapeamento não lista.
+quando uma transação de produto do trimestre (a que o filtro de produto mantém) não tem canal
+ou tem um valor que o mapeamento não lista. A tarifa e o Pix recebido, que o filtro de produto
+tira, não têm canal e geram.
 
 - **Coluna** (bloco `canal-coluna`). O valor cru está na coluna `sub_type` da transação (valores
   em minúscula) ou na coluna `scheme` (valores em maiúscula). É a forma recomendada para quem
@@ -1399,10 +1401,11 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula no `case`
-  # de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`. O
-  # razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam
-  # gerar.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
+  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
+  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar.
   - name: lancamentos
     description: Os lançamentos do trimestre, somados por rota.
     dataSource: midaz_transaction
@@ -1414,13 +1417,26 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -1500,7 +1516,7 @@ queries:
   # Quem usou o canal: o pagador de toda transação que conta (a perna de origem, DEBIT, da mesma
   # transação, sem filtro de data nela: o débito de uma operação em duas fases leva a data da
   # reserva) e a conta de cliente creditada pela perna `principal` de uma liberação de
-  # empréstimo. O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em
+  # empréstimo. O canal preenchido entra aqui, como em `lancamentos`; o `case` do código fica em
   # `uso_por_mes`. A transação conta pelo crédito da perna cuja rota de operação tem o papel
   # `principal`: a transação só de tarifa, a recebida e a de rota `fora` não fazem ninguém
   # usuário (como em `partes_por_produto`). O filtro `route_id nin rotas_sem_papel_principal`
@@ -1522,7 +1538,7 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
@@ -1533,6 +1549,19 @@ queries:
         type: inner
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -1712,7 +1741,7 @@ queries:
               canal: canal
             column: transacoes
   - name: uso_por_conta
-    description: As contas que operaram no trimestre, uma linha por conta.
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
     from: uso_com_liberacoes
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
@@ -1809,10 +1838,11 @@ datasets:
 ```yaml
 # bloco canal-metadado
 # O canal vem da metadata da transação: `metadata.canal`, na coleção `transaction` de
-# `midaz_transaction_mongodb`. São três consultas no lugar de uma por leitura: a leitura por
-# transação, `canal_da_transacao` e a composição que as junta. Marque a coleção `transaction`
-# como compartilhada no escopo da instituição (ela não tem organização). Serve até cerca de um
-# milhão de transações no trimestre.
+# `midaz_transaction_mongodb`. Cada leitura vira quatro consultas: a leitura por transação, a
+# composição que junta o valor de `canal_da_transacao`, a que preenche o canal (`semCanal` onde
+# falta) e, onde a leitura agrupa, a que agrupa. Marque a coleção `transaction` como compartilhada
+# no escopo da instituição (ela não tem organização). Serve até cerca de um milhão de
+# transações no trimestre.
 queries:
   # Uma linha por transação: a metadata de cada uma é lida por `canal_da_transacao` e juntada em
   # `lancamentos`.
@@ -1856,15 +1886,35 @@ queries:
         - {as: linhas, fn: count, of: id}
         - {as: valor, fn: sum, of: amount}
   # ---------------------------------------------------------------- razão
-  # Só a transação aprovada que não desfaz outra nem foi desfeita.
-  # Junta o valor cru do canal e volta ao grão de antes. O `case` do código não fica aqui.
-  - name: lancamentos
-    description: Os lançamentos do trimestre, somados por rota, com o valor cru do canal da
-      metadata.
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
+  # junção o deixa vazio na transação sem documento: o preenchimento fica na consulta de baixo,
+  # e o agrupamento, depois dela.
+  - name: lancamentos_com_canal
+    description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.
     from: lancamentos_por_transacao
     join:
       - query: canal_da_transacao
         match: {transaction_id: transacaoDoCanal}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: lancamentos_preenchidos
+    description: Os lançamentos por transação com o canal preenchido em toda linha.
+    from: lancamentos_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+  # Volta ao grão de antes, agrupando pelo canal preenchido, nunca pelo cru. O `case` do código
+  # não fica aqui.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
+    from: lancamentos_preenchidos
     aggregate:
       groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]
       measures:
@@ -1917,15 +1967,31 @@ queries:
         - query: rotas_de_emprestimo
           column: entity_id
     select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]
-  # Junta o valor cru do canal da metadata à perna da liberação. O `case` do código fica em
-  # `liberacoes_trimestre`.
-  - name: liberacoes_lidas
+  # Junta o valor cru do canal da metadata à perna da liberação. O preenchimento e o `case` do
+  # código ficam nas consultas de baixo (`liberacoes_lidas` e `liberacoes_trimestre`).
+  - name: liberacoes_com_canal
     description: As pernas de crédito das transações de empréstimo do trimestre, com o valor cru
       do canal.
     from: liberacoes_por_transacao
     join:
       - query: canal_da_transacao
         match: {transaction_id: transacaoDoCanal}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: liberacoes_lidas
+    description: As pernas de crédito das transações de empréstimo do trimestre, com o canal
+      preenchido.
+    from: liberacoes_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
   # Uma linha por transação e conta: `canal_da_transacao` lê o canal de cada transação e
   # `uso_lido` o junta.
   - name: uso_por_transacao
@@ -1980,15 +2046,34 @@ queries:
   # rota de operação num ledger que não valida rotas. As guardas de `lancamentos_sem_rota` e de
   # `pernas_externas_sem_rota` já recusam toda perna sem rota que não seja a ponte de um grupo. O
   # papel não entra no `groupBy`: o motor recusa agrupar por coluna que falta em alguma linha, e a
-  # ponte não tem rota. O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em
-  # `uso_por_mes`.
-  - name: uso_lido
-    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
-      rota e mês.
+  # ponte não tem rota. O valor cru do canal entra aqui, como em `lancamentos_com_canal`; o
+  # preenchimento fica na consulta de baixo.
+  - name: uso_com_canal
+    description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.
     from: uso_por_transacao
     join:
       - query: canal_da_transacao
         match: {transaction_id: transacaoDoCanal}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: uso_preenchido
+    description: Os créditos do trimestre por transação com o canal preenchido.
+    from: uso_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+  # Agrupa pelo canal preenchido, nunca pelo cru; o `case` do código fica em `uso_por_mes`.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota e mês.
+    from: uso_preenchido
     aggregate:
       groupBy: [contaCliente, rotaTransacao, canalBruto, mes]
       measures:
@@ -2077,8 +2162,9 @@ queries:
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
   # trimestre. Esta forma serve até cerca de um milhão de transações no trimestre. Esta consulta
-  # só devolve o valor cru; o `case` do código fica depois do filtro de produto, nas consultas de
-  # baixo, para a tarifa e o Pix recebido gerarem sem canal.
+  # só devolve o valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma
+  # composição de baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do
+  # filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.
   - name: canal_da_transacao
     description: O valor cru do canal que a instituição gravou na metadata de cada transação
       lida.
@@ -2090,14 +2176,10 @@ queries:
         values:
         - query: lancamentos_por_transacao
           column: transaction_id
-        - query: liberacoes_por_transacao
-          column: transaction_id
-        - query: uso_por_transacao
-          column: transaction_id
     compute:
       - as: transacaoDoCanal
         case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
-      - as: canalBruto
+      - as: canalCru
         case:
           column: metadata.canal
           when:
@@ -2264,7 +2346,7 @@ queries:
               canal: canal
             column: transacoes
   - name: uso_por_conta
-    description: As contas que operaram no trimestre, uma linha por conta.
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
     from: uso_com_liberacoes
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
@@ -2524,7 +2606,7 @@ queries:
               canal: canal
             column: transacoes
   - name: uso_por_conta
-    description: As contas que operaram no trimestre, uma linha por conta.
+    description: As contas que operaram no trimestre, uma linha por conta e canal.
     from: uso_com_liberacoes
     filters:
       - {field: mes, operator: eq, values: [{parameter: dataBase}]}
@@ -2641,7 +2723,7 @@ metadado. O que o PATCH faz com o canal depende do corpo:
 
 Um SDK que escreve um mapa nulo como `null` cai no segundo caso. Por isso todo PATCH posterior
 reenvia a metadata inteira. A geração seguinte a um apagamento recusa (RPT-0285), porque a
-transação ficou sem canal.
+transação do empréstimo ficou sem canal.
 
 
 ### O Lender e o canal
@@ -2663,7 +2745,8 @@ contrata por um canal só.
 # `metadata.canal`, que o cliente grava por PATCH; o Lender ainda não grava canal. Na cadeia do
 # acesso remoto, a liberação leva o canal da metadata e as outras transações, o da forma do
 # cliente. Um `case` sobre `rotaTransacao` para o Lender só serve a quem contrata por um canal só.
-# Escreva em `liberacoes_trimestre` e em `uso_de_liberacoes` os valores da metadata.
+# Escreva em `liberacoes_lidas` (o preenchimento do canal), em `liberacoes_trimestre` e em
+# `uso_de_liberacoes` os valores da metadata.
 queries:
   # ------------------------------------------------------- liberações do empréstimo (produto 08)
   # Uma linha por perna de crédito das transações de empréstimo, com os mesmos filtros de
@@ -2711,15 +2794,31 @@ queries:
         - query: rotas_de_emprestimo
           column: entity_id
     select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]
-  # Junta o valor cru do canal da metadata à perna da liberação. O `case` do código fica em
-  # `liberacoes_trimestre`.
-  - name: liberacoes_lidas
+  # Junta o valor cru do canal da metadata à perna da liberação. O preenchimento e o `case` do
+  # código ficam nas consultas de baixo (`liberacoes_lidas` e `liberacoes_trimestre`).
+  - name: liberacoes_com_canal
     description: As pernas de crédito das transações de empréstimo do trimestre, com o valor cru
       do canal.
     from: liberacoes_por_transacao
     join:
       - query: canal_da_transacao
         match: {transaction_id: transacaoDoCanal}
+  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que
+  # ela não lista vira `semCanal`. Troque os valores pelos mesmos do `case` do código (a lista é
+  # a mesma). O `case` do código, depois do filtro de produto, recusa `semCanal`; fora dele a
+  # tarifa e o Pix recebido seguem sem canal.
+  - name: liberacoes_lidas
+    description: As pernas de crédito das transações de empréstimo do trimestre, com o canal
+      preenchido.
+    from: liberacoes_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
   # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
@@ -2789,8 +2888,9 @@ queries:
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
   # trimestre. Esta forma serve até cerca de um milhão de transações no trimestre. Esta consulta
-  # só devolve o valor cru; o `case` do código fica depois do filtro de produto, nas consultas de
-  # baixo, para a tarifa e o Pix recebido gerarem sem canal.
+  # só devolve o valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma
+  # composição de baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do
+  # filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.
   - name: canal_da_transacao
     description: O valor cru do canal que a instituição gravou na metadata de cada transação
       lida.
@@ -2805,7 +2905,7 @@ queries:
     compute:
       - as: transacaoDoCanal
         case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
-      - as: canalBruto
+      - as: canalCru
         case:
           column: metadata.canal
           when:
@@ -2814,103 +2914,6 @@ queries:
           otherwise:
             column: metadata.canal
     select: [metadata.canal]
-  # O 08 do trimestre: uma transação conta uma vez, qualquer que seja o número de pernas.
-  - name: liberacoes_trimestre
-    description: As liberações de empréstimo do trimestre, no produto 08.
-    from: liberacoes
-    compute:
-      - as: produto
-        case:
-          column: metadata.cadoc6209Emprestimo
-          when: {bruto: {constant: "08"}, liquido: {constant: "08"}}
-          otherwise: refuse
-      - as: canal
-        case:
-          column: canalBruto
-          when:
-            "app": {constant: "01"}
-            "internet": {constant: "03"}
-          otherwise: refuse
-    aggregate:
-      groupBy: [canal, produto]
-      measures:
-        - {as: quantidade, fn: countDistinct, of: transaction_id}
-        - {as: valor, fn: sum, of: valorDaLiberacao}
-  # As operações por mês, com o 08 do trimestre na abertura: o total do trimestre abre com as
-  # liberações. O canal vai no `groupBy` (o mês fica por último: o total corrente anda pelo
-  # mês) e no `match` da abertura. O console mostra uma consulta com `running` só para leitura:
-  # grave este bloco pela API do mapeamento, nunca pelo editor.
-  - name: operacoes_com_liberacoes
-    from: operacoes_por_mes
-    aggregate:
-      groupBy: [canal, produto, mes]
-      measures:
-        - {as: quantidadeDoMes, fn: sum, of: quantidade}
-        - {as: valorDoMes, fn: sum, of: valor}
-      running:
-        - as: quantidadeAcumulada
-          of: quantidadeDoMes
-          along: mes
-          span:
-            parameter: dataBase
-            of: semester
-          opening:
-            query: liberacoes_trimestre
-            match:
-              canal: canal
-              produto: produto
-            column: quantidade
-        - as: valorAcumulado
-          of: valorDoMes
-          along: mes
-          span:
-            parameter: dataBase
-            of: semester
-          opening:
-            query: liberacoes_trimestre
-            match:
-              canal: canal
-              produto: produto
-            column: valor
-  # A liberação de empréstimo: a conta de cliente creditada pela perna `principal`. A liberação
-  # do Lender não credita conta de cliente e não faz usuário.
-  - name: uso_de_liberacoes
-    description: As contas de cliente creditadas pela perna principal das liberações do trimestre.
-    from: liberacoes
-    compute:
-      - as: canal
-        case:
-          column: canalBruto
-          when:
-            "app": {constant: "01"}
-            "internet": {constant: "03"}
-          otherwise: refuse
-    filters:
-      - {field: papel, operator: eq, values: [principal]}
-    aggregate:
-      groupBy: [account_id, canal]
-      measures:
-        - {as: transacoes, fn: countDistinct, of: transaction_id}
-  # As contas por mês, com as liberações do trimestre na abertura, como a 09 e o 08.
-  - name: uso_com_liberacoes
-    from: uso_por_mes
-    aggregate:
-      groupBy: [contaCliente, canal, mes]
-      measures:
-        - {as: transacoesNoMes, fn: sum, of: transacoesDoMes}
-      running:
-        - as: transacoesAcumuladas
-          of: transacoesNoMes
-          along: mes
-          span:
-            parameter: dataBase
-            of: semester
-          opening:
-            query: uso_de_liberacoes
-            match:
-              contaCliente: account_id
-              canal: canal
-            column: transacoes
 ```
 
 
@@ -3071,11 +3074,12 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula no `case`
-  # de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`. O
-  # razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam
-  # gerar. Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a
-  # junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
+  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
+  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
+  # cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -3087,13 +3091,26 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -3275,11 +3292,12 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula no `case`
-  # de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`. O
-  # razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam
-  # gerar. Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a
-  # junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
+  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
+  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
+  # cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -3291,13 +3309,26 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -3477,11 +3508,12 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula no `case`
-  # de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`. O
-  # razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam
-  # gerar. Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a
-  # junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
+  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
+  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
+  # cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -3493,13 +3525,26 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -3722,11 +3767,12 @@ queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
   # `transaction.sub_type` (minúscula). Se a instituição o grava em `transaction.scheme`
-  # (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula no `case`
-  # de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`. O
-  # razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam
-  # gerar. Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a
-  # junta.
+  # (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as
+  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de
+  # `uso_lido`, de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de
+  # `uso_de_liberacoes`. O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido
+  # não têm canal e precisam gerar. Uma linha por transação: `marca_da_transacao` lê a marca de
+  # cada uma e `lancamentos` a junta.
   - name: lancamentos_por_transacao
     description: Os lançamentos do trimestre, somados por rota e por transação.
     dataSource: midaz_transaction
@@ -3738,13 +3784,26 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -3917,13 +3976,26 @@ queries:
           situacao: status
           estornaDe: parent_transaction_id
           rotaTransacao: route_id
-          canalBruto: sub_type
+          canalCru: sub_type
         type: inner
       - table: transaction  # anti-junção: esta transação foi desfeita?
         match: {transaction_id: parent_transaction_id}
         columns: {estornadaPor: parent_transaction_id}  # nunca {estornadaPor: id}: 38 s contra 6 s
     derive:
       - {as: mes, from: created_at, apply: month}
+      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o
+      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e
+      # o vazio ou o não listado vira `semCanal`. Escreva aqui os mesmos valores do `case` do
+      # código: ele recusa `semCanal`, só nas linhas de produto; a tarifa e o Pix recebido geram
+      # sem canal. Esta leitura não mapeia código nenhum.
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
     filters:
       - {field: deleted_at, operator: isNull}
       - {field: balance_affected, operator: eq, values: [true]}
@@ -4073,7 +4145,11 @@ do Banco Central define".
 
 - Um valor cru que o `case` do canal não lista recusa a geração (RPT-0285). A mensagem nomeia a
   consulta e a coluna, não o valor.
-- Uma transação sem canal recusa do mesmo jeito (RPT-0285), nas três formas.
+- Uma transação de produto sem canal recusa do mesmo jeito (RPT-0285), nas três formas. Antes de
+  todo agrupamento, o canal vazio ou não listado vira `semCanal`, e o `case` do canal, depois do
+  filtro de produto, recusa `semCanal`. A transação que o filtro de produto tira, como a tarifa e
+  o Pix recebido, não tem canal e gera: sem o preenchimento, uma só transação sem canal pararia a
+  geração inteira, porque o motor recusa chave de grupo vazia (RPT-0143).
 - A forma por rota com rotas por fluxo não recusa, e por isso está errada: ela põe todo Pix no
   mesmo canal.
 
@@ -5063,7 +5139,7 @@ A variante lê o trimestre inteiro de uma tabela da instituição. Use-a para um
 razão não consegue contar:
 
 - um trimestre sem rotas, em que `lancamentos_sem_rota` recusa o trimestre inteiro;
-- um trimestre sem canal gravado, em que a forma do canal recusa (RPT-0285);
+- um trimestre com transação de produto sem canal gravado, em que a forma do canal recusa (RPT-0285);
 - um trimestre com uma lacuna que a implantação achou na escrita do razão.
 
 O trimestre sai **inteiro** da tabela, nunca uma parte do razão e outra da tabela: a guarda lê

@@ -130,6 +130,9 @@ VARIANTES = {
     "pix-lerian-fora": {"blocos": ["canal-coluna", "devolucao-pix-lerian"], "respostas": RESPOSTAS, "lacunas": []},
     # a devolução de Pix pela reversão do Midaz (forma (3), valor `conta`) e o canal declarado do 03 de um TED de empréstimo
     "pix-revert-conta": {"blocos": ["canal-coluna", "devolucao-pix-revert-conta"], "respostas": RESPOSTAS, "lacunas": []},
+    # o Lender com a reversão de Pix: o `canal-lender` não reescreve a cadeia do 08 da base, e a reversão a troca sozinha
+    "lender-revert-conta": {"blocos": ["canal-coluna", "canal-lender", "devolucao-pix-revert-conta"],
+                            "respostas": RESPOSTAS, "lacunas": []},
     "canal-do-03-99": {"blocos": ["canal-coluna", "canal-do-03"], "respostas": RESPOSTAS, "lacunas": []},
 }
 
@@ -291,6 +294,28 @@ class Montar(unittest.TestCase):
         self.assertEqual(antes, saida.split("\n  operacoes:\n")[0])
 
 
+def leituras_que_mapeiam_o_canal(dados):
+    """Os nomes das leituras de tabela (com `table`) cujo `compute` leva `canalBruto`, `canalCru`, a rota ou `metadata.*`
+    a uma constante, salvo a etiqueta de presença (uma só constante). O preenchimento do canal cru não conta: ele devolve o próprio valor e só tem a constante
+    `semCanal` no `otherwise`, nunca um código."""
+    achadas = []
+    for q in dados["queries"]:
+        if "table" not in q:
+            continue
+        for c in q.get("compute") or []:
+            caso = c.get("case") or {}
+            coluna = caso.get("column") or ""
+            lida = coluna in ("canalBruto", "canalCru", "rotaTransacao") or coluna.startswith("metadata.")
+            codigos = [x for x in (caso.get("when") or {}).values() if isinstance(x, dict) and "constant" in x]
+            # a etiqueta de presença da Lerian (`devolucao` em toda resposta) não mapeia nada: todo valor leva a mesma
+            # constante, e o `otherwise` é essa constante
+            etiqueta = (isinstance(caso.get("otherwise"), dict) and "constant" in caso["otherwise"]
+                        and all(x == caso["otherwise"] for x in codigos))
+            if lida and codigos and not etiqueta:
+                achadas.append(q["name"])
+    return achadas
+
+
 class Variantes(unittest.TestCase):
     def test_canal_coluna(self):
         texto = gerador.bloco("canal-coluna")
@@ -347,7 +372,13 @@ class Variantes(unittest.TestCase):
                 for n in ("operacoes_com_liberacoes", "uso_com_liberacoes"):
                     for correndo in q[n + s]["aggregate"]["running"]:
                         self.assertEqual("canal", correndo["opening"]["match"]["canal"], "%s: %s" % (nome, n + s))
+            # nenhuma leitura de tabela mapeia o canal a código: nem o `case` do canal, nem outro sobre `canalBruto`, a
+            # rota ou a metadata (a forma que o FC9 proíbe, como o `case` de `metadata.canal` na leitura do Mongo)
+            self.assertEqual([], leituras_que_mapeiam_o_canal(dados), nome)
             for n, consulta in q.items():
+                if any(c.get("as") in ("canalRemoto", "canalConjunto") for c in consulta.get("compute") or []):
+                    self.assertIn("from", consulta, "%s: %s" % (nome, n))
+                    self.assertNotIn("table", consulta, "%s: %s" % (nome, n))
                 computa = [c for c in consulta.get("compute") or [] if c.get("as") == "canal"]
                 if not computa:
                     continue
@@ -362,9 +393,81 @@ class Variantes(unittest.TestCase):
                     cadeia.append(atual)
                 filtro = {"field": "produto", "operator": "nin", "values": ["fora"]}
                 self.assertTrue(any(filtro in (c.get("filters") or []) for c in cadeia), "%s: %s" % (nome, n))
-                # o `case` vem depois do filtro: a própria consulta o traz, ou uma da cadeia que a alimenta
-                self.assertTrue(any(c.get("filters") and filtro in c["filters"] for c in cadeia), "%s: %s" % (nome, n))
+                # numa consulta, o `compute` corre antes do `filters`, mas o motor recusa só a linha que o filtro mantém
         self.assertGreaterEqual(feitas, 1)
+
+    def test_linha_sem_canal_preenche_antes_de_todo_group_by(self):
+        """FC9: a tarifa e o Pix recebido não têm canal e precisam gerar. O `sub_type`, o `scheme` e a metadata podem
+        faltar, e o motor recusa chave de grupo sem valor (`dataset.groupKey`): todo `groupBy` que leva `canalBruto`
+        lê uma consulta que o preencheu antes, com `otherwise: {constant: semCanal}`. O `case` do código, depois do
+        filtro de produto, é que recusa `semCanal`, e só na linha de produto."""
+        ref = ler_referencia()
+        feitas = 0
+        for nome, v in VARIANTES.items():
+            dados = yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))
+            q = {x["name"]: x for x in dados["queries"]}
+            for n, consulta in q.items():
+                if "canalBruto" not in ((consulta.get("aggregate") or {}).get("groupBy") or []):
+                    continue
+                feitas += 1
+                preenche, atual = None, consulta
+                while atual is not None and preenche is None:
+                    if any(c.get("as") == "canalBruto" for c in atual.get("compute") or []):
+                        preenche = atual
+                    atual = q.get(atual.get("from"))
+                self.assertIsNotNone(preenche, "%s: %s agrupa pelo canal cru sem preenchê-lo antes" % (nome, n))
+                item = [c for c in preenche["compute"] if c["as"] == "canalBruto"][0]
+                self.assertEqual({"constant": "semCanal"}, item["case"]["otherwise"], "%s: %s" % (nome, n))
+                mapa = {"queries": [{"name": "preenche", "compute": [item]}]}
+                crua = item["case"]["column"]
+                saida, recusas = avaliar(mapa, ["preenche"], [{}, {crua: None}, {crua: "valor-que-ninguem-lista"}])
+                self.assertEqual([], recusas, "%s: %s" % (nome, n))
+                self.assertEqual(["semCanal"] * 3, [x["canalBruto"] for x in saida], "%s: %s" % (nome, n))
+                listado = sorted(item["case"]["when"])[0]
+                saida, _ = avaliar(mapa, ["preenche"], [{crua: listado}])
+                self.assertEqual([listado], [x["canalBruto"] for x in saida], "%s: %s" % (nome, n))
+            # o `case` do código, depois do filtro de produto: o produto sem canal recusa, a tarifa não
+            for n in ("operacoes_por_mes", "operacoes_com_canal"):
+                if n not in q or not any(c.get("as") in ("canal", "canalDoContrato") for c in q[n].get("compute") or []):
+                    continue
+                item = [c for c in q[n]["compute"] if c.get("as") in ("canal", "canalDoContrato")][0]
+                mapa = {"queries": [{"name": "codigo", "compute": [item], "filters": q[n]["filters"]}]}
+                _, recusas = avaliar(mapa, ["codigo"], [{"produto": "01", "canalBruto": "semCanal"}])
+                self.assertEqual([("codigo", item["as"])], recusas, "%s: %s" % (nome, n))
+                saida, recusas = avaliar(mapa, ["codigo"], [{"produto": "fora", "canalBruto": "semCanal"}])
+                self.assertEqual(([], []), (saida, recusas), "%s: %s" % (nome, n))
+        self.assertGreaterEqual(feitas, 6)
+
+    def test_a_guarda_acha_o_case_de_codigo_na_leitura_do_mongo(self):
+        """O defeito que o FC9 proíbe: um `case` de código sobre `metadata.canal` na leitura da coleção `transaction`
+        (a leitura do protótipo). A guarda o acha; o texto que o gerador monta não tem nenhum."""
+        ref = ler_referencia()
+        dados = yaml.safe_load(gerador.montar(ref, ["canal-metadado"], RESPOSTAS))
+        self.assertEqual([], leituras_que_mapeiam_o_canal(dados))
+        canal = [q for q in dados["queries"] if q["name"] == "canal_da_transacao"][0]
+        canal["compute"] = [c for c in canal["compute"] if c["as"] != "canalCru"] + [
+            {"as": "canalCru", "case": {"column": "metadata.canal", "when": {"app": {"constant": "01"},
+                                                                              "internet": {"constant": "03"}},
+                                        "otherwise": "refuse"}}]
+        self.assertEqual(["canal_da_transacao"], leituras_que_mapeiam_o_canal(dados))
+        dados = yaml.safe_load(gerador.montar(ref, ["canal-coluna"], RESPOSTAS))
+        lancamentos = [q for q in dados["queries"] if q["name"] == "lancamentos"][0]
+        self.assertEqual([], leituras_que_mapeiam_o_canal(dados), "o preenchimento devolve o próprio valor")
+        lancamentos["compute"][0]["case"]["when"]["app"] = {"constant": "01"}
+        self.assertEqual(["lancamentos"], leituras_que_mapeiam_o_canal(dados))
+
+    def test_canal_do_03_e_a_reversao_leem_os_valores_dados(self):
+        """O bloco que parte do `canal-coluna` leva os valores crus que recebe (`pares`), como o irmão da reversão."""
+        pares = [["valor-a", "01"], ["valor-b", "03"]]
+        for nome in ("canal-do-03", "devolucao-pix-revert-conta"):
+            texto = gerador.bloco(nome, pares)
+            self.assertIn("valor-a", texto, nome)
+            self.assertNotIn("app:", texto, nome)
+
+    def test_uso_por_conta_diz_o_grao_com_o_canal(self):
+        q = {x["name"]: x for x in yaml.safe_load(gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS))["queries"]}
+        self.assertIn("canal", q["uso_por_conta"]["aggregate"]["groupBy"])
+        self.assertIn("e canal", q["uso_por_conta"]["description"])
 
     def test_canal_metadado(self):
         texto = gerador.bloco("canal-metadado")
@@ -372,31 +475,44 @@ class Variantes(unittest.TestCase):
         self.assertTrue(gerador.BLOCOS["canal-metadado"]["canal"])
         self.assertIsNone(gerador.BLOCOS["canal-metadado"]["base"])
         q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
-        # três consultas por leitura: a leitura por transação, o canal da transação e a composição que junta
-        for leitura, nome_da_leitura in (("lancamentos", "lancamentos_por_transacao"),
-                                         ("liberacoes_lidas", "liberacoes_por_transacao"),
-                                         ("uso_lido", "uso_por_transacao")):
+        # por leitura: a leitura por transação, o canal da transação, a composição que junta o valor cru
+        # (`canalCru`) e a que o preenche em `canalBruto`; onde a leitura agrupa, uma composição agrupa por último
+        for leitura, nome_da_leitura, junta, preenche, agrupa in (
+                ("lancamentos", "lancamentos_por_transacao", "lancamentos_com_canal", "lancamentos_preenchidos", True),
+                ("liberacoes_lidas", "liberacoes_por_transacao", "liberacoes_com_canal", "liberacoes_lidas", False),
+                ("uso_lido", "uso_por_transacao", "uso_com_canal", "uso_preenchido", True)):
             por_transacao = q[nome_da_leitura]
             self.assertIn("table", por_transacao)
-            composicao = q[leitura]
-            self.assertEqual(por_transacao["name"], composicao["from"])
+            self.assertEqual(por_transacao["name"], q[junta]["from"])
             self.assertEqual([{"query": "canal_da_transacao", "match": {"transaction_id": "transacaoDoCanal"}}],
-                             composicao["join"])
-            self.assertNotIn("table", composicao)
-            self.assertNotIn("compute", composicao)
+                             q[junta]["join"])
+            for n in (junta, preenche, leitura):
+                self.assertNotIn("table", q[n])
+            # a que junta não calcula, e a que calcula não junta
+            self.assertNotIn("compute", q[junta])
+            self.assertNotIn("join", q[preenche])
+            self.assertEqual(junta, q[preenche]["from"])
+            self.assertEqual(["canalBruto"], [c["as"] for c in q[preenche]["compute"]])
+            self.assertEqual("canalCru", q[preenche]["compute"][0]["case"]["column"])
+            if agrupa:
+                self.assertEqual(preenche, q[leitura]["from"])
+                self.assertIn("canalBruto", q[leitura]["aggregate"]["groupBy"])
+                self.assertNotIn("canalCru", q[leitura]["aggregate"]["groupBy"])
+                self.assertNotIn("compute", q[leitura])
         canal = q["canal_da_transacao"]
         self.assertEqual("midaz_transaction_mongodb", canal["dataSource"])
         self.assertEqual("transaction", canal["table"])
         entradas = canal["filters"][0]["values"]
-        self.assertEqual(["lancamentos_por_transacao", "liberacoes_por_transacao", "uso_por_transacao"],
-                         [v["query"] for v in entradas])
+        # as liberações e os usos são subconjunto das transações de `lancamentos_por_transacao` (os mesmos filtros e
+        # mais alguns): uma fonte basta, e a leitura do Mongo não espera por mais duas
+        self.assertEqual(["lancamentos_por_transacao"], [v["query"] for v in entradas])
         self.assertEqual({"transaction_id"}, set(v["column"] for v in entradas))
         # a leitura traz o valor cru e nenhum `case` de código: o documento ausente não recusa aqui
         copia = {c["as"]: c["case"] for c in canal["compute"]}
-        self.assertEqual(["canalBruto", "transacaoDoCanal"], sorted(copia))
+        self.assertEqual(["canalCru", "transacaoDoCanal"], sorted(copia))
         for caso in copia.values():
             self.assertEqual(caso["column"], caso["otherwise"]["column"])
-        self.assertEqual("metadata.canal", copia["canalBruto"]["column"])
+        self.assertEqual("metadata.canal", copia["canalCru"]["column"])
         for n in ("lancamentos_por_transacao", "uso_por_transacao"):
             self.assertIn("transaction_id", q[n]["aggregate"]["groupBy"])
         # o `case` do código fica na composição, depois do filtro de produto
@@ -428,40 +544,32 @@ class Variantes(unittest.TestCase):
         self.assertTrue(texto.startswith("# bloco canal-lender\n"))
         q = {x["name"]: x for x in yaml.safe_load(texto)["queries"]}
         coluna = {x["name"]: x for x in yaml.safe_load(gerador.bloco("canal-coluna"))["queries"]}
+        # o bloco não reescreve nenhuma consulta da base com o mesmo texto (a montagem com a reversão de Pix recusa
+        # a consulta que dois blocos escrevem): toda consulta dele é uma que a base não tem, ou outra
+        for n in q:
+            if n in coluna:
+                self.assertNotEqual(coluna[n], q[n], n)
         # as liberações leem o canal da metadata; o resto fica no texto do bloco da base
         # as três consultas das liberações, a cadeia do 08 da base e as leituras de conta que filtravam por
         # `liberacoes_lidas` (uma leitura de tabela só se filtra por outra leitura de tabela)
-        self.assertEqual({"liberacoes_por_transacao", "liberacoes_lidas", "canal_da_transacao", "liberacoes_trimestre",
-                          "operacoes_com_liberacoes", "uso_de_liberacoes", "uso_com_liberacoes", "contas_ativas",
-                          "tipos_de_conta", "contas_sem_titular"}, set(q))
+        # (a cadeia do 08 fica toda no bloco da base: o `canal-lender` não a reescreve, e a base já leva `canal` no
+        # `groupBy` e na abertura)
+        self.assertEqual({"liberacoes_por_transacao", "liberacoes_com_canal", "liberacoes_lidas", "canal_da_transacao",
+                          "contas_ativas", "tipos_de_conta", "contas_sem_titular"}, set(q))
         for n in ("contas_ativas", "tipos_de_conta", "contas_sem_titular"):
             self.assertNotIn("{query: liberacoes_lidas,", gerador.consultas_do_texto(texto)[n], n)
-        for n in ("liberacoes_trimestre", "operacoes_com_liberacoes", "uso_de_liberacoes", "uso_com_liberacoes"):
-            self.assertEqual(coluna[n], q[n], n)
         self.assertEqual([{"query": "liberacoes_por_transacao", "column": "transaction_id"}],
                          q["canal_da_transacao"]["filters"][0]["values"])
         self.assertNotIn("canalBruto", yaml.safe_dump(q["liberacoes_por_transacao"]))
-        self.assertEqual("liberacoes_por_transacao", q["liberacoes_lidas"]["from"])
+        self.assertEqual("liberacoes_por_transacao", q["liberacoes_com_canal"]["from"])
+        self.assertEqual("liberacoes_com_canal", q["liberacoes_lidas"]["from"])
+        self.assertEqual("semCanal", q["liberacoes_lidas"]["compute"][0]["case"]["otherwise"]["constant"])
         self.assertIn("PATCH", texto)
         # sem o bloco da base antes, a montagem recusa
         with self.assertRaises(ValueError):
             gerador.montar(ler_referencia(), ["canal-lender", "canal-coluna"], None)
         with self.assertRaises(ValueError):
             gerador.montar(ler_referencia(), ["canal-metadado", "canal-lender"], None)
-
-    def test_o_case_do_canal_nunca_esta_numa_leitura_de_tabela(self):
-        ref = ler_referencia()
-        for nome, v in VARIANTES.items():
-            dados = yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))
-            for q in dados["queries"]:
-                for c in q.get("compute") or []:
-                    quando = (c.get("case") or {}).get("when") or {}
-                    codigos = [x for x in quando.values() if isinstance(x, dict) and "constant" in x]
-                    if c["as"] in ("canal", "canalRemoto", "canalConjunto"):
-                        self.assertIn("from", q, "%s: %s" % (nome, q["name"]))
-                        self.assertNotIn("table", q, "%s: %s" % (nome, q["name"]))
-                    if "table" in q and codigos and (c.get("case") or {}).get("column") in ("canalBruto", "rotaTransacao"):
-                        self.fail("%s: %s mapeia o canal numa leitura de tabela" % (nome, q["name"]))
 
     def test_canal_coluna_so_troca_o_canal(self):
         ref = ler_referencia()

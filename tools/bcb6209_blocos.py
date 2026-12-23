@@ -240,6 +240,22 @@ def _caso(nome, coluna, pares, indice=6):
     return "\n".join(linhas) + "\n"
 
 
+SEM_CANAL = "semCanal"
+
+
+def _caso_preenchido(nome, coluna, pares, indice=6):
+    """O item de `compute` que preenche o canal cru: cada valor que a instituição lista leva o próprio valor
+    (`{column: <coluna>}`), e a linha sem valor, ou com valor que a lista não traz, leva a constante `semCanal`.
+    Não mapeia código nenhum: o `case` do código fica depois do filtro de produto, e é ele que recusa `semCanal`. A
+    junção deixa o canal vazio na transação sem documento, o `sub_type` e o `scheme` podem ser nulos, e o
+    agrupamento do motor recusa chave de grupo sem valor: por isso o canal cru nunca entra num `groupBy`."""
+    e = " " * indice
+    linhas = ["%s- as: %s" % (e, nome), "%s  case:" % e, "%s    column: %s" % (e, coluna), "%s    when:" % e]
+    linhas += ["%s      %s: {column: %s}" % (e, _json(valor), coluna) for valor, _ in pares]
+    linhas.append("%s    otherwise: {constant: %s}" % (e, SEM_CANAL))
+    return "\n".join(linhas) + "\n"
+
+
 def _caso_do_remoto():
     return _caso("canalRemoto", "canal", [(c, CANAL_REMOTO.get(c, "fora")) for c in CODIGOS_DO_CANAL])
 
@@ -300,8 +316,9 @@ def _consulta_de_canal_da_transacao(leituras):
         "  # O canal gravado pela instituição na metadata da transação (troque `metadata.%s` pela chave dela). A coleção\n"
         "  # `transaction` não tem organização: o escopo da instituição a marca como compartilhada, e a junção por\n"
         "  # `transaction_id` = `entity_id` deixa a leitura dentro do trimestre. Esta forma serve até cerca de um milhão\n"
-        "  # de transações no trimestre. Esta consulta só devolve o valor cru; o `case` do código fica depois do filtro\n"
-        "  # de produto, nas consultas de baixo, para a tarifa e o Pix recebido gerarem sem canal.\n"
+        "  # de transações no trimestre. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação sem\n"
+        "  # documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e o `case` do código\n"
+        "  # fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.\n"
         "  - name: canal_da_transacao\n"
         "    description: O valor cru do canal que a instituição gravou na metadata de cada transação lida.\n"
         "    dataSource: midaz_transaction_mongodb\n"
@@ -310,7 +327,7 @@ def _consulta_de_canal_da_transacao(leituras):
         "      - {field: entity_id, operator: in, values: [%s]}\n"
         "    compute:\n%s%s"
         "    select: [metadata.%s]" % (CHAVE_DO_CANAL, entradas, _copia("transacaoDoCanal", "entity_id"),
-                                       _copia("canalBruto", "metadata." + CHAVE_DO_CANAL), CHAVE_DO_CANAL))
+                                       _copia("canalCru", "metadata." + CHAVE_DO_CANAL), CHAVE_DO_CANAL))
 
 
 _JUNTA_O_CANAL = ("    join:\n"
@@ -318,9 +335,13 @@ _JUNTA_O_CANAL = ("    join:\n"
                   "        match: {transaction_id: transacaoDoCanal}\n")
 
 
-def _leituras_por_transacao(c, saida, liberacoes_so=False):
-    """As três consultas por leitura (a leitura por transação, `canal_da_transacao`, a composição que junta).
-    A composição ocupa o nome da leitura de antes, e a cadeia de baixo segue como estava."""
+def _leituras_por_transacao(c, saida, pares, liberacoes_so=False):
+    """As consultas de cada leitura: a leitura por transação, `canal_da_transacao` (uma só, para as três), a
+    composição que junta o valor cru (`canalCru`) e a que o preenche (`canalBruto`, com `semCanal` onde falta). O
+    agrupamento do motor recusa chave de grupo vazia, e o documento ausente deixa o valor cru vazio: nenhum
+    `groupBy` lê `canalCru`. A composição que preenche ocupa o nome da leitura de antes (ou, onde a leitura agrupa,
+    uma composição de agrupamento volta ao grão de antes), e a cadeia de baixo segue como estava. O `case` do código
+    não fica aqui: fica depois do filtro de produto."""
     if not liberacoes_so:
         # lancamentos: a leitura ganha `transaction_id` no grão; a composição volta ao grão de antes, com o canal
         comentarios, corpo = _comentarios_e_corpo(c["lancamentos"])
@@ -333,26 +354,52 @@ def _leituras_por_transacao(c, saida, liberacoes_so=False):
         saida["lancamentos_por_transacao"] = (
             "  # Uma linha por transação: a metadata de cada uma é lida por `canal_da_transacao` e juntada em `lancamentos`.\n"
             + leitura)
-        saida["lancamentos"] = (
+        saida["lancamentos_com_canal"] = (
             "\n".join(comentarios) + "\n"
-            "  # Junta o valor cru do canal e volta ao grão de antes. O `case` do código não fica aqui.\n"
+            "  # Junta o valor cru do canal. A junção o deixa vazio na transação sem documento: o preenchimento fica na\n"
+            "  # consulta de baixo, e o agrupamento, depois dela.\n"
+            "  - name: lancamentos_com_canal\n"
+            "    description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.\n"
+            "    from: lancamentos_por_transacao\n" + _JUNTA_O_CANAL.rstrip("\n"))
+        saida["lancamentos_preenchidos"] = _preenche_o_canal("lancamentos_preenchidos", "lancamentos_com_canal", pares,
+                                                             "Os lançamentos por transação com o canal preenchido em toda linha.")
+        saida["lancamentos"] = (
+            "  # Volta ao grão de antes, agrupando pelo canal preenchido, nunca pelo cru. O `case` do código não fica aqui.\n"
             "  - name: lancamentos\n"
-            "    description: Os lançamentos do trimestre, somados por rota, com o valor cru do canal da metadata.\n"
-            "    from: lancamentos_por_transacao\n" + _JUNTA_O_CANAL +
+            "    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.\n"
+            "    from: lancamentos_preenchidos\n"
             "    aggregate:\n"
             "      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]\n"
             "      measures:\n"
             "        - {as: transacoes, fn: sum, of: transacoes}\n"
             "        - {as: linhas, fn: sum, of: linhas}\n"
             "        - {as: valor, fn: sum, of: valor}")
-    # liberacoes: a leitura já traz `transaction_id`; a composição só junta (cada perna segue uma linha)
+    # liberacoes: a leitura já traz `transaction_id`; as duas composições só juntam e preenchem (uma linha por perna)
     leitura = _renomear(c["liberacoes_lidas"], "liberacoes_lidas", "liberacoes_por_transacao")
     saida["liberacoes_por_transacao"] = leitura
-    saida["liberacoes_lidas"] = (
-        "  # Junta o valor cru do canal da metadata à perna da liberação. O `case` do código fica em `liberacoes_trimestre`.\n"
-        "  - name: liberacoes_lidas\n"
+    saida["liberacoes_com_canal"] = (
+        "  # Junta o valor cru do canal da metadata à perna da liberação. O preenchimento e o `case` do código ficam nas\n"
+        "  # consultas de baixo (`liberacoes_lidas` e `liberacoes_trimestre`).\n"
+        "  - name: liberacoes_com_canal\n"
         "    description: As pernas de crédito das transações de empréstimo do trimestre, com o valor cru do canal.\n"
         "    from: liberacoes_por_transacao\n" + _JUNTA_O_CANAL.rstrip("\n"))
+    saida["liberacoes_lidas"] = _preenche_o_canal(
+        "liberacoes_lidas", "liberacoes_com_canal", pares,
+        "As pernas de crédito das transações de empréstimo do trimestre, com o canal preenchido.")
+
+
+def _preenche_o_canal(nome, de, pares, descricao):
+    """A composição que preenche `canalBruto` a partir de `canalCru` (a de baixo agrupa ou aplica o `case` do código).
+    Um `case` por composição: a que junta não calcula, e a que calcula não junta."""
+    return (
+        "  # Preenche o canal de toda linha: o valor que a instituição lista fica, e o canal vazio ou que ela não lista\n"
+        "  # vira `%(s)s`. Troque os valores pelos mesmos do `case` do código (a lista é a mesma). O `case` do código,\n"
+        "  # depois do filtro de produto, recusa `%(s)s`; fora dele a tarifa e o Pix recebido seguem sem canal.\n"
+        "  - name: %(n)s\n"
+        "    description: %(d)s\n"
+        "    from: %(de)s\n"
+        "    compute:\n%(c)s" % {"s": SEM_CANAL, "n": nome, "d": descricao, "de": de,
+                                  "c": _caso_preenchido("canalBruto", "canalCru", pares)})
 
 
 _LEITURAS_DEPOIS = (("{query: lancamentos, ", "{query: lancamentos_por_transacao, "),
@@ -372,7 +419,7 @@ def _leituras_que_filtram_pela_leitura(c, saida, trocas):
             saida[nome] = novo
 
 
-def _usos_por_transacao(c, saida):
+def _usos_por_transacao(c, saida, pares):
     comentarios, corpo = _comentarios_e_corpo(c["uso_lido"])
     leitura = _renomear("\n".join(corpo), "uso_lido", "uso_por_transacao")
     leitura = _trocar(leitura, "groupBy: [contaCliente, rotaTransacao, mes]",
@@ -381,12 +428,19 @@ def _usos_por_transacao(c, saida):
     saida["uso_por_transacao"] = (
         "  # Uma linha por transação e conta: `canal_da_transacao` lê o canal de cada transação e `uso_lido` o junta.\n"
         + leitura)
-    saida["uso_lido"] = (
+    saida["uso_com_canal"] = (
         "\n".join(comentarios) + "\n"
-        "  # O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em `uso_por_mes`.\n"
+        "  # O valor cru do canal entra aqui, como em `lancamentos_com_canal`; o preenchimento fica na consulta de baixo.\n"
+        "  - name: uso_com_canal\n"
+        "    description: Os créditos do trimestre por transação, com o valor cru do canal da metadata.\n"
+        "    from: uso_por_transacao\n" + _JUNTA_O_CANAL.rstrip("\n"))
+    saida["uso_preenchido"] = _preenche_o_canal("uso_preenchido", "uso_com_canal", pares,
+                                                "Os créditos do trimestre por transação com o canal preenchido.")
+    saida["uso_lido"] = (
+        "  # Agrupa pelo canal preenchido, nunca pelo cru; o `case` do código fica em `uso_por_mes`.\n"
         "  - name: uso_lido\n"
         "    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por rota e mês.\n"
-        "    from: uso_por_transacao\n" + _JUNTA_O_CANAL +
+        "    from: uso_preenchido\n"
         "    aggregate:\n"
         "      groupBy: [contaCliente, rotaTransacao, canalBruto, mes]\n"
         "      measures:\n"
@@ -425,7 +479,9 @@ def _cadeia_do_canal(c, saida, caso, comentario_do_caso):
     t = _trocar(t, "groupBy: [contaCliente, mes]", "groupBy: [contaCliente, canal, mes]")
     saida["uso_com_liberacoes"] = _trocar(
         t, "match: {contaCliente: account_id}", "match: {contaCliente: account_id, canal: canal}")
-    saida["uso_por_conta"] = _trocar(c["uso_por_conta"], "groupBy: [contaCliente]", "groupBy: [contaCliente, canal]")
+    t = _trocar(c["uso_por_conta"], "groupBy: [contaCliente]", "groupBy: [contaCliente, canal]")
+    saida["uso_por_conta"] = _trocar(t, "description: As contas que operaram no trimestre, uma linha por conta.",
+                                     "description: As contas que operaram no trimestre, uma linha por conta e canal.")
 
     t = _com_calculo(c["usuarios_titulares"], _caso_do_remoto(), "    filters:")
     t = _trocar(t, "      - {field: tipoConta, operator: eq, values: [cliente]}\n",
@@ -477,25 +533,35 @@ def _corpo_canal_coluna(pares):
     # a leitura do valor cru: `sub_type` (minúscula) ou `scheme` (maiúscula) da transação
     ajuda_da_coluna = (
         "  # O valor cru do canal está em `transaction.sub_type` (minúscula). Se a instituição o grava em\n"
-        "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui e escreva os valores em maiúscula\n"
-        "  # no `case` de `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`.\n")
+        "  # `transaction.scheme` (maiúscula), troque `sub_type` por `scheme` aqui, em `liberacoes_lidas` e em `uso_lido` (as\n"
+        "  # três leituras leem a coluna) e escreva os valores em maiúscula no `case` de `lancamentos`, de `uso_lido`, de\n"
+        "  # `operacoes_por_mes`, de `liberacoes_trimestre`, de `uso_por_mes` e de `uso_de_liberacoes`.\n")
     for nome in ("lancamentos", "liberacoes_lidas", "uso_lido"):
+        # as leituras que agrupam trazem o valor cru como `canalCru` e o preenchem em `canalBruto` antes do agrupamento
+        crua = "canalBruto" if nome == "liberacoes_lidas" else "canalCru"
         t = _trocar(c[nome], "columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}",
                     "columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id, "
-                    "canalBruto: sub_type}")
+                    "%s: sub_type}" % crua)
         saida[nome] = t
-    saida["lancamentos"] = _cabeca(_trocar(
+    comentario_do_preenchimento = (
+        "      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o agrupamento do motor\n"
+        "      # recusa chave de grupo vazia. O valor que a instituição lista fica, e o vazio ou o não listado vira\n"
+        "      # `semCanal`. Escreva aqui os mesmos valores do `case` do código: ele recusa `semCanal`, só nas linhas de\n"
+        "      # produto; a tarifa e o Pix recebido geram sem canal. Esta leitura não mapeia código nenhum.\n")
+    saida["lancamentos"] = _cabeca(_com_calculo(_trocar(
         saida["lancamentos"], "groupBy: [mes, rotaTransacao, route_id, type, direction]",
         "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]"),
-        ajuda_da_coluna + "  # O razão leva só o valor cru, sem `case`: a tarifa e o Pix recebido não têm canal e precisam gerar.\n")
+        _caso_preenchido("canalBruto", "canalCru", pares), "    filters:", comentario_do_preenchimento),
+        ajuda_da_coluna + "  # O razão leva o canal preenchido, sem código: a tarifa e o Pix recebido não têm canal e precisam gerar.\n")
     saida["liberacoes_lidas"] = _trocar(
         saida["liberacoes_lidas"], "select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]",
         "select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao, canalBruto]")
-    saida["uso_lido"] = _trocar(
+    saida["uso_lido"] = _com_calculo(_trocar(
         _trocar(saida["uso_lido"], "groupBy: [contaCliente, rotaTransacao, mes]",
                 "groupBy: [contaCliente, rotaTransacao, canalBruto, mes]"),
         "  # A referência não lê o canal: `usuarios.canalRemoto` é lacuna, e o grão da conta é só a conta.\n",
-        "  # O valor cru do canal entra aqui, como em `lancamentos`; o `case` fica em `uso_por_mes`.\n")
+        "  # O canal preenchido entra aqui, como em `lancamentos`; o `case` do código fica em `uso_por_mes`.\n"),
+        _caso_preenchido("canalBruto", "canalCru", pares), "    filters:", comentario_do_preenchimento)
 
     # o `case` do canal, depois do filtro de produto: o valor que ele não lista recusa e a mensagem nomeia a
     # consulta e a coluna `canalBruto`
@@ -513,16 +579,18 @@ def _corpo_canal_metadado(pares):
     pares = [tuple(par) for par in pares]
     caso = _caso("canal", "canalBruto", pares)
     saida = OrderedDict()
-    _leituras_por_transacao(c, saida)
-    _usos_por_transacao(c, saida)
+    _leituras_por_transacao(c, saida, pares)
+    _usos_por_transacao(c, saida, pares)
     _leituras_que_filtram_pela_leitura(c, saida, _LEITURAS_DEPOIS)
-    saida["canal_da_transacao"] = _consulta_de_canal_da_transacao(
-        ["lancamentos_por_transacao", "liberacoes_por_transacao", "uso_por_transacao"])
+    # as transações das liberações e dos usos são subconjunto das de `lancamentos_por_transacao` (os mesmos filtros
+    # e mais alguns): uma fonte basta
+    saida["canal_da_transacao"] = _consulta_de_canal_da_transacao(["lancamentos_por_transacao"])
     _cadeia_do_canal(c, saida, caso, _comentario_do_caso("canalBruto"))
     return _texto_do_canal(saida, (
         "# O canal vem da metadata da transação: `metadata.%s`, na coleção `transaction` de\n"
-        "# `midaz_transaction_mongodb`. São três consultas no lugar de uma por leitura: a leitura por transação,\n"
-        "# `canal_da_transacao` e a composição que as junta. Marque a coleção `transaction` como compartilhada no\n"
+        "# `midaz_transaction_mongodb`. Cada leitura vira quatro consultas: a leitura por transação, a composição que\n"
+        "# junta o valor de `canal_da_transacao`, a que preenche o canal (`semCanal` onde falta) e, onde a leitura\n"
+        "# agrupa, a que agrupa. Marque a coleção `transaction` como compartilhada no\n"
         "# escopo da instituição (ela não tem organização). Serve até cerca de um milhão de transações no trimestre.\n"
         % CHAVE_DO_CANAL))
 
@@ -556,18 +624,17 @@ def _corpo_canal_lender(pares):
     lida = _trocar(lida, "rotaTransacao: route_id, canalBruto: sub_type}", "rotaTransacao: route_id}")
     lida = _trocar(lida, "amount, rotaTransacao, canalBruto]", "amount, rotaTransacao]")
     c = dict(c, liberacoes_lidas=lida)
-    _leituras_por_transacao(c, saida, liberacoes_so=True)
+    _leituras_por_transacao(c, saida, pares, liberacoes_so=True)
     _leituras_que_filtram_pela_leitura(c, saida, _LEITURAS_DEPOIS[2:])
     saida["canal_da_transacao"] = _consulta_de_canal_da_transacao(["liberacoes_por_transacao"])
-    for nome in ("liberacoes_trimestre", "operacoes_com_liberacoes", "uso_de_liberacoes", "uso_com_liberacoes"):
-        saida[nome] = base[nome]
     return _texto_do_canal_so_consultas(saida, (
         "# Bloco misto do Lender: `liberacoes` lê o canal da metadata da transação e `lancamentos` e `uso_por_conta`\n"
         "# ficam na forma do cliente (o bloco `canal-coluna`, que este bloco tem por base: monte os dois, a coluna\n"
         "# primeiro). Toda liberação de empréstimo, do Lender ou não, leva `metadata.%s`, que o cliente grava por\n"
         "# PATCH; o Lender ainda não grava canal. Na cadeia do acesso remoto, a liberação leva o canal da metadata e as\n"
         "# outras transações, o da forma do cliente. Um `case` sobre `rotaTransacao` para o Lender só serve a quem\n"
-        "# contrata por um canal só. Escreva em `liberacoes_trimestre` e em `uso_de_liberacoes` os valores da metadata.\n"
+        "# contrata por um canal só. Escreva em `liberacoes_lidas` (o preenchimento do canal), em `liberacoes_trimestre` e em\n"
+        "# `uso_de_liberacoes` os valores da metadata.\n"
         % CHAVE_DO_CANAL))
 
 
@@ -1596,12 +1663,12 @@ registrar("devolucao-pix-revert-conta",
 CODIGO_DECLARADO_DO_03 = "99"
 
 
-def _canal_do_03(codigo):
+def _canal_do_03(pares, codigo):
     """O canal do 03 da TED que libera empréstimo: o padrão é o canal do contrato; a opção é um canal declarado. O
     `case` do canal da base fica como está, sob outro nome (`canalDoContrato`), e uma composição depois dele responde
     o código declarado só nas linhas do 03 de uma rota `bruto` ou `liquido`. O `case` que lê a chave do empréstimo
     fica atrás de um `case` em `produto`: só o 03 a lê, e todo outro produto leva `naoTed`."""
-    base = consultas_do_texto(_bloco_cru("canal-coluna"))
+    base = consultas_do_texto(_bloco_cru("canal-coluna", pares))
     texto = base["operacoes_por_mes"]
     cabeca, aggregate = texto.split("    aggregate:\n", 1)
     saida = OrderedDict()
@@ -1653,7 +1720,7 @@ def _canal_do_03(codigo):
         % codigo))
 
 
-registrar("canal-do-03", lambda pares: _canal_do_03(CODIGO_DECLARADO_DO_03), base="canal-coluna")
+registrar("canal-do-03", lambda pares: _canal_do_03(pares, CODIGO_DECLARADO_DO_03), base="canal-coluna")
 
 
 # ---------------------------------------------------------------- respostas
