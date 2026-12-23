@@ -39,11 +39,16 @@
 # leva `fonte` também) um vínculo da conta do Midaz. Com o mesmo id, a mesma agência e o mesmo número nas duas fontes a
 # conta é a mesma nas duas bases, o que a premissa não admite: uma parte ou um vínculo de titular encerrado da base
 # externa para ela recusa a geração (`the same account appears in both account bases`), em vez de sair da resposta em
-# silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, o
-# BDV da conta sai no período pedido (ou a linha é da própria pessoa consultada) e a linha cai no período (a parte pelas
-# datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo encerrado). Fora disso a resposta sai
-# como sai sem a recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01 e a
-# conta cujo BDV não sai não leva linha de quem não é a pessoa consultada. O mesmo id com outra agência, outro número ou
+# silêncio, quando essa linha sairia da resposta se não fosse descartada: a pessoa consultada não está sob liminar, a
+# linha cai no período (a parte pelas datas dela; o vínculo de titular encerrado pelas condições da recusa do vínculo
+# encerrado) e a cópia da conta imprimiria a linha. A parte é impressa no Grupo Vinculado quando a pessoa consultada é o
+# titular da cópia, o BDV da cópia sai no período pedido e o documento da parte não é o do titular; quando a pessoa
+# consultada é uma parte da cópia (o caso vinculado), o Grupo Vinculado leva só o titular e só a linha da própria pessoa
+# consultada conta, que faria o BDV sair: descartada, a resposta diria 02 para quem tem um vínculo no período. O vínculo
+# de titular encerrado conta quando o BDV da conta sai no período pedido. Fora disso a resposta sai como sai sem a
+# recusa: a linha fora do período nunca é impressa, a resposta sob liminar leva só a situação 01, a conta cujo BDV não
+# sai não leva linha, o titular consultado sai uma vez, como titular, sem a linha dele de parte, e a parte de um
+# terceiro não é impressa quando a pessoa consultada é uma parte da cópia. O mesmo id com outra agência, outro número ou
 # outro titular é outra conta, e a consolidação de `contas` recusa quando as duas fontes leem a conta dela.
 #
 # O TITULAR DA CONTA. ext_titular lê o titular vigente (PRIMARY_HOLDER sem data_fim). A conta que não tem um,

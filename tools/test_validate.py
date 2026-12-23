@@ -11513,8 +11513,8 @@ class CcsFamily(unittest.TestCase):
     CITED_LINES = {
         "ccs0002": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:122": "@documentoConsultado", "contract.yaml:198": "@documento",
-            "contract.yaml:284": "@titularDocumento", "contract.yaml:415": "@documento",
+            "contract.yaml:127": "@documentoConsultado", "contract.yaml:203": "@documento",
+            "contract.yaml:289": "@titularDocumento", "contract.yaml:420": "@documento",
             "template.tpl:14-16": "nenhum BDV no período", "template.tpl:32-33": "set ref",
             "template.tpl:46-48": "PRIMARY_HOLDER", "template.tpl:56-71": "macro party_hits",
             "template.tpl:73": 'aberturaDia|date:"2006-01-02"', "template.tpl:75-85": "macro holder_start",
@@ -11533,8 +11533,8 @@ class CcsFamily(unittest.TestCase):
         },
         "accs005": {
             "binding.example.yaml:81": "consulted_document",
-            "contract.yaml:117": "@documentoConsultado", "contract.yaml:192": "@documento",
-            "contract.yaml:278": "@titularDocumento", "contract.yaml:409": "@documento",
+            "contract.yaml:122": "@documentoConsultado", "contract.yaml:197": "@documento",
+            "contract.yaml:283": "@titularDocumento", "contract.yaml:414": "@documento",
             "template.tpl:14": "numRemessaArq", "template.tpl:20-21": "set ref",
             "template.tpl:34-36": "PRIMARY_HOLDER", "template.tpl:44-59": "macro party_hits",
             "template.tpl:61": 'aberturaDia|date:"2006-01-02"', "template.tpl:63-73": "macro holder_start",
