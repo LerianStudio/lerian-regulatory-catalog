@@ -1362,10 +1362,10 @@ datasets:
 
   cartoes:
     rows: []
-    pendingReason: "Escreva os cartões por função e bandeira no último dia do trimestre; ou declare que não há"
+    pendingReason: "Escreva por função e bandeira o estoque de cartões no último dia do trimestre e a quantidade e o valor das transações do trimestre (`manual.md`, ESTATCRT); some as empresas listadas em participantes; ou declare que não há"
   caixasEletronicos:
     rows: []
-    pendingReason: "Escreva os caixas eletrônicos no último dia do trimestre; ou declare que não há"
+    pendingReason: "Escreva os caixas eletrônicos no último dia do trimestre, um código de função por caixa (`manual.md`, ESTATATM); some as empresas listadas em participantes; ou declare que não há"
   participantes:
     rows: []
     pendingReason: "Escreva as instituições do conglomerado, a líder inclusive; ou declare que não há"

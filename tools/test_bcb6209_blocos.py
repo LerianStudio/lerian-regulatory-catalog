@@ -72,8 +72,15 @@ SUFIXO_DA_COPIA = gerador.SUFIXO_DE_EXEMPLO
 
 # As doze lacunas da referência e o texto de cada uma (a referência é o árbitro dos textos).
 LACUNAS_DA_REFERENCIA = {
-    "caixasEletronicos": "Escreva os caixas eletrônicos no último dia do trimestre; ou declare que não há",
-    "cartoes": "Escreva os cartões por função e bandeira no último dia do trimestre; ou declare que não há",
+    "caixasEletronicos": (
+        "Escreva os caixas eletrônicos no último dia do trimestre, um código de função por caixa "
+        "(`manual.md`, ESTATATM); some as empresas listadas em participantes; ou declare que não há"
+    ),
+    "cartoes": (
+        "Escreva por função e bandeira o estoque de cartões no último dia do trimestre e a quantidade e o valor "
+        "das transações do trimestre (`manual.md`, ESTATCRT); some as empresas listadas em participantes; ou "
+        "declare que não há"
+    ),
     "contatos": "Escreva os quatro contatos: D (diretor), T1 e T2 (técnicos) e I (e-mail institucional)",
     "institution.conferidoEm": "Escreva o trimestre (AAAA-MM) dos dados preenchidos à mão, depois de conferir todos eles",
     "institution.ispb": "Escreva o ISPB da instituição. Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ",

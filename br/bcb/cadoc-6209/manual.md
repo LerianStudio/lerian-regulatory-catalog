@@ -94,7 +94,8 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
 ### A rotina de cada trimestre
 
 1. Abra o mapeamento. Revise contatos, participantes, cartões, caixas eletrônicos e os
-   conjuntos declarados, **inclusive os vazios**.
+   conjuntos declarados, **inclusive os vazios**. Para os cartões e os caixas, siga as
+   seções "ESTATCRT: o que se conta" e "Caixas eletrônicos (ESTATATM)", abaixo.
 2. Escreva em `conferidoEm` o trimestre novo. A geração recusa um trimestre diferente, mesmo
    com todos os conjuntos declarados vazios.
 3. Gere. Rode o conferidor da Lerian para o formato do Banco Central
@@ -132,6 +133,64 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
     banking, office banking, outra empresa) vai em `quantidade`, com `origem`.
   - Quem só consulta ou só recebe alerta por SMS, e todo usuário de home e de office banking,
     vão em `usuariosDeclarados`.
+
+### ESTATCRT: o que se conta
+
+O Midaz não guarda o cartão, a função nem a bandeira. O conjunto `cartoes` é só declarado: a
+instituição o escreve a partir do sistema de cartões, por função e bandeira, com três números
+por linha (M p.10 e p.11).
+
+- **`quantidadeCartoes`: o estoque no último dia do trimestre.** Entram os cartões com função
+  saque ou e-money (M p.10). O cartão de crédito que só saca sobre o limite de crédito não
+  entra (M p.10, nota 2). O cartão de benefício entra só se tem a função saque (FAQ 5.1.8,
+  M p.29).
+- **Quais cartões do estoque.** O manual não fala do cartão cancelado. Leitura nossa, a
+  partir do manual do 6308, do mesmo departamento: emitidos, ativados ou não, sem os
+  cancelados.
+- **`quantidade` e `valor` da função S (saque).** Só os saques de numerário em guichê de
+  caixa e em ATM no país, com cartão emitido pela instituição, pelo valor total (M p.11).
+  O saque com cartão em guichê conta com ou sem entrega de numerário (M p.11).
+  - Conta o saque em rede de terceiros (FAQ 5.1.7).
+  - Não contam os saques das redes Cirrus e Plus (FAQ 5.1.3), o saque sobre limite de
+    crédito (FAQ 5.1.1) e o saque de cartão de outra instituição na rede própria
+    (FAQ 5.1.6). A compra no débito também não entra.
+- **`quantidade` e `valor` da função E (e-money).** As compras no país, presenciais ou
+  online, e os saques com esse cartão. Não entra a carga do cartão (M p.11).
+- **Bandeira.** Na função S é sempre `00` (FAQ 5.1.4). Na função E é Visa, Mastercard,
+  Própria, Elo ou Outras (FAQ 5.1.5).
+- **Conglomerado.** Os cartões são os emitidos pela instituição ou pelos participantes do
+  conglomerado (M p.9). Some, por função e bandeira, os de todas as empresas listadas em
+  `participantes`: a regra de chave única recusa duas linhas da mesma chave.
+
+**O cartão pré-pago de conta de pagamento (leitura nossa).** O texto do Banco Central tem duas
+frases que se tocam. A função S inclui os cartões que sacam em "conta corrente/pagamento"
+(M p.10). A função E é o cartão com chip que guarda valor no próprio cartão, o moedeiro
+eletrônico (M p.10). Um cartão pré-pago de conta de pagamento cabe em S quando saca na conta,
+em E quando guarda valor no chip, ou nas duas. O leiaute conta por função, e o manual não diz
+que um cartão entra só numa. O texto pende para S. Por isso o contrato não escolhe por você:
+classifique pelo que o cartão faz. A dúvida está aberta com o Banco Central, e a resposta
+pode mudar esta leitura.
+
+### Caixas eletrônicos (ESTATATM)
+
+O conjunto `caixasEletronicos` também é só declarado. Ele é a posição do último dia do
+trimestre dos terminais de autoatendimento (M p.11). A soma por função dá o total de ATM da
+instituição ou do conglomerado (M p.11; FAQ 6.3.1, M p.30).
+
+- **Entram** os caixas próprios e os de terceiros contratados em outsourcing (M p.11).
+- **Não entram** os terminais abertos de terceiros, ainda que os clientes da instituição os
+  usem: o exemplo do Banco Central é a Rede 24h (FAQ 6.3.4, M p.30). Não entram os caixas da
+  Saque e Pague e da TecBan, que já declaram as suas quantidades (M p.12, nota 3). Não entra o
+  caixa instalado por pouco tempo em evento público (FAQ 6.3.3).
+- **Um caixa tem um só código de função.** Cada função diz "não permitindo" as outras (M p.12
+  e p.13): o caixa que saca e recebe depósito é o 05, e não um 01 mais um 02. Conte cada caixa
+  uma vez, no código da combinação.
+- **Caixa aberto e compartilhado.** O terminal que tem ao mesmo tempo o acesso aberto (02) e
+  o compartilhado (03) vai só como 02 (FAQ 6.3.2).
+- **Sem rede de caixas**, deixe o conjunto vazio e declarado: o arquivo leva só o cabeçalho
+  (M p.11, nota 1).
+- **Conglomerado.** Entram os caixas de todas as empresas listadas em `participantes`, somados
+  por chave (M p.11; FAQ 6.3.1).
 
 ## Como o Reporter conta
 
@@ -5310,6 +5369,8 @@ A líder entrega pelo conglomerado. O documento é um só, com a líder como ins
 - O OPEINTRA das outras empresas se declara em `intrabancariasDeclaradas`.
 - O TRANSOPA e o USUREMOT das outras empresas se declaram só onde nenhuma fonte adicional os
   lê. Os textos de pendência do mapeamento dizem o mesmo.
+- `cartoes` e `caixasEletronicos` levam os cartões e os caixas de todas as instituições
+  listadas em `participantes`, somados por chave (M p.9 e p.11; FAQ 6.3.1).
 - Toda linha de outra empresa nomeia a empresa em `origem`.
 
 ### A cópia de cada empresa
