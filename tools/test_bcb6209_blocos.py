@@ -653,6 +653,15 @@ class Variantes(unittest.TestCase):
             for j in consulta.get("join") or []:
                 self.assertNotIn("sub_type", (j.get("columns") or {}).values(), consulta["name"])
 
+    def test_valor_do_canal_que_nao_cabe_em_cem_bytes_recusa_com_erro_claro(self):
+        """Um valor cru do canal que passa de cem bytes não se quebra em linha de mapa em fluxo: `bloco` o diz num
+        `ValueError` que cita a linha, e não num `AttributeError` de dentro do gerador."""
+        for nome in ("canal-coluna", "canal-do-03"):
+            with self.assertRaises(ValueError, msg=nome) as erro:
+                gerador.bloco(nome, [("x" * 120, "01"), ("internet", "03")])
+            self.assertIn("cem bytes", str(erro.exception), nome)
+            self.assertIn("x" * 20, str(erro.exception), nome)
+
     def test_uso_por_conta_diz_o_grao_com_o_canal(self):
         q = {x["name"]: x for x in yaml.safe_load(gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS))["queries"]}
         self.assertIn("canal", q["uso_por_conta"]["aggregate"]["groupBy"])
@@ -1301,10 +1310,10 @@ def _confere_a_forma(nome, q):
                                          or next(iter(resposta)) not in ("constant", "column")):
                 raise ValueError("%s: resposta de `case` que o avaliador não conhece" % nome)
     for f in q.get("filters") or []:
-        if any(not isinstance(v, (str, int, bool)) for v in f["values"]):
-            raise ValueError("%s: valor de filtro que o avaliador não conhece" % nome)
         if f["operator"] not in ("eq", "in", "nin"):
             raise ValueError("%s: operador '%s' que o avaliador não conhece" % (nome, f["operator"]))
+        if not f.get("values") or any(not isinstance(v, (str, int, bool)) for v in f["values"]):
+            raise ValueError("%s: valor de filtro que o avaliador não conhece" % nome)
 
 
 def avaliar(mapa, consultas, linhas):
@@ -1412,6 +1421,8 @@ queries:
         casos = {
             "operador": "{name: q, filters: [{field: a, operator: gte, values: [1]}]}",
             "valor de filtro": "{name: q, filters: [{field: a, operator: eq, values: [{column: b}]}]}",
+            "filtro sem valores": "{name: q, filters: [{field: a, operator: notNull}]}",
+            "eq sem valores": "{name: q, filters: [{field: a, operator: eq}]}",
             "resposta listada": "{name: q, compute: [{as: v, case: {column: a, when: {A: {constant: a}, B: {fn: x}}, "
                                 "otherwise: refuse}}]}",
             "otherwise": "{name: q, compute: [{as: v, case: {column: a, when: {A: {constant: a}}, "
@@ -1812,7 +1823,7 @@ class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
     def consultas(self):
         return {x["name"]: x for x in yaml.safe_load(ler_referencia())["queries"]}
 
-    def test_uso_lido_nao_filtra_a_rota_da_operacao(self):
+    def test_uso_lido_so_tira_a_rota_de_papel_nao_principal(self):
         filtros = self.consultas()["uso_lido"]["filters"]
         campos = [f["field"] for f in filtros]
         # nenhum filtro da rota da operação derruba a perna sem rota: só o `nin` do papel, que a mantém
@@ -1923,8 +1934,9 @@ class UsoNaoDependeDaRotaDeOperacao(unittest.TestCase):
                           "values": ["retencao", "tarifa", "fora"]}, rotas["filters"][0])
 
     def test_o_cotitular_do_usuremot_nao_tem_recusa_morta(self):
-        # a leitura do CRM já guarda `related_parties.role eq PRIMARY_HOLDER` item a item (`crm.KeepTheItemsAsked`): o
-        # `case` de papel só renomeia, e uma recusa `otherwise: refuse` nunca dispararia
+        # a leitura do CRM já guarda `related_parties.role eq PRIMARY_HOLDER` item a item (o motor separa a condição
+        # de item da de documento em `splitByItem`, `engine/expand.go`): o `case` de papel só renomeia, e uma recusa
+        # `otherwise: refuse` nunca dispararia
         q = self.consultas()
         for nome, coluna in (("vinculo_encerrado_antes", "related_parties._id"),
                              ("cotitular_por_conta", "account_id"), ("cotitular_por_conta", "related_parties.document")):
@@ -2686,8 +2698,8 @@ class Gabaritos(unittest.TestCase):
                 self.assertIn(pasta.name, NUMEROS[cenario], "o gabarito %s/%s não tem linha em NUMEROS"
                               % (cenario, pasta.name))
         for cenario, rodadas in NUMEROS.items():
-            if not (LEDGER / cenario).is_dir():
-                continue
+            # a pasta que sumiu falha: pular o cenário esconderia a tabela sem gabarito
+            self.assertTrue((LEDGER / cenario).is_dir(), "NUMEROS traz o cenário %s e a pasta dele não existe" % cenario)
             for rodada, numeros in rodadas.items():
                 with self.subTest(cenario=cenario, rodada=rodada):
                     pasta = LEDGER / cenario / "expected" / rodada

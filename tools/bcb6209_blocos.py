@@ -37,7 +37,7 @@ dele, ou um bloco e uma resposta do cliente no mesmo campo ou conjunto, levantam
 
 Um bloco pode também RETIRAR consultas da referência (`retira` no registro): a cadeia alternativa que dispensa parte
 da cadeia do padrão tira essas consultas, com os comentários que as abrem, e o resto fica byte a byte. Retirar uma
-consulta que a referência não tem, ou que outro bloco da chamada escreve, levanta `ValueError`.
+consulta que a referência não tem levanta `ValueError`.
 
 A devolução de Pix (trilho -> forma)
 ------------------------------------
@@ -1188,7 +1188,7 @@ _COMENTARIO = re.compile(r"^(?P<recuo> *)# ?(?P<texto>.*)$")
 def _em_bloco(linha):
     """Escreve em estilo de bloco (uma chave por linha) a linha de YAML em fluxo que passa da largura; a linha que
     cabe volta como veio. A linha longa que sobra tem de ser um mapa ou uma lista em fluxo, com chave ou com traço
-    (é o que os geradores escrevem): outra forma falha em vez de passar da largura em silêncio."""
+    (é o que os geradores escrevem): outra forma levanta `ValueError` em vez de passar da largura em silêncio."""
     if _bytes(linha) <= _LARGURA:
         return [linha]
     fim_de_linha = re.match(r"^(?P<codigo>.*?\S) {2,}# (?P<texto>.*)$", linha)
@@ -1204,6 +1204,9 @@ def _em_bloco(linha):
         recuo = descricao.group(1)
         return _quebrar(descricao.group(2), recuo + "description: ", recuo + "  ")
     achado = _FLUXO.match(linha)
+    if not achado:
+        raise ValueError("a linha passa de cem bytes e o gerador não sabe quebrá-la (um valor do canal longo demais?): %r"
+                         % linha.strip())
     recuo, traco, chave = achado.group("recuo"), achado.group("traco"), achado.group("chave")
     valor = yaml.safe_load(achado.group("fluxo"))
     corpo = yaml.safe_dump(valor, default_flow_style=False, sort_keys=False, allow_unicode=True,
