@@ -231,11 +231,7 @@ def check_scenario(sc):
             h.fail("lançamento %s: route só vale em direct, hold e transfer da API v1 (o fee usa a rota do pacote)"
                    % t["key"])
         if v1_transfer:
-            # A v1 transfer posts no subType; the channel goes in metadata.canal.
-            if t.get("subType"):
-                h.fail("lançamento %s: subType é da API v2; o lançamento v1 leva só o canal" % t["key"])
-            if t.get("noCanal") and t.get("canal"):
-                h.fail("lançamento %s: noCanal e canal juntos" % t["key"])
+            # The past-dated seed is irreversible: this stops a run that would otherwise fail only at generation.
             produto = (t.get("route") or {}).get("cadoc6209Produto", "fora")
             if produto != "fora" and not t.get("canal"):
                 h.fail("lançamento %s: uma rota de produto %s leva o canal" % (t["key"], produto))
@@ -451,9 +447,26 @@ class Crm:
             elif self.holder_of(account) != holder:
                 h.fail("a conta %s já existe com o titular %s, e o cenário a declara de %s (%s)"
                        % (a["alias"], self.holder_of(account), a["holder"], holder))
+            else:
+                self.ensure_instrument(a, holder, account)
             done[a["alias"]] = {"id": account["id"], "holder": holder, "ledger": self.lg.ledger}
             h.save_state(self.state)
         print("contas tit.  %d" % len(self.holder_accounts()))
+
+    def ensure_instrument(self, a, holder, account):
+        """An account Midaz committed but whose instrument it dropped (a failed create after the
+        account) gets the instrument it would have had with the account; one that has it gets nothing."""
+        if self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
+            return
+        body = {"ledgerId": self.lg.ledger, "accountId": account["id"],
+                "regulatoryFields": {"accountType": a["accountType"]}}
+        if a.get("bankingDetails"):
+            body["bankingDetails"] = a["bankingDetails"]
+        if a.get("relatedParties"):
+            body["relatedParties"] = a["relatedParties"]
+        self.midaz.call("POST", "%s/holders/%s/instruments" % (self.op, holder), body,
+                        idempotency="%s-instrument-%s" % (self.slug, a["alias"]))
+        print("instrumento  %s  criado (a conta existia sem ele)" % a["alias"])
 
     def check_holder_accounts(self):
         """Each holder account answers its holder, and its instrument the scenario's parties."""

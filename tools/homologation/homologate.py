@@ -256,7 +256,7 @@ class Ledger:
             fail("organização %s: o CNPJ %s não tem dígitos verificadores válidos" % (wanted["legalName"], wanted["legalDocument"]))
         found = [o for o in self.midaz.items("/v1/organizations") if o.get("legalName") == wanted["legalName"]]
 
-        if found and self.sc.get("transactionApi") == "v2" and found[0].get("legalDocument") != wanted["legalDocument"]:
+        if found and (self.sc.get("transactionApi") == "v2" or self.sc.get("checkCnpj")) and found[0].get("legalDocument") != wanted["legalDocument"]:
             fail("a organização '%s' já existe com o CNPJ %s, e o cenário declara %s; não a adoto"
                  % (wanted["legalName"], found[0].get("legalDocument"), wanted["legalDocument"]))
 
@@ -2206,11 +2206,11 @@ def state_belongs_to(lg, state):
 
 
 def v2_target_guard(scenario, midaz_url):
-    """A v2 scenario names the Midaz it is meant for and refuses any other: the default
-    is the shared sandbox, and one forgotten MIDAZ_URL must never build there."""
-    if scenario.get("transactionApi") != "v2":
-        return
+    """A v2 scenario, or any scenario that declares "midaz", names the Midaz it is meant for and
+    refuses any other: the default is the shared sandbox, and one forgotten MIDAZ_URL must never build there."""
     wanted = scenario.get("midaz")
+    if scenario.get("transactionApi") != "v2" and not wanted:
+        return
     if not wanted:
         fail("o cenário v2 declara o Midaz alvo na chave \"midaz\" (por exemplo http://localhost:3002)")
     if midaz_url.rstrip("/") != wanted.rstrip("/"):
@@ -2282,7 +2282,19 @@ def v2_existing_postings_guard(lg, state, scenario):
     One exception: the first create alone (a crash between its answer and the first save), which
     the run adopts by its metadata.homologacao tag."""
     prefix = scenario.get("homologacaoPrefix")
-    if scenario.get("transactionApi") != "v2" or not prefix:
+    if not prefix:
+        return
+    if scenario.get("transactionApi") != "v2":
+        # A v1 rerun posts again whatever the state does not record: every entry the ledger
+        # holds under the prefix must be one the state knows.
+        recorded = {t.get("id") for t in (state.get("transactions") or {}).values() if t.get("id")}
+        unknown = [t.get("id") for t in lg.midaz.items(lg.tx_list_path())
+                   if str((t.get("metadata") or {}).get("homologacao", "")).startswith(prefix)
+                   and t.get("id") not in recorded]
+        if unknown:
+            fail("o ledger já tem %d lançamento(s) com metadata.homologacao %s* que o estado não registra; "
+                 "o estado foi perdido. Restaure-o da cópia de segurança (lançar de novo duplicaria os movimentos datados)"
+                 % (len(unknown), prefix))
         return
     if any(t.get("id") for t in (state.get("transactions") or {}).values()):
         return
