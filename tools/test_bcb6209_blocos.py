@@ -90,8 +90,9 @@ LACUNAS_DA_REFERENCIA = {
     "institution.conferidoEm": "Escreva o trimestre (AAAA-MM) dos dados preenchidos à mão, depois de conferir todos eles",
     "institution.ispb": "Escreva o ISPB da instituição. Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ",
     "intrabancariasDeclaradas": (
-        "Escreva o crédito rotativo (10, cada acréscimo do saldo usado) e o que a base não guarda; os juros (09) só "
-        "quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
+        "Escreva o crédito rotativo (10, cada acréscimo do saldo usado), os cheques intrabancários pagos no guichê "
+        "(01) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das "
+        "outras empresas do conglomerado; ou declare que não há"
     ),
     "operacoes.acessoAtm": (
         "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código "

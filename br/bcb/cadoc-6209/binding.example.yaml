@@ -1345,7 +1345,7 @@ datasets:
       valor: {from: query, column: valor}
   intrabancariasDeclaradas:
     rows: []
-    pendingReason: "Escreva o crédito rotativo (10, cada acréscimo do saldo usado) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
+    pendingReason: "Escreva o crédito rotativo (10, cada acréscimo do saldo usado), os cheques intrabancários pagos no guichê (01) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
 
   usuarios:
     from: {query: usuarios_trimestre}
