@@ -49,8 +49,15 @@ geração, um rascunho e uma aprovação.
 - **Entregue é com o retorno limpo.** O dado só conta como entregue depois que o arquivo
   ASPB009 de resposta indica ausência de inconsistência (M p.26, item 8). Se a data-base do
   `DATABASE.TXT` não está atualizada e coerente com os demais arquivos, a instituição continua
-  inadimplente nessa data-base (M p.24). O manual não diz que penalidade cabe ao atraso ou ao
-  dado errado, e este texto não afirma nenhuma.
+  inadimplente nessa data-base (M p.24). A Lei 13.506/2017 trata como infração deixar de
+  fornecer ao Banco Central dados cuja remessa a norma impõe, ou fornecê-los incorretos ou fora
+  do prazo (art. 3º, IV e V), e lista as penalidades no art. 5º; o manual do 6209 não diz qual
+  delas cabe (leitura nossa).
+- **Aprovar não envia.** Aprovar o trimestre no Reporter não manda nada ao Banco Central. Quem
+  envia carrega o `BACEN.ZIP` no STA, como arquivo ASPB009. Depois da aprovação o console
+  mostra o trimestre como aprovado, e isso não quer dizer enviado. O trimestre está entregue só
+  quando o arquivo de resposta do Banco Central volta sem erro e a instituição importa esse
+  resultado no Reporter, pela rota de resultado do regulador (`POST /v1/regulatory/results`).
 - **O CRD pode recusar uma data-base quando a anterior não chegou.** O manual do CRD traz o
   código VCRD4002, "O documento não pode ser recebido pois não houve recebimento do documento
   da data-base anterior". O manual do 6209 não o lista, e não sabemos se ele vale para o 6209
@@ -148,7 +155,8 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
 4. Se aparecer o aviso "Já existe uma entrega deste trimestre...", enviar de novo
    **substitui** os dados que o Banco Central já tem. Siga só se é uma retificação.
 5. Aprove, baixe e envie o `BACEN.ZIP` pelo STA (código do arquivo ASPB009, M p.5).
-6. Guarde a resposta do Banco Central na entrega.
+6. Guarde a resposta do Banco Central na entrega e importe o resultado no Reporter (seção
+   "Quem entrega e quando", item "Aprovar não envia").
 
 ## Contagens que o manual do Banco Central define
 
@@ -214,8 +222,8 @@ frases que se tocam. A função S inclui os cartões que sacam em "conta corrent
 eletrônico (M p.10). Um cartão pré-pago de conta de pagamento cabe em S quando saca na conta,
 em E quando guarda valor no chip, ou nas duas. O leiaute conta por função, e o manual não diz
 que um cartão entra só numa. O texto pende para S. Por isso o contrato não escolhe por você:
-classifique pelo que o cartão faz. A dúvida está aberta com o Banco Central, e a resposta
-pode mudar esta leitura.
+classifique pelo que o cartão faz. O Banco Central não tem regra a mais sobre esse cartão; se
+ele publicar uma, ela vale sobre esta leitura.
 
 ### Caixas eletrônicos (ESTATATM)
 
@@ -13795,8 +13803,14 @@ O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
 - **Quem envia.** O operador do STA tem de estar cadastrado como representante da instituição
   do cabeçalho (M p.25, item 5). Num conglomerado, o cabeçalho leva a líder, e só ela envia
   (M p.25, item 4).
-- **Sisbacen.** A instituição autorizada precisa do cadastro no Sisbacen (M p.28, VCRD3001,
-  causa 4). Sem ele, o envio sai recusado.
+- **O operador no STA.** O operador precisa de credencial no Sisbacen e de cadastro na
+  transação PSTA300. O máster da instituição controla esse cadastro (página do STA, a que a
+  M p.25, item 5, aponta). Sem ele, o operador não entra no STA.
+- **A janela de manutenção do STA.** O Banco Central reserva o STA das 0h à 1h de segunda a
+  sábado e das 0h às 12h de domingo para manutenção (página do STA). Não deixe o envio para
+  essas horas.
+- **Sisbacen da instituição.** A instituição autorizada precisa do cadastro no Sisbacen
+  (M p.28, VCRD3001, causa 4). Sem ele, o envio sai recusado.
 - **A instituição não autorizada não envia.** Se a instituição não é autorizada a funcionar
   pelo Banco Central, não envie o 6209 e não peça dispensa (M p.27, VCRD3001, causa 3).
 - **O identificador.** O ISPB ou a raiz do CNPJ do cabeçalho é o da própria instituição

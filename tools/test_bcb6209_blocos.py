@@ -3102,6 +3102,25 @@ class Manual(unittest.TestCase):
                 self.assertNotIn("outra empresa do conglomerado", texto, nome)
                 self.assertIn("instituição autorizada do conglomerado, listada em `participantes`", texto, nome)
 
+    def test_manual_nao_promete_pergunta_aberta_e_cobre_o_operador_sta_e_o_envio(self):
+        """Vermelho antes da correção: o manual dizia que a dúvida do cartão pré-pago estava aberta com o Banco
+        Central (nenhum e-mail a fez), não trazia o cadastro do operador na PSTA300 nem a janela de manutenção do STA,
+        e não dizia que aprovar não envia, nem que o trimestre só é entregue com o resultado importado."""
+        cartoes = self.secao_do_manual("### ESTATCRT: o que se conta", "### ")
+        self.assertNotIn("aberta com o Banco Central", cartoes)
+        self.assertIn("não tem regra a mais sobre esse cartão", cartoes)
+        antes = self.secao_do_manual("### Antes do primeiro envio", "## ")
+        for parte in ("PSTA300", "janela de manutenção", "máster", "Não deixe o envio para essas horas"):
+            self.assertIn(parte, antes, parte)
+        prazos = self.secao_do_manual("## Quem entrega e quando")
+        for parte in ("Aprovar não envia", "ASPB009", "não quer dizer enviado", "sem erro",
+                      "importa esse resultado", "POST /v1/regulatory/results"):
+            self.assertIn(parte, prazos, parte)
+        self.assertIn("Lei 13.506/2017", prazos)
+        self.assertIn("art. 3º, IV e V", prazos)
+        self.assertIn("art. 5º", prazos)
+        self.assertNotIn("e este texto não afirma nenhuma", prazos)
+
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
         nomes = [n for n, _ in self.blocos_do_manual(texto)]
