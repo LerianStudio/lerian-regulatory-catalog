@@ -46,6 +46,16 @@ geração, um rascunho e uma aprovação.
   trimestres de 2023 a 2026 (o Informe Arranjos de Pagamento 1/2026 só repete as datas). Antes
   do 1T2027, confirme com o Decem se a instituição precisa retificar e com que canal (leitura
   nossa: sem a resposta, o prazo passa sem ação). Anote a decisão e o envio até 16/07/2027.
+- **Entregue é com o retorno limpo.** O dado só conta como entregue depois que o arquivo
+  ASPB009 de resposta indica ausência de inconsistência (M p.26, item 8). Se a data-base do
+  `DATABASE.TXT` não está atualizada e coerente com os demais arquivos, a instituição continua
+  inadimplente nessa data-base (M p.24). O manual não diz que penalidade cabe ao atraso ou ao
+  dado errado, e este texto não afirma nenhuma.
+- **O CRD pode recusar uma data-base quando a anterior não chegou.** O manual do CRD traz o
+  código VCRD4002, "O documento não pode ser recebido pois não houve recebimento do documento
+  da data-base anterior". O manual do 6209 não o lista, e não sabemos se ele vale para o 6209
+  (leitura nossa). Antes de 16/04/2027, confira no CRD (Documentos, Processamento, tipo
+  "Esperados") que o 4T2026 está aceito: se ele não estiver, o 1T2027 pode ser recusado.
 - **O 1T2027 leva janeiro, fevereiro e março** (a IN 335, art. 2, parágrafo único, pede as
   informações "consolidadas por trimestre civil", e o USUREMOT conta o uso "no trimestre de
   referência", M p.7). O Reporter lê só o razão: se a operação de um mês não está no
@@ -878,8 +888,11 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
    título e quantidade) e a de `rotas_de_operacao_do_trimestre` (rotas de operação de cada
    rota de transação). Nenhum conjunto lê essas duas consultas: elas servem para ver. Classifique
    no Midaz toda rota que aparece sem chave. O console edita as duas metadatas.
-5. Os produtos 05 e 07 não têm rota: a instituição os declara. O produto 08 vem da chave
-   `cadoc6209Emprestimo`, e não de `cadoc6209Produto`.
+5. Os produtos 05 e 07 não têm rota: a instituição os declara. O 05 leva valor 0,00 (leitura
+   nossa: a consulta não move fundos). O 07 leva só a quantidade e valor 0,00; ele não inclui
+   operação de sistema nem agendamento de pagamento ou transferência (M p.18). A geração
+   recusa o 07 com valor diferente de zero. O produto 08 vem da chave `cadoc6209Emprestimo`,
+   e não de `cadoc6209Produto`.
 6. A rota que não conta em nenhum arquivo leva `fora` nas três chaves.
 
 ### O papel de cada perna
@@ -1291,7 +1304,8 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
 3. Por analogia, a FAQ 5.2.1 (M p.30) conta no USUREMOT o usuário que só recebe alerta por
    SMS: o uso do canal conta sem movimento de fundos.
 4. O Midaz não guarda a consulta. A instituição declara o produto 05 em
-   `operacoesDeclaradas`.
+   `operacoesDeclaradas`, com valor 0,00 (leitura nossa: a M p.18 só manda o zero no 07, mas a
+   consulta não move fundos).
 
 **Estorno de tarifa maior que as cobranças.**
 
@@ -1529,7 +1543,10 @@ transação do Midaz não leva o motivo. Só um motivo tira valor do que foi lib
   por tarifa do plano de contas não tem perna de tarifa. A guarda `tarifas_em_emprestimo` fica
   quieta. As saídas de cada caminho estão em "O empréstimo e a chave `cadoc6209Emprestimo`".
 - **Desfeita pelo Midaz.** Uma liberação desfeita por estorno do Midaz (`parent_transaction_id`)
-  sai do 08, como toda transação desfeita. É correção de erro.
+  sai do 08, como toda transação desfeita, sem recusa e sem aviso. É correção de erro. Fora do
+  Lender, a desistência do tomador se lança como transação própria, nunca como estorno: o
+  estorno tira a liberação do 08, e a transação própria a mantém, como a desfeita pelo
+  Lender (leitura nossa).
 - **Desfeita pelo Lender.** O Lender desfaz a liberação por transação própria, sem
   `parent_transaction_id`. Ela continua no 08. O cancelamento escreve um desfazimento por
   parte (`canceldisbrev:`), e as partes de um contrato têm o mesmo `loanAccountId`: duas
@@ -3519,7 +3536,10 @@ citadas. Aplicá-las ao razão é leitura nossa.
   função S ou E e a do exemplo "01 a 08" seguem como leitura nossa: não há regra a mais.
 
 Um arquivo enviado a partir de 01/04/2027 usa a tabela nova também para os fatos de 2023 a 2026.
-Isso é leitura nossa: o manual não diz.
+A IN BCB 793, art. 3, fixa 01/04/2027 para receber o 1T2027 e dá até 30/07/2027 para retificar
+os trimestres anteriores, e a tabela nova vale a partir de 01/04/2027 (M p.17). Nem a norma
+nem o manual dizem que tabela vale para o fato de 2023 a 2026 num arquivo enviado depois
+dessa data. Usar a tabela nova para eles é leitura nossa.
 
 ### O canal do 03 da TED que libera um empréstimo
 
@@ -12849,8 +12869,9 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
   canal sai. O acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no
   canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em
   `operacoesDeclaradas`;
-- consultas de saldo e extrato (05), outras operações não financeiras (07), tentativas e
-  tipos de boleto e uso do limite não são lançamentos do ledger, e a instituição os declara;
+- consultas de saldo e extrato (05), outras operações não financeiras (07), tipos de boleto
+  e uso do limite não são lançamentos do ledger, e a instituição os declara. O TRANSOPA conta
+  a operação efetivada (M p.14); a tentativa recusada não entra (leitura nossa);
 - o Reporter não calcula os acréscimos do saldo usado do crédito rotativo (uma operação por
   acréscimo, FAQ 6.5.13, M p.35): o Midaz guarda o saldo usado na chave `overdraft` da conta,
   e a instituição declara o resultado;
@@ -13110,8 +13131,12 @@ O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
 - `schema/6209-manual-v2.0.8.pdf`: manual do Banco Central, versão 2.0.8, de 16/12/2026.
 - `schema/normas/IN-BCB-335-2022.md` e `schema/normas/IN-BCB-793-2026.md`: transcrição das
   duas normas.
+- O Informe Arranjos de Pagamento nº 1/2026, de 23/12/2026, "Prazos para adequação e
+  retificações": repete as datas da IN 793 e a lista da IN 335. Não diz se a retificação é
+  obrigatória, nem que tabela vale para os trimestres retificados.
 - A página de leiautes do Banco Central:
-  `https://www.bcb.gov.br/estabilidadefinanceira/leiautedocumentoscrd`.
+  `https://www.bcb.gov.br/estabilidadefinanceira/leiautedocumentoscrd`. Desde 21/12/2026 ela
+  entrega a v2.0.8, igual à nossa cópia (em 20/12 ainda servia a v2.0.7).
 
 A pasta `schema/` é material de curadoria e **não entra** no pacote da versão publicada. O
 manual, este arquivo, entra.
