@@ -2545,6 +2545,37 @@ class Manual(unittest.TestCase):
         conta = secao("## Como o Reporter conta")
         self.assertIn("TRANSOPA 08 de um saque sobre o limite de crédito com cartão", conta)
 
+    def test_manual_diz_como_escolher_o_canal_e_quando_vale_o_99(self):
+        """Vermelho antes da correção: o manual não citava a FAQ 6.4.22, não dizia o que é 01, 03, 08, 04 e 02, não tinha
+        a linha da Obs. da M p.17, a da operação agendada, a do terminal de retaguarda nem a rotina automática pela
+        rota; e não dizia que a geração recusa o 99 com data de geração anterior a 01/04/2027 (M p.16, nota 1)."""
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+
+        def secao(titulo):
+            base = texto[texto.index(titulo):]
+            return re.sub(r"\s+", " ", base[:base.index("\n#", 10)])
+        canal = secao("## Canal")
+        for citacao in ("FAQ 6.4.22", "M p.33", "aplicativo", "navegador", "BaaS", "Open Finance", "M p.14",
+                        "ASPB009", "M p.16", "nota 1", "recusa o 99", "01/04/2027", "31/03/2027", "pede o 05"):
+            self.assertIn(citacao, canal, citacao)
+        tabela = secao("### Que canal vale para cada fato")
+        for linha in ("| O cliente usa o aplicativo da instituição | `01` |",
+                      "| O cliente usa o site da instituição no navegador | `03` |",
+                      "| API de parceiro: BaaS, iniciador, Open Finance | `08` |",
+                      "| Correspondente que usa API | `04` |",
+                      "| Operador da central de atendimento | `02` |",
+                      "| Instituição sem canal de atendimento convencional | `99` |",
+                      "| Operação agendada | o canal em que o cliente agendou |",
+                      "| Rotina automática, como o envio de extrato | fora do TRANSOPA, pela rota |"):
+            self.assertIn(linha, tabela, linha)
+        for citacao in ("FAQ 6.4.22", "Obs. da M p.17", "IN 793", "rotinas sistêmicas", "terminal de retaguarda",
+                        "M p.14", "FAQ 6.4.13", "FAQ 6.4.19", "`fora` nas três chaves", "Até 31/03/2027",
+                        "recusa o 99", "nota 1"):
+            self.assertIn(citacao, tabela, citacao)
+        repasse = secao("### O canal do 03 da TED que libera um empréstimo")
+        for citacao in ("forma do repasse", "o bloco não age nela", "FAQ 6.4.22", "leitura nossa"):
+            self.assertIn(citacao, repasse, citacao)
+
     def test_o_comentario_do_canal_metadado_conta_linhas_por_grupo_de_perna(self):
         """Vermelho antes da correção: o comentário da leitura `lancamentos_por_transacao` dizia "Uma linha por
         transação" e o cabeçalho "até cerca de um milhão de transações", contra o texto do manual (uma linha por grupo

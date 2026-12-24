@@ -1723,6 +1723,23 @@ própria rota (só se as rotas forem separadas por canal). Um valor fixo serve s
 instituição que tem um canal. O canal remoto dos usuários segue a mesma regra. A tabela de
 canais (01 a 08 e 99, em vigor a partir de 01/04/2027, M p.17) está no contrato.
 
+O canal é o ponto de contato efetivo entre o cliente e a instituição, e a FAQ 6.4.22 (M p.33)
+manda dar preferência à opção mais específica. O aplicativo da instituição é o 01, e o
+site dela no navegador é o 03 (M p.17), mesmo quando o sistema chama o Midaz por API. O 08 é a
+integração sistêmica por API (M p.17): o parceiro BaaS, o iniciador, o Open Finance. Leitura
+nossa: o ERP de um cliente PJ que lança pelo sistema dele também é 08. A instituição chama
+o Midaz por API, e o aplicativo dela também. Se o mapeamento grava "api" em toda transação, o
+TRANSOPA põe tudo no 08 e nada recusa. Por isso a instituição que tem aplicativo ou site
+próprio grava o canal deles (01 ou 03) nas transações desses canais.
+
+O campo Canal de Acesso do TRANSOPA (M p.14) ainda diz "01 a 08". A tabela da M p.16 (vigência
+até 31/03/2027) também não tem o 99, e a nota 1 dela manda ao 05 os casos que hoje vão no 99.
+Por isso a geração recusa o 99 quando a data de geração é anterior a 01/04/2027, e pede o 05.
+A partir de 01/04/2027 o 99 vale em qualquer trimestre. O conferidor independente avisa, sem
+recusar, o 99 numa data-base até 2026-12. Se o ASPB009 recusar o 99 nessa data-base, o Banco
+Central ainda não respondeu como o CRD escolhe a tabela (leitura nossa: a data de geração
+decide). Troque então o canal dessas linhas para 05 e gere de novo.
+
 O acesso ATM depende do canal (M p.19): é 04 em todo canal fora do caixa eletrônico, e é 01,
 02 ou 03 no canal 06. Com um bloco de canal, a consulta `operacoes_trimestre` calcula o
 acesso de cada linha pelo canal dela: o canal 06 leva o código de acesso da instituição, e
@@ -3362,18 +3379,45 @@ citadas. Aplicá-las ao razão é leitura nossa.
 | Fato | Canal |
 |---|---|
 | O cliente contrata pelo canal | esse canal |
+| O cliente usa o aplicativo da instituição | `01` |
+| O cliente usa o site da instituição no navegador | `03` |
+| API de parceiro: BaaS, iniciador, Open Finance | `08` |
+| Correspondente que usa API | `04` |
+| Operador da central de atendimento | `02` |
 | Operação de um empregado a pedido do cliente | `99` |
 | Pagamento de obrigação da própria instituição | `99` |
-| Rotina automática, como o envio de extrato | fora do TRANSOPA |
+| Instituição sem canal de atendimento convencional | `99` |
+| Operação em terminal de retaguarda | não é `05`; o empregado pelo cliente é `99` |
+| Operação agendada | o canal em que o cliente agendou |
+| Rotina automática, como o envio de extrato | fora do TRANSOPA, pela rota |
 
-- A operação que um empregado faz a pedido do cliente vai no canal "Outros" (99)
-  (FAQ 6.4.14, M p.32). A v2.0.8 mudou essa resposta de 05 para 99. O canal 99 também recebe o
-  pagamento de obrigação da própria instituição (M p.17). A mesma linha da p.17 põe no 99
-  também os processos internos e as "rotinas sistêmicas". Ela parece chocar com a FAQ 6.4.13, que
-  tira a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a rotina
+- O correspondente que usa API vai no 04, e não no 08: a FAQ 6.4.22 (M p.33) manda o canal que
+  melhor representa o ponto de contato efetivo entre o cliente e a instituição. O operador da
+  central de atendimento é o 02 (M p.17).
+- Na transação iniciada por API, só a instituição que detém a conta transacional a reporta
+  (M p.14). A operação agendada conta no canal do agendamento, e só quando o débito na conta do
+  cliente a efetiva (M p.14).
+- A operação que um empregado faz a pedido do cliente vai no canal "Outros" (99) (FAQ 6.4.14,
+  M p.32). A v2.0.8 mudou essa resposta de 05 para 99. A Obs. da M p.17 manda a instituição
+  que não tem canal de atendimento convencional informar no 99 as transações em nome dos
+  clientes, os pagamentos de obrigações próprias e as operações de empregados a pedido dos
+  clientes. O canal 99 também recebe o pagamento de obrigação da própria instituição (M
+  p.17). A mesma linha da p.17 põe no 99 também os processos internos e as "rotinas
+  sistêmicas", e a Nota da IN 793 repete a lista. Ela parece chocar com a FAQ 6.4.13, que tira
+  a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a rotina
   automática fica fora do TRANSOPA (leitura nossa).
 - A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA
-  (FAQ 6.4.13, M p.32; FAQ 6.4.19, M p.33).
+  (FAQ 6.4.13, M p.32; FAQ 6.4.19, M p.33). Ela sai pela rota, com `fora` nas três chaves, e
+  não pelo canal: o `case` do canal não tem o valor `fora`, e um valor que ele não lista
+  recusa a geração.
+- Desde 01/04/2027 o 05 é só o guichê das agências e dos postos físicos (M p.17; IN 793). Até
+  31/03/2027 ele incluía o terminal de retaguarda (M p.16). Por isso a operação em terminal de
+  retaguarda sai do 05, e o empregado que opera em nome do cliente vai no 99 (leitura nossa).
+- Até 31/03/2027 vale a tabela da M p.16, sem o 99. A geração recusa o 99 quando a data de
+  geração é anterior a 01/04/2027, e pede o 05 (nota 1 da M p.16). Troque o canal da linha
+  em `operacoesDeclaradas` ou, se a base lê a linha, no mapeamento do canal.
+- A pergunta de qual canal vale a um usuário de BaaS no USUREMOT, a do cartão pré-pago na
+  função S ou E e a do exemplo "01 a 08" seguem como leitura nossa: não há regra a mais.
 
 Um arquivo enviado a partir de 01/04/2027 usa a tabela nova também para os fatos de 2023 a 2026.
 Isso é leitura nossa: o manual não diz.
@@ -3384,6 +3428,12 @@ O padrão é o canal da contratação, o mesmo do 08. O manual não manda um can
 transação, e esse padrão é leitura nossa. O mapeamento pode dar ao 03 dessa TED outro canal, por
 exemplo o 99, com o bloco abaixo. O bloco muda só o 03 de uma rota de empréstimo `bruto` ou
 `liquido`. O 08 e todas as outras linhas ficam com o canal do contrato.
+
+Na forma do repasse (regra 3 de "O empréstimo e a chave `cadoc6209Emprestimo`") a TED é uma
+transação própria, com produto `03` e empréstimo `fora`: o bloco não age nela, e o 03 leva o
+canal que a transação grava, como toda TED. O manual não diz qual canal a TED que libera um
+empréstimo leva. Leitura nossa: o do ponto de contato do cliente com a instituição (FAQ 6.4.22,
+M p.33).
 
 ```yaml
 # bloco canal-do-03
