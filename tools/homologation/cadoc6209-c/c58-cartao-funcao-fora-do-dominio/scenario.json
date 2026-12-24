@@ -1,5 +1,5 @@
 {
-  "description": "Sintético. Cartão com função D, fora das duas funções do manual (S saque e E e-money, M p.10): recusa, com o campo e o conjunto.",
+  "description": "Sintético. Cartão com função D, fora das duas funções do manual (S saque e E e-money, M p.10): recusa, com o campo, o conjunto, a linha 1 e a cláusula do domínio: allows only \"S\", \"E\".",
   "documents": [
     "br/bcb/cadoc-6209"
   ],
