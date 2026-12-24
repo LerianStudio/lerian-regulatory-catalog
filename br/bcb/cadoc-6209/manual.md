@@ -3579,7 +3579,8 @@ Cada trilho de Pix da Lerian grava a devolução de um jeito, e cada forma tem o
 
 - Forma (1), metadado da rota: a instituição separa as rotas de devolução e classifica pela
   rota. Não há bloco.
-- Forma (2), marca na transação: o bloco `devolucao-pix-<trilho>` lê a marca.
+- Forma (2), marca na transação: o bloco `devolucao-pix-<trilho>` lê a marca. Na forma por
+  metadado do canal, o bloco leva o sufixo `-metadado`.
 - Forma (3), reversão do Midaz de um Pix recebido: nenhum trilho da Lerian a usa. O valor `fora` é
   a própria referência. O bloco `devolucao-pix-revert-conta` existe para quem a use. O valor da
   devolução é o da perna de crédito de papel `principal`: a reversão inverte toda perna do Pix
@@ -3601,8 +3602,11 @@ BTG e do Pix JD, uma linha do 09 sem a marca recusa a geração: a
 instituição confere então o trilho desse Pix. O bloco do Pix Lerian tira só as devoluções
 marcadas. Os comentários de cada bloco dizem como ele se confere antes do uso.
 
-Os blocos de devolução partem de `canal-coluna`. Quem usa outra forma de canal faz a mesma
-mudança nas consultas da sua forma: o bloco mostra quais consultas mudam.
+Os blocos de devolução partem de `canal-coluna`. Quem grava o canal na metadata da transação
+(`canal-metadado`) usa os blocos de mesmo nome com o sufixo `-metadado`: eles leem a marca junto
+com o canal, na leitura por transação que essa forma já faz, e deixam o resto igual. Quem usa a
+forma por rota ou a do Lender faz a mesma mudança nas consultas da sua forma: o bloco mostra
+quais consultas mudam.
 
 **Pix BTG.** Os blocos `devolucao-pix-btg-fora` e `devolucao-pix-btg-conta` valem para quem não
 separou as rotas de devolução e de liberação. A pré-condição das rotas distintas está em
@@ -5137,6 +5141,1138 @@ queries:
       groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]
       measures:
         - {as: transacoes, fn: countDistinct, of: transaction_id}
+  # Junta a rota (o produto) e a marca crua do trilho à linha de cada transação. A junção deixa
+  # a marca vazia na transação sem documento ou sem a chave; `uso_marcado` a preenche, e nenhum
+  # agrupamento a lê.
+  - name: uso_com_rota
+    from: uso_lido
+    join:
+      - query: rotas_classificadas
+        match: {rotaTransacao: entity_id}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como `lancamentos_marcados`, e calcula o produto da rota. A
+  # cadeia de baixo lê a marca só nas linhas do produto 09.
+  - name: uso_marcado
+    description: Os créditos do trimestre por transação, com a marca preenchida e o produto da
+      rota.
+    from: uso_com_rota
+    compute:
+      - as: marcaDevolucao
+        case:
+          column: marcaDevolucaoCrua
+          when:
+            devolucao: {constant: devolucao}
+          otherwise: {constant: semMarca}
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+  # Copia a etiqueta da devolução só nas linhas do produto 09. As outras linhas levam `naoPix`,
+  # qualquer que seja a etiqueta. Uma linha do 09 de uma transação que não é devolução não
+  # tem etiqueta e passa.
+  - name: pix_lerian_do_09
+    description: A etiqueta da devolução, lida só nas linhas do produto 09.
+    from: partes_por_produto
+    compute:
+      - as: marcaDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaDevolucao}
+          otherwise: refuse
+  # Tira da cadeia as linhas do 09 que são devolução. O filtro `nin` mantém a linha sem valor:
+  # as linhas `naoPix` e o Pix enviado comum ficam, e só a devolução sai.
+  - name: pix_lerian_classificado
+    description: As linhas sem a devolução do trilho no 09.
+    from: pix_lerian_do_09
+    filters:
+      - {field: marcaDo09, operator: nin, values: [devolucao]}
+  - name: operacoes_por_perna
+    from: pix_lerian_classificado
+    compute:
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Copia a
+  # etiqueta da devolução só nas linhas do produto 09. As outras linhas levam `naoPix`, qualquer
+  # que seja a etiqueta. Uma linha do 09 de uma transação que não é devolução não tem
+  # etiqueta e passa.
+  - name: uso_pix_lerian_do_09
+    description: A etiqueta da devolução, lida só nas linhas do produto 09.
+    from: uso_marcado
+    compute:
+      - as: marcaDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaDevolucao}
+          otherwise: refuse
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Tira da
+  # cadeia as linhas do 09 que são devolução. O filtro `nin` mantém a linha sem valor: as linhas
+  # `naoPix` e o Pix enviado comum ficam, e só a devolução sai.
+  - name: uso_pix_lerian_classificado
+    description: As linhas sem a devolução do trilho no 09.
+    from: uso_pix_lerian_do_09
+    filters:
+      - {field: marcaDo09, operator: nin, values: [devolucao]}
+  # O produto já vem da cadeia acima, com a marca do trilho: a transação de produto `fora`
+  # (tarifa, Pix recebido, a devolução que o bloco tira do 09) não faz usuário.
+  - name: uso_por_mes
+    from: uso_pix_lerian_classificado
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+```
+
+**Bloco `devolucao-pix-btg-fora-metadado`.**
+
+```yaml
+# bloco devolucao-pix-btg-fora-metadado
+# Devolução de Pix enviada pela instituição, no trilho Pix BTG, valor `fora`: a devolução
+# fica fora do 09. A marca é `metadata.transferType` da transação. O bloco lê a marca só nas
+# linhas do produto 09; as outras linhas passam sem mudança. A devolução se conta no canal da
+# transação (outro canal é mudança do mapeamento); a opção cobre a devolução voluntária
+# e a do MED. O TED não é Pix: as devoluções dele não entram nesta opção. Este bloco parte
+# do bloco `canal-metadado` (monte os dois, o canal primeiro): ele junta a marca à leitura por
+# transação que esse bloco já faz e deixa o canal da metadata como está. Quem usa outra forma
+# de canal faz a mesma mudança nas consultas dessa forma. Quando usar: com as rotas de fábrica,
+# o trilho grava a devolução e a liberação na rota do Pix enviado, e só a rota contaria tudo
+# isso como Pix enviado. A instituição que separa as rotas de devolução e de liberação
+# (`MIDAZ_CASHOUT_REFUND_*` e `MIDAZ_CASHIN_RELEASE_*`) pode classificá-las pela rota e
+# dispensar este bloco. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do
+# 09 também deixa o titular debitado fora dos usuários do canal, e a que ele conta no 09 o faz
+# usuário. Antes do uso, confira o bloco sobre os lançamentos da instituição: o motor só
+# carrega e planeja o bloco, e nenhum cenário de homologação o executa.
+queries:
+  # A marca que o trilho grava na transação (`metadata.transferType`, coleção `transaction` de
+  # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
+  # marca como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro
+  # do trimestre. Esta consulta só devolve o valor cru; o `case` que o lê fica em `pix_btg_do_09`,
+  # e só nas linhas do 09.
+  - name: marca_da_transacao
+    description: O valor cru da marca que o trilho gravou na metadata de cada transação lida.
+    dataSource: midaz_transaction_mongodb
+    table: transaction
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_por_transacao
+          column: transaction_id
+        - query: uso_por_transacao
+          column: transaction_id
+    compute:
+      - as: transacaoDaMarca
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: marcaBrutaCrua
+        case:
+          column: metadata.transferType
+          when:
+            '-':
+              column: metadata.transferType
+          otherwise:
+            column: metadata.transferType
+    select: [metadata.transferType]
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
+  # junção o deixa vazio na transação sem documento: o preenchimento e o agrupamento ficam na
+  # consulta de baixo. A marca que o trilho gravou entra junto com o canal, pela mesma chave da
+  # transação: a junção a deixa vazia na transação sem documento ou sem a chave, e
+  # `lancamentos` a preenche.
+  - name: lancamentos_com_canal
+    description: Os lançamentos do trimestre por transação, com o valor cru do canal e da marca.
+    from: lancamentos_por_transacao
+    join:
+      - query: canal_da_transacao
+        match: {transaction_id: transacaoDoCanal}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como o canal: o valor que o bloco conhece fica, e a marca vazia
+  # ou que ele não conhece vira `semMarca`; o produto 09 com `semMarca` recusa mais abaixo.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
+    from: lancamentos_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+      - as: marcaBruta
+        case:
+          column: marcaBrutaCrua
+          when:
+            CASHOUT: {constant: CASHOUT}
+            REFUND_CASHOUT: {constant: REFUND_CASHOUT}
+            CASHIN_CAUTELAR_HOLD: {constant: CASHIN_CAUTELAR_HOLD}
+            CASHIN_RELEASE_DEBIT: {constant: CASHIN_RELEASE_DEBIT}
+          otherwise: {constant: semMarca}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaBruta, type, direction]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+        - {as: linhas, fn: sum, of: linhas}
+        - {as: valor, fn: sum, of: valor}
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto. O `case` do código fica em `uso_por_mes`. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota, transação e mês.
+    from: uso_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+  # Junta a rota (o produto) e a marca crua do trilho à linha de cada transação. A junção deixa
+  # a marca vazia na transação sem documento ou sem a chave; `uso_marcado` a preenche, e nenhum
+  # agrupamento a lê.
+  - name: uso_com_rota
+    from: uso_lido
+    join:
+      - query: rotas_classificadas
+        match: {rotaTransacao: entity_id}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como `lancamentos_marcados`, e calcula o produto da rota. A
+  # cadeia de baixo lê a marca só nas linhas do produto 09.
+  - name: uso_marcado
+    description: Os créditos do trimestre por transação, com a marca preenchida e o produto da
+      rota.
+    from: uso_com_rota
+    compute:
+      - as: marcaBruta
+        case:
+          column: marcaBrutaCrua
+          when:
+            CASHOUT: {constant: CASHOUT}
+            REFUND_CASHOUT: {constant: REFUND_CASHOUT}
+            CASHIN_CAUTELAR_HOLD: {constant: CASHIN_CAUTELAR_HOLD}
+            CASHIN_RELEASE_DEBIT: {constant: CASHIN_RELEASE_DEBIT}
+          otherwise: {constant: semMarca}
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+  # Copia a marca só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que
+  # tiverem: a tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case`
+  # recusa o produto que não lista. `produtoDaPerna` guarda o produto de antes: a composição de
+  # baixo calcula `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo
+  # devolve.
+  - name: pix_btg_do_09
+    description: A marca do trilho, lida só nas linhas do produto 09.
+    from: partes_por_produto
+    compute:
+      - as: marcaDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaBruta}
+          otherwise: refuse
+      - as: produtoDaPerna
+        case: {column: produto, when: {"-": {column: produto}}, otherwise: {column: produto}}
+  # Pix BTG, valor `fora`. Cada marca que o BTG grava no 09: `CASHOUT` é o Pix enviado (o de dentro
+  # do mesmo PSP também) e conta no 09; `REFUND_CASHOUT` e `CASHIN_CAUTELAR_HOLD` são a
+  # devolução de um Pix recebido, e fica fora do 09; `CASHIN_RELEASE_DEBIT` é a liberação de um
+  # Pix bloqueado e fica fora do 09. Marca que o bloco não lista, ou linha do 09 sem marca, recusa
+  # a geração: um Pix enviado que o trilho não marcou é um fato que a instituição precisa ver.
+  - name: pix_btg_classificado
+    description: O produto de cada linha, com a devolução do trilho no valor da opção.
+    from: pix_btg_do_09
+    compute:
+      - as: produto
+        case:
+          column: marcaDo09
+          when:
+            naoPix: {column: produtoDaPerna}
+            CASHOUT: {column: produtoDaPerna}
+            REFUND_CASHOUT: {constant: fora}
+            CASHIN_CAUTELAR_HOLD: {constant: fora}
+            CASHIN_RELEASE_DEBIT: {constant: fora}
+          otherwise: refuse
+  - name: operacoes_por_perna
+    from: pix_btg_classificado
+    compute:
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Copia a marca
+  # só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que tiverem: a
+  # tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case` recusa o
+  # produto que não lista. `produtoDaPerna` guarda o produto de antes: a composição de baixo
+  # calcula `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo devolve.
+  - name: uso_pix_btg_do_09
+    description: A marca do trilho, lida só nas linhas do produto 09.
+    from: uso_marcado
+    compute:
+      - as: marcaDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaBruta}
+          otherwise: refuse
+      - as: produtoDaPerna
+        case: {column: produto, when: {"-": {column: produto}}, otherwise: {column: produto}}
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Pix BTG,
+  # valor `fora`. Cada marca que o BTG grava no 09: `CASHOUT` é o Pix enviado (o de dentro do mesmo
+  # PSP também) e conta no 09; `REFUND_CASHOUT` e `CASHIN_CAUTELAR_HOLD` são a devolução de um
+  # Pix recebido, e fica fora do 09; `CASHIN_RELEASE_DEBIT` é a liberação de um Pix bloqueado e
+  # fica fora do 09. Marca que o bloco não lista, ou linha do 09 sem marca, recusa a geração: um
+  # Pix enviado que o trilho não marcou é um fato que a instituição precisa ver.
+  - name: uso_pix_btg_classificado
+    description: O produto de cada linha, com a devolução do trilho no valor da opção.
+    from: uso_pix_btg_do_09
+    compute:
+      - as: produto
+        case:
+          column: marcaDo09
+          when:
+            naoPix: {column: produtoDaPerna}
+            CASHOUT: {column: produtoDaPerna}
+            REFUND_CASHOUT: {constant: fora}
+            CASHIN_CAUTELAR_HOLD: {constant: fora}
+            CASHIN_RELEASE_DEBIT: {constant: fora}
+          otherwise: refuse
+  # O produto já vem da cadeia acima, com a marca do trilho: a transação de produto `fora`
+  # (tarifa, Pix recebido, a devolução que o bloco tira do 09) não faz usuário.
+  - name: uso_por_mes
+    from: uso_pix_btg_classificado
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+```
+
+**Bloco `devolucao-pix-btg-conta-metadado`.**
+
+```yaml
+# bloco devolucao-pix-btg-conta-metadado
+# Devolução de Pix enviada pela instituição, no trilho Pix BTG, valor `conta`: a devolução
+# conta no 09. A marca é `metadata.transferType` da transação. O bloco lê a marca só nas
+# linhas do produto 09; as outras linhas passam sem mudança. A devolução se conta no canal da
+# transação (outro canal é mudança do mapeamento); a opção cobre a devolução voluntária
+# e a do MED. O TED não é Pix: as devoluções dele não entram nesta opção. Este bloco parte
+# do bloco `canal-metadado` (monte os dois, o canal primeiro): ele junta a marca à leitura por
+# transação que esse bloco já faz e deixa o canal da metadata como está. Quem usa outra forma
+# de canal faz a mesma mudança nas consultas dessa forma. Quando usar: com as rotas de fábrica,
+# o trilho grava a devolução e a liberação na rota do Pix enviado, e só a rota contaria tudo
+# isso como Pix enviado. A instituição que separa as rotas de devolução e de liberação
+# (`MIDAZ_CASHOUT_REFUND_*` e `MIDAZ_CASHIN_RELEASE_*`) pode classificá-las pela rota e
+# dispensar este bloco. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do
+# 09 também deixa o titular debitado fora dos usuários do canal, e a que ele conta no 09 o faz
+# usuário. Antes do uso, confira o bloco sobre os lançamentos da instituição: o motor só
+# carrega e planeja o bloco, e nenhum cenário de homologação o executa.
+queries:
+  # A marca que o trilho grava na transação (`metadata.transferType`, coleção `transaction` de
+  # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
+  # marca como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro
+  # do trimestre. Esta consulta só devolve o valor cru; o `case` que o lê fica em `pix_btg_do_09`,
+  # e só nas linhas do 09.
+  - name: marca_da_transacao
+    description: O valor cru da marca que o trilho gravou na metadata de cada transação lida.
+    dataSource: midaz_transaction_mongodb
+    table: transaction
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_por_transacao
+          column: transaction_id
+        - query: uso_por_transacao
+          column: transaction_id
+    compute:
+      - as: transacaoDaMarca
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: marcaBrutaCrua
+        case:
+          column: metadata.transferType
+          when:
+            '-':
+              column: metadata.transferType
+          otherwise:
+            column: metadata.transferType
+    select: [metadata.transferType]
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
+  # junção o deixa vazio na transação sem documento: o preenchimento e o agrupamento ficam na
+  # consulta de baixo. A marca que o trilho gravou entra junto com o canal, pela mesma chave da
+  # transação: a junção a deixa vazia na transação sem documento ou sem a chave, e
+  # `lancamentos` a preenche.
+  - name: lancamentos_com_canal
+    description: Os lançamentos do trimestre por transação, com o valor cru do canal e da marca.
+    from: lancamentos_por_transacao
+    join:
+      - query: canal_da_transacao
+        match: {transaction_id: transacaoDoCanal}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como o canal: o valor que o bloco conhece fica, e a marca vazia
+  # ou que ele não conhece vira `semMarca`; o produto 09 com `semMarca` recusa mais abaixo.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
+    from: lancamentos_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+      - as: marcaBruta
+        case:
+          column: marcaBrutaCrua
+          when:
+            CASHOUT: {constant: CASHOUT}
+            REFUND_CASHOUT: {constant: REFUND_CASHOUT}
+            CASHIN_CAUTELAR_HOLD: {constant: CASHIN_CAUTELAR_HOLD}
+            CASHIN_RELEASE_DEBIT: {constant: CASHIN_RELEASE_DEBIT}
+          otherwise: {constant: semMarca}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaBruta, type, direction]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+        - {as: linhas, fn: sum, of: linhas}
+        - {as: valor, fn: sum, of: valor}
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto. O `case` do código fica em `uso_por_mes`. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota, transação e mês.
+    from: uso_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+  # Junta a rota (o produto) e a marca crua do trilho à linha de cada transação. A junção deixa
+  # a marca vazia na transação sem documento ou sem a chave; `uso_marcado` a preenche, e nenhum
+  # agrupamento a lê.
+  - name: uso_com_rota
+    from: uso_lido
+    join:
+      - query: rotas_classificadas
+        match: {rotaTransacao: entity_id}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como `lancamentos_marcados`, e calcula o produto da rota. A
+  # cadeia de baixo lê a marca só nas linhas do produto 09.
+  - name: uso_marcado
+    description: Os créditos do trimestre por transação, com a marca preenchida e o produto da
+      rota.
+    from: uso_com_rota
+    compute:
+      - as: marcaBruta
+        case:
+          column: marcaBrutaCrua
+          when:
+            CASHOUT: {constant: CASHOUT}
+            REFUND_CASHOUT: {constant: REFUND_CASHOUT}
+            CASHIN_CAUTELAR_HOLD: {constant: CASHIN_CAUTELAR_HOLD}
+            CASHIN_RELEASE_DEBIT: {constant: CASHIN_RELEASE_DEBIT}
+          otherwise: {constant: semMarca}
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+  # Copia a marca só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que
+  # tiverem: a tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case`
+  # recusa o produto que não lista. `produtoDaPerna` guarda o produto de antes: a composição de
+  # baixo calcula `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo
+  # devolve.
+  - name: pix_btg_do_09
+    description: A marca do trilho, lida só nas linhas do produto 09.
+    from: partes_por_produto
+    compute:
+      - as: marcaDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaBruta}
+          otherwise: refuse
+      - as: produtoDaPerna
+        case: {column: produto, when: {"-": {column: produto}}, otherwise: {column: produto}}
+  # Pix BTG, valor `conta`. Cada marca que o BTG grava no 09: `CASHOUT` é o Pix enviado (o de
+  # dentro do mesmo PSP também) e conta no 09; `REFUND_CASHOUT` e `CASHIN_CAUTELAR_HOLD` são a
+  # devolução de um Pix recebido, e conta no 09; `CASHIN_RELEASE_DEBIT` é a liberação de um Pix
+  # bloqueado e fica fora do 09. Marca que o bloco não lista, ou linha do 09 sem marca, recusa a
+  # geração: um Pix enviado que o trilho não marcou é um fato que a instituição precisa ver.
+  - name: pix_btg_classificado
+    description: O produto de cada linha, com a devolução do trilho no valor da opção.
+    from: pix_btg_do_09
+    compute:
+      - as: produto
+        case:
+          column: marcaDo09
+          when:
+            naoPix: {column: produtoDaPerna}
+            CASHOUT: {column: produtoDaPerna}
+            REFUND_CASHOUT: {column: produtoDaPerna}
+            CASHIN_CAUTELAR_HOLD: {column: produtoDaPerna}
+            CASHIN_RELEASE_DEBIT: {constant: fora}
+          otherwise: refuse
+  - name: operacoes_por_perna
+    from: pix_btg_classificado
+    compute:
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Copia a marca
+  # só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que tiverem: a
+  # tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case` recusa o
+  # produto que não lista. `produtoDaPerna` guarda o produto de antes: a composição de baixo
+  # calcula `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo devolve.
+  - name: uso_pix_btg_do_09
+    description: A marca do trilho, lida só nas linhas do produto 09.
+    from: uso_marcado
+    compute:
+      - as: marcaDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaBruta}
+          otherwise: refuse
+      - as: produtoDaPerna
+        case: {column: produto, when: {"-": {column: produto}}, otherwise: {column: produto}}
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Pix BTG,
+  # valor `conta`. Cada marca que o BTG grava no 09: `CASHOUT` é o Pix enviado (o de dentro do
+  # mesmo PSP também) e conta no 09; `REFUND_CASHOUT` e `CASHIN_CAUTELAR_HOLD` são a devolução
+  # de um Pix recebido, e conta no 09; `CASHIN_RELEASE_DEBIT` é a liberação de um Pix bloqueado e
+  # fica fora do 09. Marca que o bloco não lista, ou linha do 09 sem marca, recusa a geração: um
+  # Pix enviado que o trilho não marcou é um fato que a instituição precisa ver.
+  - name: uso_pix_btg_classificado
+    description: O produto de cada linha, com a devolução do trilho no valor da opção.
+    from: uso_pix_btg_do_09
+    compute:
+      - as: produto
+        case:
+          column: marcaDo09
+          when:
+            naoPix: {column: produtoDaPerna}
+            CASHOUT: {column: produtoDaPerna}
+            REFUND_CASHOUT: {column: produtoDaPerna}
+            CASHIN_CAUTELAR_HOLD: {column: produtoDaPerna}
+            CASHIN_RELEASE_DEBIT: {constant: fora}
+          otherwise: refuse
+  # O produto já vem da cadeia acima, com a marca do trilho: a transação de produto `fora`
+  # (tarifa, Pix recebido, a devolução que o bloco tira do 09) não faz usuário.
+  - name: uso_por_mes
+    from: uso_pix_btg_classificado
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+```
+
+**Bloco `devolucao-pix-jd-metadado`.**
+
+```yaml
+# bloco devolucao-pix-jd-metadado
+# Devolução de Pix enviada pela instituição, no trilho Pix JD, valor `fora`: a devolução fica
+# fora do 09. As marcas são `metadata.flow` e `metadata.direction` da transação. O bloco lê as
+# marcas só nas linhas do produto 09; as outras linhas passam sem mudança. Uma opção cobre a
+# devolução voluntária e a do MED. O TED não é Pix: as devoluções dele não entram nesta
+# opção. Este bloco parte do bloco `canal-metadado` (monte os dois, o canal primeiro): ele junta
+# a marca à leitura por transação que esse bloco já faz e deixa o canal da metadata como está.
+# Quem usa outra forma de canal faz a mesma mudança nas consultas dessa forma. O único valor que
+# o bloco grava é `fora`. Atenção: a forma deste bloco vem da documentação do Midaz (o guia do
+# agente), não do código do trilho Pix JD. Ela precisa ser conferida sobre lançamentos reais
+# antes do uso: o motor carrega e planeja o bloco, e nenhum cenário de homologação o executa
+# sobre lançamentos. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09
+# também deixa o titular debitado fora dos usuários do canal.
+queries:
+  # A marca que o trilho grava na transação (`metadata.flow` e `metadata.direction`, coleção
+  # `transaction` de `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da
+  # instituição a marca como compartilhada, e a junção por `transaction_id` = `entity_id` deixa
+  # a leitura dentro do trimestre. Esta consulta só devolve o valor cru; o `case` que o lê fica em
+  # `pix_jd_do_09`, e só nas linhas do 09.
+  - name: marca_da_transacao
+    description: O valor cru da marca que o trilho gravou na metadata de cada transação lida.
+    dataSource: midaz_transaction_mongodb
+    table: transaction
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_por_transacao
+          column: transaction_id
+        - query: uso_por_transacao
+          column: transaction_id
+    compute:
+      - as: transacaoDaMarca
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: marcaFluxoCrua
+        case:
+          column: metadata.flow
+          when:
+            '-':
+              column: metadata.flow
+          otherwise:
+            column: metadata.flow
+      - as: marcaDirecaoCrua
+        case:
+          column: metadata.direction
+          when:
+            '-':
+              column: metadata.direction
+          otherwise:
+            column: metadata.direction
+    select: [metadata.flow, metadata.direction]
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
+  # junção o deixa vazio na transação sem documento: o preenchimento e o agrupamento ficam na
+  # consulta de baixo. A marca que o trilho gravou entra junto com o canal, pela mesma chave da
+  # transação: a junção a deixa vazia na transação sem documento ou sem a chave, e
+  # `lancamentos` a preenche.
+  - name: lancamentos_com_canal
+    description: Os lançamentos do trimestre por transação, com o valor cru do canal e da marca.
+    from: lancamentos_por_transacao
+    join:
+      - query: canal_da_transacao
+        match: {transaction_id: transacaoDoCanal}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como o canal: o valor que o bloco conhece fica, e a marca vazia
+  # ou que ele não conhece vira `semMarca`; o produto 09 com `semMarca` recusa mais abaixo.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
+    from: lancamentos_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+      - as: marcaFluxo
+        case:
+          column: marcaFluxoCrua
+          when:
+            CASH_OUT: {constant: CASH_OUT}
+            P2P: {constant: P2P}
+            REFUND: {constant: REFUND}
+            MED: {constant: MED}
+          otherwise: {constant: semMarca}
+      - as: marcaDirecao
+        case:
+          column: marcaDirecaoCrua
+          when:
+            IN: {constant: IN}
+            OUT: {constant: OUT}
+          otherwise: {constant: semMarca}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaFluxo, marcaDirecao, type, direction]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+        - {as: linhas, fn: sum, of: linhas}
+        - {as: valor, fn: sum, of: valor}
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto. O `case` do código fica em `uso_por_mes`. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota, transação e mês.
+    from: uso_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+  # Junta a rota (o produto) e a marca crua do trilho à linha de cada transação. A junção deixa
+  # a marca vazia na transação sem documento ou sem a chave; `uso_marcado` a preenche, e nenhum
+  # agrupamento a lê.
+  - name: uso_com_rota
+    from: uso_lido
+    join:
+      - query: rotas_classificadas
+        match: {rotaTransacao: entity_id}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como `lancamentos_marcados`, e calcula o produto da rota. A
+  # cadeia de baixo lê a marca só nas linhas do produto 09.
+  - name: uso_marcado
+    description: Os créditos do trimestre por transação, com a marca preenchida e o produto da
+      rota.
+    from: uso_com_rota
+    compute:
+      - as: marcaFluxo
+        case:
+          column: marcaFluxoCrua
+          when:
+            CASH_OUT: {constant: CASH_OUT}
+            P2P: {constant: P2P}
+            REFUND: {constant: REFUND}
+            MED: {constant: MED}
+          otherwise: {constant: semMarca}
+      - as: marcaDirecao
+        case:
+          column: marcaDirecaoCrua
+          when:
+            IN: {constant: IN}
+            OUT: {constant: OUT}
+          otherwise: {constant: semMarca}
+      - as: produto
+        case:
+          column: metadata.cadoc6209Produto
+          when:
+            "01": {constant: "01"}
+            "02": {constant: "02"}
+            "03": {constant: "03"}
+            "04": {constant: "04"}
+            "06": {constant: "06"}
+            "09": {constant: "09"}
+            "10": {constant: "10"}
+            fora: {constant: fora}
+          otherwise: refuse
+  # Copia a marca só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que
+  # tiverem: a tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case`
+  # recusa o produto que não lista. `produtoDaPerna` guarda o produto de antes: a composição de
+  # baixo calcula `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo
+  # devolve.
+  - name: pix_jd_do_09
+    description: As duas marcas do trilho, lidas só nas linhas do produto 09.
+    from: partes_por_produto
+    compute:
+      - as: fluxoDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaFluxo}
+          otherwise: refuse
+      - as: direcaoDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaDirecao}
+          otherwise: refuse
+      - as: produtoDaPerna
+        case: {column: produto, when: {"-": {column: produto}}, otherwise: {column: produto}}
+  # Junta as duas marcas numa só. `CASH_OUT` e `P2P` são o Pix enviado; `REFUND` e `MED` são
+  # devolução, e a direção diz de que lado: `OUT` é a que a instituição enviou. Valor que o
+  # bloco não lista recusa.
+  - name: pix_jd_marca
+    description: A marca única do Pix JD, a partir do fluxo e da direção.
+    from: pix_jd_do_09
+    compute:
+      - as: marcaJd
+        case:
+          column: fluxoDo09
+          when:
+            naoPix: {constant: naoPix}
+            CASH_OUT: {constant: envio}
+            P2P: {constant: envio}
+            REFUND: {column: direcaoDo09}
+            MED: {column: direcaoDo09}
+          otherwise: refuse
+  # Pix JD, valor `fora`: a devolução que a instituição envia (`OUT`) fica fora do 09. O `P2P`
+  # conta como Pix enviado: é a leitura que fazemos da documentação. Devolução com direção
+  # `IN` no 09 recusa a geração: a documentação a dá como recebida, e uma linha assim no 09 é
+  # um fato que a instituição precisa ver.
+  - name: pix_jd_classificado
+    description: O produto de cada linha, com a devolução do trilho fora do 09.
+    from: pix_jd_marca
+    compute:
+      - as: produto
+        case:
+          column: marcaJd
+          when:
+            naoPix: {column: produtoDaPerna}
+            envio: {column: produtoDaPerna}
+            OUT: {constant: fora}
+          otherwise: refuse
+  - name: operacoes_por_perna
+    from: pix_jd_classificado
+    compute:
+      # No produto 03, cada crédito é uma transação (nota 2 da TEC, M p.19; analogia nossa).
+      - as: quantidadeDoProduto
+        case:
+          column: produto
+          when:
+            '03':
+              column: linhasDaPerna
+          otherwise:
+            column: transacoesDoProduto
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Copia a marca
+  # só nas linhas do produto 09. As outras linhas levam `naoPix`, com a marca que tiverem: a
+  # tarifa, o TED e o empréstimo não têm marca, e o Pix recebido tem outra. O `case` recusa o
+  # produto que não lista. `produtoDaPerna` guarda o produto de antes: a composição de baixo
+  # calcula `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo devolve.
+  - name: uso_pix_jd_do_09
+    description: As duas marcas do trilho, lidas só nas linhas do produto 09.
+    from: uso_marcado
+    compute:
+      - as: fluxoDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaFluxo}
+          otherwise: refuse
+      - as: direcaoDo09
+        case:
+          column: produto
+          when:
+            "01": {constant: naoPix}
+            "02": {constant: naoPix}
+            "03": {constant: naoPix}
+            "04": {constant: naoPix}
+            "06": {constant: naoPix}
+            "10": {constant: naoPix}
+            fora: {constant: naoPix}
+            "09": {column: marcaDirecao}
+          otherwise: refuse
+      - as: produtoDaPerna
+        case: {column: produto, when: {"-": {column: produto}}, otherwise: {column: produto}}
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Junta as duas
+  # marcas numa só. `CASH_OUT` e `P2P` são o Pix enviado; `REFUND` e `MED` são devolução, e a
+  # direção diz de que lado: `OUT` é a que a instituição enviou. Valor que o bloco não lista
+  # recusa.
+  - name: uso_pix_jd_marca
+    description: A marca única do Pix JD, a partir do fluxo e da direção.
+    from: uso_pix_jd_do_09
+    compute:
+      - as: marcaJd
+        case:
+          column: fluxoDo09
+          when:
+            naoPix: {constant: naoPix}
+            CASH_OUT: {constant: envio}
+            P2P: {constant: envio}
+            REFUND: {column: direcaoDo09}
+            MED: {column: direcaoDo09}
+          otherwise: refuse
+  # A mesma cadeia no USUREMOT: a perna lida como o 09 a lê tem o mesmo produto aqui. Pix JD, valor
+  # `fora`: a devolução que a instituição envia (`OUT`) fica fora do 09. O `P2P` conta como Pix
+  # enviado: é a leitura que fazemos da documentação. Devolução com direção `IN` no 09 recusa
+  # a geração: a documentação a dá como recebida, e uma linha assim no 09 é um fato que a
+  # instituição precisa ver.
+  - name: uso_pix_jd_classificado
+    description: O produto de cada linha, com a devolução do trilho fora do 09.
+    from: uso_pix_jd_marca
+    compute:
+      - as: produto
+        case:
+          column: marcaJd
+          when:
+            naoPix: {column: produtoDaPerna}
+            envio: {column: produtoDaPerna}
+            OUT: {constant: fora}
+          otherwise: refuse
+  # O produto já vem da cadeia acima, com a marca do trilho: a transação de produto `fora`
+  # (tarifa, Pix recebido, a devolução que o bloco tira do 09) não faz usuário.
+  - name: uso_por_mes
+    from: uso_pix_jd_classificado
+    compute:
+      - as: canal
+        case:
+          column: canalBruto
+          when:
+            "app": {constant: "01"}
+            "internet": {constant: "03"}
+          otherwise: refuse
+    filters:
+      - {field: produto, operator: nin, values: [fora]}
+    aggregate:
+      groupBy: [contaCliente, canal, mes]
+      measures:
+        - {as: transacoesDoMes, fn: sum, of: transacoes}
+```
+
+**Bloco `devolucao-pix-lerian-metadado`.**
+
+```yaml
+# bloco devolucao-pix-lerian-metadado
+# Devolução de Pix enviada pela instituição, no trilho Pix Lerian, valor `fora`: a devolução
+# fica fora do 09. A marca é `metadata.refund_id` da transação: o trilho a grava nas duas
+# devoluções, a recebida e a enviada, e a documentação não traz chave que as separe. Por isso
+# este bloco tira do 09 toda transação com `refund_id`. Uma instituição que recebe devolução
+# no 09 do Pix Lerian precisa de outra chave. O bloco lê a marca só nas linhas do produto 09; as
+# outras linhas passam sem mudança. Este bloco parte do bloco `canal-metadado` (monte os dois, o
+# canal primeiro). O TED não é Pix: as devoluções dele não entram nesta opção. A leitura da
+# marca guarda só as transações com `refund_id` e dá a elas a etiqueta `devolucao`: um `case`
+# não testa presença. Atenção: a forma deste bloco vem da documentação do Midaz (o guia do
+# agente), não do código do trilho Pix Lerian. Ela precisa ser conferida sobre lançamentos reais
+# antes do uso: o motor carrega e planeja o bloco, e nenhum cenário de homologação o executa
+# sobre lançamentos. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09
+# também deixa o titular debitado fora dos usuários do canal.
+queries:
+  # A marca que o trilho grava na transação (`metadata.refund_id`, coleção `transaction` de
+  # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
+  # marca como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro
+  # do trimestre. Esta consulta só devolve o valor cru e só das transações que têm a chave, com
+  # a etiqueta `devolucao`; o `case` que o lê fica em `pix_lerian_do_09`, e só nas linhas do 09.
+  - name: marca_da_transacao
+    description: O valor cru da marca que o trilho gravou na metadata de cada transação lida.
+    dataSource: midaz_transaction_mongodb
+    table: transaction
+    filters:
+      - field: entity_id
+        operator: in
+        values:
+        - query: lancamentos_por_transacao
+          column: transaction_id
+        - query: uso_por_transacao
+          column: transaction_id
+      - {field: metadata.refund_id, operator: notNull}
+    compute:
+      - as: transacaoDaMarca
+        case: {column: entity_id, when: {"-": {column: entity_id}}, otherwise: {column: entity_id}}
+      - as: marcaDevolucaoCrua
+        case:
+          column: metadata.refund_id
+          when:
+            '-':
+              constant: devolucao
+          otherwise:
+            constant: devolucao
+    select: [metadata.refund_id]
+  # ---------------------------------------------------------------- razão
+  # Só a transação aprovada que não desfaz outra nem foi desfeita. Junta o valor cru do canal. A
+  # junção o deixa vazio na transação sem documento: o preenchimento e o agrupamento ficam na
+  # consulta de baixo. A marca que o trilho gravou entra junto com o canal, pela mesma chave da
+  # transação: a junção a deixa vazia na transação sem documento ou sem a chave, e
+  # `lancamentos` a preenche.
+  - name: lancamentos_com_canal
+    description: Os lançamentos do trimestre por transação, com o valor cru do canal e da marca.
+    from: lancamentos_por_transacao
+    join:
+      - query: canal_da_transacao
+        match: {transaction_id: transacaoDoCanal}
+      - query: marca_da_transacao
+        match: {transaction_id: transacaoDaMarca}
+  # Preenche a marca de toda linha, como o canal: o valor que o bloco conhece fica, e a marca vazia
+  # ou que ele não conhece vira `semMarca`; o produto 09 com `semMarca` recusa mais abaixo.
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto.
+  - name: lancamentos
+    description: Os lançamentos do trimestre, somados por rota, com o canal da metadata preenchido.
+    from: lancamentos_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+      - as: marcaDevolucao
+        case:
+          column: marcaDevolucaoCrua
+          when:
+            devolucao: {constant: devolucao}
+          otherwise: {constant: semMarca}
+    aggregate:
+      groupBy: [mes, rotaTransacao, route_id, canalBruto, marcaDevolucao, type, direction]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
+        - {as: linhas, fn: sum, of: linhas}
+        - {as: valor, fn: sum, of: valor}
+  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru: o valor que a instituição
+  # lista fica, e o canal vazio ou que ela não lista vira `semCanal`. Troque os valores pelos
+  # mesmos do `case` do código (a lista é a mesma). O `case` do código recusa `semCanal` depois
+  # do filtro de produto. O `case` do código fica em `uso_por_mes`. Uma linha por transação:
+  # `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.
+  - name: uso_lido
+    description: Os créditos do trimestre com a conta da perna de origem da mesma transação, por
+      rota, transação e mês.
+    from: uso_com_canal
+    compute:
+      - as: canalBruto
+        case:
+          column: canalCru
+          when:
+            "app": {column: canalCru}
+            "internet": {column: canalCru}
+          otherwise: {constant: semCanal}
+    aggregate:
+      groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]
+      measures:
+        - {as: transacoes, fn: sum, of: transacoes}
   # Junta a rota (o produto) e a marca crua do trilho à linha de cada transação. A junção deixa
   # a marca vazia na transação sem documento ou sem a chave; `uso_marcado` a preenche, e nenhum
   # agrupamento a lê.

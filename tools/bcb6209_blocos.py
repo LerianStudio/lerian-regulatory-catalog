@@ -1395,7 +1395,7 @@ def _produtos_antes_da_marca():
 SEM_MARCA = "semMarca"
 
 
-def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
+def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False, forma="coluna"):
     """A leitura da marca que o trilho grava na metadata da transação, escrita uma vez para todo bloco de devolução de
     Pix, para o 09 e para o USUREMOT. `marcas` é a lista de ternas (coluna, chave da metadata, valores que a marca
     pode ter): o trilho que grava duas marcas lê as duas. Parte do texto de `lancamentos` do bloco da base (a forma
@@ -1412,16 +1412,23 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     junção e o agrupamento preenche `<coluna>` com um `case` cujo `otherwise` é a constante `semMarca` (que nenhuma
     marca real tem), e o agrupamento usa `<coluna>`. Sem `so_devolucoes`, o produto 09 com marca que a cadeia não lista,
     ou sem marca, continua recusando mais abaixo, em `<trilho>_do_09`. Com `so_devolucoes` (o Pix Lerian) nada recusa
-    ali: a linha do 09 sem etiqueta é o Pix enviado comum e passa, e só a etiqueta `devolucao` tira a linha do 09."""
-    comentarios, corpo = _comentarios_e_corpo(_trocar(base["lancamentos"], _AJUDA_DA_COLUNA, _AJUDA_DA_COLUNA_NO_PIX))
-    leitura = _renomear("\n".join(corpo), "lancamentos", "lancamentos_por_transacao")
-    leitura = _trocar(leitura, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
-                      "groupBy: [mes, rotaTransacao, route_id, canalBruto, transaction_id, type, direction]")
-    leitura = _trocar(leitura, "description: Os lançamentos do trimestre, somados por rota.",
-                      "description: Os lançamentos do trimestre, somados por rota e por transação.")
-    saida["lancamentos_por_transacao"] = (
-        "\n".join(comentarios) + "\n"
-        "  # Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a junta.\n" + leitura)
+    ali: a linha do 09 sem etiqueta é o Pix enviado comum e passa, e só a etiqueta `devolucao` tira a linha do 09.
+    O filtro por `entity_id` só aceita os valores de uma leitura de tabela (o motor recusa o de uma composição): na
+    forma da coluna é `uso_lido`, e na do metadado, onde `uso_lido` é uma composição, é `uso_por_transacao`.
+    Na forma `metadado` do canal a leitura por transação já existe (`lancamentos_por_transacao`, `uso_por_transacao`):
+    a marca se junta em `lancamentos_com_canal` e se preenche, com o canal, em `lancamentos`, e o `uso_lido` ganha a
+    transação no grão (ver `_marca_na_forma_do_metadado`)."""
+    if forma == "coluna":
+        comentarios, corpo = _comentarios_e_corpo(
+            _trocar(base["lancamentos"], _AJUDA_DA_COLUNA, _AJUDA_DA_COLUNA_NO_PIX))
+        leitura = _renomear("\n".join(corpo), "lancamentos", "lancamentos_por_transacao")
+        leitura = _trocar(leitura, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
+                          "groupBy: [mes, rotaTransacao, route_id, canalBruto, transaction_id, type, direction]")
+        leitura = _trocar(leitura, "description: Os lançamentos do trimestre, somados por rota.",
+                          "description: Os lançamentos do trimestre, somados por rota e por transação.")
+        saida["lancamentos_por_transacao"] = (
+            "\n".join(comentarios) + "\n"
+            "  # Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `lancamentos` a junta.\n" + leitura)
     chaves = " e ".join("`metadata.%s`" % chave for _, chave, _ in marcas)
     filtro = ""
     if so_devolucoes:
@@ -1445,13 +1452,17 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
         "    table: transaction\n"
         "    filters:\n"
         "      - {field: entity_id, operator: in, values: [{query: lancamentos_por_transacao, column: transaction_id}, "
-        "{query: uso_lido, column: transaction_id}]}\n"
+        "{query: %(u)s, column: transaction_id}]}\n"
         "%(filtro)s"
         "    compute:\n%(copias)s"
         "    select: [%(sel)s]" % {
             "c": chaves, "t": trilho, "copias": calculos, "filtro": filtro,
+            "u": "uso_lido" if forma == "coluna" else "uso_por_transacao",
             "sel": ", ".join("metadata." + chave for _, chave, _ in marcas),
             "etiqueta": " e só das transações que têm a chave, com a etiqueta `devolucao`" if so_devolucoes else ""})
+    if forma == "metadado":
+        _marca_na_forma_do_metadado(base, saida, marcas)
+        return
     saida["lancamentos_com_marca"] = (
         "  # Junta a marca crua à linha de cada transação. A junção deixa a marca vazia na transação que não tem\n"
         "  # documento ou não tem a chave: o agrupamento do motor recusa chave de grupo vazia, e por isso o\n"
@@ -1487,6 +1498,35 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False):
     _uso_da_marca(base, saida, marcas)
 
 
+def _marca_na_forma_do_metadado(base, saida, marcas):
+    """A marca na forma `metadado` do canal. A leitura por transação já existe nessa forma: `lancamentos_com_canal` junta
+    a marca crua ao lado do canal cru, e `lancamentos` preenche as duas (a marca vazia ou que o bloco não conhece vira
+    `semMarca`) e agrupa pelas preenchidas, nunca pelas cruas. A cadeia de baixo e a do USUREMOT são as da forma da
+    coluna (`_uso_da_marca` dá ao `uso_lido` a transação no grão)."""
+    junta = _trocar(
+        base["lancamentos_com_canal"], "        match: {transaction_id: transacaoDoCanal}",
+        "        match: {transaction_id: transacaoDoCanal}\n"
+        "      - query: marca_da_transacao\n"
+        "        match: {transaction_id: transacaoDaMarca}")
+    junta = _trocar(junta, "  - name: lancamentos_com_canal\n",
+                    "  # A marca que o trilho gravou entra junto com o canal, pela mesma chave da transação: a junção a\n"
+                    "  # deixa vazia na transação sem documento ou sem a chave, e `lancamentos` a preenche.\n"
+                    "  - name: lancamentos_com_canal\n")
+    junta = _trocar(junta, "description: Os lançamentos do trimestre por transação, com o valor cru do canal da metadata.",
+                    "description: Os lançamentos do trimestre por transação, com o valor cru do canal e da marca.")
+    saida["lancamentos_com_canal"] = junta
+    lidos = _trocar(base["lancamentos"], "    aggregate:\n", _preenche_a_marca(marcas) + "    aggregate:\n")
+    lidos = _trocar(lidos, "groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]",
+                    "groupBy: [mes, rotaTransacao, route_id, canalBruto, %s, type, direction]"
+                    % ", ".join(coluna for coluna, _, _ in marcas))
+    lidos = _trocar(lidos, "  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru:",
+                    "  # Preenche a marca de toda linha, como o canal: o valor que o bloco conhece fica, e a marca vazia\n"
+                    "  # ou que ele não conhece vira `%s`; o produto 09 com `%s` recusa mais abaixo.\n"
+                    "  # Preenche o canal de toda linha e agrupa por ele, nunca pelo cru:" % (SEM_MARCA, SEM_MARCA))
+    saida["lancamentos"] = lidos
+    _uso_da_marca(base, saida, marcas)
+
+
 def _preenche_a_marca(marcas):
     """Os itens de `compute` que preenchem cada marca a partir da crua: o valor que o bloco conhece fica, e o vazio ou
     o que ele não conhece vira `semMarca`."""
@@ -1507,7 +1547,11 @@ def _uso_da_marca(base, saida, marcas):
     leitura = "\n".join(corpo)
     leitura = _trocar(leitura, "groupBy: [contaCliente, rotaTransacao, canalBruto, mes]",
                       "groupBy: [contaCliente, rotaTransacao, canalBruto, transaction_id, mes]")
-    leitura = _trocar(leitura, "da mesma transação, por rota e mês.", "da mesma transação, por rota, transação e mês.")
+    if "da mesma transação, por rota e mês." in leitura:
+        leitura = _trocar(leitura, "da mesma transação, por rota e mês.", "da mesma transação, por rota, transação e mês.")
+    else:
+        leitura = _trocar(leitura, "da mesma transação, por\n      rota e mês.",
+                          "da mesma transação, por\n      rota, transação e mês.")
     saida["uso_lido"] = (
         "\n".join(comentarios) + "\n"
         "  # Uma linha por transação: `marca_da_transacao` lê a marca de cada uma e `uso_com_rota` a junta.\n" + leitura)
@@ -1603,11 +1647,38 @@ def _cadeia_da_marca(saida, trilho, respostas, comentario_do_trilho):
                                            "    from: %s_classificado\n" % trilho)
 
 
-def _devolucao_pix_btg(valor):
-    base = consultas_do_texto(_bloco_cru("canal-coluna"))
+_PARTE_DA_COLUNA = ("Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro): ele troca `lancamentos` "
+                    "pela leitura por transação e deixa o canal da coluna como está. Quem usa outra forma de canal faz "
+                    "a mesma mudança nas consultas dessa forma.")
+_PARTE_DO_METADADO = ("Este bloco parte do bloco `canal-metadado` (monte os dois, o canal primeiro): ele junta a marca à "
+                      "leitura por transação que esse bloco já faz e deixa o canal da metadata como está. Quem usa "
+                      "outra forma de canal faz a mesma mudança nas consultas dessa forma.")
+_PARTE_CURTA_DA_COLUNA = "Este bloco parte do bloco `canal-coluna` (monte os dois, o canal primeiro)."
+_PARTE_CURTA_DO_METADADO = "Este bloco parte do bloco `canal-metadado` (monte os dois, o canal primeiro)."
+
+
+def _canal_da_forma(forma):
+    return {"coluna": "canal-coluna", "metadado": "canal-metadado"}[forma]
+
+
+def _cabecalho_na_forma(cabecalho, forma):
+    """O cabeçalho de um bloco de devolução de Pix escrito para a forma da coluna, dito para a forma `forma`: a frase que
+    diz de que bloco o dele parte muda, o resto fica."""
+    if forma == "coluna":
+        return cabecalho
+    plano = re.sub(r"\n# ?", " ", cabecalho)
+    if _PARTE_DA_COLUNA in plano:
+        plano = plano.replace(_PARTE_DA_COLUNA, _PARTE_DO_METADADO)
+    else:
+        plano = _trocar(plano, _PARTE_CURTA_DA_COLUNA, _PARTE_CURTA_DO_METADADO)
+    return plano.rstrip("\n") + "\n"
+
+
+def _devolucao_pix_btg(valor, forma="coluna"):
+    base = consultas_do_texto(_bloco_cru(_canal_da_forma(forma)))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [(MARCA_BRUTA, "transferType", [
-        "CASHOUT", "REFUND_CASHOUT", "CASHIN_CAUTELAR_HOLD", "CASHIN_RELEASE_DEBIT"])], "pix_btg")
+        "CASHOUT", "REFUND_CASHOUT", "CASHIN_CAUTELAR_HOLD", "CASHIN_RELEASE_DEBIT"])], "pix_btg", forma=forma)
     conta = valor == "conta"
     respostas = [("CASHOUT", "{column: produtoDaPerna}"),
                  ("REFUND_CASHOUT", "{column: produtoDaPerna}" if conta else "{constant: fora}"),
@@ -1622,7 +1693,7 @@ def _devolucao_pix_btg(valor):
             valor, "conta no 09" if conta else "fica fora do 09"))
     _cadeia_da_marca(saida, "pix_btg", respostas, comentario)
     _cadeia_de_uso(base, saida, ["pix_btg_do_09", "pix_btg_classificado"])
-    return _texto_do_canal_so_consultas(saida, (
+    return _texto_do_canal_so_consultas(saida, _cabecalho_na_forma(
         "# Devolução de Pix enviada pela instituição, no trilho Pix BTG, valor `%s`: %s. A marca é\n"
         "# `metadata.transferType` da transação. O bloco lê a marca só nas linhas do produto 09; as outras linhas\n"
         "# passam sem mudança. A devolução se conta no canal da transação (outro canal é mudança do mapeamento); a\n"
@@ -1636,7 +1707,7 @@ def _devolucao_pix_btg(valor):
         "# O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09 também deixa o titular debitado\n"
         "# fora dos usuários do canal, e a que ele conta no 09 o faz usuário. Antes do uso, confira o bloco sobre os\n"
         "# lançamentos da instituição: o motor só carrega e planeja o bloco, e nenhum cenário de homologação o executa.\n"
-        % (valor, "a devolução conta no 09" if conta else "a devolução fica fora do 09")))
+        % (valor, "a devolução conta no 09" if conta else "a devolução fica fora do 09"), forma))
 
 
 def _corpo_devolucao_pix_btg_fora(pares):
@@ -1649,6 +1720,10 @@ def _corpo_devolucao_pix_btg_conta(pares):
 
 registrar("devolucao-pix-btg-fora", _corpo_devolucao_pix_btg_fora, base="canal-coluna")
 registrar("devolucao-pix-btg-conta", _corpo_devolucao_pix_btg_conta, base="canal-coluna")
+registrar("devolucao-pix-btg-fora-metadado", lambda pares: _devolucao_pix_btg("fora", "metadado"),
+          base="canal-metadado")
+registrar("devolucao-pix-btg-conta-metadado", lambda pares: _devolucao_pix_btg("conta", "metadado"),
+          base="canal-metadado")
 
 
 def _comentario_da_documentacao(trilho):
@@ -1659,12 +1734,12 @@ def _comentario_da_documentacao(trilho):
         "# o bloco tira do 09 também deixa o titular debitado fora dos usuários do canal.\n" % trilho)
 
 
-def _devolucao_pix_jd():
-    base = consultas_do_texto(_bloco_cru("canal-coluna"))
+def _devolucao_pix_jd(forma="coluna"):
+    base = consultas_do_texto(_bloco_cru(_canal_da_forma(forma)))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [
         ("marcaFluxo", "flow", ["CASH_OUT", "P2P", "REFUND", "MED"]), ("marcaDirecao", "direction", ["IN", "OUT"])],
-        "pix_jd")
+        "pix_jd", forma=forma)
     saida["pix_jd_do_09"] = (
         _COMENTARIO_DO_09 +
         "  - name: pix_jd_do_09\n"
@@ -1709,21 +1784,21 @@ def _devolucao_pix_jd():
     saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
                                            "    from: partes_por_produto\n", "    from: pix_jd_classificado\n")
     _cadeia_de_uso(base, saida, ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado"])
-    return _texto_do_canal_so_consultas(saida, (
+    return _texto_do_canal_so_consultas(saida, _cabecalho_na_forma(
         "# Devolução de Pix enviada pela instituição, no trilho Pix JD, valor `fora`: a devolução fica fora do 09.\n"
         "# As marcas são `metadata.flow` e `metadata.direction` da transação. O bloco lê as marcas só nas linhas do\n"
         "# produto 09; as outras linhas passam sem mudança. Uma opção cobre a devolução voluntária e a do MED. O TED\n"
         "# não é Pix: as devoluções dele não entram nesta opção. Este bloco parte do bloco `canal-coluna` (monte os\n"
         "# dois, o canal primeiro): ele troca `lancamentos` pela leitura por transação e deixa o canal da coluna como\n"
         "# está. Quem usa outra forma de canal faz a mesma mudança nas consultas dessa forma. O único valor que o bloco\n"
-        "# grava é `fora`.\n" + _comentario_da_documentacao("Pix JD")))
+        "# grava é `fora`.\n", forma) + _comentario_da_documentacao("Pix JD"))
 
 
-def _devolucao_pix_lerian():
-    base = consultas_do_texto(_bloco_cru("canal-coluna"))
+def _devolucao_pix_lerian(forma="coluna"):
+    base = consultas_do_texto(_bloco_cru(_canal_da_forma(forma)))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [("marcaDevolucao", "refund_id", ["devolucao"])], "pix_lerian",
-                          so_devolucoes=True)
+                         so_devolucoes=True, forma=forma)
     saida["pix_lerian_do_09"] = (
         "  # Copia a etiqueta da devolução só nas linhas do produto 09. As outras linhas levam `naoPix`, qualquer que\n"
         "  # seja a etiqueta. Uma linha do 09 de uma transação que não é devolução não tem etiqueta e passa.\n"
@@ -1742,19 +1817,21 @@ def _devolucao_pix_lerian():
     saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
                                            "    from: partes_por_produto\n", "    from: pix_lerian_classificado\n")
     _cadeia_de_uso(base, saida, ["pix_lerian_do_09", "pix_lerian_classificado"])
-    return _texto_do_canal_so_consultas(saida, (
+    return _texto_do_canal_so_consultas(saida, _cabecalho_na_forma(
         "# Devolução de Pix enviada pela instituição, no trilho Pix Lerian, valor `fora`: a devolução fica fora do 09.\n"
         "# A marca é `metadata.refund_id` da transação: o trilho a grava nas duas devoluções, a recebida e a enviada, e\n"
         "# a documentação não traz chave que as separe. Por isso este bloco tira do 09 toda transação com `refund_id`.\n"
         "# Uma instituição que recebe devolução no 09 do Pix Lerian precisa de outra chave. O bloco lê a marca só nas\n"
         "# linhas do produto 09; as outras linhas passam sem mudança. Este bloco parte do bloco `canal-coluna` (monte\n"
         "# os dois, o canal primeiro). O TED não é Pix: as devoluções dele não entram nesta opção. A leitura da marca\n"
-        "# guarda só as transações com `refund_id` e dá a elas a etiqueta `devolucao`: um `case` não testa presença.\n"
-        + _comentario_da_documentacao("Pix Lerian")))
+        "# guarda só as transações com `refund_id` e dá a elas a etiqueta `devolucao`: um `case` não testa presença.\n",
+        forma) + _comentario_da_documentacao("Pix Lerian"))
 
 
 registrar("devolucao-pix-jd", lambda pares: _devolucao_pix_jd(), base="canal-coluna")
 registrar("devolucao-pix-lerian", lambda pares: _devolucao_pix_lerian(), base="canal-coluna")
+registrar("devolucao-pix-jd-metadado", lambda pares: _devolucao_pix_jd("metadado"), base="canal-metadado")
+registrar("devolucao-pix-lerian-metadado", lambda pares: _devolucao_pix_lerian("metadado"), base="canal-metadado")
 
 
 # ---------------------------------------------------------------- devolução de Pix pela reversão do Midaz (forma (3))

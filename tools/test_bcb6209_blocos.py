@@ -165,6 +165,15 @@ VARIANTES = {
     # a devolução de Pix do JD e da Lerian (formas que vêm só da documentação do Midaz)
     "pix-jd-fora": {"blocos": ["canal-coluna", "devolucao-pix-jd"], "respostas": RESPOSTAS, "lacunas": []},
     "pix-lerian-fora": {"blocos": ["canal-coluna", "devolucao-pix-lerian"], "respostas": RESPOSTAS, "lacunas": []},
+    # os mesmos quatro blocos na forma por metadado do canal (o cliente que grava o canal na metadata da transação)
+    "pix-btg-fora-metadado": {"blocos": ["canal-metadado", "devolucao-pix-btg-fora-metadado"], "respostas": RESPOSTAS,
+                              "lacunas": []},
+    "pix-btg-conta-metadado": {"blocos": ["canal-metadado", "devolucao-pix-btg-conta-metadado"],
+                               "respostas": RESPOSTAS, "lacunas": []},
+    "pix-jd-fora-metadado": {"blocos": ["canal-metadado", "devolucao-pix-jd-metadado"], "respostas": RESPOSTAS,
+                             "lacunas": []},
+    "pix-lerian-fora-metadado": {"blocos": ["canal-metadado", "devolucao-pix-lerian-metadado"],
+                                 "respostas": RESPOSTAS, "lacunas": []},
     # a devolução de Pix pela reversão do Midaz (forma (3), valor `conta`) e o canal declarado do 03 de um TED de empréstimo
     # o canal da reversão é uma constante, não um campo manual: o motor não a lista como lacuna, e `a_declarar` a lista
     "pix-revert-conta": {"blocos": ["canal-coluna", "devolucao-pix-revert-conta"], "respostas": RESPOSTAS, "lacunas": [],
@@ -188,12 +197,22 @@ VARIANTES = {
                                "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": [],
                                "a_declarar": ["devolucoes_pix_por_mes", "devolucoes_pix_por_mes_b",
                                               "uso_revertidas_por_mes", "uso_revertidas_por_mes_b"]},
+    "copia-pix-lerian-metadado": {"blocos": ["canal-metadado", "devolucao-pix-lerian-metadado", "conglomerado"],
+                                  "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-jd-metadado": {"blocos": ["canal-metadado", "devolucao-pix-jd-metadado", "conglomerado"],
+                              "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-btg-fora-metadado": {"blocos": ["canal-metadado", "devolucao-pix-btg-fora-metadado", "conglomerado"],
+                                    "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
+    "copia-pix-btg-conta-metadado": {"blocos": ["canal-metadado", "devolucao-pix-btg-conta-metadado", "conglomerado"],
+                                     "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
     "copia-canal-do-03": {"blocos": ["canal-coluna", "canal-do-03", "conglomerado"],
                           "respostas": RESPOSTAS_DO_CONGLOMERADO, "lacunas": []},
 }
 
 # As opções da líder que mudam as consultas que a cópia lê (a devolução de Pix e o canal do 03): a cópia só sai certa
 # sobre uma líder que as tem.
+OPCOES_NA_FORMA_DO_METADADO = ("devolucao-pix-lerian-metadado", "devolucao-pix-jd-metadado",
+                               "devolucao-pix-btg-fora-metadado", "devolucao-pix-btg-conta-metadado")
 OPCOES_QUE_MUDAM_A_COPIA = ("devolucao-pix-lerian", "devolucao-pix-jd", "devolucao-pix-btg-fora",
                             "devolucao-pix-btg-conta", "devolucao-pix-revert-conta", "canal-do-03")
 
@@ -1025,6 +1044,22 @@ class Conglomerado(unittest.TestCase):
             citadas = {n for n in nomes_da_lider if n + "_b" in copia}
             # a opção entra no fecho de OPERACOES ou de USUREMOT: ao menos uma consulta nova dela vai à cópia
             self.assertTrue(novas & citadas, opcao)
+
+    def test_a_copia_da_lider_na_forma_do_metadado_leva_as_consultas_da_opcao(self):
+        """Como a da coluna: a cópia de outra empresa sobre uma líder na forma por metadado com a opção do Pix leva as
+        consultas da opção, com o sufixo (a marca se lê da coleção `transaction`, que não tem organização)."""
+        base = {q["name"] for q in
+                yaml.safe_load(gerador.montar(ler_referencia(), ["canal-metadado"], RESPOSTAS))["queries"]}
+        for opcao in OPCOES_NA_FORMA_DO_METADADO:
+            lider = gerador.montar(ler_referencia(), ["canal-metadado", opcao], RESPOSTAS_DO_CONGLOMERADO)
+            nomes_da_lider = {q["name"] for q in yaml.safe_load(lider)["queries"]}
+            novas = nomes_da_lider - base
+            self.assertTrue(novas, opcao)
+            texto = gerador.conglomerado(lider, ORGANIZACAO_B, "_b")
+            copia = {q["name"]: q for q in yaml.safe_load(texto)["queries"]}
+            citadas = {n for n in nomes_da_lider if n + "_b" in copia}
+            self.assertTrue(novas & citadas, opcao)
+            self.assertIn("marca_da_transacao_b", copia, opcao)
 
     def test_o_bloco_impresso_da_forma_nao_leva_a_opcao_da_lider(self):
         """O que o manual diz: o bloco `conglomerado-canal-coluna` e a cópia da líder com opção diferem."""
@@ -2423,6 +2458,110 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
         self.assertIn("A FAQ 6.4.15 (M p.32) é outro caso", texto)
 
 
+class DevolucaoDePixNaFormaDoMetadado(unittest.TestCase):
+    """Os blocos de devolução de Pix na forma por metadado do canal. A leitura por transação já existe nessa forma, e a
+    marca entra junto com o canal: o que muda da forma da coluna é só a leitura; a cadeia de baixo e a do USUREMOT são
+    as mesmas."""
+
+    PARES = {"pix-btg-fora-metadado": ("pix-btg-fora", "devolucao-pix-btg-fora-metadado", ["marcaBruta"]),
+             "pix-btg-conta-metadado": ("pix-btg-conta", "devolucao-pix-btg-conta-metadado", ["marcaBruta"]),
+             "pix-jd-fora-metadado": ("pix-jd-fora", "devolucao-pix-jd-metadado", ["marcaFluxo", "marcaDirecao"]),
+             "pix-lerian-fora-metadado": ("pix-lerian-fora", "devolucao-pix-lerian-metadado", ["marcaDevolucao"])}
+
+    def consultas(self, nome):
+        v = VARIANTES[nome]
+        mapa = yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+        return {x["name"]: x for x in mapa["queries"]}
+
+    def test_o_bloco_parte_do_canal_por_metadado_e_nao_liga_o_canal(self):
+        for variante, (_, bloco, _) in self.PARES.items():
+            self.assertEqual("canal-metadado", gerador.BLOCOS[bloco]["base"], bloco)
+            self.assertFalse(gerador.BLOCOS[bloco]["canal"], bloco)
+            self.assertTrue(gerador.bloco(bloco).startswith("# bloco %s\n" % bloco), bloco)
+            texto = corrido(gerador.bloco(bloco))
+            self.assertIn("parte do bloco `canal-metadado`", texto, bloco)
+            self.assertNotIn("canal-coluna", texto, bloco)
+
+    def test_a_marca_se_junta_com_o_canal_e_se_preenche_antes_de_agrupar(self):
+        for variante, (_, _, colunas) in self.PARES.items():
+            q = self.consultas(variante)
+            crua = {c + "Crua" for c in colunas}
+            self.assertEqual(["canal_da_transacao", "marca_da_transacao"],
+                             [j["query"] for j in q["lancamentos_com_canal"]["join"]], variante)
+            self.assertNotIn("aggregate", q["lancamentos_com_canal"], variante)
+            lancamentos = q["lancamentos"]
+            self.assertEqual("lancamentos_com_canal", lancamentos["from"], variante)
+            preenchidas = {c["as"]: c["case"] for c in lancamentos["compute"]}
+            for coluna in colunas:
+                self.assertEqual({"constant": "semMarca"}, preenchidas[coluna]["otherwise"], variante)
+                self.assertEqual(coluna + "Crua", preenchidas[coluna]["column"], variante)
+                self.assertIn(coluna, lancamentos["aggregate"]["groupBy"], variante)
+            self.assertEqual("canalCru", preenchidas["canalBruto"]["column"], variante)
+            for consulta in q.values():
+                agrupa = (consulta.get("aggregate") or {}).get("groupBy") or []
+                self.assertEqual([], [c for c in agrupa if c in crua], "%s %s" % (variante, consulta["name"]))
+
+    def test_o_uso_le_a_marca_por_transacao(self):
+        for variante in self.PARES:
+            q = self.consultas(variante)
+            self.assertIn("transaction_id", q["uso_lido"]["aggregate"]["groupBy"], variante)
+            self.assertIn("canalBruto", q["uso_lido"]["aggregate"]["groupBy"], variante)
+            self.assertEqual(["rotas_classificadas", "marca_da_transacao"],
+                             [j["query"] for j in q["uso_com_rota"]["join"]], variante)
+            self.assertEqual("uso_lido", q["uso_com_rota"]["from"], variante)
+            entradas = [v["query"] for v in q["marca_da_transacao"]["filters"][0]["values"]]
+            # o motor recusa o filtro de uma leitura de tabela pelos valores de uma composição: só leituras de tabela
+            self.assertEqual(["lancamentos_por_transacao", "uso_por_transacao"], entradas, variante)
+            for nome in entradas:
+                self.assertIn("table", q[nome], "%s %s" % (variante, nome))
+                self.assertNotIn("from", q[nome], "%s %s" % (variante, nome))
+
+    def test_a_leitura_por_transacao_do_canal_fica_como_estava(self):
+        base = {x["name"]: x for x in yaml.safe_load(gerador.bloco("canal-metadado"))["queries"]}
+        for variante in self.PARES:
+            q = self.consultas(variante)
+            for nome in ("lancamentos_por_transacao", "uso_por_transacao", "canal_da_transacao", "uso_com_canal",
+                         "liberacoes_lidas", "pernas_classificadas"):
+                self.assertEqual(base[nome], q[nome], "%s %s" % (variante, nome))
+
+    def test_a_cadeia_de_baixo_e_a_da_forma_da_coluna(self):
+        """A mesma marca, a mesma resposta: tudo de `<trilho>_do_09` ao USUREMOT é igual nas duas formas."""
+        for variante, (da_coluna, _, _) in self.PARES.items():
+            a, b = self.consultas(variante), self.consultas(da_coluna)
+            comuns = [n for n in a if n.startswith("pix_") or n.startswith("uso_pix_")]
+            self.assertTrue(comuns, variante)
+            for nome in comuns + ["operacoes_por_perna", "uso_marcado", "uso_por_mes"]:
+                self.assertEqual(b[nome], a[nome], "%s %s" % (variante, nome))
+            self.assertEqual(sorted(n for n in b if n.startswith("pix_") or n.startswith("uso_pix_")), sorted(comuns))
+
+    def test_a_linha_sem_marca_preenche(self):
+        for variante, (_, _, colunas) in self.PARES.items():
+            mapa = {"queries": list(self.consultas(variante).values())}
+            for q in mapa["queries"]:
+                q.pop("aggregate", None)
+            for linha_crua in ({}, {c + "Crua": None for c in colunas}, {c + "Crua": "QUALQUER" for c in colunas}):
+                saida, recusas = avaliar(mapa, ["lancamentos"], [dict(linha_crua, canalCru="app")])
+                self.assertEqual([], recusas, variante)
+                self.assertEqual(["semMarca"] * len(colunas), [saida[0][c] for c in colunas], variante)
+                self.assertEqual("app", saida[0]["canalBruto"], variante)
+
+    def test_a_marca_conhecida_chega_a_resposta_do_bloco(self):
+        casos = {"pix-btg-fora-metadado": ("marcaBrutaCrua", "REFUND_CASHOUT", "fora"),
+                 "pix-btg-conta-metadado": ("marcaBrutaCrua", "REFUND_CASHOUT", "09"),
+                 "pix-lerian-fora-metadado": ("marcaDevolucaoCrua", "devolucao", None)}
+        cadeias = {"pix-btg-fora-metadado": ["pix_btg_do_09", "pix_btg_classificado"],
+                   "pix-btg-conta-metadado": ["pix_btg_do_09", "pix_btg_classificado"],
+                   "pix-lerian-fora-metadado": ["pix_lerian_do_09", "pix_lerian_classificado"]}
+        for variante, (coluna, valor, produto) in casos.items():
+            mapa = {"queries": list(self.consultas(variante).values())}
+            for q in mapa["queries"]:
+                q.pop("aggregate", None)
+            saida, recusas = avaliar(mapa, ["lancamentos"] + cadeias[variante],
+                                     [{"produto": "09", "canalCru": "app", coluna: valor}])
+            self.assertEqual([], recusas, variante)
+            self.assertEqual([produto] if produto else [], [x["produto"] for x in saida], variante)
+
+
 class Manual(unittest.TestCase):
     PADRAO = re.compile(r"^```yaml\n(# bloco (\S+)\n.*?)^```$", re.DOTALL | re.MULTILINE)
 
@@ -2512,7 +2651,7 @@ class Manual(unittest.TestCase):
                     casos(v, achados)
 
         referencia = REFERENCIA.read_text(encoding="utf-8")
-        pix = [None] + [n for n in gerador.BLOCOS if n.startswith("devolucao-pix-")]
+        pix = [None] + [n for n in gerador.BLOCOS if n.startswith("devolucao-pix-") and not n.endswith("-metadado")]
         for lender, devolucao, do_03 in itertools.product([False, True], pix, [False, True]):
             combo = ["canal-coluna"] + (["canal-lender"] if lender else []) + ([devolucao] if devolucao else []) + (
                 ["canal-do-03"] if do_03 else [])
