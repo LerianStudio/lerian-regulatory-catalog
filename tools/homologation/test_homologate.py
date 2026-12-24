@@ -857,6 +857,26 @@ class MovOpFinSetup(unittest.TestCase):
         self.assertEqual(midaz.posts, ["%s/holders/%s/instruments" % (V2O, state["holders"]["ana"]["id"])])
         self.assertEqual(midaz.instruments[ana]["bankingDetails"]["account"], "2999")
 
+    def test_a_swap_stopped_between_the_first_delete_and_create_gets_no_extra_instrument(self):
+        midaz = FakeMidaz()
+        history = [{"bankingDetails": {"branch": "0001", "account": "1999"}},
+                   {"bankingDetails": {"branch": "0001", "account": "2999"}}]
+        sc = crm_scenario(instrumentHistory={"@ana": history})
+        efinanceira_mov.check_scenario(sc)
+        state = {}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        crm.swap_instruments()
+        ana = state["holderAccounts"]["@ana"]["id"]
+        # The run stopped after step 0's DELETE and before its POST was recorded.
+        state["instrumentSwaps"] = {"@ana": {}}
+        midaz.deleted_instruments.append(midaz.instruments.pop(ana))
+        del midaz.posts[:], midaz.bodies[:]
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holder_accounts()
+        self.assertEqual(midaz.posts, [])
+
     def test_an_account_without_history_and_without_instrument_gets_exactly_one_create(self):
         midaz, sc, state, _ = self.setup_without_instrument()
         crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))

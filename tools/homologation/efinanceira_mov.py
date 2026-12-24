@@ -474,9 +474,8 @@ class Crm:
     def ensure_instrument(self, a, holder, account):
         """An account Midaz committed but whose instrument it dropped (a failed create after the
         account) gets the instrument it would have had with the account; one that has it gets nothing.
-        An account `instrumentHistory` names is owned by the swap once a step is recorded for it."""
-        if (self.sc.get("instrumentHistory") or {}).get(a["alias"]) and \
-                (self.state.get("instrumentSwaps") or {}).get(a["alias"]):
+        An account `instrumentHistory` names is owned by the swap from the moment the swap starts it."""
+        if a["alias"] in (self.state.get("instrumentSwaps") or {}):
             return
         if self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
             return
@@ -537,8 +536,11 @@ class Crm:
                 h.fail("instrumentHistory: a conta %s não existe; rode setup antes" % alias)
             holder = self.state["holders"][self.holder_accounts_by_alias()[alias]["holder"]]["id"]
             kind = self.holder_accounts_by_alias()[alias]["accountType"]
+            if alias not in done:
+                done[alias] = {}
+                h.save_state(self.state)
             for index, step in enumerate(steps):
-                if str(index) in done.setdefault(alias, {}):
+                if str(index) in done[alias]:
                     continue
                 for live in self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
                     self.midaz.call("DELETE", "%s/holders/%s/instruments/%s" % (self.op, holder, live["id"]),
