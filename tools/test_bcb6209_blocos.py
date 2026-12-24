@@ -2916,6 +2916,19 @@ class Manual(unittest.TestCase):
             self.assertIn("grupo de perna", texto, nome)
             self.assertIn("75.000", texto, nome)
 
+    def test_o_comentario_do_canal_da_transacao_nao_dimensiona_o_que_o_bloco_nao_le(self):
+        """Vermelho antes da correção: a leitura `canal_da_transacao`, comum às quatro formas, dizia "no mínimo duas por
+        transação" e "75.000 transações de duas pernas". Nos blocos do Lender `lancamentos` fica na forma da coluna e
+        a leitura não tem esse grão, e ela é do Mongo: traz um documento por transação lida."""
+        for nome in ("canal-lender", "conglomerado-canal-lender"):
+            texto = corrido(gerador.bloco(nome))
+            self.assertNotIn("75.000", texto, nome)
+            self.assertNotIn("duas por transação", texto, nome)
+        for nome in ("canal-metadado", "conglomerado-canal-metadado", "canal-lender", "conglomerado-canal-lender"):
+            texto = corrido(gerador.bloco(nome))
+            self.assertIn("Ela traz um documento por transação lida, e o teto de `midaz_transaction_mongodb` conta "
+                          "esses documentos.", texto, nome)
+
     def test_a_instrucao_de_scheme_nao_nomeia_a_consulta_que_ela_comenta(self):
         """Vermelho antes da correção: a instrução, posta sobre a leitura da coluna, dizia "aqui, em `lancamentos`" e
         nomeava a mesma consulta duas vezes (o "aqui" e o nome)."""

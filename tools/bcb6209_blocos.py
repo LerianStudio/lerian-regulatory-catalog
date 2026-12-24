@@ -344,8 +344,8 @@ def _consulta_de_canal_da_transacao(leituras):
     return (
         "  # O canal gravado pela instituição na metadata da transação (troque `metadata.%s` pela chave dela). A coleção\n"
         "  # `transaction` não tem organização: o escopo da instituição a marca como compartilhada, e a junção por\n"
-        "  # `transaction_id` = `entity_id` deixa a leitura dentro do trimestre. Esta forma serve até o teto de linhas da\n"
-        "  # fonte (a leitura traz no mínimo duas por transação; padrão: cerca de 75.000 transações de duas pernas). Esta consulta só devolve o valor cru (`canalCru`), vazio na transação sem\n"
+        "  # `transaction_id` = `entity_id` deixa a leitura dentro do trimestre. Ela traz um documento por transação lida, e o\n"
+        "  # teto de `midaz_transaction_mongodb` conta esses documentos. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação sem\n"
         "  # documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e o `case` do código\n"
         "  # fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem canal.\n"
         "  - name: canal_da_transacao\n"

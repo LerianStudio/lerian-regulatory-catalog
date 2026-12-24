@@ -2718,11 +2718,11 @@ queries:
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
-  # trimestre. Esta forma serve até o teto de linhas da fonte (a leitura traz no mínimo duas por
-  # transação; padrão: cerca de 75.000 transações de duas pernas). Esta consulta só devolve o
-  # valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma composição de
-  # baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do filtro de
-  # produto, para a tarifa e o Pix recebido gerarem sem canal.
+  # trimestre. Ela traz um documento por transação lida, e o teto de `midaz_transaction_mongodb`
+  # conta esses documentos. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação
+  # sem documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e
+  # o `case` do código fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem
+  # canal.
   - name: canal_da_transacao
     description: O valor cru do canal que a instituição gravou na metadata de cada transação
       lida.
@@ -3482,11 +3482,11 @@ queries:
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
-  # trimestre. Esta forma serve até o teto de linhas da fonte (a leitura traz no mínimo duas por
-  # transação; padrão: cerca de 75.000 transações de duas pernas). Esta consulta só devolve o
-  # valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma composição de
-  # baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do filtro de
-  # produto, para a tarifa e o Pix recebido gerarem sem canal.
+  # trimestre. Ela traz um documento por transação lida, e o teto de `midaz_transaction_mongodb`
+  # conta esses documentos. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação
+  # sem documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e
+  # o `case` do código fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem
+  # canal.
   - name: canal_da_transacao
     description: O valor cru do canal que a instituição gravou na metadata de cada transação
       lida.
@@ -10168,11 +10168,11 @@ queries:
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
-  # trimestre. Esta forma serve até o teto de linhas da fonte (a leitura traz no mínimo duas por
-  # transação; padrão: cerca de 75.000 transações de duas pernas). Esta consulta só devolve o
-  # valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma composição de
-  # baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do filtro de
-  # produto, para a tarifa e o Pix recebido gerarem sem canal.
+  # trimestre. Ela traz um documento por transação lida, e o teto de `midaz_transaction_mongodb`
+  # conta esses documentos. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação
+  # sem documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e
+  # o `case` do código fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem
+  # canal.
   - name: canal_da_transacao_b
     description: O valor cru do canal que a instituição gravou na metadata de cada transação
       lida.
@@ -12437,11 +12437,11 @@ queries:
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
-  # trimestre. Esta forma serve até o teto de linhas da fonte (a leitura traz no mínimo duas por
-  # transação; padrão: cerca de 75.000 transações de duas pernas). Esta consulta só devolve o
-  # valor cru (`canalCru`), vazio na transação sem documento ou sem a chave; uma composição de
-  # baixo o preenche antes de todo agrupamento, e o `case` do código fica depois do filtro de
-  # produto, para a tarifa e o Pix recebido gerarem sem canal.
+  # trimestre. Ela traz um documento por transação lida, e o teto de `midaz_transaction_mongodb`
+  # conta esses documentos. Esta consulta só devolve o valor cru (`canalCru`), vazio na transação
+  # sem documento ou sem a chave; uma composição de baixo o preenche antes de todo agrupamento, e
+  # o `case` do código fica depois do filtro de produto, para a tarifa e o Pix recebido gerarem sem
+  # canal.
   - name: canal_da_transacao_b
     description: O valor cru do canal que a instituição gravou na metadata de cada transação
       lida.
