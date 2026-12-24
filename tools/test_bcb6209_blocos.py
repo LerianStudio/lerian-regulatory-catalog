@@ -1055,6 +1055,57 @@ class Conglomerado(unittest.TestCase):
             # a opção entra no fecho de OPERACOES ou de USUREMOT: ao menos uma consulta nova dela vai à cópia
             self.assertTrue(novas & citadas, opcao)
 
+    def lider_com_filtros_em_fluxo(self):
+        """A referência com os filtros de `rotas_de_ponte` escritos em estilo de fluxo (`filters: [...]`): o mesmo
+        YAML, em outro layout que o texto do gerador não tem."""
+        texto = ler_referencia()
+        inicio = texto.index("  - name: rotas_de_ponte\n")
+        de = texto.index("    filters:\n", inicio)
+        ate = texto.index("    aggregate:\n", de)
+        itens = [l.strip()[2:] for l in texto[de:ate].split("\n")[1:] if l.strip()]
+        editado = texto[:de] + "    filters: [" + ", ".join(itens) + "]\n" + texto[ate:]
+        self.assertEqual(yaml.safe_load(texto), yaml.safe_load(editado))
+        return editado
+
+    def test_a_copia_recusa_lider_com_filtros_em_estilo_de_fluxo(self):
+        """O filtro da organização entra no bloco `filters:` do layout do gerador; uma líder que o escreve de outro
+        jeito daria duas chaves `filters` e a cópia leria toda organização: a cópia recusa, nomeando a consulta."""
+        with self.assertRaises(ValueError) as erro:
+            gerador.conglomerado(self.lider_com_filtros_em_fluxo(), ORGANIZACAO_B, "_c")
+        self.assertIn("rotas_de_ponte", str(erro.exception))
+
+    def test_a_copia_recusa_citacao_entre_aspas_que_o_sufixo_nao_alcanca(self):
+        """`from: "liberacoes_lidas"` (o mesmo YAML) não é renomeado: a cópia leria a consulta da líder."""
+        texto = ler_referencia()
+        editado = texto.replace("    from: liberacoes_lidas\n", '    from: "liberacoes_lidas"\n', 1)
+        self.assertNotEqual(texto, editado)
+        self.assertEqual(yaml.safe_load(texto), yaml.safe_load(editado))
+        with self.assertRaises(ValueError) as erro:
+            gerador.conglomerado(editado, ORGANIZACAO_B, "_c")
+        self.assertIn("liberacoes_com_papel", str(erro.exception))
+
+    def test_a_copia_recusa_nome_entre_aspas(self):
+        """Verde desde o começo (o mapeamento de uma consulta de nome entre aspas já não monta): fica como prova."""
+        texto = ler_referencia()
+        editado = texto.replace("  - name: rotas_de_ponte\n", '  - name: "rotas_de_ponte"\n', 1)
+        self.assertNotEqual(texto, editado)
+        with self.assertRaises(ValueError) as erro:
+            gerador.conglomerado(editado, ORGANIZACAO_B, "_c")
+        self.assertIn("rotas_de_ponte", str(erro.exception))
+
+    def test_linha_de_comando_da_copia_recusa_com_saida_2_a_lider_de_filtros_em_fluxo(self):
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta, True)
+        caminho = Path(pasta) / "lider.yaml"
+        caminho.write_text(self.lider_com_filtros_em_fluxo(), encoding="utf-8")
+        ambiente = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        pronta = subprocess.run([sys.executable, str(TOOLS / "bcb6209_blocos.py"), "conglomerado", str(caminho),
+                                 ORGANIZACAO_B, "_c"], cwd=str(ROOT), env=ambiente, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(2, pronta.returncode)
+        self.assertEqual("", pronta.stdout)
+        self.assertIn("rotas_de_ponte", pronta.stderr)
+
     def test_a_copia_da_lider_na_forma_do_metadado_leva_as_consultas_da_opcao(self):
         """Como a da coluna: a cópia de outra empresa sobre uma líder na forma por metadado com a opção do Pix leva as
         consultas da opção, com o sufixo (a marca se lê da coleção `transaction`, que não tem organização)."""

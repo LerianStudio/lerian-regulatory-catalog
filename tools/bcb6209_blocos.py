@@ -836,6 +836,46 @@ def _fonte_do_conjunto(campos, consulta, recuo):
     return linhas
 
 
+class _CarregadorSemChaveRepetida(yaml.SafeLoader):
+    """O carregador que recusa a chave repetida de um mapa: o Reporter guarda a última, e o texto da cópia não
+    pode depender disso."""
+
+    def construct_mapping(self, no, profundo=False):
+        vistas = set()
+        for chave_no, _ in no.value:
+            chave = self.construct_object(chave_no, deep=True)
+            if chave in vistas:
+                raise ValueError("a chave %r se repete" % (chave,))
+            vistas.add(chave)
+        return super().construct_mapping(no, profundo)
+
+
+def _confere_a_copia(copias, nomes, sufixo, organization_id):
+    """Recusa a cópia que o texto da líder, escrito à mão em outro layout, deixou errada sem erro de YAML: uma
+    chave repetida, um nome ou uma citação que o sufixo não alcançou, ou uma leitura de tabela sem o filtro da
+    organização da empresa (exatamente um)."""
+    esperados = {n + sufixo for n in nomes}
+    filtro = {"field": "organization_id", "operator": "eq", "values": [organization_id]}
+    for original, texto in zip(nomes, copias):
+        try:
+            consulta = yaml.load("queries:\n" + texto, Loader=_CarregadorSemChaveRepetida)["queries"][0]
+        except ValueError as erro:
+            raise ValueError("a cópia de '%s' não vale: %s (o texto da líder foge do layout que a cópia espera)"
+                             % (original, erro))
+        if consulta.get("name") != original + sufixo:
+            raise ValueError("a cópia de '%s' não leva o nome '%s%s' (o `name` entre aspas?)"
+                             % (original, original, sufixo))
+        for citada in _consultas_citadas(consulta):
+            if citada not in esperados:
+                raise ValueError("a cópia de '%s' cita '%s', que não é uma consulta da cópia (citação entre aspas?)"
+                                 % (original, citada))
+        if "table" in consulta and (consulta["dataSource"], consulta["table"]) not in _COMPARTILHADAS:
+            propria = [f for f in consulta.get("filters") or [] if isinstance(f, dict)
+                       and f.get("field") == "organization_id"]
+            if propria != [filtro]:
+                raise ValueError("a cópia de '%s' não tem exatamente o filtro organization_id da empresa" % original)
+
+
 def conglomerado(referencia, organization_id, sufixo):
     """O corpo do bloco `conglomerado`: a cópia, para OUTRA empresa do conglomerado, de toda consulta do fecho de
     `operacoes_trimestre` e de `usuarios_trimestre` do mapeamento `referencia` (o TRANSOPA com a cadeia do 08 e as
@@ -877,6 +917,7 @@ def conglomerado(referencia, organization_id, sufixo):
         if "table" in consulta and (consulta["dataSource"], consulta["table"]) not in _COMPARTILHADAS:
             texto = _com_filtro_da_organizacao(texto, organization_id)
         copias.append(texto)
+    _confere_a_copia(copias, fecho, sufixo, organization_id)
     corpo = ["# A cópia das consultas da organização %s, para outra instituição autorizada do conglomerado, listada\n"
              "# em `participantes`. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das\n"
              "# outras instituições se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro\n"
