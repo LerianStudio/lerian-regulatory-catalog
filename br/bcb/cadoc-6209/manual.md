@@ -224,6 +224,12 @@ mapeamento, do contrato e do motor.
   instituição conta cada tarifa diferida como uma cobrança só, qualquer que seja o número de
   pagamentos. Nesse caso leve a dúvida ao Banco Central e entregue a contagem deste manual até a
   resposta.
+- **Uma cobrança com duas pernas de tarifa.** Cada perna de tarifa a crédito conta 1, mesmo
+  quando as duas pertencem ao mesmo evento. Uma parcela com os juros e a tarifa na mesma
+  transação, ou um pacote com duas tarifas, conta 2. O Banco Central conta "uma operação por
+  evento de cobrança" (FAQ 6.5.13, M p.35), e o evento pode ser um só. Quem aprova confere a
+  prévia de `lancamentos_de_tarifa` e corrige a quantidade da 09 no rascunho. O valor não
+  muda, e as colunas da consulta também não (leitura nossa).
 - O mês e o trimestre de uma perna seguem o `REPORT_TIMEZONE` do Reporter (padrão
   `America/Sao_Paulo`), que vale para todos os tenants da instalação. Para o 6209 ele deve ser
   `America/Sao_Paulo`, porque o trimestre do Banco Central segue o horário de Brasília (leitura
@@ -249,9 +255,24 @@ A unidade de contagem por código:
 
 Crédito rotativo e juros (OPEINTRA): **os acréscimos do saldo usado do crédito rotativo são
 declarados** (operação 10), uma operação por acréscimo (FAQ 6.5.13, M p.35: "contando-se uma
-operação a cada acréscimo"). O exemplo do próprio manual (M p.36) se contradiz, e esta
-primeira versão segue a FAQ 6.5.13. Os
-**juros** (operação 09) vêm do Midaz quando ele os debita da conta do cliente, e vão em
+operação a cada acréscimo"). O exemplo do próprio manual (M p.36) se contradiz: ele imprime
+24 e 3.860,00, mas soma 5 operações em março (a tabela traz 6) e recomeça do zero no dia 1º de
+cada mês. Esta primeira versão segue a FAQ 6.5.13. O Reporter não calcula o rotativo: o Midaz
+guarda o saldo usado na chave `overdraft` da conta, e a instituição declara o resultado.
+
+**Método provisório** (leitura nossa, até o Banco Central responder sobre o exemplo da M p.36):
+
+1. Tome o saldo usado no fim de cada dia, na chave `overdraft` da conta.
+2. Cada dia com saldo usado acima do dia anterior conta 1 operação e soma a diferença.
+3. Compare também o 1º dia do mês e o 1º dia do trimestre com o último dia do período
+   anterior. A leitura é contínua: nada recomeça do zero na virada.
+4. Some todas as contas e declare a quantidade e o valor na operação 10.
+
+No exemplo da M p.36, a leitura contínua dá 24 e 3.660,00: o saldo de 200,00 do dia 31 de
+janeiro e o do dia 1º de fevereiro não são um acréscimo. Duas instituições que leem o exemplo
+de outro modo declaram números diferentes para os mesmos fatos: guarde o método escolhido.
+
+Os **juros** (operação 09) vêm do Midaz quando ele os debita da conta do cliente, e vão em
 `intrabancariasDeclaradas` só quando o ledger não os registra. É um ou outro, nunca os dois:
 o template soma o lido e o declarado da mesma chave, e o juro entraria duas vezes.
 
@@ -837,8 +858,9 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
 
 - `principal`: a perna de crédito que conta. O lado e o valor do produto e da operação vêm
   do crédito dela. A unidade de contagem de cada código está em "Como o Reporter conta".
-- `tarifa`: a perna de crédito de uma tarifa. Ela vai só à OPEINTRA 09 e fica fora do valor
-  do produto.
+- `tarifa`: a perna de crédito de uma tarifa, de juros, taxas e comissões de uma operação de
+  crédito, ou de um produto ou serviço próprio da instituição ou do conglomerado (M p.22). Ela
+  vai só à OPEINTRA 09 e fica fora do valor do produto.
 - `retencao`: o valor retido na liberação de um empréstimo, o imposto retido (IOF e outro)
   e a tarifa do empréstimo. Vale para toda liberação, do Lender ou não. A parte do
   empréstimo, adiante, explica o uso.
@@ -898,10 +920,24 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | Saque em espécie na rede da instituição | `01` | `fora` |
 | Saque com cartão em rede de outro dono ou internacional | `fora` | `fora` |
 | Depósito em espécie | `02` | `fora` |
-| Aplicação a pedido do cliente | `06` | `fora` |
-| Resgate a pedido do cliente | `06` | `10` |
+| Aplicação a pedido do cliente em ativo da instituição ou de terceiro | `06` | `fora` |
+| Aplicação ou resgate em fundo, com conta na instituição | `06` | `03` |
+| Resgate a pedido de ativo da instituição ou do conglomerado | `06` | `10` |
+| Resgate automático de ativo da instituição ou do conglomerado | `fora` | `10` |
+| Resgate de ativo de terceiro | `06` | `fora` |
+| Resgate de poupança | `03` | `fora` |
 | Aplicação automática | `fora` | `fora` |
 | Débito automático | `fora` | `08` |
+| Débito de produto de terceiro vendido pela instituição | `fora` | `08` |
+| Débito de produto próprio ou do conglomerado | `fora` | `fora` |
+| Liquidação de cartões ao lojista | `fora` | `05` |
+| Benefício do governo pago ao beneficiário | `fora` | `04` |
+| Contraprestação de produto ou serviço da instituição | `fora` | `10` |
+| Convênio pago por agendamento do cliente | `04` | `fora` |
+| Boleto agendado da fatura do cartão próprio | `04` | `02` |
+| Cheque liquidado, sacado e acolhido na instituição | `fora` | `01` |
+| Pix Automático | `09` | `fora` |
+| Estorno de tarifa em transação própria | `fora` | `fora` |
 | Tarifa (a perna de tarifa é `tarifa`) | `fora` | `fora` |
 
 Em toda linha, `cadoc6209Emprestimo` é `fora`. O empréstimo tem regra própria: a parte do
@@ -930,10 +966,55 @@ Como ler a tabela:
   convênio, leva `fora` nas duas chaves: o manual manda considerar só as arrecadações feitas nos
   canais da instituição (FAQ 6.4.16, M p.32). Quando o provedor é o cobrador, as operações 02,
   06 e 07 ficam vazias, e isso está certo (leitura nossa). Na `BOLETO_IN`, o cliente recebe e
-  não faz a operação: `fora` é leitura nossa.
+  não faz a operação: `fora` é leitura nossa. A cobrança emitida fora do padrão FEBRABAN, em
+  que a instituição recebe e cobra, vai à 07 (FAQ 6.5.10, M p.34). O convênio que o cliente
+  agenda não é do `DARF_OUT` imediato: ele vai só ao TRANSOPA 04, `04` e `fora`, numa rota
+  própria (FAQ 6.5.12, M p.35, e leitura nossa).
 - **Aplicação automática.** O produto 06 conta só as operações "realizadas ou solicitadas
   pelos clientes da instituição, excluindo-se as operações automatizadas" (FAQ 6.4.19, M p.33).
   Por isso a aplicação automática é `fora`, e a feita a pedido do cliente é `06`.
+- **Fundo, ativo da instituição e ativo de terceiro.** A OPEINTRA 03 inclui "aplicações e
+  resgates em fundos de investimento" (M p.21), e a 10 tem de fora os "resgates em fundos de
+  investimento" (M p.22). Por isso a aplicação e o resgate em fundo, com conta na instituição,
+  vão à 03. A conta do fundo é de outro titular: se fosse do mesmo titular, a regra de mesma
+  titularidade tiraria a operação da 03 (M p.21). A 10 soma só o resgate de ativo emitido pela
+  instituição ou por instituição do conglomerado (FAQ 6.5.9, M p.34), pelo valor líquido
+  creditado (FAQ 6.5.8, M p.34). O resgate de ativo de terceiro é `fora`. O resgate de
+  poupança vai só ao TRANSOPA 03 (FAQ 6.5.7, M p.34). IP, SCD e SCFI não têm poupança. Se
+  elas não têm conglomerado com emissor, todo resgate que elas creditam é de fundo ou de
+  ativo de terceiro, e nenhum vai à 10 (leitura nossa). O resgate automático de ativo próprio
+  leva produto `fora` e conta na 10, por analogia com a aplicação automática (leitura nossa).
+  O mapeamento lê a rota: dê uma rota a cada classe, senão a 10 sai maior, sem aviso.
+- **A rota só credita conta da instituição.** A OPEINTRA trata de "operações realizadas entre
+  clientes da instituição" (M p.20), e as operações 03, 04, 05 e 10 são créditos "nas contas
+  dos clientes" (M p.21 e p.22). O Reporter conta toda perna principal a crédito de uma rota
+  com operação, sem olhar a conta creditada. Por isso a rota com operação 03, 04, 05 ou 10 só
+  credita contas da instituição, e o crédito para fora vai em outra rota (TED ou Pix). Sem
+  isso, um lote de folha com empregado de outro banco, ou um empréstimo liberado na casa e por
+  TED na mesma transação, conta o crédito externo na OPEINTRA, sem recusa (leitura nossa).
+- **Produto de terceiro e produto próprio.** O débito de produto de terceiro que a instituição
+  vende (seguro, por exemplo) é da 08 (FAQ 6.5.2, M p.33). O de produto da própria instituição
+  ou de entidade do conglomerado é da 09 (FAQ 6.5.3, M p.34). A 09 só lê a perna de papel
+  `tarifa`: a rota do produto próprio leva `fora` na operação, e a perna que credita a receita
+  do produto leva o papel `tarifa`. Com `08` na rota, o débito iria à 08 em vez da 09.
+- **Liquidação de cartões ao lojista.** O crédito na conta do estabelecimento com domicílio
+  na instituição, da liquidação das transações com cartões, é da OPEINTRA 05 (M p.21). Numa
+  IP credenciadora esse volume é grande: dê uma rota só a essa liquidação, com `05`.
+- **Agendamento.** A 08 não inclui "os pagamentos agendados pelos clientes" (M p.22). O
+  convênio de arrecadação agendado vai só ao TRANSOPA 04, sem OPEINTRA (FAQ 6.5.12, M p.35). O
+  boleto agendado da fatura de cartão emitido pela própria instituição vai à 02 (FAQ 6.5.11, M
+  p.35). Dê ao agendado uma rota própria, separada da do pagamento imediato (leitura nossa).
+- **Pix Automático, cheque e estorno de tarifa.** O Pix fica fora da OPEINTRA (M p.20). Ler o
+  Pix Automático como um Pix, com produto `09` e operação `fora`, é leitura nossa. O cheque
+  liquidado em que a instituição é a sacada e a acolhedora vai à 01 (M p.21). A liberação de
+  empréstimo por cheque administrativo só conta na 01 quando o cheque é depositado na casa ou
+  pago nos guichês (FAQ 6.4.5, M p.31). O estorno de tarifa não vai à 10 (FAQ 6.5.6, M p.34):
+  a rota dele leva `fora` nas chaves, e a perna que debita a receita da tarifa leva o papel
+  `tarifa`, para subtrair da 09.
+- **Benefício e contraprestação.** A 04 conta só os pagamentos aos beneficiários, e não as
+  transferências entre instituições nem a distribuição de arrecadações (M p.21). A 10 inclui
+  as contraprestações dos produtos e serviços do portfólio e exclui os repasses de
+  arrecadações de conveniados (M p.22).
 - **Débito automático e rotinas.** O débito automático e as rotinas automáticas, como o envio
   de extrato, não entram no TRANSOPA (FAQ 6.4.13, M p.32). O débito automático vai só à
   OPEINTRA 08.
@@ -1236,6 +1317,15 @@ Quando a liberação cai num caminho, a perna de tarifa dela recusa a geração:
 saída está nesta lista. Uma tarifa de empréstimo cobrada à parte, em outra transação, o 08
 não desconta, embora a FAQ 6.4.20 peça o valor líquido. Ela entra na folha de correções do 08
 (linha (d)), adiante.
+
+**A operação da liberação.** O empréstimo que credita o tomador na conta dele na própria
+instituição vai ao 08 e à OPEINTRA 10, pelo valor creditado (FAQ 6.4.3 e 6.4.10, M p.31 e
+p.32). O repasse do BNDES aos clientes, em empréstimo ou financiamento, também vai à 10 (FAQ
+6.5.4, M p.34). Por isso a rota `bruto` ou `liquido` cuja perna principal credita a conta do
+tomador na instituição leva `cadoc6209Operacao` igual a `10`. A rota que libera por TED leva
+produto `03` e operação `fora`: a TED vai ao 08 e ao 03, sem OPEINTRA (FAQ 6.4.2, M p.31).
+Nunca use uma rota só para os dois casos. Quem copia a rota do Lender, que leva operação
+`fora`, entrega a OPEINTRA 10 sem os empréstimos que creditam o tomador na casa.
 
 ### O Lender: papel, eventos e pré-condições
 
@@ -11429,9 +11519,10 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
   canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em
   `operacoesDeclaradas`;
 - consultas de saldo e extrato (05), outras operações não financeiras (07), tentativas e
-  tipos de boleto, os acréscimos do saldo usado do crédito rotativo (uma operação por
-  acréscimo, FAQ 6.5.13, M p.35) e uso do limite não são lançamentos do ledger, e a
-  instituição os declara;
+  tipos de boleto e uso do limite não são lançamentos do ledger, e a instituição os declara;
+- o Reporter não calcula os acréscimos do saldo usado do crédito rotativo (uma operação por
+  acréscimo, FAQ 6.5.13, M p.35): o Midaz guarda o saldo usado na chave `overdraft` da conta,
+  e a instituição declara o resultado;
 - os cotitulares que usaram o canal não estão no ledger: a instituição os declara, e o total
   por chave não passa da contagem do CRM;
 - quem só consulta, quem só recebe alerta por SMS (FAQ 5.2.1, M p.30), o tomador sem uso do
