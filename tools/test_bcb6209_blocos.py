@@ -867,14 +867,14 @@ class Variantes(unittest.TestCase):
             if n in coluna:
                 self.assertNotEqual(coluna[n], q[n], n)
         # as liberações leem o canal da metadata; o resto fica no texto do bloco da base
-        # as três consultas das liberações, a cadeia do 08 da base e as leituras de conta que filtravam por
-        # `liberacoes_lidas` (uma leitura de tabela só se filtra por outra leitura de tabela)
+        # as três consultas das liberações, a cadeia do 08 da base e a leitura de conta que filtra por
+        # `liberacoes_lidas` (uma leitura de tabela só se filtra por outra leitura de tabela); as duas leituras de
+        # diagnóstico de conta (`tipos_de_conta`, `contas_sem_titular`) leem só a tabela `account` e não saem aqui
         # (a cadeia do 08 fica toda no bloco da base: o `canal-lender` não a reescreve, e a base já leva `canal` no
         # `groupBy` e na abertura)
         self.assertEqual({"liberacoes_por_transacao", "liberacoes_com_canal", "liberacoes_lidas", "canal_da_transacao",
-                          "contas_ativas", "tipos_de_conta", "contas_sem_titular"}, set(q))
-        for n in ("contas_ativas", "tipos_de_conta", "contas_sem_titular"):
-            self.assertNotIn("{query: liberacoes_lidas,", gerador.consultas_do_texto(texto)[n], n)
+                          "contas_ativas"}, set(q))
+        self.assertNotIn("{query: liberacoes_lidas,", gerador.consultas_do_texto(texto)["contas_ativas"])
         self.assertEqual([{"query": "liberacoes_por_transacao", "column": "transaction_id"}],
                          q["canal_da_transacao"]["filters"][0]["values"])
         self.assertNotIn("canalBruto", yaml.safe_dump(q["liberacoes_por_transacao"]))
@@ -3713,6 +3713,89 @@ class GuardaDePernaExterna(unittest.TestCase):
             self.assertIn(self.GUARDA, lidas, nome)
             if any(b.startswith("conglomerado") for b in v["blocos"]):
                 self.assertIn(self.GUARDA + SUFIXO_DA_COPIA, lidas, nome)
+
+
+class PreviaDoCliente(unittest.TestCase):
+    """A prévia do Reporter lê só consulta que lê UMA tabela: recusa (RPT-0143) a composição ("lê as linhas de outra
+    consulta") e a consulta filtrada pelos valores de outra consulta. O manual e o mapeamento só mandam o cliente
+    abrir a prévia de consulta que o motor lê (sem o motor: a prova é a forma da consulta, lida do YAML)."""
+
+    # as consultas que o manual manda abrir; o teste confere que o conjunto não esvazia sem aviso
+    ESPERADAS = {"rotas_do_trimestre", "rotas_de_operacao_do_trimestre", "lancamentos_de_tarifa",
+                 "lancamentos_sem_rota", "tipos_de_conta", "contas_sem_titular"}
+
+    @staticmethod
+    def le_uma_tabela(consulta):
+        if "table" not in consulta or "from" in consulta:
+            return False
+        if consulta.get("dataSource") == "plugin_crm":
+            return False
+        if any("query" in j for j in consulta.get("join") or []):
+            return False
+        for f in consulta.get("filters") or []:
+            for v in f.get("values") or []:
+                if isinstance(v, dict) and "query" in v:
+                    return False
+        return True
+
+    @staticmethod
+    def frases_da_previa(texto):
+        plano = re.sub(r"\s+", " ", re.sub(r"(?m)^\s*#", " ", texto))
+        return [f for f in re.split(r"(?<=\.) ", plano) if re.search(r"\bpr[\u00e9e]vias?\b", f)]
+
+    def nomes_da_previa(self, texto, consultas):
+        achados = set()
+        for frase in self.frases_da_previa(texto):
+            achados |= {n for n in re.findall(r"`(\w+)`", frase) if n in consultas}
+        return achados - {"contas_ativas"}  # onde o cliente escreve os tipos que a prévia mostra, não o que se abre
+
+    def test_toda_consulta_que_o_manual_manda_abrir_le_uma_tabela(self):
+        ref = ler_referencia()
+        consultas = {q["name"]: q for q in yaml.safe_load(ref)["queries"]}
+        nomes = self.nomes_da_previa(MANUAL.read_text(encoding="utf-8"), consultas)
+        nomes |= self.nomes_da_previa(ref, consultas)
+        self.assertLessEqual(self.ESPERADAS, nomes)
+        for nome in sorted(nomes):
+            if nome == "lancamentos":
+                continue  # lê a tabela na referência; as formas da metadata têm o teste abaixo
+            self.assertTrue(self.le_uma_tabela(consultas[nome]), "a prévia recusa `%s`" % nome)
+
+    def test_o_manual_nao_manda_abrir_a_composicao_do_lancamentos(self):
+        ref = ler_referencia()
+        consultas = {q["name"]: q for q in yaml.safe_load(ref)["queries"]}
+        for frase in self.frases_da_previa(MANUAL.read_text(encoding="utf-8")):
+            if "`lancamentos`" in frase:
+                self.assertIn("`lancamentos_por_transacao`", frase, frase)
+        self.assertNotIn("tarifas_trimestre", self.nomes_da_previa(MANUAL.read_text(encoding="utf-8"), consultas))
+
+    def test_o_bloco_que_compoe_o_lancamentos_nomeia_a_leitura_de_tabela(self):
+        ref = ler_referencia()
+        visto = 0
+        for nome, reg in gerador.BLOCOS.items():
+            if reg["derivado"]:
+                continue
+            texto = gerador.bloco(nome)
+            propria = {q["name"]: q for q in (yaml.safe_load(texto) or {}).get("queries") or []}
+            if "from" not in propria.get("lancamentos", {}):
+                continue
+            visto += 1
+            cadeia = [nome]
+            while gerador.BLOCOS[cadeia[0]]["base"]:
+                cadeia.insert(0, gerador.BLOCOS[cadeia[0]]["base"])
+            montado = {q["name"]: q for q in yaml.safe_load(gerador.montar(ref, cadeia, None))["queries"]}
+            cabecalho = texto.split("\nqueries:\n", 1)[0]
+            nomes = self.nomes_da_previa(cabecalho, montado)
+            self.assertIn("lancamentos_por_transacao", nomes, nome)
+            for n in nomes:
+                self.assertTrue(self.le_uma_tabela(montado[n]), "%s: a prévia recusa `%s`" % (nome, n))
+        self.assertGreaterEqual(visto, 8)
+
+    def test_o_conjunto_lido_de_tabela_vazio_recusa_e_o_do_razao_vazio_sai_so_com_o_cabecalho(self):
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        # `operacoes`, `intrabancarias` e `usuarios` lidos do razão, sem movimento: só o cabeçalho (M p.8, M p.20)
+        self.assertIn("sem movimento no trimestre dão um arquivo só com o cabeçalho", texto)
+        self.assertNotIn("E um conjunto lido de uma tabela com zero linhas no trimestre recusa a geração", texto)
+        self.assertIn("(RPT-0195)", texto)
 
 
 class Gabaritos(unittest.TestCase):

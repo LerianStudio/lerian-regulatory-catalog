@@ -110,7 +110,23 @@ def _bloco_cru(nome, pares=None):
     corpo = BLOCOS[nome]["funcao"](exemplo if pares is None else pares)
     if not corpo.endswith("\n"):
         corpo += "\n"
-    return "# bloco %s\n%s" % (nome, corpo)
+    return "# bloco %s\n%s" % (nome, _com_previa_do_lancamento(corpo))
+
+
+_PREVIA_DO_LANCAMENTO = (
+    "# A prévia lê só consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os\n"
+    "# lançamentos por mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a tabela.\n")
+
+
+def _com_previa_do_lancamento(corpo):
+    """O bloco que escreve `lancamentos` como composição (lê as linhas de outra consulta) diz, no cabeçalho, qual
+    leitura de tabela o cliente abre na prévia: o motor recusa a prévia de uma composição (RPT-0143)."""
+    consultas = {q["name"]: q for q in (yaml.safe_load(corpo) or {}).get("queries") or []}
+    if "from" not in consultas.get("lancamentos", {}):
+        return corpo
+    linhas = corpo.split("\n")
+    linhas[linhas.index("queries:"):linhas.index("queries:")] = _PREVIA_DO_LANCAMENTO.rstrip("\n").split("\n")
+    return "\n".join(linhas)
 
 
 def bloco(nome, pares=None):

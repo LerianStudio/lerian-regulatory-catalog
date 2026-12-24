@@ -116,8 +116,13 @@ impede a aprovação.
 
 Um conjunto que não se aplica é **declarado vazio**, com o motivo. Deixá-lo em branco não é
 declarar: `rows: []` com um motivo pendente é uma lacuna **obrigatória**, o rascunho sai,
-mostra a pendência e não pode ser aprovado. E um conjunto lido de uma tabela com zero linhas
-no trimestre recusa a geração, a não ser que o mapeamento o declare vazio, com motivo.
+mostra a pendência e não pode ser aprovado. Um conjunto declarado que o mapeamento lê de uma
+tabela (a variante de tabela) e que fica com zero linhas no trimestre recusa a geração
+(RPT-0195), a não ser que o mapeamento o declare vazio, com motivo. Os conjuntos que o mapeamento
+lê do razão (`operacoes`, `intrabancarias` e `usuarios`) sem movimento no trimestre dão um
+arquivo só com o cabeçalho e a quantidade de registros em zeros: é a regra do USUREMOT (M p.8,
+nota 1) e da OPEINTRA (M p.20, nota 1). O TRANSOPA não traz essa nota, e dar o mesmo arquivo a
+ele é leitura nossa.
 
 ### Como o declarado se junta ao lido da base
 
@@ -1353,9 +1358,11 @@ Cada decisão abaixo diz a regra do Banco Central, a analogia e a leitura nossa 
    de sinal (M p.20). A geração recusa: o campo `valor` de `intrabancarias` tem o padrão
    `'^[0-9]{1,13}\.[0-9]{2}$'` no contrato, e esse padrão não aceita o sinal de menos.
 3. Correção provisória (escolha da Lerian), em cinco passos:
-   1. Antes de editar, leia a prévia de `tarifas_trimestre`: `quantidadeTarifas` é a
-      quantidade das cobranças que a 09 declarada leva. A prévia de `lancamentos_de_tarifa`
-      mostra as pernas que a formam.
+   1. Antes de editar, leia a prévia de `lancamentos_de_tarifa` e some `linhas` nas linhas a
+      crédito (`direction` igual a `credit`) das rotas de operação de papel `tarifa`, nos três
+      meses do trimestre. Essa soma é a quantidade das cobranças que a 09 declarada leva, a
+      mesma que `tarifas_trimestre` calcula na geração. O valor é a soma de `valor` a crédito
+      menos a soma de `valor` a débito.
    2. Em `intrabancarias_com_tarifas`, apague o `opening` das duas linhas `running`
       (`quantidade` e `valor`): o trecho `, opening: {query: tarifas_trimestre, ...}` de cada
       uma. Só o `opening` sai. A consulta e o resto da linha ficam. A guarda
@@ -1847,8 +1854,10 @@ O Lender cria as suas contas de natureza credora com o tipo `deposit`. O valor d
 é por **tipo** de conta, nunca por conta. Quando as contas do Lender dividem o tipo `deposit`
 com as contas dos clientes, a instituição lista `deposit` como `cliente`. Uma conta do Lender
 que uma perna contada alcança é então lida como cliente. Sem titular, ela recusa a geração.
-Com titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram
-essas contas: leia as duas antes de cada geração.
+Com titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` leem as
+contas ativas da organização, tenham operado ou não no trimestre. Leia as duas antes de cada
+geração. A recusa de um tipo não listado (RPT-0285) não escreve o valor do tipo, e a prévia de
+`tipos_de_conta` é onde a instituição o vê.
 
 ## Canal
 
@@ -2423,7 +2432,9 @@ datasets:
 # falta) e, onde a leitura agrupa, agrupa. Marque a coleção `transaction` como compartilhada no
 # escopo da instituição (ela não tem organização). A leitura traz uma linha por grupo de perna,
 # no mínimo duas por transação, e o teto de linhas da fonte conta essas linhas: no padrão, cerca
-# de 75.000 transações de duas pernas. Dimensione o teto por esse número.
+# de 75.000 transações de duas pernas. Dimensione o teto por esse número. A prévia lê só
+# consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os
+# lançamentos por mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # Uma linha por grupo de perna, no mínimo duas por transação: `canal_da_transacao` lê a
   # metadata de cada transação e `lancamentos` a junta. O teto de linhas da fonte conta essas
@@ -2677,12 +2688,13 @@ queries:
           column: route_id
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -2705,41 +2717,6 @@ queries:
           otherwise: refuse
     # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
     select: [id, holder_id]
-  # ---------------------------------------------------------------- diagnóstico dos usuários
-  # Nenhum conjunto lê estas duas consultas. A prévia mostra os tipos de conta do trimestre, para
-  # a instituição listá-los em `contas_ativas`, e as contas que operaram sem titular no cadastro.
-  - name: tipos_de_conta
-    description: Os tipos das contas que operaram no trimestre, com a quantidade de contas de cada
-      um.
-    dataSource: midaz_onboarding
-    table: account
-    filters:
-      - field: id
-        operator: in
-        values:
-        - query: uso_por_transacao
-          column: contaCliente
-        - query: liberacoes_por_transacao
-          column: account_id
-    aggregate:
-      groupBy: [type]
-      measures:
-        - {as: contas, fn: count, of: id}
-  - name: contas_sem_titular
-    description: As contas que operaram no trimestre sem titular no cadastro.
-    dataSource: midaz_onboarding
-    table: account
-    filters:
-      - {field: holder_id, operator: isNull}
-      - {field: deleted_at, operator: isNull}
-      - field: id
-        operator: in
-        values:
-        - query: uso_por_transacao
-          column: contaCliente
-        - query: liberacoes_por_transacao
-          column: account_id
-    select: [id, alias, type]
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
@@ -3441,12 +3418,13 @@ queries:
           otherwise: {constant: semCanal}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -3469,41 +3447,6 @@ queries:
           otherwise: refuse
     # Sem type: ele colidiria com o tipo do titular, que a consulta titular traz.
     select: [id, holder_id]
-  # ---------------------------------------------------------------- diagnóstico dos usuários
-  # Nenhum conjunto lê estas duas consultas. A prévia mostra os tipos de conta do trimestre, para
-  # a instituição listá-los em `contas_ativas`, e as contas que operaram sem titular no cadastro.
-  - name: tipos_de_conta
-    description: Os tipos das contas que operaram no trimestre, com a quantidade de contas de cada
-      um.
-    dataSource: midaz_onboarding
-    table: account
-    filters:
-      - field: id
-        operator: in
-        values:
-        - query: uso_lido
-          column: contaCliente
-        - query: liberacoes_por_transacao
-          column: account_id
-    aggregate:
-      groupBy: [type]
-      measures:
-        - {as: contas, fn: count, of: id}
-  - name: contas_sem_titular
-    description: As contas que operaram no trimestre sem titular no cadastro.
-    dataSource: midaz_onboarding
-    table: account
-    filters:
-      - {field: holder_id, operator: isNull}
-      - {field: deleted_at, operator: isNull}
-      - field: id
-        operator: in
-        values:
-        - query: uso_lido
-          column: contaCliente
-        - query: liberacoes_por_transacao
-          column: account_id
-    select: [id, alias, type]
   # O canal gravado pela instituição na metadata da transação (troque `metadata.canal` pela
   # chave dela). A coleção `transaction` não tem organização: o escopo da instituição a marca
   # como compartilhada, e a junção por `transaction_id` = `entity_id` deixa a leitura dentro do
@@ -3762,7 +3705,10 @@ classifica pela rota, no 09 e no USUREMOT, e os blocos `devolucao-pix-btg-*` nã
 # dispensar este bloco. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do
 # 09 também deixa o titular debitado fora dos usuários do canal, e a que ele conta no 09 o faz
 # usuário. Antes do uso, confira o bloco sobre os lançamentos da instituição: o motor só
-# carrega e planeja o bloco, e nenhum cenário de homologação o executa.
+# carrega e planeja o bloco, e nenhum cenário de homologação o executa. A prévia lê só
+# consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os
+# lançamentos por mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a
+# tabela.
 queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
@@ -4166,7 +4112,10 @@ queries:
 # dispensar este bloco. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do
 # 09 também deixa o titular debitado fora dos usuários do canal, e a que ele conta no 09 o faz
 # usuário. Antes do uso, confira o bloco sobre os lançamentos da instituição: o motor só
-# carrega e planeja o bloco, e nenhum cenário de homologação o executa.
+# carrega e planeja o bloco, e nenhum cenário de homologação o executa. A prévia lê só
+# consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os
+# lançamentos por mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a
+# tabela.
 queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
@@ -4567,7 +4516,9 @@ queries:
 # código do trilho Pix JD. Ela precisa ser conferida sobre lançamentos reais antes do uso: o motor
 # carrega e planeja o bloco, e nenhum cenário de homologação o executa sobre lançamentos. O
 # USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09 também deixa o titular
-# debitado fora dos usuários do canal.
+# debitado fora dos usuários do canal. A prévia lê só consulta que lê uma tabela. Aqui a
+# leitura dos lançamentos é uma composição: para ver os lançamentos por mês e por rota, abra a
+# prévia de `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
@@ -5042,7 +4993,9 @@ queries:
 # geração. O bloco lê a etiqueta só nas linhas do produto 03; as outras linhas passam sem
 # mudança, e a perna de tarifa da devolução fica como está. Este bloco parte do bloco
 # `canal-coluna` (monte os dois, o canal primeiro). Ele troca `operacoes_por_perna`, como os blocos
-# de devolução de Pix: não se monta junto com um deles.
+# de devolução de Pix: não se monta junto com um deles. A prévia lê só consulta que lê uma
+# tabela. Aqui a leitura dos lançamentos é uma composição: para ver os lançamentos por mês e
+# por rota, abra a prévia de `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
@@ -5413,7 +5366,9 @@ queries:
 # agente), não do código do trilho Pix Lerian. Ela precisa ser conferida sobre lançamentos reais
 # antes do uso: o motor carrega e planeja o bloco, e nenhum cenário de homologação o executa
 # sobre lançamentos. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09
-# também deixa o titular debitado fora dos usuários do canal.
+# também deixa o titular debitado fora dos usuários do canal. A prévia lê só consulta que lê
+# uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os lançamentos por mês
+# e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # ---------------------------------------------------------------- razão
   # Só a transação aprovada que não desfaz outra nem foi desfeita. O valor cru do canal está em
@@ -5781,7 +5736,10 @@ queries:
 # dispensar este bloco. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do
 # 09 também deixa o titular debitado fora dos usuários do canal, e a que ele conta no 09 o faz
 # usuário. Antes do uso, confira o bloco sobre os lançamentos da instituição: o motor só
-# carrega e planeja o bloco, e nenhum cenário de homologação o executa.
+# carrega e planeja o bloco, e nenhum cenário de homologação o executa. A prévia lê só
+# consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os
+# lançamentos por mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a
+# tabela.
 queries:
   # A marca que o trilho grava na transação (`metadata.transferType`, coleção `transaction` de
   # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
@@ -6055,7 +6013,10 @@ queries:
 # dispensar este bloco. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do
 # 09 também deixa o titular debitado fora dos usuários do canal, e a que ele conta no 09 o faz
 # usuário. Antes do uso, confira o bloco sobre os lançamentos da instituição: o motor só
-# carrega e planeja o bloco, e nenhum cenário de homologação o executa.
+# carrega e planeja o bloco, e nenhum cenário de homologação o executa. A prévia lê só
+# consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os
+# lançamentos por mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a
+# tabela.
 queries:
   # A marca que o trilho grava na transação (`metadata.transferType`, coleção `transaction` de
   # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
@@ -6326,7 +6287,9 @@ queries:
 # agente), não do código do trilho Pix JD. Ela precisa ser conferida sobre lançamentos reais
 # antes do uso: o motor carrega e planeja o bloco, e nenhum cenário de homologação o executa
 # sobre lançamentos. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09
-# também deixa o titular debitado fora dos usuários do canal.
+# também deixa o titular debitado fora dos usuários do canal. A prévia lê só consulta que lê
+# uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os lançamentos por
+# mês e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # A marca que o trilho grava na transação (`metadata.flow` e `metadata.direction`, coleção
   # `transaction` de `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da
@@ -6675,7 +6638,9 @@ queries:
 # agente), não do código do trilho Pix Lerian. Ela precisa ser conferida sobre lançamentos reais
 # antes do uso: o motor carrega e planeja o bloco, e nenhum cenário de homologação o executa
 # sobre lançamentos. O USUREMOT lê a mesma marca, no mesmo lugar: a perna que o bloco tira do 09
-# também deixa o titular debitado fora dos usuários do canal.
+# também deixa o titular debitado fora dos usuários do canal. A prévia lê só consulta que lê
+# uma tabela. Aqui a leitura dos lançamentos é uma composição: para ver os lançamentos por mês
+# e por rota, abra a prévia de `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # A marca que o trilho grava na transação (`metadata.refund_id`, coleção `transaction` de
   # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
@@ -6908,6 +6873,9 @@ queries:
 # linhas passam sem mudança, e a perna de tarifa da devolução fica como está. Este bloco
 # parte do bloco `canal-metadado` (monte os dois, o canal primeiro). Ele troca
 # `operacoes_por_perna`, como os blocos de devolução de Pix: não se monta junto com um deles.
+# A prévia lê só consulta que lê uma tabela. Aqui a leitura dos lançamentos é uma
+# composição: para ver os lançamentos por mês e por rota, abra a prévia de
+# `lancamentos_por_transacao`, que lê a tabela.
 queries:
   # A marca que o trilho grava na transação (`metadata.flow`, coleção `transaction` de
   # `midaz_transaction_mongodb`). A coleção não tem organização: o escopo da instituição a
@@ -7450,12 +7418,13 @@ queries:
             column: transacoes
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -8374,12 +8343,13 @@ queries:
         - {as: transacoes, fn: sum, of: transacoesAcumuladas}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas_b
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -9453,12 +9423,13 @@ queries:
         - {as: transacoes, fn: sum, of: transacoesAcumuladas}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas_b
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -10433,12 +10404,13 @@ queries:
         - {as: transacoes, fn: sum, of: transacoesAcumuladas}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas_b
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -11721,12 +11693,13 @@ queries:
         - {as: transacoes, fn: sum, of: transacoesAcumuladas}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas_b
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -12807,12 +12780,13 @@ queries:
         - {as: transacoes, fn: sum, of: transacoesAcumuladas}
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre
   # `account.type`), nunca por conta: a instituição lista aqui cada tipo do seu razão, como
-  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`; a
-  # prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de natureza crédito com o
-  # tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de cliente, a instituição lista
-  # `deposit` como `cliente`, e uma conta do Lender que uma perna contada alcança passa a ser lida
-  # como conta de cliente: sem titular, a geração recusa; com titular, ela é contada. As prévias
-  # de `tipos_de_conta` e de `contas_sem_titular` mostram essas contas.
+  # `cliente` ou `fora`. Até lá a geração recusa e nomeia esta consulta e a coluna `type`, sem
+  # escrever o valor; a prévia de `tipos_de_conta` mostra os tipos. O Lender cria as contas de
+  # natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit` com as contas de
+  # cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que uma perna
+  # contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa; com
+  # titular, ela é contada. As prévias de `tipos_de_conta` e de `contas_sem_titular` mostram essas
+  # contas.
   - name: contas_ativas_b
     description: A conta de quem operou; o tipo separa conta de cliente de conta da instituição.
       Tipo não listado recusa.
@@ -13371,8 +13345,9 @@ garante o mapeamento de referência sobre o Midaz, e a tabela é do cliente. Com
 origem do mapeamento passa a ser `customized`, e os números são os do cliente. A Lerian
 entrega o formato, a definição de cada número neste manual, as saídas da implantação (as
 rotas com as chaves, as pernas sem rota, os grupos entre ledgers, os tomadores e a folha de
-correções do 08) e as leituras de tabela que a prévia mostra (`lancamentos` e
-`lancamentos_de_tarifa`, por mês e por rota, e `rotas_do_trimestre`).
+correções do 08) e as leituras de tabela que a prévia mostra (`lancamentos`, ou
+`lancamentos_por_transacao` quando o canal vem da metadata, e `lancamentos_de_tarifa`, por
+mês e por rota, e `rotas_do_trimestre`).
 
 A tabela tem três partes, uma por conjunto declarado. Toda parte leva `trimestre` (texto
 `AAAA-MM`) e `origem`:
@@ -13471,9 +13446,10 @@ contra o arquivo assinado.
 ### O que o cliente confere antes de aprovar
 
 - Os totais por produto, por operação e por canal, contra a base do cliente.
-- Os meses sem lacuna, contra a prévia das leituras de tabela (`lancamentos` e
-  `lancamentos_de_tarifa`). Quando nenhum mês está sem lacuna, a conferência é só contra a
-  base do cliente e contra as saídas da implantação.
+- Os meses sem lacuna, contra a prévia das leituras de tabela (`lancamentos`, ou
+  `lancamentos_por_transacao` quando o canal vem da metadata, e `lancamentos_de_tarifa`).
+  Quando nenhum mês está sem lacuna, a conferência é só contra a base do cliente e contra
+  as saídas da implantação.
 - O dia e a revisão que a geração leu, em `datasetReads`.
 
 Se a tabela não está assinada a tempo, quem aprova decide entre insistir e o caminho de
@@ -13723,6 +13699,11 @@ A prévia de uma consulta devolve no máximo 100 linhas (20, quando o pedido nã
 segundos a cada leitura. Ela nunca grava o mapeamento. Uma consulta que passa disso, num
 ledger grande, abre-se mês a mês ou rota a rota: copie a consulta para a prévia com o filtro do
 mês ou da rota. As linhas cortadas pelo limite não recusam: a resposta diz que há mais.
+
+A prévia lê só uma consulta que lê uma tabela. Ela recusa (RPT-0143) a consulta que lê as
+linhas de outra consulta e a que filtra pelos valores de outra, porque esses valores só
+existem depois que uma geração os lê. Por isso o manual manda abrir só consultas de
+tabela, e diz qual abrir no lugar de uma composição.
 
 ## Volume
 

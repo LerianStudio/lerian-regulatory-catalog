@@ -1231,7 +1231,8 @@ queries:
 
   # Só as contas que operaram. O valor `tipoConta` é por TIPO de conta (um `case` sobre `account.type`),
   # nunca por conta: a instituição lista aqui cada tipo do seu razão, como `cliente` ou `fora`. Até lá a
-  # geração recusa e nomeia esta consulta e a coluna `type`; a prévia de `tipos_de_conta` mostra os tipos.
+  # geração recusa e nomeia esta consulta e a coluna `type`, sem escrever o valor; a prévia de
+  # `tipos_de_conta` mostra os tipos.
   # O Lender cria as contas de natureza crédito com o tipo `deposit`. Se elas dividem o tipo `deposit`
   # com as contas de cliente, a instituição lista `deposit` como `cliente`, e uma conta do Lender que
   # uma perna contada alcança passa a ser lida como conta de cliente: sem titular, a geração recusa;
@@ -1375,26 +1376,27 @@ queries:
         match: {canalRemoto: canalConjunto, pessoa: pessoaConjunta}
 
   # ---------------------------------------------------------------- diagnóstico dos usuários
-  # Nenhum conjunto lê estas duas consultas. A prévia mostra os tipos de conta do trimestre, para a
-  # instituição listá-los em `contas_ativas`, e as contas que operaram sem titular no cadastro.
+  # Nenhum conjunto lê estas duas consultas. Cada uma lê só a tabela `account`, porque a prévia só lê
+  # consulta que lê uma tabela, e a geração não escreve o tipo que recusa. A prévia mostra os tipos de toda
+  # conta ativa da organização, para a instituição listá-los em `contas_ativas`, e as contas ativas sem
+  # titular no cadastro. Uma conta que não operou no trimestre aparece também, e a geração não a lê.
   - name: tipos_de_conta
-    description: Os tipos das contas que operaram no trimestre, com a quantidade de contas de cada um.
+    description: Os tipos das contas ativas da organização, com a quantidade de contas de cada um.
     dataSource: midaz_onboarding
     table: account
     filters:
-      - {field: id, operator: in, values: [{query: uso_lido, column: contaCliente}, {query: liberacoes_lidas, column: account_id}]}
+      - {field: deleted_at, operator: isNull}
     aggregate:
       groupBy: [type]
       measures:
         - {as: contas, fn: count, of: id}
   - name: contas_sem_titular
-    description: As contas que operaram no trimestre sem titular no cadastro.
+    description: As contas ativas da organização sem titular no cadastro.
     dataSource: midaz_onboarding
     table: account
     filters:
       - {field: holder_id, operator: isNull}
       - {field: deleted_at, operator: isNull}
-      - {field: id, operator: in, values: [{query: uso_lido, column: contaCliente}, {query: liberacoes_lidas, column: account_id}]}
     select: [id, alias, type]
 
   # ---------------------------------------------------------------- diagnóstico
