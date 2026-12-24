@@ -2280,7 +2280,10 @@ def v2_state_loss_guard(state):
 def v2_existing_postings_guard(lg, state, scenario):
     """A state with no posting but a ledger that already has this scenario's: the state was lost.
     One exception: the first create alone (a crash between its answer and the first save), which
-    the run adopts by its metadata.homologacao tag."""
+    the run adopts by its metadata.homologacao tag.
+    v1 has no exception: a rerun posts again whatever the state does not record, so every entry the
+    ledger holds under the prefix must be one the state knows; the refusal lists the unknown ones
+    (tag and id), which are either a lost state or a POST Midaz applied that was never saved."""
     prefix = scenario.get("homologacaoPrefix")
     if not prefix:
         return
@@ -2288,13 +2291,16 @@ def v2_existing_postings_guard(lg, state, scenario):
         # A v1 rerun posts again whatever the state does not record: every entry the ledger
         # holds under the prefix must be one the state knows.
         recorded = {t.get("id") for t in (state.get("transactions") or {}).values() if t.get("id")}
-        unknown = [t.get("id") for t in lg.midaz.items(lg.tx_list_path())
+        unknown = [(str((t.get("metadata") or {}).get("homologacao", "")), t.get("id"))
+                   for t in lg.midaz.items(lg.tx_list_path())
                    if str((t.get("metadata") or {}).get("homologacao", "")).startswith(prefix)
                    and t.get("id") not in recorded]
         if unknown:
-            fail("o ledger já tem %d lançamento(s) com metadata.homologacao %s* que o estado não registra; "
-                 "o estado foi perdido. Restaure-o da cópia de segurança (lançar de novo duplicaria os movimentos datados)"
-                 % (len(unknown), prefix))
+            fail("o ledger já tem %d lançamento(s) com metadata.homologacao %s* que o estado não registra: %s. "
+                 "O estado foi perdido, ou um POST que o Midaz aplicou não foi salvo nele (timeout de leitura, "
+                 "queda antes de save_state). Se o arquivo de estado existe, registre esses ids nele; "
+                 "se ele se perdeu, restaure a cópia de segurança (lançar de novo duplicaria os movimentos datados)"
+                 % (len(unknown), prefix, ", ".join("%s (%s)" % u for u in unknown[:12])))
         return
     if any(t.get("id") for t in (state.get("transactions") or {}).values()):
         return

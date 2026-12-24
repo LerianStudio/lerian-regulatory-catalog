@@ -1110,3 +1110,9 @@ chaves do FC7) e `canal` (vai em `metadata.canal`), ou `noCanal: true` quando a 
 diferente de `fora` sem `canal` é recusada. Com `homologacaoPrefix`,
 `metadata.homologacao` leva o prefixo, como no v2. Rode `setup` uma vez por organização. As datas do v1 já passaram: para
 refazer o teste, use outra organização (outro CNPJ, ledger e prefixo), no mesmo Midaz.
+O setup repara o instrumento que o Midaz largou numa conta de titular (a conta existe com 0 instrumentos, ou o POST da conta
+respondeu 201 com `instrumentError`): ele cria o instrumento antes de qualquer lançamento, e pode precisar de uma segunda
+execução se o reparo falhar. O campo `"midaz"` de um cenário v1 vincula o alvo: outro endereço é recusado. `checkCnpj` compara
+também o CNPJ de uma organização de mesmo nome e recusa adotá-la se for outro. Um ledger que já tem lançamentos com a
+`metadata.homologacao` do cenário que o estado não registra é recusado com a lista de etiquetas e ids: com o arquivo de estado
+presente, registre esses ids nele; se o arquivo se perdeu, restaure a cópia de segurança.

@@ -444,6 +444,10 @@ class Crm:
                                              idempotency="%s-account-%s" % (self.slug, a["alias"]))
                 account = created["account"]
                 self.lg.accounts[a["alias"]] = account
+                if created.get("instrumentError"):
+                    # Midaz committed the account and dropped the instrument (partial failure
+                    # surfaced for retry): repair it now, before any transaction.
+                    self.repair_dropped_instrument(a, holder, account, created["instrumentError"])
             elif self.holder_of(account) != holder:
                 h.fail("a conta %s já existe com o titular %s, e o cenário a declara de %s (%s)"
                        % (a["alias"], self.holder_of(account), a["holder"], holder))
@@ -453,9 +457,27 @@ class Crm:
             h.save_state(self.state)
         print("contas tit.  %d" % len(self.holder_accounts()))
 
+    def repair_dropped_instrument(self, a, holder, account, error):
+        """The account POST answered 201 with an instrumentError: wait briefly, create the
+        instrument at once, and stop naming Midaz's reason code if it is still missing."""
+        code = error.get("code") if isinstance(error, dict) else error
+        time.sleep(1)
+        try:
+            self.ensure_instrument(a, holder, account)
+        except SystemExit:
+            h.fail("a conta %s foi criada sem o instrumento (instrumentError %s) e o novo pedido falhou; "
+                   "rode setup de novo" % (a["alias"], code))
+        if not self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
+            h.fail("a conta %s foi criada sem o instrumento (instrumentError %s) e segue sem ele"
+                   % (a["alias"], code))
+
     def ensure_instrument(self, a, holder, account):
         """An account Midaz committed but whose instrument it dropped (a failed create after the
-        account) gets the instrument it would have had with the account; one that has it gets nothing."""
+        account) gets the instrument it would have had with the account; one that has it gets nothing.
+        An account `instrumentHistory` names is owned by the swap once a step is recorded for it."""
+        if (self.sc.get("instrumentHistory") or {}).get(a["alias"]) and \
+                (self.state.get("instrumentSwaps") or {}).get(a["alias"]):
+            return
         if self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
             return
         body = {"ledgerId": self.lg.ledger, "accountId": account["id"],

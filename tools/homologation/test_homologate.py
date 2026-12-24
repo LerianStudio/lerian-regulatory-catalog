@@ -564,6 +564,8 @@ class FakeMidaz:
     def __init__(self):
         self.holders, self.accounts, self.instruments, self.balances = {}, {}, {}, {}
         self.deleted_instruments = []
+        self.refuse_instrument_create = False
+        self.instrument_error = None  # an account POST answers 201 with this block and no instrument
         self.posts, self.bodies = [], []
         self.seq = 0
 
@@ -597,6 +599,8 @@ class FakeMidaz:
                 next(k for k, v in self.instruments.items() if v["id"] == route.rsplit("/", 1)[1])))
             return 204, None
         if route.startswith(V2O + "/holders/") and route.endswith("/instruments") and method == "POST":
+            if self.refuse_instrument_create:
+                return 500, None
             self.instruments[body["accountId"]] = {"id": self.new_id("inst"), "accountId": body["accountId"],
                                                    "relatedParties": body.get("relatedParties"),
                                                    "bankingDetails": body.get("bankingDetails"),
@@ -635,6 +639,9 @@ class FakeMidaz:
             self.instruments[account["id"]] = {"id": self.new_id("inst"), "accountId": account["id"],
                                                "relatedParties": body.get("relatedParties"),
                                                "regulatoryFields": body.get("regulatoryFields")}
+            if self.instrument_error:
+                del self.instruments[account["id"]]
+                return 201, {"account": account, "instrumentError": self.instrument_error}
             return 201, {"account": account, "instrument": self.instruments[account["id"]]}
         if route == V2O + "/instruments":
             found = self.instruments.get(q.get("account_id"))
@@ -826,6 +833,61 @@ class MovOpFinSetup(unittest.TestCase):
         del midaz.posts[:]
         efinanceira_mov.Crm(self.ledger(midaz, sc, state)).ensure_holder_accounts()
         self.assertEqual(midaz.posts, [])
+
+    def test_a_swap_stopped_between_its_delete_and_its_create_gets_no_extra_instrument(self):
+        midaz = FakeMidaz()
+        history = [{"bankingDetails": {"branch": "0001", "account": "1999"}},
+                   {"bankingDetails": {"branch": "0001", "account": "2999"}}]
+        sc = crm_scenario(instrumentHistory={"@ana": history})
+        efinanceira_mov.check_scenario(sc)
+        state = {}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        crm.swap_instruments()
+        ana = state["holderAccounts"]["@ana"]["id"]
+        # The run stopped after step 1's DELETE and before its POST was recorded.
+        del state["instrumentSwaps"]["@ana"]["1"]
+        midaz.deleted_instruments.append(midaz.instruments.pop(ana))
+        del midaz.posts[:], midaz.bodies[:]
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holder_accounts()
+        self.assertEqual(midaz.posts, [])
+        crm.swap_instruments()
+        self.assertEqual(midaz.posts, ["%s/holders/%s/instruments" % (V2O, state["holders"]["ana"]["id"])])
+        self.assertEqual(midaz.instruments[ana]["bankingDetails"]["account"], "2999")
+
+    def test_an_account_without_history_and_without_instrument_gets_exactly_one_create(self):
+        midaz, sc, state, _ = self.setup_without_instrument()
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holder_accounts()
+        self.assertEqual(len(midaz.posts), 1)
+
+    def test_a_new_account_answering_instrument_error_gets_its_instrument_before_anything_else(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(), {}
+        midaz.instrument_error = {"code": "CRM-0099", "message": "instrument not created"}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        del midaz.posts[:]
+        with mock.patch.object(efinanceira_mov.time, "sleep"):
+            # The fake drops the instrument of every account POST; the repair create succeeds.
+            crm.ensure_holder_accounts()
+        creates = [p for p in midaz.posts if p.endswith("/instruments")]
+        self.assertEqual(len(creates), 2)
+        self.assertEqual(len(midaz.instruments), 2)
+        # The repair comes right after the account POST that dropped it.
+        self.assertTrue(midaz.posts[1].endswith("/instruments"))
+        crm.check_holder_accounts()
+
+    def test_a_new_account_whose_instrument_cannot_be_repaired_stops_naming_the_reason_code(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(), {}
+        midaz.instrument_error = {"code": "CRM-0099", "message": "x"}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        midaz.refuse_instrument_create = True
+        with mock.patch.object(efinanceira_mov.time, "sleep"):
+            err = self.stopped(crm.ensure_holder_accounts)
+        self.assertIn("CRM-0099", err)
 
     def test_an_instrument_history_replaces_the_live_instrument_one_step_at_a_time_once(self):
         midaz = FakeMidaz()
@@ -2647,7 +2709,8 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
                 lg.ensure_organization(True)
                 self.assertEqual(lg.org, "o-1")
             else:
-                self.assertIn("CNPJ", self.refuses(lg.ensure_organization, True))
+                self.assertIn("já existe com o CNPJ 11111111000111, e o cenário declara 62090410000128; não a adoto",
+                              self.refuses(lg.ensure_organization, True))
 
     def test_a_v1_lost_state_on_a_ledger_that_has_the_entries_is_refused(self):
         sc = {"ledger": "x", "homologacaoPrefix": "6209-V1-NR", "listFrom": "2026-07-01",
@@ -2659,7 +2722,13 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
         lg.midaz.items.return_value = [entry("tx-1", "F"), entry("tx-2", "P1"), {"id": "tx-9", "metadata": {"homologacao": "outro"}}]
         guard = lambda state: homologate.v2_existing_postings_guard(lg, state, sc)
         self.assertIn("perdido", self.refuses(guard, {}))
-        self.assertIn("perdido", self.refuses(guard, {"transactions": {"F": {"id": "tx-1", "finished": True}}}))
+        said = self.refuses(guard, {"transactions": {"F": {"id": "tx-1", "finished": True}}})
+        self.assertIn("perdido", said)
+        # The message names the unknown entries (tag and id) and the two ways out.
+        self.assertIn("6209-V1-NR-P1 (tx-2)", said)
+        self.assertNotIn("tx-1)", said)
+        self.assertIn("registre esses ids nele", said)
+        self.assertIn("restaure a cópia de segurança", said)
         # The rerun the seed needs: the state records every entry the ledger holds.
         guard({"transactions": {"F": {"id": "tx-1"}, "P1": {"id": "tx-2"}}})
         lg.midaz.items.return_value = []
@@ -2761,7 +2830,8 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
         lg = homologate.Ledger(self.midaz, sc, {})
         lg.midaz = mock.Mock()
         lg.midaz.items.return_value = [{"id": "o-1", "legalName": "Org V2", "legalDocument": "11111111000111"}]
-        self.assertIn("CNPJ", self.refuses(lg.ensure_organization, True))
+        self.assertIn("já existe com o CNPJ 11111111000111, e o cenário declara 62090410000128; não a adoto",
+                              self.refuses(lg.ensure_organization, True))
 
     def test_the_state_is_written_whole_or_not_at_all(self):
         with tempfile.TemporaryDirectory() as d:
