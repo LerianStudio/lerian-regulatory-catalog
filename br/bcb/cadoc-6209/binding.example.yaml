@@ -1332,7 +1332,7 @@ datasets:
         pendingReason: "O Midaz não guarda o canal. Diga de onde ele sai: a coluna `sub_type` ou `scheme` da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Valor fixo só para instituição com um canal só"
       acessoAtm:
         from: manual
-        pendingReason: "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Se o canal 06 tem mais de um tipo de acesso, declare essas operações em `operacoesDeclaradas`"
+        pendingReason: "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Declare em `operacoesDeclaradas` só as operações do canal 06 que a base não lê: a que a base lê já sai com o código, e declará-la de novo conta duas vezes"
   operacoesDeclaradas:
     rows: []
     pendingReason: "Escreva as consultas de saldo e extrato (05), as outras operações não financeiras (07) e o que a base não guarda; declare o TRANSOPA de outra instituição listada em participantes só se nenhuma fonte adicional o lê; ou declare que não há"

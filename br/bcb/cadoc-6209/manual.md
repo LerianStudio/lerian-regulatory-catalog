@@ -1866,15 +1866,18 @@ recusar, o 99 numa data-base até 2026-12. Se o ASPB009 recusar o 99 nessa data-
 Central ainda não respondeu como o CRD escolhe a tabela (leitura nossa: a data de geração
 decide). Troque então o canal dessas linhas para 05 e gere de novo.
 
-O acesso ATM depende do canal (M p.19): é 04 em todo canal fora do caixa eletrônico, e é 01,
-02 ou 03 no canal 06. Com um bloco de canal, a consulta `operacoes_trimestre` calcula o
-acesso de cada linha pelo canal dela: o canal 06 leva o código de acesso da instituição, e
-todo outro canal leva 04. Troque o valor de fábrica `ESCREVA-O-ACESSO-ATM` pelo código da
-instituição (01, 02 ou 03), uma vez só. Enquanto ele não muda, a geração recusa a linha do
-canal 06; sem linha no canal 06, ela gera. Um código só para todas as linhas do canal 06 é
-leitura nossa: se o canal 06 tem mais de um tipo de acesso, declare essas operações em
-`operacoesDeclaradas`. Sem bloco de canal, `acessoAtm` é uma resposta, com um valor para todas
-as linhas: serve só se toda operação entra pelo mesmo canal.
+O acesso ATM depende do canal (M p.19): é 04 em todo canal fora do caixa eletrônico, e é 01, 02
+ou 03 no canal 06. Com um bloco de canal, a consulta `operacoes_trimestre` calcula o acesso de cada
+linha pelo canal dela: o canal 06 leva o código de acesso da instituição, e todo outro canal leva
+04. Troque o valor de fábrica `ESCREVA-O-ACESSO-ATM` pelo código da instituição (01, 02 ou 03),
+uma vez só. Enquanto ele não muda, a geração recusa a linha do canal 06; sem linha no canal 06,
+ela gera. Um código só para todas as linhas do canal 06 é leitura nossa. Declare em
+`operacoesDeclaradas` só as operações do canal 06 que a base não lê. A operação que a base
+lê no canal 06 já sai com o código da instituição, e o declarado se soma a ela: declará-la de
+novo com outro código conta duas vezes. Para separar dois tipos que a base lê (01 e 03), tire os
+de um tipo da leitura com um filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e
+declare-os com o código deles. Sem bloco de canal, `acessoAtm` é uma resposta, com um valor para
+todas as linhas: serve só se toda operação entra pelo mesmo canal.
 
 O canal 06 é só o caixa da rede de atendimento da instituição: os terminais próprios e os de
 terceiros contratados em outsourcing (M p.19, notas 4 e 5), os mesmos que `caixasEletronicos`
@@ -2200,9 +2203,13 @@ queries:
     from: operacoes_com_liberacoes
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -2821,9 +2828,13 @@ queries:
     from: operacoes_com_liberacoes
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -3094,9 +3105,13 @@ queries:
     from: operacoes_com_liberacoes
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -8613,9 +8628,13 @@ queries:
     from: operacoes_com_liberacoes_b
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -9649,9 +9668,13 @@ queries:
     from: operacoes_com_liberacoes_b
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -10888,9 +10911,13 @@ queries:
     from: operacoes_com_liberacoes_b
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -11952,9 +11979,13 @@ queries:
     from: operacoes_com_liberacoes_b
     # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da
     # instituição, e todo outro canal leva 04. Troque `ESCREVA-O-ACESSO-ATM` pelo código da
-    # instituição (01, 02 ou 03), uma vez só: se o canal 06 tem mais de um tipo de acesso,
-    # declare essas operações em `operacoesDeclaradas`. Enquanto o valor é o de fábrica, a
-    # geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
+    # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
+    # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
+    # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
+    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
+    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
+    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
+    # canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -12894,9 +12925,9 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
 
 **O que o Reporter não confere** (`knownGaps` do contrato):
 
-- o canal fica fora do ledger: o rascunho não é aprovado até o mapeamento dizer de onde o
-  canal sai. O acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no
-  canal 06; se o canal 06 tem mais de um tipo de acesso, declare essas operações em
+- o canal fica fora do ledger: o rascunho não é aprovado até o mapeamento dizer de onde o canal
+  sai. O acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06; a base
+  lê todo o canal 06 com um código só, e as operações do canal 06 que ela não lê vão em
   `operacoesDeclaradas`;
 - consultas de saldo e extrato (05), outras operações não financeiras (07), tipos de boleto
   e uso do limite não são lançamentos do ledger, e a instituição os declara. O TRANSOPA conta

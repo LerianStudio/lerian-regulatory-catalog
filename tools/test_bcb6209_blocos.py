@@ -97,8 +97,9 @@ LACUNAS_DA_REFERENCIA = {
     ),
     "operacoes.acessoAtm": (
         "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código "
-        "sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Se o canal 06 tem mais de um tipo "
-        "de acesso, declare essas operações em `operacoesDeclaradas`"
+        "sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Declare em `operacoesDeclaradas` só "
+        "as operações do canal 06 que a base não lê: a que a base lê já sai com o código, e declará-la de novo conta "
+        "duas vezes"
     ),
     "operacoes.canal": (
         "O Midaz não guarda o canal. Diga de onde ele sai: a coluna `sub_type` ou `scheme` da transação, a metadata "
@@ -2501,6 +2502,23 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
 
     def manual_em_linhas(self):
         return MANUAL.read_text(encoding="utf-8")
+
+    def test_o_acesso_atm_nao_manda_declarar_o_que_a_base_ja_le(self):
+        """Vermelho antes da correção: o comentário do bloco, o manual, o motivo pendente do mapeamento e a lacuna do
+        manual mandavam declarar em `operacoesDeclaradas` as operações do outro tipo de acesso do canal 06. A base já
+        lê toda linha do canal 06 e lhe dá o código da instituição, e o declarado se soma ao lido: a operação lida
+        e declarada de novo contava duas vezes."""
+        textos = {nome: corrido(gerador.bloco(nome)) for nome in gerador.BLOCOS if "O acesso ATM sai do canal" in gerador.bloco(nome)}
+        self.assertTrue(textos)
+        textos["manual"] = self.manual()
+        textos["mapeamento"] = corrido(ler_referencia())
+        for nome, texto in textos.items():
+            self.assertNotIn("tem mais de um tipo de acesso", texto, nome)
+            self.assertIn("só as operações do canal 06 que a base não lê" if nome == "manual" else "a base não lê", texto, nome)
+            self.assertIn("conta duas vezes", texto, nome)
+        for nome in ("manual", *(n for n in textos if n.startswith("canal-"))):
+            self.assertIn("filtro `nin`", textos[nome], nome)
+        self.assertIn("canal 06 que ela não lê vão em `operacoesDeclaradas`", textos["manual"])
 
     def test_o_participante_indireto_do_pix_conta_o_proprio_pix(self):
         texto = self.manual()
