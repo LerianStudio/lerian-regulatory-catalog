@@ -3148,6 +3148,57 @@ class Manual(unittest.TestCase):
         (nome, corpo), = self.blocos_do_manual(amostra)
         self.assertNotEqual(gerador.bloco(nome), corpo)
 
+    def test_o_paragrafo_da_lider_lista_toda_opcao_que_muda_a_copia(self):
+        """Vermelho antes da correção: o parágrafo da líder com opção do Pix listava só as opções de coluna e não as
+        quatro do Pix na forma do metadado (nem a da TED JD), e o bloco impresso de cópia servia sem aviso."""
+        texto = MANUAL.read_text(encoding="utf-8")
+        inicio = texto.index("**A líder com opção do Pix ou com `canal-do-03`.**")
+        paragrafo = texto[inicio:texto.index("\n\n", inicio)]
+        for nome in OPCOES_QUE_MUDAM_A_COPIA + OPCOES_NA_FORMA_DO_METADADO:
+            self.assertIn("`%s`" % nome, paragrafo, nome)
+
+    def test_a_referencia_nao_diz_que_as_tres_consultas_da_ponte_nao_devolvem_linha(self):
+        """Vermelho antes da correção: o comentário dizia que as três consultas não devolvem linha, mas
+        `rotas_de_ponte_sem_papel_principal` devolve a rota da ponte num ledger que valida rotas."""
+        referencia = REFERENCIA.read_text(encoding="utf-8")
+        self.assertNotIn("estas três consultas", re.sub(r"\s+", " ", referencia.replace("#", " ")))
+        self.assertIn("esta devolve a rota da ponte", re.sub(r"\s+", " ", referencia.replace("#", " ")))
+
+    def test_a_desistencia_do_tomador_leva_a_rota_do_emprestimo_fora(self):
+        """Vermelho antes da correção: a instrução da desistência como transação própria não dizia qual
+        classificação de rota usar, e numa rota `bruto` ou `liquido` o 08 a contaria como outra liberação."""
+        secao = self.secao_do_manual("### Liberações fora da regra do 08", "### ")
+        self.assertIn("desistência", secao)
+        self.assertIn("`cadoc6209Emprestimo` `fora`", secao)
+
+    def test_o_manual_nao_trata_o_08_dos_usuarios_nem_o_uso_do_limite_como_fato(self):
+        """Vermelho antes da correção: a seção do canal remoto dava o 08 em `fora` sem a marca de leitura nossa, e
+        a lista de lacunas ainda dizia que o uso do limite não é lançamento do ledger."""
+        remoto = self.secao_do_manual("### O canal remoto dos usuários", "### ")
+        self.assertIn("é leitura nossa", remoto)
+        self.assertIn("`usuariosDeclarados`", remoto)
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        self.assertNotIn("tipos de boleto e uso do limite", texto)
+
+    def test_a_cobranca_com_duas_pernas_de_tarifa_tem_contagem_na_previa(self):
+        """Vermelho antes da correção: o manual mandava conferir a prévia de `lancamentos_de_tarifa`, que não
+        mostra a transação, e corrigir a quantidade da 09 sem um número que a prévia desse."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        bullet = texto[texto.index("**Uma cobrança com duas pernas de tarifa.**"):]
+        bullet = bullet[:bullet.index(" - O mês e o trimestre")]
+        for parte in ("countDistinct", "`cobrancas`", "transaction_id"):
+            self.assertIn(parte, bullet, parte)
+        self.assertNotIn("Quem aprova confere a prévia de `lancamentos_de_tarifa` e corrige", bullet)
+
+    def test_o_debito_automatico_do_canal_diz_o_que_a_tabela_diz(self):
+        """Vermelho antes da correção: a seção do canal mandava `08` para todo débito automático, e a tabela dá
+        `fora` ao débito de produto próprio ou do conglomerado."""
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+        base = texto[texto.index("## Canal"):]
+        canal = re.sub(r"\s+", " ", base[:base.index("\n## ", 10)])
+        self.assertIn("débito de produto próprio ou do conglomerado", canal)
+        self.assertNotIn("`fora` nas três chaves", canal)
+
 
 class Rotulos(unittest.TestCase):
     def test_blocos_sem_rotulo_do_plano(self):

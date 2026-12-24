@@ -270,12 +270,19 @@ mapeamento, do contrato e do motor.
   instituição conta cada tarifa diferida como uma cobrança só, qualquer que seja o número de
   pagamentos. Nesse caso leve a dúvida ao Banco Central e entregue a contagem deste manual até a
   resposta.
-- **Uma cobrança com duas pernas de tarifa.** Cada perna de tarifa a crédito conta 1, mesmo
-  quando as duas pertencem ao mesmo evento. Uma parcela com os juros e a tarifa na mesma
-  transação, ou um pacote com duas tarifas, conta 2. O Banco Central conta "uma operação por
-  evento de cobrança" (FAQ 6.5.13, M p.35), e o evento pode ser um só. Quem aprova confere a
-  prévia de `lancamentos_de_tarifa` e corrige a quantidade da 09 no rascunho. O valor não
-  muda, e as colunas da consulta também não (leitura nossa).
+- **Uma cobrança com duas pernas de tarifa.** Cada perna de tarifa a crédito conta 1, mesmo quando
+  as duas pertencem ao mesmo evento. Uma parcela com os juros e a tarifa na mesma transação, ou um
+  pacote com duas tarifas, conta 2. O Banco Central conta "uma operação por evento de cobrança"
+  (FAQ 6.5.13, M p.35), e o evento pode ser um só. Aqui uma transação é um evento de cobrança
+  (leitura nossa). Um pagamento de tarifa diferida (`FEE_SETTLEMENT`) é transação própria, e a
+  leitura da tarifa diferida logo acima não muda. A prévia de `lancamentos_de_tarifa` não mostra
+  a transação, então a contagem por transação vem de uma cópia dela na prévia, com outro
+  nome. A consulta de referência e as colunas dela não mudam. Na cópia, filtre `route_id` aos ids
+  das rotas `tarifa` da instituição (constantes) e `direction` a crédito. Agrupe por `mes`, com
+  `linhas` (contagem de `id`) e `{as: cobrancas, fn: countDistinct, of: transaction_id}`. Se uma
+  leitura passar dos 10 segundos (seção "A prévia"), abra um mês por vez. A soma de `cobrancas`
+  nos três meses é a quantidade da 09 por transação: quem aprova a escreve no rascunho quando
+  ela difere de `linhas`. O valor não muda, e as colunas da consulta também não (leitura nossa).
 - O mês e o trimestre de uma perna seguem o `REPORT_TIMEZONE` do Reporter (padrão
   `America/Sao_Paulo`), que vale para todos os tenants da instalação. Para o 6209 ele deve ser
   `America/Sao_Paulo`, porque o trimestre do Banco Central segue o horário de Brasília (leitura
@@ -928,10 +935,13 @@ classificação. Este texto é a leitura nossa do que o Banco Central pede, apli
   e 10 dos fluxos de saída (TED, Pix e pagamento de conta enviados, Pix Saque), porque o crédito
   deles cai nela. Uma rota do cliente marcada `fora` zera os créditos que caem na conta de um
   cliente da instituição (a transferência entre clientes, a folha, o Pix entre clientes, o
-  depósito em espécie e o resgate), no TRANSOPA e na OPEINTRA. O 08 não segue o `fora` da rota
-  do cliente: ele conta pela rota do empréstimo e lê o papel só para tirar a retenção. A
-  subtração da mesma titularidade na OPEINTRA 03 também não lê o papel: ela lê as rotas da
-  operação 03. A geração não recusa, porque `fora` é um valor válido.
+  depósito em espécie e o resgate), no TRANSOPA, nos outros códigos da OPEINTRA e no bruto da
+  03. O 08 não segue o `fora` da rota do cliente: ele conta pela rota do empréstimo e lê o
+  papel só para tirar a retenção. A subtração da mesma titularidade na OPEINTRA 03 não lê o
+  papel: ela lê as rotas da operação 03 e ainda tira os créditos de mesma titularidade da rota
+  marcada `fora`, que o total já não tem. A 03 sai menor que o total das outras rotas, sem recusa:
+  a geração só recusa quando a quantidade ou o valor fica negativo. A geração não recusa a
+  marca, porque `fora` é um valor válido.
 
 A rota de operação de ponte entre ledgers (a da rota de transação que tem a entrada
 `crossLedger` em `accountingEntries`) leva sempre `fora`. Marcada `principal`, a perna de
@@ -1564,8 +1574,11 @@ transação do Midaz não leva o motivo. Só um motivo tira valor do que foi lib
 - **Desfeita pelo Midaz.** Uma liberação desfeita por estorno do Midaz (`parent_transaction_id`)
   sai do 08, como toda transação desfeita, sem recusa e sem aviso. É correção de erro. Fora do
   Lender, a desistência do tomador se lança como transação própria, nunca como estorno: o
-  estorno tira a liberação do 08, e a transação própria a mantém, como a desfeita pelo
-  Lender (leitura nossa).
+  estorno tira a liberação do 08, e a transação própria a mantém, como a desfeita pelo Lender
+  (leitura nossa). A rota de transação da desistência leva `cadoc6209Emprestimo` `fora`, como a
+  do desfazimento do Lender, e nunca é a rota da liberação: numa rota `bruto` ou `liquido`, o 08
+  contaria a desistência como outra liberação, sem recusa. Produto e operação `fora` também
+  (leitura nossa).
 - **Desfeita pelo Lender.** O Lender desfaz a liberação por transação própria, sem
   `parent_transaction_id`. Ela continua no 08. O cancelamento escreve um desfazimento por
   parte (`canceldisbrev:`), e as partes de um contrato têm o mesmo `loanAccountId`: duas
@@ -3554,12 +3567,13 @@ citadas. Aplicá-las ao razão é leitura nossa.
   sistêmicas", e a Nota da IN 793 repete a lista. Ela parece chocar com a FAQ 6.4.13, que tira
   a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a rotina
   automática fica fora do TRANSOPA (leitura nossa).
-- A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA
-  (FAQ 6.4.13, M p.32; FAQ 6.4.19, M p.33). Ela sai pela rota, com produto `fora`, e não
-  pelo canal: o `case` do canal não tem o valor `fora`, e um valor que ele não lista recusa a
-  geração. A operação segue a tabela de classificação: `08` para o débito automático (conta
-  na OPEINTRA 08), `10` para o resgate automático e `fora` para as outras rotinas, como o
-  extrato.
+- A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA (FAQ
+  6.4.13, M p.32; FAQ 6.4.19, M p.33). Ela sai pela rota, com produto `fora`, e não pelo canal: o
+  `case` do canal não tem o valor `fora`, e um valor que ele não lista recusa a geração. A
+  operação segue a tabela de classificação: `08` para o débito automático e para o débito de
+  produto de terceiro vendido pela instituição (conta na OPEINTRA 08, convênio com terceiros, M
+  p.21), `fora` para o débito de produto próprio ou do conglomerado, `10` para o resgate
+  automático e `fora` para as outras rotinas, como o extrato.
 - Desde 01/04/2027 o 05 é só o guichê das agências e dos postos físicos (M p.17; IN 793). Até
   31/03/2027 ele incluía o terminal de retaguarda (M p.16). Por isso a operação em terminal de
   retaguarda sai do 05, e o empregado que opera em nome do cliente vai no 99 (leitura nossa).
@@ -7463,9 +7477,11 @@ queries:
 ### O canal remoto dos usuários
 
 O `usuarios.canalRemoto` sai do canal: `01` vira `mobile`, `03` vira `internet`, e os outros (`02`,
-`04` a `08` e `99`) viram `fora`. Um valor fora dessa lista recusa a geração. Os blocos do canal
-já trazem essa ligação. Os cotitulares seguem a regra do Banco Central de "Contagens que o manual
-do Banco Central define".
+`04` a `08` e `99`) viram `fora`. O 08 em `fora` é leitura nossa (veja "O canal dos usuários
+(USUREMOT)", em "Canal"): quem aprova pode declarar o usuário do BaaS em `usuariosDeclarados`, com
+`origem`. Um valor fora dessa lista recusa a geração. Os blocos do canal já trazem essa
+ligação. Os cotitulares seguem a regra do Banco Central de "Contagens que o manual do Banco
+Central define".
 
 ### As recusas do canal
 
@@ -7540,13 +7556,15 @@ mesmas.
 **A líder com opção do Pix ou com `canal-do-03`.** Os blocos impressos cobrem só a forma do
 canal. Se a líder também grava um bloco de devolução de Pix (`devolucao-pix-lerian`,
 `devolucao-pix-jd`, `devolucao-pix-btg-fora`, `devolucao-pix-btg-conta` ou
-`devolucao-pix-revert-conta`), `devolucao-ted-jd` ou `canal-do-03`, nenhum bloco impresso serve de
-cópia certa. Cada opção troca consultas que a cópia lê: a cópia leria só a rota, e a
-devolução de Pix dela contaria como 09 e o USUREMOT dela não leria a marca do Pix. Com
-`devolucao-pix-revert-conta`, a cópia também não leria as reversões do Pix recebido, que contam
-no 09 com o canal declarado. Com `canal-do-03`, o 03 do empréstimo dela sairia no canal do
-contrato, e não no código que a líder declara. O Reporter não recusa esse mapeamento, e o
-número sai errado sem aviso.
+`devolucao-pix-revert-conta`), um bloco do Pix na forma do metadado
+(`devolucao-pix-lerian-metadado`, `devolucao-pix-jd-metadado`, `devolucao-pix-btg-fora-metadado` ou
+`devolucao-pix-btg-conta-metadado`), `devolucao-ted-jd`, `devolucao-ted-jd-metadado` ou
+`canal-do-03`, nenhum bloco impresso serve de cópia certa. Cada opção troca consultas que a
+cópia lê: a cópia leria só a rota, e a devolução de Pix dela contaria como 09 e o USUREMOT
+dela não leria a marca do Pix. Com `devolucao-pix-revert-conta`, a cópia também não leria as
+reversões do Pix recebido, que contam no 09 com o canal declarado. Com `canal-do-03`, o 03 do
+empréstimo dela sairia no canal do contrato, e não no código que a líder declara. O Reporter
+não recusa esse mapeamento, e o número sai errado sem aviso.
 
 Nesse caso, não use o bloco impresso: escreva a cópia a partir das consultas da própria
 líder, uma por consulta, com o sufixo e o `organization_id` da empresa. A implantação da
@@ -7642,8 +7660,9 @@ queries:
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
   # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
   # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
-  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
-  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
+  # valida rotas recusa toda outra perna nela: ali as duas consultas abaixo não devolvem linha
+  # (esta devolve a rota da ponte, que leva `fora`). Elas ficam para o ledger que não valida rotas,
+  # onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -8622,8 +8641,9 @@ queries:
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
   # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
   # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
-  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
-  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
+  # valida rotas recusa toda outra perna nela: ali as duas consultas abaixo não devolvem linha
+  # (esta devolve a rota da ponte, que leva `fora`). Elas ficam para o ledger que não valida rotas,
+  # onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -9741,8 +9761,9 @@ queries:
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
   # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
   # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
-  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
-  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
+  # valida rotas recusa toda outra perna nela: ali as duas consultas abaixo não devolvem linha
+  # (esta devolve a rota da ponte, que leva `fora`). Elas ficam para o ledger que não valida rotas,
+  # onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -10932,8 +10953,9 @@ queries:
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
   # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
   # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
-  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
-  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
+  # valida rotas recusa toda outra perna nela: ali as duas consultas abaixo não devolvem linha
+  # (esta devolve a rota da ponte, que leva `fora`). Elas ficam para o ledger que não valida rotas,
+  # onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -12007,8 +12029,9 @@ queries:
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A
   # perna que não é de ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem
   # por perna. No Midaz, a rota de ponte não leva outro lançamento contábil e um ledger que
-  # valida rotas recusa toda outra perna nela: ali estas três consultas não devolvem linha. Elas
-  # ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
+  # valida rotas recusa toda outra perna nela: ali as duas consultas abaixo não devolvem linha
+  # (esta devolve a rota da ponte, que leva `fora`). Elas ficam para o ledger que não valida rotas,
+  # onde outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal_b
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou
       fora.
@@ -13543,9 +13566,10 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
   sai. O acesso ATM depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06; a base
   lê todo o canal 06 com um código só, e as operações do canal 06 que ela não lê vão em
   `operacoesDeclaradas`;
-- consultas de saldo e extrato (05), outras operações não financeiras (07), tipos de boleto
-  e uso do limite não são lançamentos do ledger, e a instituição os declara. O TRANSOPA conta
-  a operação efetivada (M p.14); a tentativa recusada não entra (leitura nossa);
+- consultas de saldo e extrato (05), outras operações não financeiras (07), os tipos de boleto e
+  o saque sobre limite de crédito com cartão que a base não lê no produto 08 não saem do
+  ledger, e a instituição os declara. O TRANSOPA conta a operação efetivada (M p.14); a
+  tentativa recusada não entra (leitura nossa);
 - o Reporter não calcula os acréscimos do saldo usado do crédito rotativo (uma operação por
   acréscimo, FAQ 6.5.13, M p.35): o Midaz guarda o saldo usado na chave `overdraft` da conta,
   e a instituição declara o resultado;

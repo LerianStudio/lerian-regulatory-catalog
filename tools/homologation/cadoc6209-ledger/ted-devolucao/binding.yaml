@@ -86,8 +86,9 @@ queries:
 
   # As rotas de ponte cujo papel não é `principal`: são elas que a lista acima deixou de fora. A perna que não é de
   # ponte e usa uma delas não faz usuário; as duas consultas abaixo as leem por perna. No Midaz, a rota de ponte não leva
-  # outro lançamento contábil e um ledger que valida rotas recusa toda outra perna nela: ali estas três consultas não
-  # devolvem linha. Elas ficam para o ledger que não valida rotas, onde outro crédito pode levar o id da rota da ponte.
+  # outro lançamento contábil e um ledger que valida rotas recusa toda outra perna nela: ali as duas consultas abaixo não
+  # devolvem linha (esta devolve a rota da ponte, que leva `fora`). Elas ficam para o ledger que não valida rotas, onde
+  # outro crédito pode levar o id da rota da ponte.
   - name: rotas_de_ponte_sem_papel_principal
     description: As rotas de operação de ponte do trimestre cujo papel é retenção, tarifa ou fora.
     dataSource: midaz_transaction_mongodb
