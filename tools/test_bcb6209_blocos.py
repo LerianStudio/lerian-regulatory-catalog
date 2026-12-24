@@ -193,6 +193,10 @@ VARIANTES = {
     "lender-revert-conta": {"blocos": ["canal-coluna", "canal-lender", "devolucao-pix-revert-conta"],
                             "respostas": RESPOSTAS, "lacunas": [],
                             "a_declarar": ["devolucoes_pix_por_mes", "uso_revertidas_por_mes"]},
+    # a devolução da TED do TED JD (`flow` = `REFUND`) fora do 03, nas duas formas do canal que as opções de Pix têm
+    "ted-jd-fora": {"blocos": ["canal-coluna", "devolucao-ted-jd"], "respostas": RESPOSTAS, "lacunas": []},
+    "ted-jd-fora-metadado": {"blocos": ["canal-metadado", "devolucao-ted-jd-metadado"], "respostas": RESPOSTAS,
+                             "lacunas": []},
     "canal-do-03-99": {"blocos": ["canal-coluna", "canal-do-03"], "respostas": RESPOSTAS, "lacunas": []},
     # a líder com uma opção do Pix ou o canal do 03, e a cópia de outra empresa montada sobre essa líder: a cópia leva as
     # consultas da opção, com o sufixo (o motor carrega e planeja a líder e a cópia juntas)
@@ -223,9 +227,11 @@ VARIANTES = {
 # As opções da líder que mudam as consultas que a cópia lê (a devolução de Pix e o canal do 03): a cópia só sai certa
 # sobre uma líder que as tem.
 OPCOES_NA_FORMA_DO_METADADO = ("devolucao-pix-lerian-metadado", "devolucao-pix-jd-metadado",
-                               "devolucao-pix-btg-fora-metadado", "devolucao-pix-btg-conta-metadado")
+                               "devolucao-pix-btg-fora-metadado", "devolucao-pix-btg-conta-metadado",
+                               "devolucao-ted-jd-metadado")
 OPCOES_QUE_MUDAM_A_COPIA = ("devolucao-pix-lerian", "devolucao-pix-jd", "devolucao-pix-btg-fora",
-                            "devolucao-pix-btg-conta", "devolucao-pix-revert-conta", "canal-do-03")
+                            "devolucao-pix-btg-conta", "devolucao-pix-revert-conta", "canal-do-03",
+                            "devolucao-ted-jd")
 
 
 def corrido(texto: str) -> str:
@@ -2560,17 +2566,95 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
                       "FAQ 6.4.17, M p.33", "FAQ 6.4.18, M p.33", "FAQ 6.5.5, M p.34", "(M p.14)"):
             self.assertIn(parte, trecho)
 
-    def test_a_devolucao_de_ted_do_jd_pede_rota_propria(self):
+    def test_a_devolucao_de_ted_do_jd_sai_pelo_bloco_e_nao_por_rota_propria(self):
+        """O texto de antes mandava dar ao chargeback uma rota própria com `fora`; o TED JD não oferece essa rota, e o
+        manual passou a trazer o bloco que lê `flow` (a prova do bloco está em `DevolucaoDeTed`)."""
         texto = self.manual()
         inicio = texto.index("- **TED.**")
         trecho = texto[inicio:texto.index("- **Recarga, cartão e Pix Automático.**", inicio)]
-        for parte in ("No TED JD", "`flow` igual a `REFUND`", "uma rota própria com `fora`", "(leitura nossa"):
+        for parte in ("O TED JD não tem rota própria", "`flow` igual a `REFUND`", "(leitura nossa"):
             self.assertIn(parte, trecho)
+        self.assertNotIn("uma rota própria com `fora`", trecho)
 
     def test_o_atm_autenticado_na_retaguarda_vai_ao_canal_atm(self):
         texto = self.manual()
         self.assertIn("| Pagamento ou depósito no ATM, autenticado na retaguarda | `06` |", texto)
         self.assertIn("A FAQ 6.4.15 (M p.32) é outro caso", texto)
+
+
+class DevolucaoDeTed(unittest.TestCase):
+    """A devolução da TED do TED JD (`metadata.flow` = `REFUND`) sai do 03, e a transação sem documento de metadata não
+    recusa. Cada teste leu vermelho contra um bloco que deixava a devolução no 03."""
+    CADEIA = ["ted_jd_do_03", "ted_jd_classificado"]
+    FORMAS = {"ted-jd-fora": ("devolucao-ted-jd", "canal-coluna"),
+              "ted-jd-fora-metadado": ("devolucao-ted-jd-metadado", "canal-metadado")}
+
+    def mapa(self, variante):
+        v = VARIANTES[variante]
+        return yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+
+    def test_a_devolucao_sai_do_03_e_a_transacao_sem_documento_nao_recusa(self):
+        for variante, (bloco, base) in self.FORMAS.items():
+            self.assertEqual(base, gerador.BLOCOS[bloco]["base"], bloco)
+            mapa = self.mapa(variante)
+            linhas = [
+                # a TED enviada, com documento sem `flow` e sem documento: a etiqueta chega `semMarca`
+                {"produto": "03", "marcaDevolucao": "semMarca"},
+                {"produto": "03", "marcaDevolucao": None},
+                {"produto": "03"},
+                # o chargeback e o reembolso da TED (`flow` = `REFUND`): a etiqueta `devolucao`
+                {"produto": "03", "marcaDevolucao": "devolucao"},
+                # a etiqueta só vale no 03: um Pix, uma tarifa e um saque ficam como estão
+                {"produto": "09", "marcaDevolucao": "devolucao"}, {"produto": "09", "marcaDevolucao": "semMarca"},
+                {"produto": "fora", "marcaDevolucao": "devolucao"}, {"produto": "01", "marcaDevolucao": "devolucao"}]
+            saida, recusas = avaliar(mapa, self.CADEIA, linhas)
+            self.assertEqual([], recusas, variante)
+            self.assertEqual(["03", "03", "03", "fora", "09", "09", "fora", "01"], [x["produto"] for x in saida], variante)
+
+    def test_a_leitura_da_marca_guarda_so_o_refund(self):
+        for variante, (bloco, _) in self.FORMAS.items():
+            q = {x["name"]: x for x in self.mapa(variante)["queries"]}
+            leitura = q["marca_da_transacao"]
+            self.assertEqual("midaz_transaction_mongodb", leitura["dataSource"], variante)
+            self.assertIn({"field": "metadata.flow", "operator": "eq", "values": ["REFUND"]}, leitura["filters"], variante)
+            self.assertEqual("ted_jd_classificado", q["operacoes_por_perna"]["from"], variante)
+            # o `case` do bloco não recusa: nenhuma resposta `refuse` nas duas composições do 03
+            for nome in self.CADEIA:
+                for calculo in q[nome]["compute"]:
+                    self.assertNotEqual("refuse", calculo["case"]["otherwise"], (variante, nome))
+            texto = corrido(gerador.bloco(bloco))
+            self.assertIn("não recusa a geração", texto, bloco)
+            self.assertIn("leitura nossa, do código do trilho", texto, bloco)
+            self.assertNotIn("documentação do Midaz", texto, bloco)
+
+    def test_o_livro_do_razao_roda_o_bloco_e_mistura_transacao_com_e_sem_documento(self):
+        """O livro `ted-devolucao` roda o mapeamento montado com os dois blocos (o `binding.yaml` da pasta é a saída do
+        gerador, byte a byte) sobre uma TED com documento de metadata, uma sem documento, o chargeback (`REFUND`,
+        `OUT`) e o reembolso recebido (`REFUND`, `IN`); a TRANSOPA esperada tem o 03 sem o chargeback."""
+        pasta = LEDGER / "ted-devolucao"
+        esperado = gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-ted-jd"], None)
+        self.assertEqual(esperado, (pasta / "binding.yaml").read_text(encoding="utf-8"))
+        livro = yaml.safe_load((pasta / "ledger.yaml").read_text(encoding="utf-8"))
+        self.assertEqual("../../../tools/homologation/cadoc6209-ledger/ted-devolucao/binding.yaml", livro["mapping"])
+        transacoes = {x["name"]: x for x in livro["ledger"]["transactions"]}
+        self.assertNotIn("metadata", transacoes["TED sem metadata"])
+        self.assertEqual({"flow": "CASH_OUT", "direction": "OUT"}, transacoes["TED com metadata"]["metadata"])
+        self.assertEqual({"flow": "REFUND", "direction": "OUT"}, transacoes["Chargeback"]["metadata"])
+        self.assertEqual({"flow": "REFUND", "direction": "IN"}, transacoes["Reembolso recebido"]["metadata"])
+        transopa = (pasta / "expected" / "2027-03" / "TRANSOPA.TXT").read_bytes().decode("latin-1").split("\r\n")
+        # 2 transações e 1.200,00 no 03 do canal 01 (a TED com documento 1.000,00 e a sem documento 200,00)
+        self.assertEqual(["20271010304000000000002000000000120000"], [l for l in transopa[1:] if l])
+
+    def test_o_manual_traz_a_devolucao_da_ted_e_a_rota_propria_saiu(self):
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        inicio = texto.index("- **TED.**")
+        trecho = texto[inicio:texto.index("- **Recarga, cartão e Pix Automático.**", inicio)]
+        self.assertNotIn("Dê a ela uma rota própria com `fora`", trecho)
+        self.assertNotIn("o manual não traz bloco para a TED", trecho)
+        self.assertNotIn("documentação do Midaz", trecho)
+        for parte in ("devolucao-ted-jd", "`flow` igual a `REFUND`", "não tem rota própria", "do código do trilho",
+                      "sem documento de metadata", "não recusa", "leitura nossa", "O que se corrige no rascunho"):
+            self.assertIn(parte, trecho)
 
 
 class DevolucaoDePixNaFormaDoMetadado(unittest.TestCase):
@@ -3332,6 +3416,10 @@ NUMEROS = {
     "usuremot-ponte": {
         "2027-03": {"TRANSOPA": {"03": (1, "100.00")}, "OPEINTRA": {"03": (1, "100.00")}, "USUREMOT": 1},
     },
+    # a TED com documento (1.000,00) e a sem (200,00) contam; o chargeback (50,00) sai do 03, e a tarifa dele fica na 09
+    "ted-devolucao": {
+        "2027-03": {"TRANSOPA": {"03": (2, "1200.00")}, "OPEINTRA": {"09": (1, "1.00")}, "USUREMOT": 1},
+    },
 }
 
 # Os totais do trimestre inteiro (casos de ledger do protótipo): quantidade e valor por código.
@@ -3654,7 +3742,8 @@ class Gabaritos(unittest.TestCase):
         # As pastas de caso da família: as que não são nem a referência, nem a mesma titularidade comum, nem as
         # guardas, nem a da perna de ponte do USUREMOT nem a do canal da TRANSOPA (que escrevem o canal e não somam no
         # quadro dos casos). A mesma titularidade (adiada) só entra quando a pasta existe.
-        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo", "usuremot-ponte", "canal-atm"}
+        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo", "usuremot-ponte", "canal-atm",
+                          "ted-devolucao"}
         esperadas = {"t-pix-ted", "t-contas", "t-tarifas-emprestimos", "t25b-bruto"}
         if (LEDGER / "t-mesma-titularidade").is_dir():
             esperadas.add("t-mesma-titularidade")

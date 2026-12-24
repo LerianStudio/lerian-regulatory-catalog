@@ -1440,7 +1440,7 @@ def _produtos_antes_da_marca():
 SEM_MARCA = "semMarca"
 
 
-def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False, forma="coluna"):
+def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False, forma="coluna", so_valor=None):
     """A leitura da marca que o trilho grava na metadata da transação, escrita uma vez para todo bloco de devolução de
     Pix, para o 09 e para o USUREMOT. `marcas` é a lista de ternas (coluna, chave da metadata, valores que a marca
     pode ter): o trilho que grava duas marcas lê as duas. Parte do texto de `lancamentos` do bloco da base (a forma
@@ -1449,7 +1449,8 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False, forma
     marca não recusa nesta leitura) e a composição `lancamentos` junta os dois e volta ao grão de antes, com as
     colunas das marcas. `_uso_da_marca` faz o mesmo com `uso_lido`. Com `so_devolucoes` o par único é (coluna da
     etiqueta, chave): a leitura guarda só as transações que têm a chave e dá a cada uma a etiqueta `devolucao`. É uma
-    etiqueta, não uma classificação, e só existe porque um `case` não testa presença. O nome da chave da transação
+    etiqueta, não uma classificação, e só existe porque um `case` não testa presença. Com `so_valor` a leitura guarda
+    só as transações em que a chave tem esse valor (o `eq` no lugar do `notNull`). O nome da chave da transação
     na leitura da marca não é `entity_id`: as junções de rota da cadeia já trazem esse nome. As consultas de rota
     que filtravam pelos valores de `lancamentos` passam a filtrar pela leitura por transação.
     A junção deixa a marca vazia na transação sem documento ou sem a chave, e o agrupamento do motor recusa chave de
@@ -1479,6 +1480,8 @@ def _marca_por_transacao(base, saida, marcas, trilho, so_devolucoes=False, forma
     if so_devolucoes:
         coluna, chave, _ = marcas[0]
         filtro = "      - {field: metadata.%s, operator: notNull}\n" % chave
+        if so_valor is not None:
+            filtro = "      - {field: metadata.%s, operator: eq, values: [%s]}\n" % (chave, so_valor)
         calculos = (_copia("transacaoDaMarca", "entity_id") +
                     "      - as: %s\n"
                     "        case: {column: metadata.%s, when: {\"-\": {constant: devolucao}}, "
@@ -1877,6 +1880,67 @@ registrar("devolucao-pix-jd", lambda pares: _devolucao_pix_jd(), base="canal-col
 registrar("devolucao-pix-lerian", lambda pares: _devolucao_pix_lerian(), base="canal-coluna")
 registrar("devolucao-pix-jd-metadado", lambda pares: _devolucao_pix_jd("metadado"), base="canal-metadado")
 registrar("devolucao-pix-lerian-metadado", lambda pares: _devolucao_pix_lerian("metadado"), base="canal-metadado")
+
+
+def _devolucao_ted_jd(forma="coluna"):
+    """A devolução da TED do TED JD fora do 03. Mesma montagem do Pix Lerian: a leitura da marca guarda só as
+    transações com `metadata.flow` igual a `REFUND` e dá a elas a etiqueta `devolucao`; a transação sem documento de
+    metadata, ou sem a chave, não tem linha na leitura, a junção deixa a etiqueta vazia e o `case` a preenche com
+    `semMarca`. Nada recusa: o produto 03 sem etiqueta é a TED comum e passa. Só a etiqueta `devolucao` leva o produto
+    03 a `fora`, e a tarifa da transação não muda (D11: a perna de tarifa tem a regra dela)."""
+    base = consultas_do_texto(_bloco_cru(_canal_da_forma(forma)))
+    saida = OrderedDict()
+    _marca_por_transacao(base, saida, [("marcaDevolucao", "flow", ["devolucao"])], "ted_jd",
+                         so_devolucoes=True, forma=forma, so_valor="REFUND")
+    saida["ted_jd_do_03"] = (
+        "  # Copia a etiqueta da devolução só nas linhas do produto 03. As outras linhas levam `naoTed`, qualquer que\n"
+        "  # seja a etiqueta. A linha do 03 de uma transação sem etiqueta é a TED comum, e a sem documento de metadata\n"
+        "  # também: nenhuma recusa. `produtoDaPerna` guarda o produto de antes: a composição de baixo calcula\n"
+        "  # `produto` de novo e o motor não deixa um cálculo ler a coluna que ele mesmo devolve.\n"
+        "  - name: ted_jd_do_03\n"
+        "    description: A etiqueta da devolução, lida só nas linhas do produto 03.\n"
+        "    from: partes_por_produto\n"
+        "    compute:\n"
+        "      - as: marcaDo03\n"
+        "        case:\n"
+        "          column: produto\n"
+        "          when:\n"
+        "            \"03\": {column: marcaDevolucao}\n"
+        "          otherwise: {constant: naoTed}\n" + _copia("produtoDaPerna", "produto", indice=6))
+    saida["ted_jd_classificado"] = (
+        "  # Tira a devolução do 03: a linha com a etiqueta leva `fora`, e toda outra linha fica com o produto de\n"
+        "  # antes. A etiqueta vazia (`semMarca`) e a de uma linha que não é do 03 caem no `otherwise`.\n"
+        "  - name: ted_jd_classificado\n"
+        "    description: O produto de cada linha, com a devolução da TED fora do 03.\n"
+        "    from: ted_jd_do_03\n"
+        "    compute:\n"
+        "      - as: produto\n"
+        "        case:\n"
+        "          column: marcaDo03\n"
+        "          when:\n"
+        "            devolucao: {constant: fora}\n"
+        "          otherwise: {column: produtoDaPerna}\n")
+    saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
+                                           "    from: partes_por_produto\n", "    from: ted_jd_classificado\n")
+    _cadeia_de_uso(base, saida, ["ted_jd_do_03", "ted_jd_classificado"])
+    for nome in saida:
+        for antigo, novo in (("linhas do produto 09", "linhas do produto 03"), ("só nas linhas do 09", "só nas linhas do 03"),
+                             ("ted_jd_do_09", "ted_jd_do_03"), ("como o 09 a lê", "como o 03 a lê"),
+                             ("tira do 09)", "tira do 03)")):
+            saida[nome] = saida[nome].replace(antigo, novo)
+    return _texto_do_canal_so_consultas(saida, _cabecalho_na_forma(
+        "# Devolução de TED enviada pela instituição, no trilho TED JD: a devolução fica fora do 03. A marca é\n"
+        "# `metadata.flow` da transação, e o valor que o bloco lê é `REFUND`, o do chargeback de uma TED recebida e o\n"
+        "# do reembolso de uma TED enviada que volta (leitura nossa, do código do trilho). A leitura guarda só as\n"
+        "# transações com `flow` igual a `REFUND`: a transação sem documento de metadata, ou sem a chave, não tem\n"
+        "# etiqueta, conta no 03 como antes e não recusa a geração. O bloco lê a etiqueta só nas linhas do produto 03; as\n"
+        "# outras linhas passam sem mudança, e a perna de tarifa da devolução fica como está. Este bloco parte do bloco\n"
+        "# `canal-coluna` (monte os dois, o canal primeiro). Ele troca `operacoes_por_perna`, como os blocos de\n"
+        "# devolução de Pix: não se monta junto com um deles.\n", forma))
+
+
+registrar("devolucao-ted-jd", lambda pares: _devolucao_ted_jd(), base="canal-coluna")
+registrar("devolucao-ted-jd-metadado", lambda pares: _devolucao_ted_jd("metadado"), base="canal-metadado")
 
 
 # ---------------------------------------------------------------- devolução de Pix pela reversão do Midaz (forma (3))
