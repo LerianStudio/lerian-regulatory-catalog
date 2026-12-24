@@ -1100,3 +1100,13 @@ antes de seguir); só depois os cenários reais, que lançam de forma irreversí
   pagador (débito, conta e rota do pagador, valor do pacote) e uma da receita (crédito, conta e rota da receita, valor do pacote,
   `metadata.source` o pagador). As operações são relidas até estabilizar. O estorno de uma tarifa não confere lista de tarifas
   em nenhum dos modos.
+
+### CADOC 6209: teste V1 vivo
+
+`cadoc6209-v1-rotas.json` (`validateRoutes` ligado) e `cadoc6209-v1-sem-rotas.json` (desligado) lançam pela API v1, com
+data passada (`transactionDate` em `-03:00`), os 13 movimentos do 3T2026 do teste V1: depósito, aporte, Pix, transferências,
+boleto, TED, saque, folha com três créditos, tarifa e devolução. Cada lançamento `transfer` leva `route` (`name` e as três
+chaves do FC7) e `canal` (vai em `metadata.canal`), ou `noCanal: true` quando a rota é de produto `fora`. Uma rota de produto
+diferente de `fora` sem `canal` é recusada, como `canal` com `noCanal` e `subType` (que é da API v2). Com `homologacaoPrefix`,
+`metadata.homologacao` leva o prefixo, como no v2. Rode `setup` uma vez por organização. As datas do v1 já passaram: para
+refazer o teste, use outra organização (outro CNPJ, ledger e prefixo), no mesmo Midaz.
