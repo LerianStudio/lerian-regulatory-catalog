@@ -1,5 +1,5 @@
 # Transferências (entre contas, entre ledgers), folha, boletos, caixa, investimentos e as bordas das contas do trimestre 2027-03.
-description: Contas do ledger no 1T2027. Conta a transferência com tarifa por cima, entre ledgers, a folha (um registro por crédito), os boletos, o saque e o depósito, o resgate e a aplicação, os créditos que quitam o cheque especial e o pagador que usa o limite; deixa de fora o desfeito, o tributo pelo SPB, o benefício e a liquidação de cartões no produto, o bloqueio, o dólar, a anotação e a outra organização.
+description: Contas do ledger no 1T2027. Conta a transferência com tarifa por cima, entre ledgers, a folha (um registro por crédito), os boletos, o saque e o depósito, o resgate (do CDB, do fundo e do ativo de terceiro) e a aplicação, os créditos que quitam o cheque especial e o pagador que usa o limite; deixa de fora o desfeito, o tributo pelo SPB, o benefício e a liquidação de cartões no produto, o bloqueio, o dólar, a anotação e a outra organização.
 document: br/bcb/cadoc-6209
 mapping: binding.example.yaml
 edits:
@@ -54,6 +54,8 @@ ledger:
     liquidacao-cartoes: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "05", cadoc6209Emprestimo: fora}}
     resgate-investimento: {metadata: {cadoc6209Produto: "06", cadoc6209Operacao: "10", cadoc6209Emprestimo: fora}}
     aplicacao-investimento: {metadata: {cadoc6209Produto: "06", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    resgate-fundo: {metadata: {cadoc6209Produto: "06", cadoc6209Operacao: "03", cadoc6209Emprestimo: fora}}
+    resgate-ativo-terceiro: {metadata: {cadoc6209Produto: "06", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
     bloqueio: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
   operationRoutes:
     cliente: {metadata: {cadoc6209Papel: principal}}
@@ -69,6 +71,8 @@ ledger:
     externa: {type: external, route: contraparte}
     caixa: {type: internal, route: contraparte}
     cdb: {type: internal, route: contraparte}
+    fundo: {type: internal, route: contraparte}
+    titulo-terceiro: {type: internal, route: contraparte}
     convenios: {type: internal, route: contraparte}
     tarifas: {type: internal, route: receita}
     z1: {type: deposit, person: NATURAL_PERSON, ledger: l9, route: cliente}
@@ -95,6 +99,10 @@ ledger:
     - {name: T29, route: liquidacao-cartoes, from: {externa: "2000.00"}, to: {m1: "2000.00"}, direct: "2027-02-14T11:00:00-03:00"}
     - {name: T30, route: resgate-investimento, from: {cdb: "3000.00"}, to: {a1: "3000.00"}, direct: "2027-02-14T12:00:00-03:00"}
     - {name: T31, route: aplicacao-investimento, from: {a1: "2500.00"}, to: {cdb: "2500.00"}, direct: "2027-02-14T13:00:00-03:00"}
+    # 32 e 33: o resgate de fundo (a conta do fundo é de outro titular: vai à OPEINTRA 03, não à 10) e o de ativo de
+    # terceiro (fora da OPEINTRA 10); só o resgate do CDB da instituição (T30) é da 10.
+    - {name: T32, route: resgate-fundo, from: {fundo: "700.00"}, to: {a1: "700.00"}, direct: "2027-02-14T14:00:00-03:00"}
+    - {name: T33, route: resgate-ativo-terceiro, from: {titulo-terceiro: "900.00"}, to: {a1: "900.00"}, direct: "2027-02-14T15:00:00-03:00"}
     # 36: crédito que quita o cheque especial (a parte e o inteiro, este com a perna de crédito de 0,00); 37: pagador que usa o limite.
     - name: T36a
       route: transferencia
