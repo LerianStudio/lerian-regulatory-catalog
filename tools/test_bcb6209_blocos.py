@@ -592,7 +592,9 @@ class Variantes(unittest.TestCase):
 
     def test_cenario_do_canal_01_e_do_canal_06_na_mesma_leitura(self):
         """Duas linhas lidas no mesmo trimestre, uma do canal 01 e uma do canal 06, saem com o acesso certo cada uma:
-        04 e o código da instituição. A leitura avalia o `case` do canal e o do acesso, que o motor aplica em ordem."""
+        04 e o código da instituição. Este teste avalia só o `case` do canal e o do acesso, num avaliador local que
+        não junta, não agrega nem soma `running`: ele prova a forma dos dois `case`, não a ordem do motor. A prova
+        no motor é o livro `canal-atm` do razão (tools/homologation/cadoc6209-ledger), que roda a cadeia inteira."""
         pares = [("app", "01"), ("caixa", "06")]
         antigo = gerador.BLOCOS["canal-coluna"]["pares"]
         gerador.BLOCOS["canal-coluna"]["pares"] = pares
@@ -3169,6 +3171,13 @@ NUMEROS = {
             "USUREMOT": 1,
         },
     },
+    "canal-atm": {
+        "2027-03": {
+            "TRANSOPA": {"03": (1, "1000.00"), "09": (1, "100.00")},
+            "OPEINTRA": {"09": (1, "2.00")},
+            "USUREMOT": 1,
+        },
+    },
     "titular-comum": {
         "2027-03": {
             "TRANSOPA": {"03": (2, "140.00")},
@@ -3470,6 +3479,18 @@ class Gabaritos(unittest.TestCase):
                     if entrada not in ("TRANSOPA", "OPEINTRA", "USUREMOT"):
                         self.assertEqual([], registros, "%s: o conjunto é vazio nesta rodada" % arquivo.name)
 
+    def test_o_livro_do_canal_atm_mostra_o_canal_e_o_acesso_de_cada_linha(self):
+        """O livro `canal-atm` roda no motor a cadeia do canal (da coluna `sub_type` à TRANSOPA): a Pix enviada do
+        canal `app` sai no canal 01 com o acesso 04, e a TED enviada do canal `caixa` sai no canal 06 com o acesso
+        de ATM que a instituição escreveu (02). A ordem do TRANSOPA é canal, produto, acesso (M p.19)."""
+        pasta = LEDGER / "canal-atm" / "expected" / "2027-03"
+        registros = ler_entrada(pasta, "TRANSOPA")[1:]
+        self.assertEqual([("01", "09", "04"), ("06", "03", "02")], [(r[5:7], r[7:9], r[9:11]) for r in registros])
+        livro = ler_cenario(LEDGER / "canal-atm")
+        # o mutante que tira o 04 de fora do caixa morre na regra do contrato, nos dois modos
+        morte = [m["dies"] for m in livro["mutants"] if m["name"] == "acesso fora do caixa"][0]
+        self.assertEqual("RPT-0138", morte["refused"]["code"])
+
     def test_gabaritos_conferem_com_a_tabela(self):
         for cenario in ENTREGUES:
             self.assertIn(cenario, NUMEROS)
@@ -3518,8 +3539,9 @@ class Gabaritos(unittest.TestCase):
 
     def test_cenarios_t_completos(self):
         # As pastas de caso da família: as que não são nem a referência, nem a mesma titularidade comum, nem as
-        # guardas, nem a da perna de ponte do USUREMOT (que escreve o canal e não soma no quadro dos casos). A mesma titularidade (adiada) só entra quando a pasta existe.
-        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo", "usuremot-ponte"}
+        # guardas, nem a da perna de ponte do USUREMOT nem a do canal da TRANSOPA (que escrevem o canal e não somam no
+        # quadro dos casos). A mesma titularidade (adiada) só entra quando a pasta existe.
+        fora_dos_casos = {"referencia", "titular-comum", "guardas-emprestimo", "usuremot-ponte", "canal-atm"}
         esperadas = {"t-pix-ted", "t-contas", "t-tarifas-emprestimos", "t25b-bruto"}
         if (LEDGER / "t-mesma-titularidade").is_dir():
             esperadas.add("t-mesma-titularidade")
