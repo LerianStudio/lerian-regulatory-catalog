@@ -2432,7 +2432,7 @@ FORMAS_DA_SAIDA_DE_RESERVA = {
     "metadado": (["canal-metadado", "conglomerado-canal-metadado"], ["lancamentos", "lancamentos_com_canal"]),
 }
 SAEM_NA_SAIDA_DE_RESERVA = (
-    "liberacoes_trimestre", "pernas_externas_sem_rota", "lancamentos_classificados", "partes_da_rota",
+    "liberacoes_trimestre", "lancamentos_classificados", "partes_da_rota",
     "tarifas_em_emprestimo", "partes", "partes_por_produto", "operacoes_por_perna", "operacoes_por_mes",
     "operacoes_com_liberacoes", "operacoes_trimestre")
 
@@ -2452,7 +2452,11 @@ def copia_da_saida_de_reserva(forma):
     antigo = ("  - name: uso_com_rota_b\n    from: uso_lido_b\n    join:\n      - query: rotas_classificadas_b\n"
               "        match: {rotaTransacao: entity_id}\n")
     assert texto.count(antigo) == 1
-    return texto.replace(antigo, antigo + "      - query: lancamentos_sem_rota_b\n        match: {mes: mes}\n")
+    texto = texto.replace(antigo, antigo + "      - query: lancamentos_sem_rota_b\n        match: {mes: mes}\n")
+    anterior = "  - name: uso_por_mes_b\n    from: uso_com_rota_b\n"
+    assert texto.count(anterior) == 1
+    return texto.replace(anterior, anterior + "    join:\n      - query: pernas_externas_sem_rota_b\n"
+                                              "        match: {mes: mes}\n")
 
 
 class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
@@ -2671,12 +2675,18 @@ class Manual(unittest.TestCase):
         paragrafo = self.paragrafo_da_saida_de_reserva()
         self.assertNotIn("Confira por conta própria", paragrafo)
         self.assertNotIn("faz do pagador debitado um usuário", paragrafo)
-        self.assertIn("saem as 11 do TRANSOPA e das guardas", paragrafo)
-        saem = paragrafo.split("saem as 11", 1)[1].split("Na cópia do metadado", 1)[0]
+        self.assertIn("saem as 10 do TRANSOPA e das guardas", paragrafo)
+        saem = paragrafo.split("saem as 10", 1)[1].split("Na cópia do metadado", 1)[0]
         for nome in SAEM_NA_SAIDA_DE_RESERVA:
             self.assertIn("`%s`" % nome, saem)
         self.assertNotIn("`lancamentos_sem_rota`", saem)
+        self.assertNotIn("`pernas_externas_sem_rota`", saem)
         self.assertIn("`uso_com_rota`", paragrafo)
+        self.assertIn("`uso_por_mes`", paragrafo)
+        self.assertIn("`pernas_externas_sem_rota`", paragrafo)
+        self.assertIn("nenhuma das duas guardas entra nessa conta", paragrafo)
+        for ausente in ("Procure esse caso", "não é esse caso", "Fica aberta"):
+            self.assertNotIn(ausente, paragrafo)
         self.assertIn("{mes: mes}", paragrafo)
         self.assertNotIn("a devolução intrabancária simples do BTG, por exemplo", paragrafo)
 
@@ -2892,10 +2902,57 @@ class Manual(unittest.TestCase):
         for citacao in ("--trimestre", "--identificador", "--lider SIM", "--lider NÃO", "própria instituição autorizada"):
             self.assertIn(citacao, rotina, citacao)
         self.assertIn("--esperado", secao("## Retificação"))
+        for citacao in ("já com a correção que a retificação faz", "M p.26, 4.1"):
+            self.assertIn(citacao, secao("## Retificação"), citacao)
         antes = secao("### Antes do primeiro envio")
         for citacao in ("M p.25, item 5", "Sisbacen", "VCRD3001", "M p.27", "M p.28", "M p.37",
                         "estatisticas.spb@bcb.gov.br", "suporte.ti@bcb.gov.br", "não envie o 6209"):
             self.assertIn(citacao, antes, citacao)
+
+    def secao_do_manual(self, titulo, nivel="## "):
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+        base = texto[texto.index(titulo):]
+        return re.sub(r"\s+", " ", base[:base.index("\n" + nivel, 10)])
+
+    def test_a_retificacao_ensina_o_que_a_base_de_hoje_nao_devolve(self):
+        """Vermelho antes da correção: a linha aceita que sumiu do rascunho não tinha caminho (a correção do rascunho
+        não cria linha), o desfazimento entre o fim do trimestre e a geração era tratado como linha a repor, e o
+        mapeamento que se edita se chamava de cópia guardada."""
+        retificacao = self.secao_do_manual("## Retificação")
+        bullet = retificacao[retificacao.index("**Gerar de novo lê a base de hoje.**"):
+                             retificacao.index("**Reclassificar uma rota**")]
+        for parte in ("sumiu do rascunho", "a correção do rascunho não a cria", "`operacoesDeclaradas`",
+                      "`intrabancariasDeclaradas`", "`usuariosDeclarados`", "só na chave que a base não lê mais",
+                      "o declarado se soma"):
+            self.assertIn(parte, bullet, parte)
+        self.assertNotIn("a cópia guardada do mapeamento, escreva", bullet)
+        self.assertNotIn("entre o fim do trimestre e a geração (leitura nossa)", retificacao)
+        for parte in ("antes da entrega tira a transação do trimestre", "consulta de lançamentos tardios",
+                      "gere de novo antes de enviar", "o número aceito fica"):
+            self.assertIn(parte, bullet, parte)
+        lista = self.secao_do_manual("### A lista de retificação", "### ")
+        self.assertIn("sumiu do rascunho", lista)
+
+    def test_a_variante_so_manda_copiar_do_arquivo_aceito_numa_retificacao(self):
+        """Vermelho antes da correção: a variante mandava copiar o CONGLOME, o ESTATCRT e o ESTATATM do arquivo
+        aceito em todo trimestre, e o 1T2027 (primeira entrega) não tem arquivo aceito."""
+        variante = self.secao_do_manual("### A variante de tabela", "### ")
+        for parte in ("Num trimestre que o Banco Central já aceitou (retificação), copie o CONGLOME",
+                      "Num trimestre que vai pela primeira vez, como o 1T2027, esses conjuntos ficam como o "
+                      "mapeamento os tem", "Em `contatos`, escreva os contatos atuais", "`institution` fica como o "
+                      "mapeamento o tem"):
+            self.assertIn(parte, variante, parte)
+        self.assertNotIn("Em cada trimestre, copie o CONGLOME", variante)
+
+    def test_o_1t2027_pergunta_desde_quando_o_razao_tem_tudo(self):
+        """Vermelho antes da correção: a conferência lia o primeiro `created_at` de cada organização, que não vê um
+        Lender que começa em fevereiro dentro de uma organização que já operava."""
+        item = self.secao_do_manual("- **O 1T2027 leva janeiro, fevereiro e março**", "- **Lembrete:**")
+        self.assertNotIn("primeiro `created_at` de cada organização", item)
+        for parte in ("desde que dia toda operação da instituição, e a do Lender, está no Midaz",
+                      "`lancamentos_de_tarifa`", "[mes, route_id]", "2027-02", "e nenhuma em janeiro",
+                      "Se a instituição só começou a operar nessa data, o arquivo está certo"):
+            self.assertIn(parte, item, parte)
 
     def test_o_mapeamento_e_os_blocos_dizem_instituicao_autorizada(self):
         """Vermelho antes da correção: o comentário dos blocos da cópia dizia "outra empresa do conglomerado"."""

@@ -59,11 +59,19 @@ geração, um rascunho e uma aprovação.
 - **O 1T2027 leva janeiro, fevereiro e março** (a IN 335, art. 2, parágrafo único, pede as
   informações "consolidadas por trimestre civil", e o USUREMOT conta o uso "no trimestre de
   referência", M p.7). O Reporter lê só o razão: se a operação de um mês não está no
-  Midaz, o arquivo sai sem ela, e nada recusa nem avisa. Antes de gerar, confira desde que dia toda
-  operação da instituição, e a do Lender, está no Midaz: leia o primeiro `created_at` de cada
-  organização que o mapeamento lê. Se ele cai depois de 01/01/2027, o trimestre inteiro sai
-  pela variante de tabela (seção "Retificação"), porque o USUREMOT não se divide por mês. Se
-  a instituição só começou a operar nessa data, o arquivo está certo.
+  Midaz, o arquivo sai sem ela, e nada recusa nem avisa. Antes de gerar, faça esta conferência:
+  1. Pergunte: "desde que dia toda operação da instituição, e a do Lender, está no Midaz?" e
+     guarde a resposta. Uma transação de migração com data passada não prova janeiro.
+  2. No começo de fevereiro, com janeiro fechado, copie `lancamentos_de_tarifa` para a prévia,
+     agrupada por [mes, route_id], com `dataBase` 2027-02. Abra-a rota por rota enquanto a
+     resposta disser que há mais.
+  3. Para cada rota de produto, as rotas COSIF do Lender inclusive, que tenha perna em
+     fevereiro e nenhuma em janeiro, pergunte se esse produto operou em janeiro fora do Midaz.
+  4. Se operou, o trimestre inteiro sai pela variante de tabela (seção "Retificação"), porque
+     o USUREMOT não se divide por mês. Monte a variante então: ela pede a tabela, a marca de
+     escopo compartilhado e uma entrega real antes da geração de 30/04/2027.
+  5. Se o produto só começou em fevereiro, o arquivo está certo. Se a instituição só começou
+     a operar nessa data, o arquivo está certo.
 - **Lembrete:** a recomendação é o vencimento no **dia 25** dos meses 1, 4, 7 e 10, com um
   aviso antes. O lembrete do Reporter não passa para o dia útil: o dia 25 é uma margem
   nossa, não uma data do Banco Central.
@@ -12501,21 +12509,20 @@ indiretamente (a classificação das rotas, `lancamentos`, as leituras e os pap�
 liberações, `lancamentos_de_tarifa`, `papel_da_perna`, as `uso_*`, `contas_ativas`, `titular`,
 `usuarios_titulares` e as consultas dos cotitulares). A conta depende da forma do canal da cópia:
 são 33 dependências na cópia sem canal, 34 na da coluna e na da rota, 37 na do Lender e 39 na do
-metadado. Em toda forma saem as 11 do TRANSOPA e das guardas: `liberacoes_trimestre`,
-`pernas_externas_sem_rota`, `lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`,
-`partes`, `partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`,
-`operacoes_com_liberacoes` e `operacoes_trimestre`. Na cópia do metadado a cadeia não lê
-`lancamentos` nem `lancamentos_com_canal`, e os dois saem também. A guarda `lancamentos_sem_rota`
-fica na cópia e não entra nessa conta: nenhuma consulta da cadeia a lê, e sem ela nada recusaria
-uma perna sem rota nessa empresa. Junte-a a `uso_com_rota` (com o sufixo da cópia), na lista `join`
-e depois da junção de `rotas_classificadas`, com `match: {mes: mes}`. É a guarda que a líder
-junta em `lancamentos_classificados`, e uma consulta junta uma só guarda por `{mes: mes}`. Com ela,
-a cópia segue recusando a perna sem rota que não é de conta externa. Fica aberta a perna de
-crédito da conta externa sem rota, fora de um grupo entre ledgers, porque
-`pernas_externas_sem_rota` saiu com o TRANSOPA: a leitura do USUREMOT faz usuário o pagador de um
-Pix enviado sem rota, e nenhuma consulta da cópia o mostra. Procure esse caso na base da empresa
-antes de aprovar (leitura nossa). A devolução intrabancária simples do BTG não é esse caso: sob
-a pré-condição, a rota dela é `fora`. As guardas que o USUREMOT ainda lê na cadeia, como
+metadado. Em toda forma saem as 10 do TRANSOPA e das guardas: `liberacoes_trimestre`,
+`lancamentos_classificados`, `partes_da_rota`, `tarifas_em_emprestimo`, `partes`,
+`partes_por_produto`, `operacoes_por_perna`, `operacoes_por_mes`, `operacoes_com_liberacoes` e
+`operacoes_trimestre`. Na cópia do metadado a cadeia não lê `lancamentos` nem
+`lancamentos_com_canal`, e os dois saem também. As guardas `lancamentos_sem_rota` e
+`pernas_externas_sem_rota` ficam na cópia, e nenhuma das duas guardas entra nessa conta:
+nenhuma consulta da cadeia as lê, e sem elas nada recusaria uma perna sem rota nessa empresa.
+Junte `lancamentos_sem_rota` a `uso_com_rota` (com o sufixo da cópia), na lista `join` e
+depois da junção de `rotas_classificadas`, com `match: {mes: mes}`. Junte
+`pernas_externas_sem_rota` a `uso_por_mes` (com o sufixo da cópia), numa lista `join` logo
+depois da linha `from` dela, também com `match: {mes: mes}`. Cada guarda tem a sua consulta,
+porque uma consulta junta uma só guarda por `{mes: mes}`. Com as duas, a cópia recusa toda
+perna sem rota, como a líder.
+As guardas que o USUREMOT ainda lê na cadeia, como
 `liberacoes_entre_ledgers`, seguem recusando. As linhas da folha e a contagem das liberações dessa
 empresa só montam a linha declarada: ficam fora da conferência da contagem e da subtração do 08,
 que valem só para as organizações cujo 08 o motor lê.
@@ -12553,15 +12560,26 @@ pode ser aprovada.
   `usuariosDeclarados.cotitulares` fica vazio nesta variante: todos os cotitulares que
   usaram o canal vão em `quantidade`.
 - **Conferir a retificação.** Rode o conferidor com `--esperado <pasta>`, a pasta com os oito
-  TXT do que o Banco Central já aceitou: ele compara os registros. Nos sete primeiros
-  arquivos, uma diferença é erro; no CONTATOS ele só avisa, porque os contatos são os de hoje.
+  TXT da cópia que o Banco Central aceitou, já com a correção que a retificação faz (M p.26,
+  4.1): ele compara os registros. Nos sete primeiros arquivos, uma diferença é erro; no
+  CONTATOS ele só avisa, porque os contatos são os de hoje.
 - **Gerar de novo lê a base de hoje.** Antes de enviar, compare cada linha com o arquivo
   aceito. Numa linha que a retificação não corrige, ponha de volta a quantidade e o valor
   aceitos, pela correção do rascunho, com o motivo. Isso vale para o desfazimento que veio
   depois do envio: a consulta de lançamentos tira toda transação desfeita, sem limite de
   data, e por isso a TED devolvida por revert e a liberação desfeita num trimestre seguinte
-  somem do TRANSOPA e do 08. O mesmo vale para um desfazimento feito entre o fim do trimestre
-  e a geração (leitura nossa).
+  somem do TRANSOPA e do 08. Se a linha aceita sumiu do rascunho (a transação desfeita era a
+  única da chave), a correção do rascunho não a cria. No mapeamento do trimestre que se
+  retifica (o passo "Um trimestre": guarde a cópia antes e volte a ela depois), escreva a
+  chave com a quantidade e o valor aceitos em `operacoesDeclaradas` ou
+  `intrabancariasDeclaradas` (no USUREMOT, a chave sem linha em `usuarios` vai em
+  `usuariosDeclarados`), com `origem`, e gere de novo. Faça isso só na chave que a base não
+  lê mais: numa chave lida, o declarado se soma.
+  Um desfazimento gravado no Midaz antes da entrega tira a transação do trimestre, mesmo que
+  o estorno tenha data do trimestre seguinte e caia entre o fim do trimestre e a geração. Um
+  gravado depois da geração aparece na consulta de lançamentos tardios (rotina mensal da
+  implantação): gere de novo antes de enviar. Depois da entrega o número aceito fica, e numa
+  retificação a linha aceita volta como está dito acima.
 - **Reclassificar uma rota** muda um trimestre já entregue se ele for gerado de novo: compare
   com o arquivo que o Banco Central aceitou antes de enviar.
 - **O que o ledger não tem mais não volta.** A retificação lê a base de hoje.
@@ -12592,10 +12610,11 @@ os três conjuntos declarados lerem a tabela, filtrada por `trimestre` igual a `
 `origem`. A coluna `cotitulares` de `usuariosDeclarados` fica vazia: na variante o teto do
 CRM é 0, e um valor ali recusa. Um conjunto declarado que a tabela deixa com zero linhas no
 trimestre recusa a geração (RPT-0195), a não ser que a variante o declare vazio, com motivo.
-Em cada trimestre, copie o CONGLOME, o ESTATCRT e o ESTATATM do arquivo que o Banco Central
-aceitou, ou a correção deles, para `participantes`, `cartoes` e `caixasEletronicos`, antes de
-escrever `conferidoEm`. Em `contatos`, escreva os contatos atuais (M p.22). `institution`
-fica como o mapeamento o tem.
+Num trimestre que o Banco Central já aceitou (retificação), copie o CONGLOME, o ESTATCRT e o
+ESTATATM do arquivo aceito, ou a correção deles, para `participantes`, `cartoes` e
+`caixasEletronicos`, antes de escrever `conferidoEm`. Num trimestre que vai pela primeira vez,
+como o 1T2027, esses conjuntos ficam como o mapeamento os tem, com a posição daquele trimestre.
+Em `contatos`, escreva os contatos atuais (M p.22). `institution` fica como o mapeamento o tem.
 
 Marque as tabelas como compartilhadas no escopo da instituição. Sem a marca, a geração
 recusa (RPT-0181).
@@ -12794,7 +12813,8 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
   da janela do Banco Central, pelo caminho em que ele saiu:
   - pelo razão: "Gerar este período de novo", com a folha aplicada. Gerar de novo lê a base
     de hoje: compare cada linha com o arquivo aceito e ponha de volta, pela correção do
-    rascunho e com o motivo, o que a retificação não devia mudar (seção "Retificação");
+    rascunho e com o motivo, o que a retificação não devia mudar. Se a linha aceita sumiu do
+    rascunho, a correção não a cria: escreva-a no mapeamento (seção "Retificação");
   - pela variante (um trimestre que saiu por ela): uma entrega
     nova da tabela acumulada, com a linha já somada nela, sem subtrair a folha de novo,
     buscada e conferida como acima. A assinatura troca para a variante só para essa geração e
