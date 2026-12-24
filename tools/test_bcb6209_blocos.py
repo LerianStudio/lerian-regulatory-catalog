@@ -88,11 +88,12 @@ LACUNAS_DA_REFERENCIA = {
     ),
     "contatos": "Escreva os quatro contatos: D (diretor), T1 e T2 (técnicos) e I (e-mail institucional)",
     "institution.conferidoEm": "Escreva o trimestre (AAAA-MM) dos dados preenchidos à mão, depois de conferir todos eles",
-    "institution.ispb": "Escreva o ISPB da instituição. Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ",
+    "institution.ispb": "Escreva o ISPB da própria instituição autorizada, nunca o do liquidante nem o de outra empresa do grupo "
+        "(M p.28). Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ",
     "intrabancariasDeclaradas": (
         "Escreva o crédito rotativo (10, cada acréscimo do saldo usado), os cheques intrabancários pagos no guichê "
         "(01) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das "
-        "outras empresas do conglomerado; ou declare que não há"
+        "outras instituições listadas em participantes; ou declare que não há"
     ),
     "operacoes.acessoAtm": (
         "Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código "
@@ -106,17 +107,20 @@ LACUNAS_DA_REFERENCIA = {
     ),
     "operacoesDeclaradas": (
         "Escreva as consultas de saldo e extrato (05), as outras operações não financeiras (07) e o que a base não "
-        "guarda; declare o TRANSOPA de outra empresa do conglomerado só se nenhuma fonte adicional o lê; ou declare "
+        "guarda; declare o TRANSOPA de outra instituição listada em participantes só se nenhuma fonte adicional o lê; ou declare "
         "que não há"
     ),
-    "participantes": "Escreva as instituições do conglomerado, a líder inclusive; ou declare que não há",
+    "participantes": (
+        "Escreva as instituições autorizadas a funcionar pelo Banco Central que participam do conglomerado, a líder "
+        "inclusive (M p.6, nota 2); outra empresa do grupo não entra; fora de conglomerado, declare que não há"
+    ),
     "usuarios.canalRemoto": "O Midaz não guarda o canal. Diga de onde ele sai: internet, home, office ou mobile",
     "usuariosDeclarados": (
         "Escreva os usuários que a base não mostra: quem só fez no canal operação que o razão não "
         "grava (consulta de saldo ou extrato, ou operação não financeira, produto 07) ou só recebe "
         "alerta por SMS; o usuário de home banking (PF) e a conta PJ de office banking que a base não "
-        "mostra, por exemplo quando o mapeamento não lê esse canal; declare outra empresa do "
-        "conglomerado só no que nenhuma fonte adicional lê; os tomadores cuja liberação o razão não "
+        "mostra, por exemplo quando o mapeamento não lê esse canal; declare outra instituição "
+        "listada em participantes só no que nenhuma fonte adicional lê; os tomadores cuja liberação o razão não "
         "conta como uso do canal e que não fizeram outra transação nele, da lista que a implantação "
         "entrega, entram aqui, salvo se quem aprova adotar a leitura literal (`manual.md`); o canal "
         "08 (API, BaaS, Open Finance) fica fora da leitura da base por leitura nossa, e quem aprova "
@@ -124,7 +128,7 @@ LACUNAS_DA_REFERENCIA = {
         "só em chave PF os cotitulares que usaram o canal (por conta usada no canal, os titulares que "
         "movimentaram essa conta no canal, menos um, que o padrão já contou), só de contas que "
         "`usuarios` contou na mesma chave; conta PJ conta uma vez (M p.8, nota 3); o cotitular de "
-        "conta PF que só existe aqui (só consulta, SMS, home, outra empresa) vai em `quantidade`, com "
+        "conta PF que só existe aqui (só consulta, SMS, home, outra instituição) vai em `quantidade`, com "
         "`origem`; ou declare que não há"
     ),
 }
@@ -2804,6 +2808,41 @@ class Manual(unittest.TestCase):
         for nome in gerador.BLOCOS:
             texto = corrido(gerador.bloco(nome))
             self.assertIsNone(re.search(r"`scheme` aqui, em `lancamentos\w*`", texto), nome)
+
+    def test_manual_diz_quem_entra_no_conglomerado_e_quem_envia(self):
+        """Vermelho antes da correção: o manual dizia "todas as instituições do conglomerado" e "cada outra empresa",
+        mandava rodar o conferidor sem opção, não dizia que só a líder envia nem que o CONGLOME só com o declarante é
+        recusado, não tinha a lista "Antes do primeiro envio" e o mapeamento de referência falava de empresa."""
+        texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
+
+        def secao(titulo):
+            base = texto[texto.index(titulo):]
+            return re.sub(r"\s+", " ", base[:base.index("\n## ", 10)])
+        cong = secao("## Conglomerado")
+        for citacao in ("autorizadas a funcionar pelo Banco Central", "M p.6, nota 2",
+                        "não entra em `participantes` e não ganha cópia das consultas", "Só a líder envia",
+                        "M p.25, item 4", "não assinam nem enviam o 6209", "operador do STA é representante da líder",
+                        "item 5", "Fora de conglomerado, declare `participantes` vazio", "M p.6, nota 1",
+                        "as instituições listadas em `participantes`", "quem aprova", "`origem`"):
+            self.assertIn(citacao, cong, citacao)
+        self.assertNotIn("todas as instituições do conglomerado", cong)
+        self.assertNotIn("cada outra empresa", cong)
+        rotina = secao("### A rotina de cada trimestre")
+        for citacao in ("--trimestre", "--identificador", "--lider SIM", "--lider NÃO", "própria instituição autorizada"):
+            self.assertIn(citacao, rotina, citacao)
+        self.assertIn("--esperado", secao("## Retificação"))
+        antes = secao("### Antes do primeiro envio")
+        for citacao in ("M p.25, item 5", "Sisbacen", "VCRD3001", "M p.27", "M p.28", "M p.37",
+                        "estatisticas.spb@bcb.gov.br", "suporte.ti@bcb.gov.br", "não envie o 6209"):
+            self.assertIn(citacao, antes, citacao)
+
+    def test_o_mapeamento_e_os_blocos_dizem_instituicao_autorizada(self):
+        """Vermelho antes da correção: o comentário dos blocos da cópia dizia "outra empresa do conglomerado"."""
+        for nome in gerador.BLOCOS:
+            if nome.startswith("conglomerado"):
+                texto = corrido(gerador.bloco(nome))
+                self.assertNotIn("outra empresa do conglomerado", texto, nome)
+                self.assertIn("instituição autorizada do conglomerado, listada em `participantes`", texto, nome)
 
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")

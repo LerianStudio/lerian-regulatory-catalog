@@ -68,7 +68,8 @@ impede a aprovação.
    soma mais de uma.
 5. **`conferidoEm`**: o trimestre a que pertence tudo o que foi escrito à mão.
 6. **`ispb`** é opcional. Sem ele, o cabeçalho dos arquivos leva os 8 primeiros caracteres
-   do CNPJ.
+   do CNPJ. O identificador é o da própria instituição autorizada, nunca o do liquidante nem
+   o de outra empresa do grupo (M p.28, VCRD3001, causa 5).
 7. **As opções**, com valor padrão: a devolução de Pix enviada (a referência a classifica pela
    rota: a que sai pela rota do Pix enviado conta no 09, até a instituição dar rota própria ou
    bloco), o critério da mesma titularidade (padrão: o mesmo conjunto de titulares) e o canal
@@ -101,8 +102,12 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
    com todos os conjuntos declarados vazios.
 3. Gere. Rode o conferidor da Lerian para o formato do Banco Central
    (`tools/bcb6209_conferencia.py`) sobre o `RASCUNHO_BACEN.ZIP` antes de aprovar, e de novo
-   sobre o `BACEN.ZIP` antes de enviar. Ele lê o zip, conhece só o manual do Banco Central e
-   nunca imprime o CONTATOS. Ele confere a data dos oito cabeçalhos: é **erro** quando os oito
+   sobre o `BACEN.ZIP` antes de enviar. Passe sempre o trimestre, o identificador e o
+   conglomerado: `--trimestre AAAA-MM`, `--identificador <ISPB ou raiz do CNPJ>` e
+   `--lider SIM` ou `--lider NÃO`. O identificador é o da própria instituição autorizada,
+   nunca o do liquidante nem o de outra empresa do grupo (M p.28, VCRD3001, causa 5). Ele lê o
+   zip, conhece só o manual do Banco Central e nunca imprime o CONTATOS. Ele confere a data dos
+   oito cabeçalhos: é **erro** quando os oito
    não trazem a mesma data, e **aviso** quando essa data difere do dia em que o conferidor
    roda (a pessoa escreve em `dataGeracao` a data do envio). Um **erro** impede o envio: não
    envie, corrija e gere de novo. Um **aviso** fica com quem aprova, que decide. Um TRANSOPA
@@ -6805,18 +6810,29 @@ do Banco Central define".
 
 A líder entrega pelo conglomerado. O documento é um só, com a líder como instituição.
 
-- `participantes` tem todas as instituições do conglomerado, a líder primeiro. A geração
-  recusa quando a líder não está na lista.
-- Para cada outra empresa, escreva **cópias das consultas** com o filtro `organization_id` da
-  empresa, ligadas à consulta da líder por `also`. O Reporter avisa quando a cópia não tem
-  esse filtro ou quando o filtro é o da líder. Sem o filtro, a consulta traz a organização da
-  líder de novo e os números saem **dobrados**.
-- O OPEINTRA das outras empresas se declara em `intrabancariasDeclaradas`.
-- O TRANSOPA e o USUREMOT das outras empresas se declaram só onde nenhuma fonte adicional os
+- `participantes` tem as instituições autorizadas a funcionar pelo Banco Central que
+  participam do conglomerado, a líder primeiro (M p.6, nota 2). A geração recusa quando a líder
+  não está na lista. Outra empresa do grupo, como uma holding ou uma empresa não financeira, não
+  entra em `participantes` e não ganha cópia das consultas.
+- Fora de conglomerado, declare `participantes` vazio (M p.6, nota 1): o CONGLOME leva só o
+  cabeçalho, com `00000000`. A geração recusa a lista com só a própria instituição.
+- Só a líder envia (M p.25, item 4). As outras instituições do conglomerado não assinam nem
+  enviam o 6209. O operador do STA é representante da líder (item 5).
+- Para cada instituição listada em `participantes` que não é a líder, escreva **cópias das
+  consultas** com o filtro `organization_id` da empresa, ligadas à consulta da
+  líder por `also`. O Reporter avisa quando a cópia não tem esse filtro ou quando o filtro é o
+  da líder. Sem o filtro, a consulta traz a organização da líder de novo e os números saem
+  **dobrados**.
+- O OPEINTRA das outras instituições se declara em `intrabancariasDeclaradas`.
+- O TRANSOPA e o USUREMOT das outras instituições se declaram só onde nenhuma fonte adicional os
   lê. Os textos de pendência do mapeamento dizem o mesmo.
 - `cartoes` e `caixasEletronicos` levam os cartões e os caixas de todas as instituições
   listadas em `participantes`, somados por chave (M p.9 e p.11; FAQ 6.3.1).
-- Toda linha de outra empresa nomeia a empresa em `origem`.
+- Toda linha de outra instituição nomeia a instituição em `origem`.
+- **Conferência de quem aprova.** Cada participante que não é a líder tem uma cópia das
+  consultas ou linhas declaradas com `origem`. Cada cópia tem a empresa em `participantes`. A
+  geração não confere isto: sem a conferência, os arquivos somam uma empresa que o CONGLOME
+  não lista, ou o CONGLOME lista uma que os arquivos não leem.
 
 ### A cópia de cada empresa
 
@@ -6877,12 +6893,12 @@ o canal declarado de `devolucao-pix-revert-conta` (`ESCREVA-O-CANAL`).
 
 ```yaml
 # bloco conglomerado
-# A cópia das consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra
-# empresa do conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o
-# OPEINTRA das outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz
-# o filtro `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha.
-# Cada empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 46
-# consultas por empresa.
+# A cópia das consultas da organização 00000000-0000-4000-8000-0000000000b0, para outra
+# instituição autorizada do conglomerado, listada em `participantes`. O `also` de `operacoes` e de
+# `usuarios` liga a cópia à líder; o OPEINTRA das outras instituições se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 46 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -7857,12 +7873,12 @@ datasets:
 # da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor de fábrica,
 # que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal, e os
 # códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
-# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
-# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
-# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
-# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
-# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 47
-# consultas por empresa.
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para outra instituição
+# autorizada do conglomerado, listada em `participantes`. O `also` de `operacoes` e de `usuarios`
+# liga a cópia à líder; o OPEINTRA das outras instituições se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 47 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -8972,12 +8988,12 @@ datasets:
 # da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor de fábrica,
 # que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal, e os
 # códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
-# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
-# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
-# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
-# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
-# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 54
-# consultas por empresa.
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para outra instituição
+# autorizada do conglomerado, listada em `participantes`. O `also` de `operacoes` e de `usuarios`
+# liga a cópia à líder; o OPEINTRA das outras instituições se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 54 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -10159,12 +10175,12 @@ datasets:
 # da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor de fábrica,
 # que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal, e os
 # códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
-# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
-# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
-# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
-# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
-# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 47
-# consultas por empresa.
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para outra instituição
+# autorizada do conglomerado, listada em `participantes`. O `also` de `operacoes` e de `usuarios`
+# liga a cópia à líder; o OPEINTRA das outras instituições se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 47 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -11230,12 +11246,12 @@ datasets:
 # cópia, como o da líder: no canal 06 a cópia leva o código de acesso da instituição (o valor
 # de fábrica, que a geração recusa, e que você troca), e fora dele 04. Os valores crus do canal,
 # e os códigos que eles levam, são os do exemplo da forma: escreva os da empresa. A cópia das
-# consultas da organização 00000000-0000-4000-8000-0000000000b0, para uma outra empresa do
-# conglomerado. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das
-# outras empresas se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro
-# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada
-# empresa a mais leva uma cópia como esta, com a organização dela e outro sufixo: são 50
-# consultas por empresa.
+# consultas da organização 00000000-0000-4000-8000-0000000000b0, para outra instituição
+# autorizada do conglomerado, listada em `participantes`. O `also` de `operacoes` e de `usuarios`
+# liga a cópia à líder; o OPEINTRA das outras instituições se declara em
+# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa,
+# menos as tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia
+# como esta, com a organização dela e outro sufixo: são 50 consultas por empresa.
 queries:
   # ---------------------------------------------------------------- classificação
   - name: rotas_classificadas_b
@@ -12495,6 +12511,8 @@ pode ser aprovada.
   variante de tabela). `conferidoEm` continua escrito à mão em cada geração.
   `usuariosDeclarados.cotitulares` fica vazio nesta variante: todos os cotitulares que
   usaram o canal vão em `quantidade`.
+- **Conferir a retificação.** Rode o conferidor com `--esperado <pasta>`, a pasta com os oito
+  TXT do que o Banco Central já aceitou: ele compara os registros.
 - **Reclassificar uma rota** muda um trimestre já entregue se ele for gerado de novo: compare
   com o arquivo que o Banco Central aceitou antes de enviar.
 - **O que o ledger não tem mais não volta.** A retificação lê a base de hoje.
@@ -12625,7 +12643,7 @@ O que a tabela traz:
 - **Toda linha que a instituição declararia à mão no razão:** os produtos 05 e 07, o acesso
   misto do canal 06, o crédito rotativo, os juros fora do razão, home e office banking que a
   base não mostra e quem só fez operação que o razão não grava.
-- **As outras empresas do conglomerado:** o TRANSOPA, o OPEINTRA e o USUREMOT de cada uma.
+- **As outras instituições do conglomerado:** o TRANSOPA, o OPEINTRA e o USUREMOT de cada uma.
   Na variante os conjuntos lidos ficam vazios, e nenhuma fonte adicional os lê.
 
 ### Onde a tabela mora e quem a carrega
@@ -13012,6 +13030,20 @@ O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
   mesmos bytes do zip na mesma versão do Reporter. O fluxo comprimido é o do Go e pode mudar
   entre versões do Go. O arquivo já guardado não muda, e a proveniência congela o checksum
   dele.
+
+### Antes do primeiro envio
+
+- **Quem envia.** O operador do STA tem de estar cadastrado como representante da instituição
+  do cabeçalho (M p.25, item 5). Num conglomerado, o cabeçalho leva a líder, e só ela envia
+  (M p.25, item 4).
+- **Sisbacen.** A instituição autorizada precisa do cadastro no Sisbacen (M p.28, VCRD3001,
+  causa 4). Sem ele, o envio sai recusado.
+- **A instituição não autorizada não envia.** Se a instituição não é autorizada a funcionar
+  pelo Banco Central, não envie o 6209 e não peça dispensa (M p.27, VCRD3001, causa 3).
+- **O identificador.** O ISPB ou a raiz do CNPJ do cabeçalho é o da própria instituição
+  autorizada, nunca o de outra empresa do grupo (M p.28, VCRD3001, causa 5).
+- **Contatos no Banco Central (M p.37).** Dúvida de preenchimento vai a
+  estatisticas.spb@bcb.gov.br, e dúvida de envio a suporte.ti@bcb.gov.br.
 
 ### O que se confere antes e no primeiro envio
 

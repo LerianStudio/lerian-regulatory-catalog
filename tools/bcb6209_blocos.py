@@ -877,10 +877,11 @@ def conglomerado(referencia, organization_id, sufixo):
         if "table" in consulta and (consulta["dataSource"], consulta["table"]) not in _COMPARTILHADAS:
             texto = _com_filtro_da_organizacao(texto, organization_id)
         copias.append(texto)
-    corpo = ["# A cópia das consultas da organização %s, para uma outra empresa do conglomerado. O `also` de\n"
-             "# `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das outras empresas se declara em\n"
-             "# `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro `organization_id` da empresa, menos as\n"
-             "# tabelas que o escopo da instituição compartilha. Cada empresa a mais leva uma cópia como esta, com\n"
+    corpo = ["# A cópia das consultas da organização %s, para outra instituição autorizada do conglomerado, listada\n"
+             "# em `participantes`. O `also` de `operacoes` e de `usuarios` liga a cópia à líder; o OPEINTRA das\n"
+             "# outras instituições se declara em `intrabancariasDeclaradas`. Cada leitura de tabela traz o filtro\n"
+             "# `organization_id` da empresa, menos as tabelas que o escopo da instituição compartilha. Cada empresa\n"
+             "# a mais leva uma cópia como esta, com\n"
              "# a organização dela e outro sufixo: são %d consultas por empresa.\n"
              % (organization_id, len(copias))]
     corpo.append("queries:\n")
