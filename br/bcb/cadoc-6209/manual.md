@@ -958,7 +958,8 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | Pix que a instituição liquida para um participante indireto | `fora` | `fora` |
 | Devolução de Pix recebida | `fora` | `fora` |
 | Devolução de Pix enviada | `fora` (opção em "Canal") | `fora` |
-| TED enviada a pessoa física ou jurídica não financeira | `03` | `fora` |
+| TED enviada pelo cliente | `03` | `fora` |
+| TED da própria instituição a pessoa física ou jurídica não financeira | `03` | `fora` |
 | TED ou Pix de tesouraria para instituição financeira | `fora` | `fora` |
 | TED recebida | `fora` | `fora` |
 | TED recebida de volta (devolução) | `fora` | `fora` |
@@ -986,7 +987,8 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | Contraprestação de produto ou serviço da instituição | `fora` | `10` |
 | Convênio pago por agendamento do cliente | `04` | `fora` |
 | Boleto agendado da fatura do cartão próprio | `04` | `02` |
-| Cheque liquidado, sacado e acolhido na instituição | `fora` | `01` |
+| Cheque sacado na instituição e depositado nela | `02` | `01` |
+| Cheque sacado na instituição e pago no guichê | `01` | `fora` |
 | Pix Automático | `09` | `fora` |
 | Compra com cartão no estabelecimento | `fora` | `fora` |
 | Estorno de tarifa em transação própria | `fora` | `fora` |
@@ -1012,20 +1014,20 @@ Como ler a tabela:
 - **Devolução de Pix.** O Pix original continua contado. A devolução que a instituição envia
   é uma opção do mapeamento, descrita em "Canal". Sem rota própria e sem bloco, a devolução
   lançada na rota do Pix enviado conta no 09, como o Pix enviado.
-- **TED.** A TED enviada vai ao 03: o produto é a ordem de transferência de crédito, e o
-  manual cita a TED (M p.18). A recebida não é uma ordem da instituição: `fora`. O 03 conta
-  as ordens dos clientes e as da própria instituição, mas só "desde que o beneficiário seja
-  pessoa física ou jurídica não financeira" (M p.14 e p.18; FAQ 6.4.1, M p.30). A TED da
-  instituição para outra instituição financeira, como o suprimento de caixa e o pagamento de
-  empréstimo, não conta: dê a esse movimento uma rota própria, com `fora` nas três chaves. No
-  09 o manual não repete a condição (M p.18): dar `fora` ao Pix de tesouraria para instituição
-  financeira é leitura nossa. A rota de envio comum não separa os casos, e nada recusa. A
-  devolução que o trilho lança pela rota de envio conta como 03 se nada a separa. O número
-  sai maior, e o declarado não o subtrai. Onde o trilho permite uma rota própria para a
-  devolução, use-a com `fora`. No TED JD, a devolução que a instituição envia
-  tem a marca `flow` igual a `REFUND` e direção `OUT`, e sai pela rota de envio da TED
-  (leitura nossa, da documentação do Midaz). Dê a ela uma rota própria com `fora`: o manual
-  não traz bloco para a TED.
+- **TED.** A TED enviada vai ao 03: o produto é a ordem de transferência de crédito, e o manual
+  cita a TED (M p.18). A recebida não é uma ordem da instituição: `fora`. O 03 conta toda ordem
+  que o cliente emite, qualquer que seja o beneficiário, e a ordem da própria instituição só
+  quando o beneficiário é pessoa física ou jurídica não financeira (M p.14 e p.18; FAQ 6.4.1, M
+  p.30). A TED da instituição para outra instituição financeira, como o suprimento de caixa e o
+  pagamento de empréstimo, não conta: dê a esse movimento uma rota própria, com `fora` nas três
+  chaves. No 09 o manual não repete a condição (M p.18): dar `fora` ao Pix de tesouraria para
+  instituição financeira é leitura nossa. A rota de envio comum não separa os casos, e nada
+  recusa. A devolução que o trilho lança pela rota de envio conta como 03 se nada a separa. O
+  número sai maior, e o declarado não o subtrai. Onde o trilho permite uma rota própria para a
+  devolução, use-a com `fora`. No TED JD, a devolução que a instituição envia tem a marca
+  `flow` igual a `REFUND` e direção `OUT`, e sai pela rota de envio da TED (leitura nossa, da
+  documentação do Midaz). Dê a ela uma rota própria com `fora`: o manual não traz bloco para a
+  TED.
 - **Recarga, cartão e Pix Automático.** A recarga de telefone celular é do 04 (M p.18). A
   compra com cartão no estabelecimento e o Pix Automático não têm regra do manual. Dar `fora`
   à compra com cartão é leitura nossa: o texto da 06 é amplo (M p.18), e a FAQ 6.4.19 (M p.33)
@@ -1093,13 +1095,18 @@ Como ler a tabela:
   convênio de arrecadação agendado vai só ao TRANSOPA 04, sem OPEINTRA (FAQ 6.5.12, M p.35). O
   boleto agendado da fatura de cartão emitido pela própria instituição vai à 02 (FAQ 6.5.11, M
   p.35). Dê ao agendado uma rota própria, separada da do pagamento imediato (leitura nossa).
-- **Pix Automático, cheque e estorno de tarifa.** O Pix fica fora da OPEINTRA (M p.20). Ler o
-  Pix Automático como um Pix, com produto `09` e operação `fora`, é leitura nossa. O cheque
-  liquidado em que a instituição é a sacada e a acolhedora vai à 01 (M p.21). A liberação de
-  empréstimo por cheque administrativo só conta na 01 quando o cheque é depositado na casa ou
-  pago nos guichês (FAQ 6.4.5, M p.31). O estorno de tarifa não vai à 10 (FAQ 6.5.6, M p.34):
-  a rota dele leva `fora` nas chaves, e a perna que debita a receita da tarifa leva o papel
-  `tarifa`, para subtrair da 09.
+- **Pix Automático, cheque e estorno de tarifa.** O Pix fica fora da OPEINTRA (M p.20). Ler o Pix
+  Automático como um Pix, com produto `09` e operação `fora`, é leitura nossa. O cheque
+  liquidado em que a instituição é a sacada e a acolhedora vai à 01 (M p.21). O cheque
+  depositado conta no TRANSOPA 02 (M p.18) e, pela rota dele com operação `01`, no OPEINTRA 01. O
+  cheque pago no guichê conta no TRANSOPA 01 (M p.18), pela rota do saque, e o OPEINTRA 01 dele vai
+  em `intrabancariasDeclaradas`, como diz o motivo pendente desse conjunto. A liquidação que a
+  instituição lança à parte da operação do cliente leva `fora` e `01`. Uma rota própria com
+  operação `01` substitui a declaração. É um ou outro, nunca os dois: o template soma o lido e
+  o declarado da mesma chave (leitura nossa). A liberação de empréstimo por cheque administrativo
+  só conta na 01 quando o cheque é depositado na casa ou pago nos guichês (FAQ 6.4.5, M p.31). O
+  estorno de tarifa não vai à 10 (FAQ 6.5.6, M p.34): a rota dele leva `fora` nas chaves, e a
+  perna que debita a receita da tarifa leva o papel `tarifa`, para subtrair da 09.
 - **Benefício e contraprestação.** A 04 conta só os pagamentos aos beneficiários, e não as
   transferências entre instituições nem a distribuição de arrecadações (M p.21). A 10 inclui
   as contraprestações dos produtos e serviços do portfólio e exclui os repasses de

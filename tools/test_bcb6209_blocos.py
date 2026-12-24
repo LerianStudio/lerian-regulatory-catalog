@@ -92,7 +92,7 @@ LACUNAS_DA_REFERENCIA = {
         "(M p.28). Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ",
     "intrabancariasDeclaradas": (
         "Escreva o crédito rotativo (10, cada acréscimo do saldo usado), os cheques intrabancários pagos no guichê "
-        "(01) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das "
+        "(01) que nenhuma rota de operação 01 lança e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das "
         "outras instituições listadas em participantes; ou declare que não há"
     ),
     "operacoes.acessoAtm": (
@@ -2470,12 +2470,37 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
         texto = self.manual()
         inicio = texto.index("- **TED.**")
         trecho = texto[inicio:texto.index("- **Boleto e tributo.**", inicio)]
-        for parte in ("desde que o beneficiário seja pessoa física ou jurídica não financeira", "FAQ 6.4.1, M p.30",
-                      "instituição financeira", "rota própria, com `fora` nas três chaves"):
+        for parte in ("toda ordem que o cliente emite, qualquer que seja o beneficiário",
+                      "a ordem da própria instituição só quando o beneficiário é pessoa física ou jurídica não financeira",
+                      "FAQ 6.4.1, M p.30", "instituição financeira", "rota própria, com `fora` nas três chaves"):
             self.assertIn(parte, trecho)
-        self.assertIn("| TED enviada a pessoa física ou jurídica não financeira | `03` | `fora` |", texto)
+        # A condição do beneficiário é só da ordem da própria instituição (M p.14 e p.18): a TED do cliente conta sempre.
+        self.assertNotIn("as ordens dos clientes e as da própria instituição, mas só", trecho)
+        self.assertNotIn("| TED enviada a pessoa física ou jurídica não financeira |", texto)
+        self.assertIn("| TED enviada pelo cliente | `03` | `fora` |", texto)
+        self.assertIn("| TED da própria instituição a pessoa física ou jurídica não financeira | `03` | `fora` |", texto)
         self.assertIn("| TED ou Pix de tesouraria para instituição financeira | `fora` | `fora` |", texto)
         self.assertIn("| Pagamento de obrigação da própria instituição a pessoa não financeira | `99` |", texto)
+
+    def test_o_cheque_depositado_conta_no_02_e_o_pago_no_guiche_no_01(self):
+        """Vermelho antes da correção: a linha do cheque dava `fora` ao produto do cheque depositado (a M p.18 o põe no
+        02, e a referência o roteia 02/01), e o texto não dizia que a rota com operação `01` e a declaração da mesma
+        operação em `intrabancariasDeclaradas` são um ou outro."""
+        texto = self.manual()
+        self.assertNotIn("| Cheque liquidado, sacado e acolhido na instituição |", texto)
+        self.assertIn("| Cheque sacado na instituição e depositado nela | `02` | `01` |", texto)
+        self.assertIn("| Cheque sacado na instituição e pago no guichê | `01` | `fora` |", texto)
+        for linha in re.findall(r"^\| [^|]*[Cc]heque[^|]*\|[^|]*\|[^|]*\|", self.manual_em_linhas(), re.MULTILINE):
+            if "depositado" in linha:
+                self.assertIn("`02`", linha)
+        inicio = texto.index("- **Pix Automático, cheque e estorno de tarifa.**")
+        trecho = texto[inicio:texto.index("- **Benefício e contraprestação.**", inicio)]
+        for parte in ("TRANSOPA 02 (M p.18)", "TRANSOPA 01 (M p.18)", "`intrabancariasDeclaradas`",
+                      "É um ou outro, nunca os dois", "leitura nossa"):
+            self.assertIn(parte, trecho)
+
+    def manual_em_linhas(self):
+        return MANUAL.read_text(encoding="utf-8")
 
     def test_o_participante_indireto_do_pix_conta_o_proprio_pix(self):
         texto = self.manual()
