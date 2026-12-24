@@ -2997,22 +2997,65 @@ class LinhaDeComando(unittest.TestCase):
         pronta = self.executar("conglomerado", self.lider_em_arquivo(editada), ORGANIZACAO_B, "_c")
         self.assertEqual(0, pronta.returncode, pronta.stderr)
         copia = gerador.conglomerado(editada, ORGANIZACAO_B, "_c")
-        self.assertEqual(gerador._na_largura(copia), pronta.stdout)
+        self.assertEqual(copia, pronta.stdout)
         self.assertEqual(yaml.safe_load(copia), yaml.safe_load(pronta.stdout))
         self.assertIn('bruto: {constant: "05"}', pronta.stdout)
-        self.assertEqual([], [l for l in pronta.stdout.split("\n") if len(l.encode("utf-8")) > 100])
+
+    def test_linha_de_comando_da_copia_aceita_descricao_longa_com_dois_pontos(self):
+        """Verde com o código novo: a saída é a de `conglomerado`, sem rebater a largura; uma descrição entre aspas
+        com mais de cem bytes e `: ` no meio (YAML válido) já fez a linha de comando sair com 2."""
+        lider = ler_referencia()
+        antes = "    description: As rotas de operação das pernas de ponte (conta externa de um grupo) do trimestre.\n"
+        descricao = '"Nota: ' + "uma descrição longa que passa de cem bytes e leva dois pontos: " * 3 + '"'
+        editada = lider.replace(antes, "    description: %s\n" % descricao, 1)
+        self.assertNotEqual(lider, editada)
+        self.assertTrue(any(len(l.encode("utf-8")) > 100 and ": " in l for l in editada.split("\n")
+                            if l.startswith("    description: \"Nota")))
+        pronta = self.executar("conglomerado", self.lider_em_arquivo(editada), ORGANIZACAO_B, "_c")
+        self.assertEqual(0, pronta.returncode, pronta.stderr)
+        self.assertEqual(gerador.conglomerado(editada, ORGANIZACAO_B, "_c"), pronta.stdout)
+
+    def test_linha_de_comando_da_copia_nao_muda_as_chaves_de_um_when_em_fluxo_longo(self):
+        """As chaves `NO`, `1.10` e `012` de um `when` em fluxo com mais de cem bytes saem como a líder as escreveu
+        (o YAML 1.1 as leria como booleano e número, e o rebate da largura as regravava)."""
+        lider = gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS_DO_CONGLOMERADO)
+        antigo = 'when: {NOTED: {constant: "0"}}'
+        self.assertIn(antigo, lider)
+        longo = ('when: {NO: {constant: "0"}, 1.10: {constant: "0"}, 012: {constant: "0"}, NOTED: {constant: "0"}, '
+                 'FROZEN: {constant: "0"}, OUTRO: {constant: "0"}}')
+        editada = lider.replace(antigo, longo, 1)
+        self.assertTrue(any(len(l.encode("utf-8")) > 100 and longo in l for l in editada.split("\n")))
+        pronta = self.executar("conglomerado", self.lider_em_arquivo(editada), ORGANIZACAO_B, "_c")
+        self.assertEqual(0, pronta.returncode, pronta.stderr)
+        self.assertEqual(gerador.conglomerado(editada, ORGANIZACAO_B, "_c"), pronta.stdout)
+        self.assertIn(longo, pronta.stdout)
 
     def test_linha_de_comando_da_copia_serve_lider_de_canal_rota_com_ajuste_a_mao(self):
-        """Uma líder de rota com uma consulta de Pix escrita à mão (nenhum bloco a monta) tem a cópia pelo próprio
-        mapeamento: o caminho antigo, que remontava a líder dos blocos, recusava esse par com saída 2."""
+        """Uma líder de rota em que a mudança do Pix foi escrita à mão (nenhum bloco monta o par rota e Pix): as
+        consultas que a opção traz na forma da coluna entram na líder, e `operacoes_por_perna` passa a ler
+        `pix_lerian_classificado`. A cópia pelo próprio mapeamento leva a mudança; o caminho antigo, que remontava
+        a líder dos blocos, recusava esse par com saída 2."""
         rota = gerador.montar(ler_referencia(), ["canal-rota"], RESPOSTAS_DO_CONGLOMERADO)
         pix = gerador.consultas_do_texto(
             gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-pix-lerian"], RESPOSTAS_DO_CONGLOMERADO))
-        editada = rota.replace("\ndatasets:\n", "\n" + pix["pix_lerian_do_09"].rstrip("\n") + "\n\ndatasets:\n", 1)
-        self.assertIn("pix_lerian_do_09", gerador.consultas_do_texto(editada))
+        trazidas = ["marca_da_transacao", "lancamentos_por_transacao", "lancamentos_com_marca",
+                    "lancamentos_marcados", "pix_lerian_do_09", "pix_lerian_classificado", "uso_marcado",
+                    "uso_pix_lerian_do_09", "uso_pix_lerian_classificado"]
+        enxerto = "\n".join(pix[n].rstrip("\n") + "\n" for n in trazidas)
+        editada = rota.replace("\ndatasets:\n", "\n" + enxerto + "\ndatasets:\n", 1)
+        antigo = "  - name: operacoes_por_perna\n    from: partes_por_produto\n"
+        self.assertEqual(1, editada.count(antigo))
+        editada = editada.replace(antigo, antigo.replace("partes_por_produto", "pix_lerian_classificado"))
+        self.assertEqual(set(trazidas), set(gerador.consultas_do_texto(editada)) & set(trazidas))
         pronta = self.executar("conglomerado", self.lider_em_arquivo(editada), ORGANIZACAO_B, "_c")
         self.assertEqual(0, pronta.returncode, pronta.stderr)
-        self.assertEqual(gerador._na_largura(gerador.conglomerado(editada, ORGANIZACAO_B, "_c")), pronta.stdout)
+        self.assertEqual(gerador.conglomerado(editada, ORGANIZACAO_B, "_c"), pronta.stdout)
+        self.assertIn("pix_lerian_do_09_c", pronta.stdout)
+        self.assertIn("pix_lerian_classificado_c", pronta.stdout)
+        simples = self.executar("conglomerado", self.lider_em_arquivo(rota), ORGANIZACAO_B, "_c")
+        self.assertEqual(0, simples.returncode, simples.stderr)
+        self.assertNotIn("pix_lerian_do_09_c", simples.stdout)
+        self.assertNotEqual(simples.stdout, pronta.stdout)
 
     def test_linha_de_comando_da_copia_recusa_com_saida_2(self):
         lider = self.lider_em_arquivo(gerador.montar(ler_referencia(), ["canal-coluna"], RESPOSTAS_DO_CONGLOMERADO))

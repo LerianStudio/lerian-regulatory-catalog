@@ -2443,7 +2443,7 @@ def main(argv=None):
     if len(argv) == 4 and argv[0] == "conglomerado":
         try:
             lider = Path(argv[1]).read_text(encoding="utf-8")
-            sys.stdout.write(_na_largura(conglomerado(lider, argv[2], argv[3])))
+            sys.stdout.write(conglomerado(lider, argv[2], argv[3]))
         except (OSError, ValueError, yaml.YAMLError) as erro:
             sys.stderr.write("%s\n" % erro)
             return 2
