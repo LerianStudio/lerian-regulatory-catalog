@@ -130,10 +130,19 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
   - A instituição declara em `usuariosDeclarados.cotitulares`, **por conta usada no canal**,
     os titulares que a movimentaram nele, **menos um** (o um já está contado). Só vale para
     contas que `usuarios` contou na mesma chave.
-  - O cotitular de uma conta que só existe numa linha declarada (consulta, SMS, home
-    banking, office banking, outra empresa) vai em `quantidade`, com `origem`.
-  - Quem só consulta ou só recebe alerta por SMS, e todo usuário de home e de office banking,
-    vão em `usuariosDeclarados`.
+  - `cotitulares` só conta PF. Uma conta PJ conta uma vez, qualquer que seja o número de
+    usuários com acesso (nota 3, M p.8; nota 7, M p.9; FAQ 5.2.2, M p.30). A geração recusa
+    `cotitulares` maior que zero numa chave PJ.
+  - O cotitular de uma conta PF que só existe numa linha declarada (consulta, SMS, home
+    banking, outra empresa) vai em `quantidade`, com `origem`.
+  - Vão em `usuariosDeclarados` só os usuários que a base não mostra: quem só fez no canal
+    operação que o razão não grava (consulta de saldo ou extrato, ou operação não financeira,
+    produto 07) e quem só recebe alerta por SMS. Basta uma operação no canal (FAQ 5.2.2,
+    M p.30). A tentativa recusada não entra.
+  - O usuário de home banking (PF) e a conta PJ de office banking vão em `usuariosDeclarados`
+    só quando a base não os mostra, por exemplo quando o mapeamento não lê esse canal. O que a
+    base já lê vai em `usuarios.quantidade`, e declarar de novo conta duas vezes. Em office
+    banking declare só a conta que a base não mostra, uma por conta.
 
 ### ESTATCRT: o que se conta
 
@@ -1223,8 +1232,8 @@ Nos dois casos, o que a proposta não cobre se acrescenta à mão:
    não apoia a data da efetivação: usá-la é leitura nossa. O 08 segue o mesmo dia: um
    empréstimo ainda pendente na geração entra no trimestre em que for efetivado. Esse débito
    de duas fases com `validateRoutes` não entra em conta nenhuma do documento, salvo a perna
-   de origem do USUREMOT: ela lê esse débito, sem filtro de data (seção "Tomadores sem uso do
-   canal remoto"). Isto é leitura nossa do Midaz.
+   de origem do USUREMOT: ela lê esse débito, sem filtro de data (seção "Tomadores cuja
+   liberação não conta como uso do canal remoto"). Isto é leitura nossa do Midaz.
 4. **Lançamento com data passada.** O Midaz aceita data passada numa transação direta e
    grava `created_at` com a data recebida. O Lender data cada lançamento às 00:00 do dia do
    fato, usa a data de pagamento do trilho na liberação do consignado e lança as linhas
@@ -1664,7 +1673,7 @@ OPEINTRA 09 pelo razão só quando outra transação debita a parcela da conta d
 que credita a receita de juros ou de tarifa nessa transação leva o papel `tarifa`. Senão,
 declare a 09 deles em `intrabancariasDeclaradas`. Um ou outro, nunca os dois.
 
-### Tomadores sem uso do canal remoto (USUREMOT)
+### Tomadores cuja liberação não conta como uso do canal remoto (USUREMOT)
 
 O Lender não credita conta de cliente na liberação, e por isso ela não faz usuário pelo
 razão. O mesmo vale para a liberação fora do Lender cuja perna `principal` não credita conta
@@ -1691,9 +1700,17 @@ conta. `uso_lido` os tira pelo `id` da perna. Esses créditos não fazem usuári
 ponte conta. Se a rota da ponte tem papel `principal`, nada sai: o papel já é do crédito que
 conta.
 
-**As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa, e os campos de
-Home e de Office Banking contam a PJ por conta ("pelo menos uma operação por conta PJ",
-M p.8). Essas regras contam contas.
+**Quem só resgatou.** O usuário é o titular que fez a operação no canal, e o produto 06 conta
+só o que o cliente fez ou pediu (M p.7 e 8; FAQ 6.4.19, M p.33). No resgate, a perna de origem é a
+conta da aplicação, e o USUREMOT lê o titular dela só se o tipo da conta é `cliente`. Se a
+conta da aplicação não é `cliente`, o titular que só resgatou no canal não entra pelo razão:
+declare-o em `usuariosDeclarados`, com `origem`, quando os dados de canal do cliente o
+mostram e a base não.
+
+**As duas leituras.** A nota (2) do USUREMOT conta as contas que o titular usa (M p.8), e a nota (3)
+conta a PJ por conta, "ainda que mais de um usuário tenha acesso" (M p.8; FAQ 5.2.2,
+M p.30). Os campos de Home e de Office Banking também pedem "pelo menos uma operação por
+conta PJ" (M p.8). Essas regras contam contas.
 Para o tomador sem conta no canal, a decisão de 20/12/2026 é leitura nossa:
 
 1. Leitura literal: o tomador sem conta no canal conta zero.
@@ -1704,14 +1721,16 @@ Quem aprova pode tirar a lista dos tomadores de `usuariosDeclarados`. Isso volta
 literal.
 
 **A lista no mapeamento.** Antes da geração final, escreva em `usuariosDeclarados` a lista
-dos tomadores sem uso, por canal remoto (`01` é `mobile`, `03` é `internet`; outro canal não
-faz usuário remoto) e por pessoa. Cada linha é a base do cliente mais a lista dos tomadores
-sem uso que a implantação entrega, sem:
+dos tomadores cuja liberação o razão não conta como uso do canal e que não fizeram outra
+transação nele, por canal remoto (`01` é `mobile`, `03` é `internet`; o 08 não faz usuário
+remoto, leitura nossa, veja a seção "Canal") e por pessoa. O tomador que nunca usou o canal não
+é usuário na leitura literal (FAQ 5.2.2, M p.30). Cada linha é a base do cliente mais a lista
+que a implantação entrega, sem:
 
 - todo tomador que os dados de canal do cliente já contam por uma conta contada, como titular
   ou como cotitular;
-- quem o cliente já declarou à mão, como usuário ou como cotitular (quem só consulta, por
-  exemplo).
+- quem o cliente já declarou à mão, como usuário ou como cotitular (quem só fez operação
+  que o razão não grava, por exemplo).
 
 A lista só testa o titular. O cotitular declarado é um número por canal e pessoa, e não uma
 lista de pessoas. Por isso o cliente tira da lista, à mão, os casos acima. Exemplo: o cotitular
@@ -1772,6 +1791,22 @@ nossa: o ERP de um cliente PJ que lança pelo sistema dele também é 08. A inst
 o Midaz por API, e o aplicativo dela também. Se o mapeamento grava "api" em toda transação, o
 TRANSOPA põe tudo no 08 e nada recusa. Por isso a instituição que tem aplicativo ou site
 próprio grava o canal deles (01 ou 03) nas transações desses canais.
+
+**O canal dos usuários (USUREMOT).** Só o 01 (`mobile`) e o 03 (`internet`) fazem usuário
+remoto nesta referência, e o 08 vai a `fora`. Isto é leitura nossa. O campo conta o usuário
+com acesso à conta por computador pessoal ou telefone móvel (M p.7), e as notas (4) a (6)
+falam do canal "que a instituição disponibiliza aos seus clientes" (M p.9). O aplicativo do
+parceiro BaaS e o Open Finance estão no 08 (M p.17) e não são canal da instituição. A outra
+leitura conta esses usuários, e o manual não diz qual vale. Quem aprova escolhe: para adotar a
+outra leitura, declare o usuário do BaaS em `usuariosDeclarados`, com `origem`. Numa
+instituição que só opera BaaS, a leitura nossa deixa o USUREMOT só com o cabeçalho. Também é
+leitura nossa pôr o usuário que entra pelo navegador do celular no 03 (`internet`): o 03 da
+M p.17 inclui o celular, mas a nota (4) fala de computador pessoal (M p.9).
+
+Pela FAQ 6.4.22 (M p.33), vale o ponto de contato efetivo entre o cliente e a instituição. Se o
+aplicativo com a marca da instituição, feito pelo parceiro BaaS, é esse ponto, ele pode ir ao
+01 ou ao 03, no TRANSOPA e no USUREMOT, e não ao 08. É leitura nossa, e quem aprova decide: o
+mapeamento grava o canal que ele escolher.
 
 O campo Canal de Acesso do TRANSOPA (M p.14) ainda diz "01 a 08". A tabela da M p.16 (vigência
 até 31/03/2027) também não tem o 99, e a nota 1 dela manda ao 05 os casos que hoje vão no 99.
@@ -12440,8 +12475,8 @@ A consulta de lançamentos tardios, a folha de correções do 08 e a lista dos t
 para cada organização que o mapeamento lê, e cada linha leva a organização em `origem`. Some
 as saídas das organizações por chave antes de gravá-las no mapeamento: cada conjunto declarado
 tem uma linha por chave. O 08 de cada empresa entra somado na linha consolidada, e a folha de
-cada empresa se aplica a essa linha. Os tomadores sem uso de toda empresa vão a
-`usuariosDeclarados`.
+cada empresa se aplica a essa linha. Os tomadores de toda empresa cuja liberação o razão não
+conta como uso do canal vão a `usuariosDeclarados`.
 
 ## Retificação
 
@@ -12588,8 +12623,8 @@ O que a tabela traz:
 - **Os usuários já com os tomadores** e com todo cotitular que usou o canal, na `quantidade`.
 - **O 08 já corrigido** pela folha de correções.
 - **Toda linha que a instituição declararia à mão no razão:** os produtos 05 e 07, o acesso
-  misto do canal 06, o crédito rotativo, os juros fora do razão, home e office banking e quem
-  só consulta.
+  misto do canal 06, o crédito rotativo, os juros fora do razão, home e office banking que a
+  base não mostra e quem só fez operação que o razão não grava.
 - **As outras empresas do conglomerado:** o TRANSOPA, o OPEINTRA e o USUREMOT de cada uma.
   Na variante os conjuntos lidos ficam vazios, e nenhuma fonte adicional os lê.
 
@@ -12763,9 +12798,11 @@ T1, T2 e I. O aviso "Já existe uma entrega deste trimestre..." não impede a ge
   e a instituição declara o resultado;
 - os cotitulares que usaram o canal não estão no ledger: a instituição os declara, e o total
   por chave não passa da contagem do CRM;
-- quem só consulta, quem só recebe alerta por SMS (FAQ 5.2.1, M p.30), o tomador sem uso do
-  canal e o usuário de home e office banking não aparecem no ledger, e a instituição os
-  declara em `usuariosDeclarados`;
+- quem só fez no canal operação que o razão não grava (consulta ou operação não financeira,
+  produto 07), quem só recebe alerta por SMS (FAQ 5.2.1, M p.30), o tomador cuja liberação o
+  razão não conta como uso do canal e que não fez outra transação nele, e o usuário de home e
+  de office banking que a base não mostra não aparecem no ledger, e a instituição os declara
+  em `usuariosDeclarados`;
 - se o estorno de tarifas passa das tarifas cobradas, o valor da operação 09 fica negativo e
   a geração é recusada, porque o leiaute não tem sinal e o manual não diz o que fazer;
 - as validações de conteúdo do Banco Central só aparecem no arquivo de resposta do STA, e a
@@ -12872,9 +12909,9 @@ roda para cada organização que o mapeamento lê, e cada linha leva a organiza�
    próprio livro de rotas e uma rota criada à mão no Midaz a engana: a prova é a consulta das
    pernas sem rota. Um 404 ou uma rota que falta antes de qualquer lançamento se corrige para a
    frente. O trimestre só vai à variante quando a consulta acha perna gravada sem rota.
-8. **Os tomadores.** A lista dos tomadores sem uso do canal remoto, por canal remoto e pessoa,
-   e a saída dos titulares que ela excluiu (seção "Canal", "Tomadores sem uso do canal remoto
-   (USUREMOT)").
+8. **Os tomadores.** A lista dos tomadores cuja liberação não conta como uso do canal remoto,
+   por canal remoto e pessoa, e a saída dos titulares que ela excluiu (seção "Canal",
+   "Tomadores cuja liberação não conta como uso do canal remoto (USUREMOT)").
 9. **A folha de correções do 08.** Seção "Liberações fora da regra do 08", "A folha de
    correções do 08". A consulta falha, em vez de tirar o principal inteiro, quando uma
    liberação não tem débito numa conta do principal ou de empréstimo conhecida.
