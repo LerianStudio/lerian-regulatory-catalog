@@ -6915,8 +6915,8 @@ líder, uma por consulta, com o sufixo e o `organization_id` da empresa. A impla
 Lerian gera essa cópia a partir do mapeamento montado da líder, com o comando `python3
 tools/bcb6209_blocos.py conglomerado <mapeamento-da-lider.yaml> <organization_id> <sufixo>`.
 O comando não vai no pacote deste manual: peça a cópia à implantação. A cópia gerada leva o
-canal, as respostas e as constantes que a líder tem, e é a mesma que o bloco impresso daria
-para uma líder sem opção.
+canal, as respostas e as constantes que a líder tem, e tem as mesmas consultas que o bloco
+impresso daria para uma líder sem opção.
 
 Depois de copiar, revise para a empresa tudo o que a cópia herda da líder: o código de
 `acessoAtm` do canal 06 (o da líder, e o dela para a empresa só se o código for o mesmo),
