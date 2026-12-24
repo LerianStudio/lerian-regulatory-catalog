@@ -3521,9 +3521,11 @@ citadas. Aplicá-las ao razão é leitura nossa.
   a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a rotina
   automática fica fora do TRANSOPA (leitura nossa).
 - A rotina automática, como o envio de extrato e o débito automático, não entra no TRANSOPA
-  (FAQ 6.4.13, M p.32; FAQ 6.4.19, M p.33). Ela sai pela rota, com `fora` nas três chaves, e
-  não pelo canal: o `case` do canal não tem o valor `fora`, e um valor que ele não lista
-  recusa a geração.
+  (FAQ 6.4.13, M p.32; FAQ 6.4.19, M p.33). Ela sai pela rota, com produto `fora`, e não
+  pelo canal: o `case` do canal não tem o valor `fora`, e um valor que ele não lista recusa a
+  geração. A operação segue a tabela de classificação: `08` para o débito automático (conta
+  na OPEINTRA 08), `10` para o resgate automático e `fora` para as outras rotinas, como o
+  extrato.
 - Desde 01/04/2027 o 05 é só o guichê das agências e dos postos físicos (M p.17; IN 793). Até
   31/03/2027 ele incluía o terminal de retaguarda (M p.16). Por isso a operação em terminal de
   retaguarda sai do 05, e o empregado que opera em nome do cliente vai no 99 (leitura nossa).
@@ -13065,11 +13067,11 @@ a **mantém**. Isto vale para o que o Reporter guarda:
   listar os tipos de novo.
 - **Volta ao valor padrão, sem aviso:** os blocos de opção (devolução de Pix, mesma
   titularidade, canal do 03 e os outros), que trocam consultas da referência. Depois do
-  recomeço, a consulta da referência volta com o padrão (`fora`, o mesmo conjunto de titulares
-  e o canal da contratação). O rascunho não mostra pendência nenhuma e pode ser aprovado, e os
-  números mudam sem aviso se a instituição usava outro valor. Antes de aprovar, confira em
-  cada opção que a consulta é a que a instituição escolheu, e escreva de novo pelos blocos
-  deste manual os que ela trocou.
+  recomeço, a consulta da referência volta com o padrão (a referência classifica a devolução
+  enviada pela rota, o mesmo conjunto de titulares e o canal da contratação). O rascunho não
+  mostra pendência nenhuma e pode ser aprovado, e os números mudam sem aviso se a
+  instituição usava outro valor. Antes de aprovar, confira em cada opção que a consulta é a
+  que a instituição escolheu, e escreva de novo pelos blocos deste manual os que ela trocou.
 
 Depois de gravar o canal de novo, confira que a cópia de cada empresa segue a forma de canal
 que a líder escolheu. Se a forma mudou, escreva a cópia de novo pelo bloco.

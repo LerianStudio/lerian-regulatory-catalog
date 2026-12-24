@@ -2443,6 +2443,11 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
         for parte in ("A referência não tem regra própria para a devolução", "classifica pela rota da transação",
                       "conta no 09 como Pix enviado, e nada recusa", "O valor que recomendamos é `fora`"):
             self.assertIn(parte, trecho)
+        # A seção de recomeço não pode dizer que a consulta volta com `fora` para a devolução enviada.
+        self.assertNotIn("padrão (`fora`", texto)
+        recomeco = texto[texto.index("**Volta ao valor padrão, sem aviso:**"):]
+        recomeco = recomeco[:recomeco.index("Antes de aprovar")]
+        self.assertIn("classifica a devolução enviada pela rota", recomeco)
 
     def test_a_tabela_tem_a_recarga_e_as_perguntas_do_banco_central(self):
         texto = self.manual()
@@ -2784,9 +2789,12 @@ class Manual(unittest.TestCase):
                       "| Rotina automática, como o envio de extrato | fora do TRANSOPA, pela rota |"):
             self.assertIn(linha, tabela, linha)
         for citacao in ("FAQ 6.4.22", "Obs. da M p.17", "IN 793", "rotinas sistêmicas", "terminal de retaguarda",
-                        "M p.14", "FAQ 6.4.13", "FAQ 6.4.19", "`fora` nas três chaves", "Até 31/03/2027",
+                        "M p.14", "FAQ 6.4.13", "FAQ 6.4.19", "produto `fora`", "Até 31/03/2027",
                         "recusa o 99", "nota 1"):
             self.assertIn(citacao, tabela, citacao)
+        # O débito automático conta na OPEINTRA 08: `fora` nas três chaves o tiraria do arquivo sem recusa.
+        self.assertNotIn("`fora` nas três chaves", tabela)
+        self.assertIn("`08` para o débito automático", tabela)
         repasse = secao("### O canal do 03 da TED que libera um empréstimo")
         for citacao in ("forma do repasse", "o bloco não age nela", "FAQ 6.4.22", "leitura nossa"):
             self.assertIn(citacao, repasse, citacao)
