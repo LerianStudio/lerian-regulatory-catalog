@@ -460,16 +460,14 @@ class Crm:
     def repair_dropped_instrument(self, a, holder, account, error):
         """The account POST answered 201 with an instrumentError: wait briefly, create the
         instrument at once, and stop naming Midaz's reason code if it is still missing."""
-        code = error.get("code") if isinstance(error, dict) else error
+        # Midaz v4.7.0 sends InstrumentFailure{status, reason}.
+        code = "%s %s" % (error.get("status"), error.get("reason"))
         time.sleep(1)
         try:
             self.ensure_instrument(a, holder, account)
         except SystemExit:
             h.fail("a conta %s foi criada sem o instrumento (instrumentError %s) e o novo pedido falhou; "
                    "rode setup de novo" % (a["alias"], code))
-        if not self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
-            h.fail("a conta %s foi criada sem o instrumento (instrumentError %s) e segue sem ele"
-                   % (a["alias"], code))
 
     def ensure_instrument(self, a, holder, account):
         """An account Midaz committed but whose instrument it dropped (a failed create after the

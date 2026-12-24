@@ -2288,8 +2288,6 @@ def v2_existing_postings_guard(lg, state, scenario):
     if not prefix:
         return
     if scenario.get("transactionApi") != "v2":
-        # A v1 rerun posts again whatever the state does not record: every entry the ledger
-        # holds under the prefix must be one the state knows.
         recorded = {t.get("id") for t in (state.get("transactions") or {}).values() if t.get("id")}
         unknown = [(str((t.get("metadata") or {}).get("homologacao", "")), t.get("id"))
                    for t in lg.midaz.items(lg.tx_list_path())
@@ -2300,7 +2298,7 @@ def v2_existing_postings_guard(lg, state, scenario):
                  "O estado foi perdido, ou um POST que o Midaz aplicou não foi salvo nele (timeout de leitura, "
                  "queda antes de save_state). Se o arquivo de estado existe, registre esses ids nele; "
                  "se ele se perdeu, restaure a cópia de segurança (lançar de novo duplicaria os movimentos datados)"
-                 % (len(unknown), prefix, ", ".join("%s (%s)" % u for u in unknown[:12])))
+                 % (len(unknown), prefix, ", ".join("%s (%s)" % u for u in unknown)))
         return
     if any(t.get("id") for t in (state.get("transactions") or {}).values()):
         return

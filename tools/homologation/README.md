@@ -1108,7 +1108,7 @@ data passada (`transactionDate` em `-03:00`), os 12 movimentos do teste V1 (11 n
 boleto, TED, saque, folha com três créditos, tarifa e devolução. Cada lançamento `transfer` leva `route` (`name` e as três
 chaves do FC7) e `canal` (vai em `metadata.canal`), ou `noCanal: true` quando a rota é de produto `fora`. Uma rota de produto
 diferente de `fora` sem `canal` é recusada. Com `homologacaoPrefix`,
-`metadata.homologacao` leva o prefixo, como no v2. Rode `setup` uma vez por organização. As datas do v1 já passaram: para
+`metadata.homologacao` leva o prefixo, como no v2. Uma organização por teste; rodar setup de novo na mesma organização só completa um setup interrompido (por exemplo o reparo de um instrumento que o Midaz perdeu). As datas do v1 já passaram: para
 refazer o teste, use outra organização (outro CNPJ, ledger e prefixo), no mesmo Midaz.
 O setup repara o instrumento que o Midaz largou numa conta de titular (a conta existe com 0 instrumentos, ou o POST da conta
 respondeu 201 com `instrumentError`): ele cria o instrumento antes de qualquer lançamento, e pode precisar de uma segunda

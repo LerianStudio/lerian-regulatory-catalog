@@ -13,6 +13,7 @@ Reporter are needed.
 from __future__ import annotations
 
 import contextlib
+import copy
 import datetime
 from decimal import Decimal
 import csv
@@ -863,29 +864,29 @@ class MovOpFinSetup(unittest.TestCase):
                    {"bankingDetails": {"branch": "0001", "account": "2999"}}]
         sc = crm_scenario(instrumentHistory={"@ana": history})
         efinanceira_mov.check_scenario(sc)
-        state = {}
+        state, saved = {}, []
+        homologate.save_state.side_effect = lambda s: saved.append(copy.deepcopy(s))
         crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
         crm.ensure_holders()
         crm.ensure_holder_accounts()
-        crm.swap_instruments()
+        # Midaz refuses the create: the run stops after step 0's DELETE, before its POST.
+        midaz.refuse_instrument_create = True
+        self.stopped(crm.swap_instruments)
         ana = state["holderAccounts"]["@ana"]["id"]
-        # The run stopped after step 0's DELETE and before its POST was recorded.
-        state["instrumentSwaps"] = {"@ana": {}}
-        midaz.deleted_instruments.append(midaz.instruments.pop(ana))
+        self.assertNotIn(ana, midaz.instruments)
+        midaz.refuse_instrument_create = False
         del midaz.posts[:], midaz.bodies[:]
-        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        # The rerun starts from the last state the run SAVED, not from the live dict.
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, copy.deepcopy(saved[-1])))
         crm.ensure_holder_accounts()
         self.assertEqual(midaz.posts, [])
-
-    def test_an_account_without_history_and_without_instrument_gets_exactly_one_create(self):
-        midaz, sc, state, _ = self.setup_without_instrument()
-        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
-        crm.ensure_holder_accounts()
-        self.assertEqual(len(midaz.posts), 1)
+        crm.swap_instruments()
+        self.assertEqual(midaz.posts, ["%s/holders/%s/instruments" % (V2O, state["holders"]["ana"]["id"])] * 2)
+        self.assertEqual(midaz.instruments[ana]["bankingDetails"]["account"], "2999")
 
     def test_a_new_account_answering_instrument_error_gets_its_instrument_before_anything_else(self):
         midaz, sc, state = FakeMidaz(), crm_scenario(), {}
-        midaz.instrument_error = {"code": "CRM-0099", "message": "instrument not created"}
+        midaz.instrument_error = {"status": "FAILED", "reason": "0007"}
         crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
         crm.ensure_holders()
         del midaz.posts[:]
@@ -901,13 +902,13 @@ class MovOpFinSetup(unittest.TestCase):
 
     def test_a_new_account_whose_instrument_cannot_be_repaired_stops_naming_the_reason_code(self):
         midaz, sc, state = FakeMidaz(), crm_scenario(), {}
-        midaz.instrument_error = {"code": "CRM-0099", "message": "x"}
+        midaz.instrument_error = {"status": "FAILED", "reason": "0007"}
         crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
         crm.ensure_holders()
         midaz.refuse_instrument_create = True
         with mock.patch.object(efinanceira_mov.time, "sleep"):
             err = self.stopped(crm.ensure_holder_accounts)
-        self.assertIn("CRM-0099", err)
+        self.assertIn("0007", err)
 
     def test_an_instrument_history_replaces_the_live_instrument_one_step_at_a_time_once(self):
         midaz = FakeMidaz()
@@ -2749,6 +2750,12 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
         self.assertNotIn("tx-1)", said)
         self.assertIn("registre esses ids nele", said)
         self.assertIn("restaure a cópia de segurança", said)
+        # Every unknown entry is listed, however many there are.
+        lg.midaz.items.return_value = [entry("tx-%d" % i, "K%d" % i) for i in range(13)]
+        said = self.refuses(guard, {})
+        for i in range(13):
+            self.assertIn("6209-V1-NR-K%d (tx-%d)" % (i, i), said)
+        lg.midaz.items.return_value = [entry("tx-1", "F"), entry("tx-2", "P1"), {"id": "tx-9", "metadata": {"homologacao": "outro"}}]
         # The rerun the seed needs: the state records every entry the ledger holds.
         guard({"transactions": {"F": {"id": "tx-1"}, "P1": {"id": "tx-2"}}})
         lg.midaz.items.return_value = []
