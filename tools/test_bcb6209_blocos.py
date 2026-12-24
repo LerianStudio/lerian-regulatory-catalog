@@ -2357,6 +2357,72 @@ def copia_da_saida_de_reserva(forma):
     return texto.replace(antigo, antigo + "      - query: lancamentos_sem_rota_b\n        match: {mes: mes}\n")
 
 
+class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
+    """Os textos do manual sobre a quem o 03 e o 09 contam, o participante indireto do Pix e a devolução enviada. Cada
+    teste leu vermelho contra o manual de antes da correção."""
+
+    def manual(self):
+        return re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+
+    def test_o_03_da_propria_instituicao_so_conta_a_favor_de_pessoa_nao_financeira(self):
+        texto = self.manual()
+        inicio = texto.index("- **TED.**")
+        trecho = texto[inicio:texto.index("- **Boleto e tributo.**", inicio)]
+        for parte in ("desde que o beneficiário seja pessoa física ou jurídica não financeira", "FAQ 6.4.1, M p.30",
+                      "instituição financeira", "rota própria, com `fora` nas três chaves"):
+            self.assertIn(parte, trecho)
+        self.assertIn("| TED enviada a pessoa física ou jurídica não financeira | `03` | `fora` |", texto)
+        self.assertIn("| TED ou Pix de tesouraria para instituição financeira | `fora` | `fora` |", texto)
+        self.assertIn("| Pagamento de obrigação da própria instituição a pessoa não financeira | `99` |", texto)
+
+    def test_o_participante_indireto_do_pix_conta_o_proprio_pix(self):
+        texto = self.manual()
+        self.assertNotIn("| Pix de participante indireto |", texto)
+        self.assertIn("| Pix que a instituição liquida para um participante indireto | `fora` | `fora` |", texto)
+        inicio = texto.index("- **Pix e participante indireto.**")
+        trecho = texto[inicio:texto.index("- **Devolução de Pix.**", inicio)]
+        for parte in ("participante direto e liquida o Pix de um participante indireto", "dê a essas rotas `fora`",
+                      "ela mesma participante indireto", "o Pix enviado dela conta no 09 e o saque via Pix no 10",
+                      "o 09 e o 10 sairiam zero", "participante direto ou indireto do Pix"):
+            self.assertIn(parte, trecho)
+        self.assertNotIn("O manual não conta as operações dos participantes indiretos", texto)
+
+    def test_a_devolucao_enviada_sem_rota_nem_bloco_conta_no_09(self):
+        """O manual dizia que o padrão da devolução enviada é `fora`; a referência classifica pela rota, e a devolução
+        lançada na rota do Pix enviado conta no 09."""
+        texto = self.manual()
+        self.assertNotIn("a devolução de Pix enviada (padrão `fora`)", texto)
+        self.assertNotIn("e o padrão é `fora`: a devolução não entra no 09", texto)
+        inicio = texto.index("### A devolução de Pix enviada")
+        trecho = texto[inicio:texto.index("Cada trilho de Pix da Lerian grava", inicio)]
+        for parte in ("A referência não tem regra própria para a devolução", "classifica pela rota da transação",
+                      "conta no 09 como Pix enviado, e nada recusa", "O valor que recomendamos é `fora`"):
+            self.assertIn(parte, trecho)
+
+    def test_a_tabela_tem_a_recarga_e_as_perguntas_do_banco_central(self):
+        texto = self.manual()
+        self.assertIn("| Recarga de telefone celular | `04` | `fora` |", texto)
+        self.assertIn("| Compra com cartão no estabelecimento | `fora` | `fora` |", texto)
+        inicio = texto.index("- **Recarga, cartão e Pix Automático.**")
+        trecho = texto[inicio:texto.index("- **Boleto e tributo.**", inicio)]
+        for parte in ("(M p.18)", "Dar `fora` à compra com cartão é leitura nossa", "O Pix Automático como Pix",
+                      "`operacoesDeclaradas`", "FAQ 6.4.4, M p.31", "FAQ 6.4.11, M p.32", "FAQ 6.4.15, M p.32",
+                      "FAQ 6.4.17, M p.33", "FAQ 6.4.18, M p.33", "FAQ 6.5.5, M p.34", "(M p.14)"):
+            self.assertIn(parte, trecho)
+
+    def test_a_devolucao_de_ted_do_jd_pede_rota_propria(self):
+        texto = self.manual()
+        inicio = texto.index("- **TED.**")
+        trecho = texto[inicio:texto.index("- **Recarga, cartão e Pix Automático.**", inicio)]
+        for parte in ("No TED JD", "`flow` igual a `REFUND`", "uma rota própria com `fora`", "(leitura nossa"):
+            self.assertIn(parte, trecho)
+
+    def test_o_atm_autenticado_na_retaguarda_vai_ao_canal_atm(self):
+        texto = self.manual()
+        self.assertIn("| Pagamento ou depósito no ATM, autenticado na retaguarda | `06` |", texto)
+        self.assertIn("A FAQ 6.4.15 (M p.32) é outro caso", texto)
+
+
 class Manual(unittest.TestCase):
     PADRAO = re.compile(r"^```yaml\n(# bloco (\S+)\n.*?)^```$", re.DOTALL | re.MULTILINE)
 

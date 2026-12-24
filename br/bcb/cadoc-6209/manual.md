@@ -69,10 +69,11 @@ impede a aprovação.
 5. **`conferidoEm`**: o trimestre a que pertence tudo o que foi escrito à mão.
 6. **`ispb`** é opcional. Sem ele, o cabeçalho dos arquivos leva os 8 primeiros caracteres
    do CNPJ.
-7. **As opções**, com valor padrão: a devolução de Pix enviada (padrão `fora`), o critério da
-   mesma titularidade (padrão: o mesmo conjunto de titulares) e o canal do 03 (padrão: o
-   canal da contratação). Trocar uma opção é gravar o bloco dela (seções "Canal" e "Mesma
-   titularidade").
+7. **As opções**, com valor padrão: a devolução de Pix enviada (a referência a classifica pela
+   rota: a que sai pela rota do Pix enviado conta no 09, até a instituição dar rota própria ou
+   bloco), o critério da mesma titularidade (padrão: o mesmo conjunto de titulares) e o canal
+   do 03 (padrão: o canal da contratação). Trocar uma opção é gravar o bloco dela (seções
+   "Canal" e "Mesma titularidade").
 
 Um conjunto que não se aplica é **declarado vazio**, com o motivo. Deixá-lo em branco não é
 declarar: `rows: []` com um motivo pendente é uma lacuna **obrigatória**, o rascunho sai,
@@ -906,16 +907,18 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | Pix entre clientes da instituição | `09` | `fora` |
 | Saque via Pix | `10` | `fora` |
 | Pix recebido | `fora` | `fora` |
-| Pix de participante indireto | `fora` | `fora` |
+| Pix que a instituição liquida para um participante indireto | `fora` | `fora` |
 | Devolução de Pix recebida | `fora` | `fora` |
 | Devolução de Pix enviada | `fora` (opção em "Canal") | `fora` |
-| TED enviada | `03` | `fora` |
+| TED enviada a pessoa física ou jurídica não financeira | `03` | `fora` |
+| TED ou Pix de tesouraria para instituição financeira | `fora` | `fora` |
 | TED recebida | `fora` | `fora` |
 | TED recebida de volta (devolução) | `fora` | `fora` |
 | Transferência entre clientes | `03` | `03` |
 | Folha de pagamento | `03` | `05` |
 | `BOLETO_IN` (liquidação recebida) | `fora` | `fora` |
 | `PAYMENT_OUT` (boleto pago) | `04` | `fora` |
+| Recarga de telefone celular | `04` | `fora` |
 | `DARF_OUT` (tributo pago por convênio) | `04` | `06` |
 | Saque em espécie na rede da instituição | `01` | `fora` |
 | Saque com cartão em rede de outro dono ou internacional | `fora` | `fora` |
@@ -937,6 +940,7 @@ crédito é `principal`, e as outras pernas são `fora`, menos a tarifa.
 | Boleto agendado da fatura do cartão próprio | `04` | `02` |
 | Cheque liquidado, sacado e acolhido na instituição | `fora` | `01` |
 | Pix Automático | `09` | `fora` |
+| Compra com cartão no estabelecimento | `fora` | `fora` |
 | Estorno de tarifa em transação própria | `fora` | `fora` |
 | Tarifa (a perna de tarifa é `tarifa`) | `fora` | `fora` |
 
@@ -947,16 +951,53 @@ Como ler a tabela:
 
 - **Pix.** O produto 09 é o da "instituição pagadora (debitada)", "tanto interbancárias
   quanto intrabancárias" (M p.18). Por isso o Pix enviado conta, o Pix recebido não conta, e
-  o Pix entre dois clientes da instituição conta uma vez. O manual não conta as operações dos
-  participantes indiretos (M p.18 e p.19): dê a essas rotas `fora`. Ler "pagadora" como
-  "só o Pix enviado" é leitura nossa. O OPEINTRA 03 não recebe o Pix (M p.21).
+  o Pix entre dois clientes da instituição conta uma vez. Ler "pagadora" como "só o Pix
+  enviado" é leitura nossa. O OPEINTRA 03 não recebe o Pix (M p.21).
+- **Pix e participante indireto.** O 09 e o 10 separam dois casos (M p.18 e p.19). Primeiro caso:
+  a instituição é participante direto e liquida o Pix de um participante indireto. O manual manda
+  o participante direto enviar as suas informações "sem considerar as operações realizadas pelos
+  seus participantes indiretos": dê a essas rotas `fora`. Segundo caso: a instituição é ela
+  mesma participante indireto. Ela envia as suas informações, porque, como pagadora, detém os
+  detalhes da transação: o Pix enviado dela conta no 09 e o saque via Pix no 10. Nesse caso
+  não dê `fora` às rotas de Pix dela: o 09 e o 10 sairiam zero, e nada recusa. Antes de
+  classificar, confira se a instituição é participante direto ou indireto do Pix.
 - **Devolução de Pix.** O Pix original continua contado. A devolução que a instituição envia
-  é uma opção do mapeamento, descrita em "Canal", e o padrão é `fora`.
+  é uma opção do mapeamento, descrita em "Canal". Sem rota própria e sem bloco, a devolução
+  lançada na rota do Pix enviado conta no 09, como o Pix enviado.
 - **TED.** A TED enviada vai ao 03: o produto é a ordem de transferência de crédito, e o
-  manual cita a TED (M p.18). A recebida não é uma ordem da instituição: `fora`. A
+  manual cita a TED (M p.18). A recebida não é uma ordem da instituição: `fora`. O 03 conta
+  as ordens dos clientes e as da própria instituição, mas só "desde que o beneficiário seja
+  pessoa física ou jurídica não financeira" (M p.14 e p.18; FAQ 6.4.1, M p.30). A TED da
+  instituição para outra instituição financeira, como o suprimento de caixa e o pagamento de
+  empréstimo, não conta: dê a esse movimento uma rota própria, com `fora` nas três chaves. No
+  09 o manual não repete a condição (M p.18): dar `fora` ao Pix de tesouraria para instituição
+  financeira é leitura nossa. A rota de envio comum não separa os casos, e nada recusa. A
   devolução que o trilho lança pela rota de envio conta como 03 se nada a separa. O número
   sai maior, e o declarado não o subtrai. Onde o trilho permite uma rota própria para a
-  devolução, use-a com `fora`.
+  devolução, use-a com `fora`. No TED JD, a devolução que a instituição envia
+  tem a marca `flow` igual a `REFUND` e direção `OUT`, e sai pela rota de envio da TED
+  (leitura nossa, da documentação do Midaz). Dê a ela uma rota própria com `fora`: o manual
+  não traz bloco para a TED.
+- **Recarga, cartão e Pix Automático.** A recarga de telefone celular é do 04 (M p.18). A
+  compra com cartão no estabelecimento e o Pix Automático não têm regra do manual. Dar `fora`
+  à compra com cartão é leitura nossa: o texto da 06 é amplo (M p.18), e a FAQ 6.4.19 (M p.33)
+  só tira as operações automatizadas. Uma instituição que emite cartão confere a leitura com
+  o Banco Central. O Pix Automático como Pix, com `09`, também é leitura nossa.
+- **Perguntas do Banco Central que a tabela não mostra.** Cada caso a seguir tem a sua rota:
+  1. A operação de cliente que não tem conta na instituição conta no TRANSOPA (M p.14). O
+     Midaz não a guarda: declare-a em `operacoesDeclaradas`.
+  2. O empréstimo liberado em espécie vai ao 08 (FAQ 6.4.4, M p.31).
+  3. O pagamento em espécie que a instituição faz por bens ou serviços não entra no 01 (FAQ
+     6.4.11, M p.32; M p.14).
+  4. O pagamento e o depósito feitos no terminal ATM e autenticados na retaguarda vão ao
+     canal ATM, `06` (FAQ 6.4.15, M p.32).
+  5. O financiamento de repasse de recursos de terceiros, como o do BNDES, soma-se ao 08
+     (FAQ 6.4.17, M p.33).
+  6. O cheque administrativo emitido com débito na conta do cliente soma-se ao 01 (FAQ
+     6.4.18, M p.33).
+  7. O repasse de cobrança arrecadada em banco correspondente não é crédito `05` da OPEINTRA
+     (FAQ 6.5.5, M p.34). O manual não diz em que operação ele conta: dê à rota dele `fora`
+     na operação (leitura nossa).
 - **Boleto e tributo.** O TRANSOPA 04 é o boleto de pagamento e os convênios de arrecadação, com
   o DARF, o IPVA, o INSS e o FGTS (M p.18). Ele sai certo com uma rota para o boleto próprio, o
   de outro banco e a concessionária. As operações 02, 06 e 07 do OPEINTRA só se separam com
@@ -3385,9 +3426,10 @@ citadas. Aplicá-las ao razão é leitura nossa.
 | Correspondente que usa API | `04` |
 | Operador da central de atendimento | `02` |
 | Operação de um empregado a pedido do cliente | `99` |
-| Pagamento de obrigação da própria instituição | `99` |
+| Pagamento de obrigação da própria instituição a pessoa não financeira | `99` |
 | Instituição sem canal de atendimento convencional | `99` |
 | Operação em terminal de retaguarda | não é `05`; o empregado pelo cliente é `99` |
+| Pagamento ou depósito no ATM, autenticado na retaguarda | `06` |
 | Operação agendada | o canal em que o cliente agendou |
 | Rotina automática, como o envio de extrato | fora do TRANSOPA, pela rota |
 
@@ -3402,7 +3444,9 @@ citadas. Aplicá-las ao razão é leitura nossa.
   que não tem canal de atendimento convencional informar no 99 as transações em nome dos
   clientes, os pagamentos de obrigações próprias e as operações de empregados a pedido dos
   clientes. O canal 99 também recebe o pagamento de obrigação da própria instituição (M
-  p.17). A mesma linha da p.17 põe no 99 também os processos internos e as "rotinas
+  p.17), desde que o beneficiário seja pessoa não financeira (M p.14 e p.18; FAQ 6.4.1,
+  M p.30): o pagamento a uma instituição financeira sai pela rota própria, com `fora`. A
+  mesma linha da p.17 põe no 99 também os processos internos e as "rotinas
   sistêmicas", e a Nota da IN 793 repete a lista. Ela parece chocar com a FAQ 6.4.13, que tira
   a rotina automática do TRANSOPA. O manual não concilia as duas. Seguimos a FAQ: a rotina
   automática fica fora do TRANSOPA (leitura nossa).
@@ -3413,6 +3457,8 @@ citadas. Aplicá-las ao razão é leitura nossa.
 - Desde 01/04/2027 o 05 é só o guichê das agências e dos postos físicos (M p.17; IN 793). Até
   31/03/2027 ele incluía o terminal de retaguarda (M p.16). Por isso a operação em terminal de
   retaguarda sai do 05, e o empregado que opera em nome do cliente vai no 99 (leitura nossa).
+  A FAQ 6.4.15 (M p.32) é outro caso: o pagamento e o depósito feitos num ATM da instituição e
+  autenticados na retaguarda vão ao canal ATM, `06`.
 - Até 31/03/2027 vale a tabela da M p.16, sem o 99. A geração recusa o 99 quando a data de
   geração é anterior a 01/04/2027, e pede o 05 (nota 1 da M p.16). Troque o canal da linha
   em `operacoesDeclaradas` ou, se a base lê a linha, no mapeamento do canal.
@@ -3513,8 +3559,14 @@ queries:
 O Pix original continua contado. O manual só tira um item devolvido onde o escreve: no OPEINTRA 01
 (M p.21) e no estorno de tarifa (FAQ 6.5.6, M p.34). A definição de `quantidadePix` do Decem soma
 as ordens e as devoluções. Por isso a devolução que a instituição envia é uma opção do
-mapeamento, e o padrão é `fora`: a devolução não entra no 09. Essa opção é leitura nossa,
-não regra das fontes. Uma TED enviada que volta não é dada como contada.
+mapeamento. O valor que recomendamos é `fora`: a devolução não entra no 09. Essa opção é
+leitura nossa, não regra das fontes. Uma TED enviada que volta não é dada como contada.
+
+A referência não tem regra própria para a devolução: ela classifica pela rota da transação. A
+devolução que o trilho lança numa rota própria, ou como reversão de um Pix recebido, fica
+`fora` pela rota. A que o trilho lança na rota do Pix enviado, como fazem as rotas de fábrica
+do Pix BTG, do Pix JD e do Pix Lerian, conta no 09 como Pix enviado, e nada recusa. Para ter
+`fora`, a instituição dá rota própria à devolução ou grava um dos blocos abaixo.
 
 Cada trilho de Pix da Lerian grava a devolução de um jeito, e cada forma tem o seu tratamento:
 
