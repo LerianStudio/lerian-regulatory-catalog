@@ -965,6 +965,34 @@ class MovOpFinScenario(unittest.TestCase):
              "description": "x"}])
         self.assertIn("@ana -> @acme", self.refused(sc))
 
+    def test_a_v1_transfer_may_carry_the_fc7_route_and_the_channel(self):
+        route = {"name": "pix", "cadoc6209Produto": "09", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        t = {"key": "P1", "date": "2026-07-10T10:00:00-03:00", "amount": "1", "debit": "@ana", "credit": "@acme",
+             "description": "x", "route": route, "canal": "app"}
+        efinanceira_mov.check_scenario(crm_scenario(transactions=[t]))
+        fora = dict(route, cadoc6209Produto="fora")
+        efinanceira_mov.check_scenario(crm_scenario(transactions=[dict(t, route=fora, canal=None, noCanal=True)]))
+
+    def test_a_v1_transfer_route_is_checked_like_the_v2_one(self):
+        route = {"name": "pix", "cadoc6209Produto": "09", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        t = {"key": "P1", "date": "2026-07-10T10:00:00-03:00", "amount": "1", "debit": "@ana", "credit": "@acme",
+             "description": "x", "route": route, "canal": "app"}
+        self.assertIn("cadoc6209Produto", self.refused(crm_scenario(
+            transactions=[dict(t, route=dict(route, cadoc6209Produto="77"))])))
+        self.assertIn("canal", self.refused(crm_scenario(transactions=[dict(t, canal=None)])))
+        self.assertIn("noCanal", self.refused(crm_scenario(transactions=[dict(t, noCanal=True)])))
+        self.assertIn("subType", self.refused(crm_scenario(transactions=[dict(t, subType="X")])))
+
+    def test_a_v1_transfer_without_route_is_still_accepted_and_route_stays_refused_elsewhere(self):
+        t = {"key": "P1", "date": "2026-07-10T10:00:00-03:00", "amount": "1", "debit": "@ana", "credit": "@acme",
+             "description": "x"}
+        efinanceira_mov.check_scenario(crm_scenario(transactions=[t]))
+        route = {"name": "x", "cadoc6209Produto": "fora", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        sc = crm_scenario(transactions=[
+            {"key": "H0", "kind": "hold", "amount": "1", "debit": "@caixa", "credit": "@ana", "description": "x"},
+            {"key": "H1", "kind": "commit", "of": "H0", "route": route}])
+        self.assertIn("route só vale", self.refused(sc))
+
 
 class SplitLegs(unittest.TestCase):
     """An entry with several legs on a side (scenario R): every leg posted, one route
@@ -1004,6 +1032,76 @@ class SplitLegs(unittest.TestCase):
                          [("@acme", "100.00", "route-acme"), ("@bia", "100.00", "route-bia")])
         self.assertEqual(body["transactionDate"], t["date"])
         self.assertEqual(lg.state["transactions"]["R6"]["id"], "tr-2")
+
+    class RouteMidaz(Midaz):
+        """Keeps what a route was created with, so the read-back of its metadata finds it."""
+
+        def __init__(self):
+            super().__init__()
+            self.routes = {}
+
+        def call(self, method, path, body=None, idempotency=None, ok=(200, 201)):
+            status, answer = super().call(method, path, body, idempotency, ok)
+            if path.endswith("/transaction-routes"):
+                self.routes[answer["id"]] = body
+            return status, answer
+
+        def get(self, path):
+            return 200, {"metadata": self.routes[path.rsplit("/", 1)[1]].get("metadata")}
+
+    def route_lg(self, prefix=None):
+        lg = self.lg()
+        lg.midaz = self.RouteMidaz()
+        if prefix:
+            lg.sc["homologacaoPrefix"] = prefix
+        return lg
+
+    ROUTE = {"name": "folha", "cadoc6209Produto": "03", "cadoc6209Operacao": "05", "cadoc6209Emprestimo": "fora"}
+
+    def test_the_fc7_route_and_channel_reach_a_single_leg_entry(self):
+        lg = self.route_lg("P")
+        t = {"key": "T1", "date": "2026-07-15T11:00:00-03:00", "amount": "60.00", "description": "x",
+             "debit": "@ana", "credit": "@acme", "route": self.ROUTE, "canal": "app"}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertEqual(route["metadata"], {"cadoc6209Produto": "03", "cadoc6209Operacao": "05",
+                                             "cadoc6209Emprestimo": "fora"})
+        self.assertTrue(route["title"].startswith("folha: "))
+        self.assertEqual(body["metadata"], {"homologacao": "P-T1", "canal": "app"})
+
+    def test_a_single_leg_entry_without_route_or_canal_posts_as_before(self):
+        lg = self.route_lg()
+        t = {"key": "T1", "date": "2026-07-15T11:00:00-03:00", "amount": "60.00", "description": "x",
+             "debit": "@ana", "credit": "@acme"}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertNotIn("metadata", route)
+        self.assertEqual(body["metadata"], {"homologacao": "T1"})
+
+    def test_the_fc7_route_and_channel_reach_a_several_legs_entry(self):
+        lg = self.route_lg("P")
+        t = {"key": "FL", "date": "2026-09-05T08:00:00-03:00", "amount": "200.00", "description": "x",
+             "debit": "@ana", "route": self.ROUTE, "canal": "api",
+             "credits": [{"account": "@acme", "amount": "100.00"}, {"account": "@bia", "amount": "100.00"}]}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertEqual(route["metadata"]["cadoc6209Operacao"], "05")
+        self.assertTrue(route["title"].startswith("folha: "))
+        self.assertEqual(route["operationRoutes"], ["route-ana", "route-acme", "route-bia"])
+        self.assertEqual(body["metadata"], {"homologacao": "P-FL", "canal": "api"})
+
+    def test_a_several_legs_entry_without_route_posts_as_before(self):
+        lg = self.route_lg()
+        t = {"key": "R6", "date": "2026-04-08T10:00:00-03:00", "amount": "200.00", "description": "x",
+             "debit": "@ana", "credits": [{"account": "@acme", "amount": "100.00"}, {"account": "@bia", "amount": "100.00"}]}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertEqual(set(route), {"title", "operationRoutes"})
+        self.assertEqual(body["metadata"], {"homologacao": "R6"})
 
     def test_legs_that_do_not_add_up_stop(self):
         t = {"key": "R9", "date": "2026-04-14T10:00:00-03:00", "amount": "100.00", "description": "x",

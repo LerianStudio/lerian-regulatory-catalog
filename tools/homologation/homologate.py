@@ -521,8 +521,8 @@ class Ledger:
                             "amount": {"asset": "BRL", "value": p["amount"]}, "routeId": self.routes[k]}
         return {
             "description": t["description"],
-            "routeId": self.transaction_route_legs(*keys),
-            "metadata": {"homologacao": t["key"]},
+            "routeId": self.transaction_route_legs(*keys, route=t.get("route")),
+            "metadata": self.entry_metadata(t),
             "send": {
                 "asset": "BRL", "value": t["amount"],
                 "source": {"from": [leg(p, k) for p, k in zip(sides[0], keys[0])]},
@@ -530,23 +530,39 @@ class Ledger:
             },
         }
 
-    def transaction_route_legs(self, debit_keys, credit_keys):
+    def entry_metadata(self, t):
+        """The metadata of a v1 entry: its key (with the scenario's prefix, when it has
+        one) and, when the entry names one, its channel."""
+        prefix = self.sc.get("homologacaoPrefix")
+        metadata = {"homologacao": "%s-%s" % (prefix, t["key"]) if prefix else t["key"]}
+        if t.get("canal"):
+            metadata["canal"] = t["canal"]
+        return metadata
+
+    def transaction_route_legs(self, debit_keys, credit_keys, route=None):
         """The transaction route of an entry with several legs: every leg's operation
-        route, once each (Midaz counts the routes against the legs, 0116)."""
+        route, once each (Midaz counts the routes against the legs, 0116). `route` is the
+        FC7 metadata, as in transaction_route."""
         keys = debit_keys + credit_keys
         if len(set(keys)) != len(keys):
             fail("um lançamento de várias pernas com a mesma conta duas vezes: %s -> %s" % (debit_keys, credit_keys))
         routes = [self.routes[k] for k in keys]
         title = "%s -> %s [%s]" % (" + ".join(debit_keys), " + ".join(credit_keys), " ".join(r[-8:] for r in routes))
+        if (route or {}).get("name"):
+            title = "%s: %s" % (route["name"], title)
+        metadata = {k: v for k, v in (route or {}).items() if k != "name"}
         cache = self.state.setdefault("transactionRoutes", {})
         if title not in cache:
             found = [r for r in self.midaz.items(self.lp + "/transaction-routes") if r.get("title") == title]
             if found:
                 cache[title] = found[0]["id"]
             else:
-                _, created = self.midaz.call("POST", self.lp + "/transaction-routes",
-                                             {"title": title, "operationRoutes": routes})
+                body = {"title": title, "operationRoutes": routes}
+                if metadata:
+                    body["metadata"] = metadata
+                _, created = self.midaz.call("POST", self.lp + "/transaction-routes", body)
                 cache[title] = created["id"]
+        self.check_route_metadata("transaction-routes", cache[title], metadata)
         return cache[title]
 
     def post_transactions(self):
@@ -592,8 +608,8 @@ class Ledger:
                 target["balanceKey"] = t["creditBalance"]
             body = {
                 "description": t["description"],
-                "routeId": self.transaction_route(debit_key, credit_key),
-                "metadata": {"homologacao": key},
+                "routeId": self.transaction_route(debit_key, credit_key, t.get("route")),
+                "metadata": self.entry_metadata(t),
                 "send": {
                     "asset": "BRL", "value": t["amount"],
                     "source": {"from": [source]},

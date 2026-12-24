@@ -224,10 +224,21 @@ def check_scenario(sc):
                 for k in ("subType", "canal"):
                     if not t.get(k):
                         h.fail("lançamento %s: uma criação v2 leva '%s' (ou noCanal, se não é do canal)" % (t["key"], k))
-        if kind in ("direct", "hold"):
+        v1_transfer = kind == "transfer" and not v2
+        if kind in ("direct", "hold") or v1_transfer:
             check_route("lançamento %s" % t["key"], t.get("route"), required=v2)
         elif t.get("route"):
-            h.fail("lançamento %s: route só vale em direct e hold (o fee usa a rota do pacote)" % t["key"])
+            h.fail("lançamento %s: route só vale em direct, hold e transfer da API v1 (o fee usa a rota do pacote)"
+                   % t["key"])
+        if v1_transfer:
+            # A v1 transfer posts no subType; the channel goes in metadata.canal.
+            if t.get("subType"):
+                h.fail("lançamento %s: subType é da API v2; o lançamento v1 leva só o canal" % t["key"])
+            if t.get("noCanal") and t.get("canal"):
+                h.fail("lançamento %s: noCanal e canal juntos" % t["key"])
+            produto = (t.get("route") or {}).get("cadoc6209Produto", "fora")
+            if produto != "fora" and not t.get("canal"):
+                h.fail("lançamento %s: uma rota de produto %s leva o canal" % (t["key"], produto))
         if t.get("notBefore"):
             if kind not in ("commit", "cancel", "revert"):
                 h.fail("lançamento %s: notBefore só vale em commit, cancel e revert" % t["key"])
