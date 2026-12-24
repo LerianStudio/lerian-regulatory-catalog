@@ -38,9 +38,22 @@ geração, um rascunho e uma aprovação.
   parágrafo único: "enviadas até o último dia útil do mês subsequente ao fim do trimestre
   de referência"; o manual diz o mesmo, M p.5). Para a primeira data-base deste documento,
   2027-03, o prazo é **30/04/2027**: é essa regra aplicada a abril de 2027.
-- **Datas de transição** (IN BCB 793/2026, art. 3): o recebimento dos dados do 1º trimestre
-  de 2027 começa em 01/04/2027, e a retificação dos trimestres desde o 1º de 2023 vai até
-  30/07/2027. A IN 793 entra em vigor em 04/01/2027 (art. 4).
+- **Datas de transição** (IN BCB 793/2026, art. 3): "O prazo de adequação das informações é
+  fixado em 1o de abril de 2027 para recebimento dos dados do 1º trimestre de 2027 e, para os
+  dados dos trimestres anteriores, a instituição terá até o dia 30 de julho de 2027 para
+  retificação desde o 1o trimestre de 2023." A IN 793 entra em vigor em 04/01/2027 (art. 4).
+  O Banco Central não diz se essa retificação é obrigatória, nem que tabela vale para os
+  trimestres de 2023 a 2026 (o Informe Arranjos de Pagamento 1/2026 só repete as datas). Antes
+  do 1T2027, confirme com o Decem se a instituição precisa retificar e com que canal (leitura
+  nossa: sem a resposta, o prazo passa sem ação). Anote a decisão e o envio até 16/07/2027.
+- **O 1T2027 leva janeiro, fevereiro e março** (a IN 335, art. 2, parágrafo único, pede as
+  informações "consolidadas por trimestre civil", e o USUREMOT conta o uso "no trimestre de
+  referência", M p.7). O Reporter lê só o razão: se a operação de um mês não está no
+  Midaz, o arquivo sai sem ela, e nada recusa nem avisa. Antes de gerar, confira desde que dia toda
+  operação da instituição, e a do Lender, está no Midaz: leia o primeiro `created_at` de cada
+  organização que o mapeamento lê. Se ele cai depois de 01/01/2027, o trimestre inteiro sai
+  pela variante de tabela (seção "Retificação"), porque o USUREMOT não se divide por mês. Se
+  a instituição só começou a operar nessa data, o arquivo está certo.
 - **Lembrete:** a recomendação é o vencimento no **dia 25** dos meses 1, 4, 7 e 10, com um
   aviso antes. O lembrete do Reporter não passa para o dia útil: o dia 25 é uma margem
   nossa, não uma data do Banco Central.
@@ -12502,17 +12515,31 @@ pode ser aprovada.
 
 - **Um trimestre:** guarde uma cópia do mapeamento, escreva nele os dados daquele
   trimestre e o trimestre em `conferidoEm`, gere, aprove, e volte à cópia guardada.
-- **Muitos trimestres** (a retificação de 2023 a 2026, aceita até 30/07/2027): use uma tabela
+- **Muitos trimestres** (a retificação de 2023 a 2026, dentro do prazo de adequação, até
+  30/07/2027; o Banco Central não diz se ela é obrigatória: confirme com o Decem antes do
+  1T2027): use uma tabela
   da instituição com a coluna de texto `trimestre`, no formato `AAAA-MM` do último mês do
   trimestre, por exemplo `2027-03`. `1T2027` ou uma data lê zero linhas e recusa. Só
   os três conjuntos `...Declarados` leem essa tabela: `operacoesDeclaradas`,
-  `intrabancariasDeclaradas` e `usuariosDeclarados`. Os outros quatro ficam como a
-  instituição os mapeou. Os três conjuntos lidos da base são declarados vazios, com motivo (a
-  variante de tabela). `conferidoEm` continua escrito à mão em cada geração.
+  `intrabancariasDeclaradas` e `usuariosDeclarados`. Em cada trimestre, copie o CONGLOME, o
+  ESTATCRT e o ESTATATM do arquivo que o Banco Central aceitou, ou a correção deles, para
+  `participantes`, `cartoes` e `caixasEletronicos`, antes de escrever `conferidoEm`. Em
+  `contatos`, escreva os contatos atuais (M p.22). Sem isso, a retificação de 2023 sobrescreve
+  no Banco Central os cartões, os caixas e o conglomerado de 2023 com os de hoje. Os três
+  conjuntos lidos da base são declarados vazios, com motivo (a variante de tabela).
+  `conferidoEm` continua escrito à mão em cada geração.
   `usuariosDeclarados.cotitulares` fica vazio nesta variante: todos os cotitulares que
   usaram o canal vão em `quantidade`.
 - **Conferir a retificação.** Rode o conferidor com `--esperado <pasta>`, a pasta com os oito
-  TXT do que o Banco Central já aceitou: ele compara os registros.
+  TXT do que o Banco Central já aceitou: ele compara os registros. Nos sete primeiros
+  arquivos, uma diferença é erro; no CONTATOS ele só avisa, porque os contatos são os de hoje.
+- **Gerar de novo lê a base de hoje.** Antes de enviar, compare cada linha com o arquivo
+  aceito. Numa linha que a retificação não corrige, ponha de volta a quantidade e o valor
+  aceitos, pela correção do rascunho, com o motivo. Isso vale para o desfazimento que veio
+  depois do envio: a consulta de lançamentos tira toda transação desfeita, sem limite de
+  data, e por isso a TED devolvida por revert e a liberação desfeita num trimestre seguinte
+  somem do TRANSOPA e do 08. O mesmo vale para um desfazimento feito entre o fim do trimestre
+  e a geração (leitura nossa).
 - **Reclassificar uma rota** muda um trimestre já entregue se ele for gerado de novo: compare
   com o arquivo que o Banco Central aceitou antes de enviar.
 - **O que o ledger não tem mais não volta.** A retificação lê a base de hoje.
@@ -12531,7 +12558,9 @@ razão não consegue contar:
 - um trimestre sem rotas, em que `lancamentos_sem_rota` recusa o trimestre inteiro;
 - um trimestre com transação de produto sem canal gravado, em que a forma do canal recusa
   (RPT-0285);
-- um trimestre com uma lacuna que a implantação achou na escrita do razão.
+- um trimestre com uma lacuna que a implantação achou na escrita do razão;
+- um trimestre em que parte das operações aconteceu fora do Midaz, como o 1T2027 de uma
+  instituição que entrou no Midaz depois de 01/01/2027.
 
 O trimestre sai **inteiro** da tabela, nunca uma parte do razão e outra da tabela: a guarda lê
 o trimestre inteiro, e o USUREMOT não se divide por mês. A variante é outro mapeamento, sem
@@ -12541,7 +12570,10 @@ os três conjuntos declarados lerem a tabela, filtrada por `trimestre` igual a `
 `origem`. A coluna `cotitulares` de `usuariosDeclarados` fica vazia: na variante o teto do
 CRM é 0, e um valor ali recusa. Um conjunto declarado que a tabela deixa com zero linhas no
 trimestre recusa a geração (RPT-0195), a não ser que a variante o declare vazio, com motivo.
-Os outros conjuntos declarados e `institution` ficam como o mapeamento os tem.
+Em cada trimestre, copie o CONGLOME, o ESTATCRT e o ESTATATM do arquivo que o Banco Central
+aceitou, ou a correção deles, para `participantes`, `cartoes` e `caixasEletronicos`, antes de
+escrever `conferidoEm`. Em `contatos`, escreva os contatos atuais (M p.22). `institution`
+fica como o mapeamento o tem.
 
 Marque as tabelas como compartilhadas no escopo da instituição. Sem a marca, a geração
 recusa (RPT-0181).
@@ -12738,7 +12770,9 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
 
 - Uma linha (a) ou (d) da folha de um trimestre já enviado **retifica** esse trimestre, dentro
   da janela do Banco Central, pelo caminho em que ele saiu:
-  - pelo razão: "Gerar este período de novo", com a folha aplicada;
+  - pelo razão: "Gerar este período de novo", com a folha aplicada. Gerar de novo lê a base
+    de hoje: compare cada linha com o arquivo aceito e ponha de volta, pela correção do
+    rascunho e com o motivo, o que a retificação não devia mudar (seção "Retificação");
   - pela variante (um trimestre que saiu por ela): uma entrega
     nova da tabela acumulada, com a linha já somada nela, sem subtrair a folha de novo,
     buscada e conferida como acima. A assinatura troca para a variante só para essa geração e
@@ -12747,6 +12781,12 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
   20/12/2026, seção "Liberações fora da regra do 08"). Um ajuste de liberação de um
   trimestre anterior entra aqui, e nunca na folha.
 - Uma linha (e) só existe para uma liberação do trimestre gerado, e nunca chega à lista.
+- **A exceção: uma resposta do Banco Central que muda a regra de contagem.** Se ele responder,
+  depois do envio, que o liberado e cancelado não conta (a linha (c)) ou que o refinanciamento
+  conta só o dinheiro novo (a linha (e)), o trimestre enviado se retifica: gere-o de novo
+  pelo caminho em que saiu, com a folha daquela linha aplicada, e guarde a resposta com o
+  motivo. A resposta autoriza a retificação; a linha continua sem ir à folha do trimestre
+  gerado depois.
 - Toda linha que não retifica fica na lista, com o motivo, guardada com a aprovação.
 
 O envio é pelo STA, fora do Reporter, e o resultado volta pela rota de resultado do
