@@ -3288,14 +3288,14 @@ class Manual(unittest.TestCase):
         self.assertNotIn("não grava o resultado do Banco Central", plano)
         retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:600]
         self.assertIn("Registrar o resultado do regulador", retif)
-        self.assertIn(PRAZO_DO_TRIMESTRE, retif)
+        self.assertNotIn(PRAZO_DO_TRIMESTRE, retif)
 
     def test_manual_nao_crava_30_04_nas_instrucoes_gerais(self):
         """Vermelho antes da correção: três instruções gerais diziam "até 30/04", mas o prazo é o último dia útil do
         mês seguinte ao trimestre (30/04/2027 só no 1T2027), e a retificação de 2023 a 2026 corre até 30/07/2027."""
         plano = re.sub(r"\s+", " ", self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8")))
         self.assertEqual([], re.findall(r"até 30/04(?!/2027)", plano))
-        self.assertEqual(3, plano.count(PRAZO_DO_TRIMESTRE))
+        self.assertEqual(2, plano.count(PRAZO_DO_TRIMESTRE))
 
     def test_manual_manda_registrar_a_recusa_antes_de_gerar_de_novo(self):
         """Vermelho antes da correção: "Quando o Banco Central recusa" mandava gerar o mesmo trimestre de novo sem
@@ -3304,11 +3304,27 @@ class Manual(unittest.TestCase):
         (`regulatory-filing-facts.go`, `answer.WithResult`). Sem a recusa registrada, a geração nova mostra "Já existe
         uma entrega deste trimestre" e o passo 4 manda seguir só numa retificação."""
         secao = self.secao_do_manual("### Quando o Banco Central recusa", nivel="## ")
-        passos = secao[:secao.index("- **O arquivo de resposta do STA.**")]
-        for parte in ("Registrar o resultado do regulador", "recusado", "antes de gerar de novo"):
+        passos = secao[:secao.index("2. **Leia o arquivo de resposta do STA.**")]
+        for parte in ("Registrar o resultado do regulador", 'registre "recusado" (sem recibo)', "antes de gerar de novo"):
             self.assertIn(parte, passos, parte)
         self.assertLess(passos.index("Registrar o resultado do regulador"), secao.index("Gere de novo o mesmo trimestre"))
         self.assertIn("Já existe uma entrega deste trimestre", secao)
+        # a ordem se lê uma vez: três passos numerados, sem a lista de um passo e sem o passo repetido na abertura
+        self.assertEqual(["1.", "2.", "3."], re.findall(r" (\d\.) \*\*", secao))
+        self.assertNotIn("Registre a recusa, guarde-a", secao)
+        # com a recusa registrada o aviso ainda conta outra entrega aceita do trimestre (`countInReach`)
+        self.assertIn("a menos que outra entrega do mesmo trimestre tenha o resultado \"aceito\" registrado", secao)
+
+    def test_manual_retificacao_confere_a_resposta_quando_ela_chega(self):
+        """Vermelho antes da correção: o parágrafo que fecha a lista de retificação mandava conferir o arquivo de
+        resposta do STA "até o prazo do trimestre (30/04/2027 no 1T2027)", mas a retificação de um trimestre de 2027
+        em diante acontece depois do envio, muitas vezes depois desse prazo."""
+        plano = re.sub(r"\s+", " ", self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8")))
+        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:700]
+        self.assertNotIn("até o prazo do trimestre", retif)
+        self.assertIn("logo que o arquivo de resposta chega", retif)
+        self.assertIn("vale para um envio feito dentro dele", retif)
+        self.assertIn("até 30/07/2027 (IN BCB 793, art. 3)", retif)
 
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
