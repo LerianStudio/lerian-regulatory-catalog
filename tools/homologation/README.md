@@ -910,6 +910,7 @@ cadoc6209-c/<cenario>/
 | `c60-cartao-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `cartoes`, linha 1, 13 caracteres | quantidade de transações de cartão com 13 dígitos: o campo tem 12 posições (M p.10) |
 | `c61-intrabancaria-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `intrabancariasDeclaradas`, linha 1, 13 caracteres | quantidade declarada com 13 dígitos: o campo tem 12 posições (M p.20) |
 | `c62-intrabancaria-valor-16-digitos` | recusa: `RPT-0138` em `valor` de `intrabancariasDeclaradas`, linha 1, 17 caracteres | valor declarado com 14 inteiros e 2 decimais (16 dígitos): um dígito além dos 13 inteiros do contrato; o campo tem 15 posições, com duas casas decimais (M p.20); a recusa traz também a cláusula do padrão `requires the whole value to match "^[0-9]{1,13}\\.[0-9]{2}$"`, que o cenário fixa, de modo que uma recusa de regra no mesmo campo não o satisfaz |
+| `c03-referencia-como-publicada` | gera, com lacunas | o mapeamento de referência exatamente como o catálogo o publica (sem edição), sobre um 1T2027 pequeno: uma transferência de 03 (2 transações, 1.500,25) e um boleto intrabancário de 02 (3 transações, 300,00). Os oito arquivos saem com as lacunas abertas como o template as escreve: o cabeçalho leva a raiz do CNPJ porque o ISPB está em aberto (M p.14); canal e acesso ao ATM do TRANSOPA em branco (M p.14); os outros cinco arquivos saem só com o cabeçalho. Prova o rascunho com lacunas. **Não** prova que ele não se aprova: o harness não tem etapa de aprovação. Essa recusa (`RPT-0156`) está em `approve-regulatory-report.go:341` do Reporter e é provada em `regulatory-generation_test.go:510` (`TestApproveRegulatoryGeneration_ApprovesEachDraftOnItsOwn`, linha 552) e em `comparison-gaps_test.go:80`, no pacote `components/reporter/internal/manager/services`. O harness não aplica o filtro de trimestre às linhas de consulta |
 
 Os mutantes:
 
@@ -924,11 +925,13 @@ Os mutantes:
 | `conglomerado sem líder` | `c29-conglomerado-sem-lider` | `template.tpl`: tira a recusa da líder fora de `participantes` | gera (`accepted`) |
 | `soma usuarios.cotitulares ao campo` | `c47-cotitulares-dentro-do-teto` | `template.tpl`: soma o teto do CRM ao campo do USUREMOT | USUREMOT, linha 2, coluna 14 |
 | `tira a conferência do teto` | `c48-cotitulares-acima-do-teto` | `template.tpl`: tira a conferência do teto dos cotitulares | gera (`accepted`) |
+| `canal fechado em 01` | `c03-referencia-como-publicada` | `binding-edits.json` (o mapeamento como as edições o deixam): o canal da operação, lacuna do mapeamento publicado, vira a constante 01 | TRANSOPA, linha 2, coluna 6 |
+| `acesso ao ATM fechado em 04` | `c03-referencia-como-publicada` | o mesmo arquivo: o acesso ao ATM, lacuna aberta, vira a constante 04 | TRANSOPA, linha 2, coluna 10 |
+| `ISPB fechado em 87654321` | `c03-referencia-como-publicada` | o mesmo arquivo: o ISPB da instituição, lacuna aberta, vira a constante 87654321 | CONGLOME, linha 1, coluna 17 |
 
 Ficam fora desta família, porque precisam do mapeamento (`bindings`) com as consultas e o
 texto do mapeamento de referência:
 
-- a referência como publicada: gera um rascunho com lacunas, e o rascunho não se aprova;
 - os valores de uma tabela do cliente, com o trimestre e sem ele: a tabela sem linha do
   trimestre recusa (RPT-0195) só quando o mapeamento lê o conjunto declarado dela;
 - o conglomerado de duas organizações somadas pelo mapeamento (`also`). Aqui, o
@@ -938,6 +941,12 @@ texto do mapeamento de referência:
   `c50-variante-com-cotitulares` trazem as linhas declaradas.
 
 Esses cenários ficam numa família que nomeia `bindings`, como o `scr/`.
+
+O `c03-referencia-como-publicada` é o primeiro cenário com `bindings` desta família (o `scenario.json` nomeia
+`binding.example.yaml` do documento e um `binding-edits.json` vazio, e as linhas de cada consulta ficam em
+`queries/cadoc-6209/<consulta>.json`). Um cenário com `bindings` precisa do mapeamento de referência da mesma versão
+do catálogo: com outro `binding.example.yaml` as consultas e as lacunas mudam. O teste das linhas
+(`TestCatalogHomologation`) não o gera e o deixa de fora, sem linha SKIP nem FAIL; ele roda em `TestCatalogHomologationBinding`.
 
 ### Rodar o harness
 

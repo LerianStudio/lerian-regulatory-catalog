@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. O mapeamento de referência exatamente como o catálogo o publica, sem edição, sobre um trimestre pequeno (1T2027): uma transferência de 03 com duas transações e R$ 1.500,25 e um boleto intrabancário de 02 com três transações e R$ 300,00. A geração produz os oito arquivos com as lacunas que o mapeamento declara abertas, como o template as escreve: o ISPB em aberto faz o cabeçalho levar a raiz do CNPJ (M p.14, posições 017 a 024); o canal e o acesso ao ATM da linha do TRANSOPA ficam em branco (M p.14, posições 006 a 007 e 010 a 011); USUREMOT, ESTATCRT, ESTATATM, CONGLOME e CONTATOS saem só com o cabeçalho e quantidade zero, porque o canal dos usuários, os cartões, os caixas, os participantes e os contatos são lacunas ou conjuntos sem linha escrita (M p.6, p.8, p.9, p.11, p.23). Com a base sem usuário lido, o USUREMOT não exercita a classificação dos tipos de conta, que o mapeamento deixa para a instituição. O cenário prova o rascunho com lacunas, que é o que a geração entrega; não prova que ele não se aprova, porque este harness não tem etapa de aprovação: essa recusa (RPT-0156, campo obrigatório sem valor) está em components/reporter/internal/manager/services/approve-regulatory-report.go:341 e é provada em components/reporter/internal/manager/services/regulatory-generation_test.go:510 (TestApproveRegulatoryGeneration_ApprovesEachDraftOnItsOwn, linha 552) e em comparison-gaps_test.go:80 do mesmo pacote. As linhas de consulta são as que a leitura devolve, sem o filtro de trimestre, que o harness nunca aplica. O cenário precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

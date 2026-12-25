@@ -1,0 +1,47 @@
+[
+  {
+    "name": "canal fechado em 01",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "      canal:\n        from: manual\n        pendingReason: \"O Midaz não guarda o canal. Diga de onde ele sai: a coluna `sub_type` ou `scheme` da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Valor fixo só para instituição com um canal só\"\n",
+    "new": "      canal: {from: constant, value: \"01\"}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 6
+    }
+  },
+  {
+    "name": "acesso ao ATM fechado em 04",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "      acessoAtm:\n        from: manual\n        pendingReason: \"Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Declare em `operacoesDeclaradas` só as operações do canal 06 que a base não lê: a que a base lê já sai com o código, e declará-la de novo conta duas vezes\"\n",
+    "new": "      acessoAtm: {from: constant, value: \"04\"}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 10
+    }
+  },
+  {
+    "name": "ISPB fechado em 87654321",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "      ispb:\n        from: manual\n        pendingReason: \"Escreva o ISPB da própria instituição autorizada, nunca o do liquidante nem o de outra empresa do grupo (M p.28). Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ\"\n",
+    "new": "      ispb: {from: constant, value: \"87654321\"}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "CONGLOME.TXT",
+      "line": 1,
+      "field": 1,
+      "column": 17
+    }
+  }
+]
