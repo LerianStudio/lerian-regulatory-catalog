@@ -1796,7 +1796,38 @@ def _comentario_da_documentacao(trilho):
         "# o bloco tira do 09 também deixa o titular debitado fora dos usuários do canal.\n" % trilho)
 
 
-def _devolucao_pix_jd(forma="coluna"):
+def _acrescenta_a_ted_jd(saida):
+    """O 03 da devolução da TED, sobre a leitura das marcas do Pix JD: `marcaFluxo` já guarda `REFUND` na transação
+    com essa marca, e é ela que a cadeia do 03 lê. `produtoDoPix` guarda o produto que a cadeia do 09 devolveu: o
+    motor não deixa um cálculo ler a coluna que ele mesmo devolve."""
+    saida["pix_ted_jd_do_03"] = (
+        "  # A etiqueta da devolução da TED, lida só nas linhas do produto 03, a partir do fluxo que o bloco já leu. A linha\n"
+        "  # do 03 de uma transação sem a marca é a TED comum e passa; nenhuma linha recusa aqui.\n"
+        "  - name: pix_ted_jd_do_03\n"
+        "    description: A etiqueta da devolução da TED, lida só nas linhas do produto 03.\n"
+        "    from: pix_jd_classificado\n"
+        "    compute:\n"
+        "      - as: marcaDo03\n"
+        "        case:\n"
+        "          column: produto\n"
+        "          when:\n"
+        "            \"03\": {column: marcaFluxo}\n"
+        "          otherwise: {constant: naoTed}\n" + _copia("produtoDoPix", "produto", indice=6))
+    saida["pix_ted_jd_classificado"] = (
+        "  # Tira a devolução do 03: a linha com `REFUND` leva `fora`, e toda outra linha fica com o produto de antes.\n"
+        "  - name: pix_ted_jd_classificado\n"
+        "    description: O produto de cada linha, com a devolução da TED fora do 03.\n"
+        "    from: pix_ted_jd_do_03\n"
+        "    compute:\n"
+        "      - as: produto\n"
+        "        case:\n"
+        "          column: marcaDo03\n"
+        "          when:\n"
+        "            REFUND: {constant: fora}\n"
+        "          otherwise: {column: produtoDoPix}\n")
+
+
+def _devolucao_pix_jd(forma="coluna", com_ted=False):
     base = consultas_do_texto(_bloco_cru(_canal_da_forma(forma)))
     saida = OrderedDict()
     _marca_por_transacao(base, saida, [
@@ -1843,9 +1874,24 @@ def _devolucao_pix_jd(forma="coluna"):
         "            envio: {column: produtoDaPerna}\n"
         "            OUT: {constant: fora}\n"
         "          otherwise: refuse\n")
+    cadeia = ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado"]
+    if com_ted:
+        _acrescenta_a_ted_jd(saida)
+        cadeia += ["pix_ted_jd_do_03", "pix_ted_jd_classificado"]
     saida["operacoes_por_perna"] = _trocar(_consultas_da_referencia()["operacoes_por_perna"],
-                                           "    from: partes_por_produto\n", "    from: pix_jd_classificado\n")
-    _cadeia_de_uso(base, saida, ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado"])
+                                           "    from: partes_por_produto\n", "    from: %s\n" % cadeia[-1])
+    _cadeia_de_uso(base, saida, cadeia)
+    if com_ted:
+        return _texto_do_canal_so_consultas(saida, _cabecalho_na_forma(
+            "# Devolução de Pix e de TED enviadas pela instituição, no trilho JD (Pix JD e TED JD juntos): a devolução\n"
+            "# do Pix fica fora do 09, como no bloco `devolucao-pix-jd`, e a devolução da TED, a transação com\n"
+            "# `metadata.flow` igual a `REFUND`, fica fora do 03, como no bloco `devolucao-ted-jd`. As marcas são\n"
+            "# `metadata.flow` e `metadata.direction` da transação, lidas uma vez: o produto 09 com valor que o bloco não\n"
+            "# lista recusa, e a transação do 03 sem a marca conta no 03 como antes e não recusa. A cadeia do 03 vem\n"
+            "# depois da do 09 e lê o produto que ela devolve. Este bloco parte do bloco `canal-coluna` (monte os\n"
+            "# dois, o canal primeiro). Ele troca `lancamentos`, `operacoes_por_perna` e a cadeia do USUREMOT: não se\n"
+            "# monta junto com outro bloco de devolução. A perna de tarifa da devolução fica como está.\n", forma) +
+            _comentario_da_documentacao("Pix JD e TED JD"))
     return _texto_do_canal_so_consultas(saida, _cabecalho_na_forma(
         "# Devolução de Pix enviada pela instituição, no trilho Pix JD, valor `fora`: a devolução fica fora do 09.\n"
         "# As marcas são `metadata.flow` e `metadata.direction` da transação. O bloco lê as marcas só nas linhas do\n"
@@ -1893,6 +1939,9 @@ def _devolucao_pix_lerian(forma="coluna"):
 registrar("devolucao-pix-jd", lambda pares: _devolucao_pix_jd(), base="canal-coluna")
 registrar("devolucao-pix-lerian", lambda pares: _devolucao_pix_lerian(), base="canal-coluna")
 registrar("devolucao-pix-jd-metadado", lambda pares: _devolucao_pix_jd("metadado"), base="canal-metadado")
+registrar("devolucao-pix-ted-jd", lambda pares: _devolucao_pix_jd(com_ted=True), base="canal-coluna")
+registrar("devolucao-pix-ted-jd-metadado", lambda pares: _devolucao_pix_jd("metadado", com_ted=True),
+          base="canal-metadado")
 registrar("devolucao-pix-lerian-metadado", lambda pares: _devolucao_pix_lerian("metadado"), base="canal-metadado")
 
 

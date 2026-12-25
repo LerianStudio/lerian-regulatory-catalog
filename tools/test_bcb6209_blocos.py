@@ -197,6 +197,10 @@ VARIANTES = {
     "ted-jd-fora": {"blocos": ["canal-coluna", "devolucao-ted-jd"], "respostas": RESPOSTAS, "lacunas": []},
     "ted-jd-fora-metadado": {"blocos": ["canal-metadado", "devolucao-ted-jd-metadado"], "respostas": RESPOSTAS,
                              "lacunas": []},
+    # o Pix JD e o TED JD juntos: a devolução do Pix fora do 09 e a da TED fora do 03, nas duas formas do canal
+    "pix-ted-jd-fora": {"blocos": ["canal-coluna", "devolucao-pix-ted-jd"], "respostas": RESPOSTAS, "lacunas": []},
+    "pix-ted-jd-fora-metadado": {"blocos": ["canal-metadado", "devolucao-pix-ted-jd-metadado"],
+                                 "respostas": RESPOSTAS, "lacunas": []},
     "canal-do-03-99": {"blocos": ["canal-coluna", "canal-do-03"], "respostas": RESPOSTAS, "lacunas": []},
     # a líder com uma opção do Pix ou o canal do 03, e a cópia de outra empresa montada sobre essa líder: a cópia leva as
     # consultas da opção, com o sufixo (o motor carrega e planeja a líder e a cópia juntas)
@@ -228,10 +232,10 @@ VARIANTES = {
 # sobre uma líder que as tem.
 OPCOES_NA_FORMA_DO_METADADO = ("devolucao-pix-lerian-metadado", "devolucao-pix-jd-metadado",
                                "devolucao-pix-btg-fora-metadado", "devolucao-pix-btg-conta-metadado",
-                               "devolucao-ted-jd-metadado")
+                               "devolucao-ted-jd-metadado", "devolucao-pix-ted-jd-metadado")
 OPCOES_QUE_MUDAM_A_COPIA = ("devolucao-pix-lerian", "devolucao-pix-jd", "devolucao-pix-btg-fora",
                             "devolucao-pix-btg-conta", "devolucao-pix-revert-conta", "canal-do-03",
-                            "devolucao-ted-jd")
+                            "devolucao-ted-jd", "devolucao-pix-ted-jd")
 
 
 def corrido(texto: str) -> str:
@@ -2578,10 +2582,6 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
             self.assertIn(parte, trecho)
         self.assertNotIn("uma rota própria com `fora`", trecho)
 
-    def test_o_atm_autenticado_na_retaguarda_vai_ao_canal_atm(self):
-        texto = self.manual()
-        self.assertIn("| Pagamento ou depósito no ATM, autenticado na retaguarda | `06` |", texto)
-        self.assertIn("A FAQ 6.4.15 (M p.32) é outro caso", texto)
     def test_o_cheque_depositado_conta_uma_vez_no_opeintra_01(self):
         """Vermelho contra o texto que deixava a rota de depósito `02`/`01` e a liquidação à parte `fora`/`01` juntas:
         o mesmo cheque contava duas vezes no OPEINTRA 01."""
@@ -2592,6 +2592,10 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
                       "o cheque conta uma vez só no OPEINTRA 01, pela liquidação"):
             self.assertIn(parte, trecho)
 
+    def test_o_atm_autenticado_na_retaguarda_vai_ao_canal_atm(self):
+        texto = self.manual()
+        self.assertIn("| Pagamento ou depósito no ATM, autenticado na retaguarda | `06` |", texto)
+        self.assertIn("A FAQ 6.4.15 (M p.32) é outro caso", texto)
 
 
 class DevolucaoDeTed(unittest.TestCase):
@@ -2667,6 +2671,77 @@ class DevolucaoDeTed(unittest.TestCase):
         for parte in ("devolucao-ted-jd", "`flow` igual a `REFUND`", "não tem rota própria", "do código do trilho",
                       "sem documento de metadata", "não recusa", "leitura nossa", "O que se corrige no rascunho"):
             self.assertIn(parte, trecho)
+
+
+class DevolucaoDePixETedJuntos(unittest.TestCase):
+    """O Pix JD e o TED JD num bloco só: o plano pede que toda devolução aprovada (`flow` = `REFUND`) saia da contagem
+    de transferências em todas as formas, e os dois blocos separados não se montam juntos (os dois escrevem
+    `lancamentos_por_transacao` e `operacoes_por_perna`). Cada teste leu vermelho contra um gerador sem o bloco."""
+    CADEIA = ["pix_jd_do_09", "pix_jd_marca", "pix_jd_classificado", "pix_ted_jd_do_03", "pix_ted_jd_classificado"]
+    FORMAS = {"pix-ted-jd-fora": ("devolucao-pix-ted-jd", "canal-coluna"),
+              "pix-ted-jd-fora-metadado": ("devolucao-pix-ted-jd-metadado", "canal-metadado")}
+
+    def mapa(self, variante):
+        v = VARIANTES[variante]
+        return yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))
+
+    def test_o_bloco_junto_monta_e_os_dois_separados_continuam_recusados(self):
+        for variante, (bloco, base) in self.FORMAS.items():
+            self.assertEqual(base, gerador.BLOCOS[bloco]["base"], bloco)
+            self.assertFalse(gerador.BLOCOS[bloco]["canal"], bloco)
+        with self.assertRaises(ValueError):
+            gerador.montar(ler_referencia(), ["canal-coluna", "devolucao-pix-jd", "devolucao-ted-jd"], None)
+
+    def test_a_devolucao_do_pix_sai_do_09_e_a_da_ted_sai_do_03(self):
+        for variante in self.FORMAS:
+            mapa = self.mapa(variante)
+            linhas = [
+                {"produto": "09", "marcaFluxo": "CASH_OUT", "marcaDirecao": "OUT"},
+                {"produto": "09", "marcaFluxo": "REFUND", "marcaDirecao": "OUT"},
+                {"produto": "09", "marcaFluxo": "MED", "marcaDirecao": "OUT"},
+                # a TED comum, a sem marca e a devolução da TED, com a direção que ela tiver
+                {"produto": "03", "marcaFluxo": "semMarca", "marcaDirecao": "semMarca"},
+                {"produto": "03", "marcaFluxo": "CASH_OUT", "marcaDirecao": "OUT"},
+                {"produto": "03", "marcaFluxo": "REFUND", "marcaDirecao": "OUT"},
+                {"produto": "03", "marcaFluxo": "REFUND", "marcaDirecao": "IN"},
+                # a marca só vale no produto da cadeia dela
+                {"produto": "01", "marcaFluxo": "REFUND", "marcaDirecao": "OUT"}]
+            saida, recusas = avaliar(mapa, self.CADEIA, linhas)
+            self.assertEqual([], recusas, variante)
+            self.assertEqual(["09", "fora", "fora", "03", "03", "fora", "fora", "01"], [x["produto"] for x in saida],
+                             variante)
+
+    def test_o_09_com_valor_que_o_bloco_nao_lista_continua_recusando(self):
+        for variante in self.FORMAS:
+            saida, recusas = avaliar(self.mapa(variante), self.CADEIA,
+                                     [{"produto": "09", "marcaFluxo": "semMarca", "marcaDirecao": "OUT"}])
+            self.assertEqual(1, len(recusas), variante)
+
+    def test_o_usuremot_segue_a_mesma_cadeia_e_as_marcas_se_leem_uma_vez(self):
+        for variante, (bloco, _) in self.FORMAS.items():
+            q = {x["name"]: x for x in self.mapa(variante)["queries"]}
+            self.assertEqual("pix_ted_jd_classificado", q["operacoes_por_perna"]["from"], variante)
+            self.assertEqual("uso_pix_ted_jd_classificado", q["uso_por_mes"]["from"], variante)
+            self.assertEqual("pix_jd_classificado", q["pix_ted_jd_do_03"]["from"], variante)
+            self.assertEqual("uso_pix_jd_classificado", q["uso_pix_ted_jd_do_03"]["from"], variante)
+            self.assertEqual(1, [x["name"] for x in self.mapa(variante)["queries"]].count("marca_da_transacao"), variante)
+            texto = corrido(gerador.bloco(bloco))
+            for parte in ("Pix JD e TED JD juntos", "fora do 03", "não se monta junto com outro bloco de devolução"):
+                self.assertIn(parte, texto, bloco)
+
+    def test_o_manual_diz_quando_usar_o_bloco_junto(self):
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        inicio = texto.index("- **TED.**")
+        trecho = texto[inicio:texto.index("- **Recarga, cartão e Pix Automático.**", inicio)]
+        for parte in ("devolucao-pix-ted-jd", "devolucao-pix-ted-jd-metadado"):
+            self.assertIn(parte, trecho)
+        # a forma sem bloco (canal por rota, canal fixo, outro trilho de Pix) tem a correção à mão dita por inteiro
+        for parte in ("`canal-rota`", "um só canal fixo", "Pix de outro trilho"):
+            self.assertIn(parte, re.sub(r"\s+", " ", texto[texto.index("## O que se corrige no rascunho"):]
+                                        [:2500]), parte)
+        rascunho = re.sub(r"\s+", " ", texto[texto.index("## O que se corrige no rascunho"):][:2500])
+        for parte in ("prévia de `lancamentos`", "`quantidade`", "`valor`", "produto `03`"):
+            self.assertIn(parte, rascunho, parte)
 
 
 class DevolucaoDePixNaFormaDoMetadado(unittest.TestCase):
