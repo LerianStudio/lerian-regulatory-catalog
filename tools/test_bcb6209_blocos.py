@@ -2758,6 +2758,12 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertNotIn("direção `OUT` nesse canal", rascunho)
         self.assertIn("USUREMOT", rascunho)
         self.assertIn("o TED JD não se combina com `canal-rota`", rascunho)
+        # o USUREMOT se corrige à mão em `usuarios.<canal>.<pessoa>.quantidade` (o motor aceita), e o manual não
+        # afirma uma recusa que não existe (vermelho antes: "As linhas de `usuarios` não se corrigem à mão")
+        plano = re.sub(r"\s+", " ", rascunho)
+        self.assertNotIn("não se corrigem à mão", plano)
+        self.assertNotIn("não muda o USUREMOT", plano)
+        self.assertIn("`usuarios.<canal>.<pessoa>.quantidade`", plano)
 
     def test_o_manual_diz_que_o_bloco_de_ted_jd_junto_tambem_muda_o_03(self):
         texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))

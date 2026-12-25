@@ -14519,10 +14519,14 @@ direção, como os blocos `devolucao-ted-jd` e `devolucao-pix-ted-jd`. Repete a 
 linha do 03 com canal que tenha devolução. Registra o motivo na trilha de correções
 (`corrections`). A correção se repete em toda geração do trimestre (leitura nossa).
 
-A correção à mão não muda o USUREMOT. Os blocos de devolução da TED tiram dele o titular que
-a devolução debita. À mão, esse titular continua contado como usuário do canal, e o USUREMOT
-sai maior por ele, se a devolução foi a única operação dele no canal no trimestre. As linhas
-de `usuarios` não se corrigem à mão: veja a regra a seguir.
+Os blocos de devolução da TED tiram do USUREMOT o titular que a devolução debita. À mão, esse
+titular continua contado como usuário do canal, e o USUREMOT sai maior por ele, se a devolução
+foi a única operação dele no canal no trimestre (uma liberação de empréstimo no canal também
+o faz usuário). O motor aceita a correção de `quantidade` em `usuarios`: em cada linha
+`usuarios.<canal>.<pessoa>.quantidade` do canal da devolução, subtraia as contas cuja única
+operação no canal no trimestre foi a devolução, por tipo de pessoa, pela mesma lista assinada.
+O arquivo sai igual ao dos blocos. Registra o motivo na trilha de correções (`corrections`).
+Não baixe o `cotitulares` de `usuarios` à mão: a regra a seguir segura a aprovação.
 
 Há uma regra que o Reporter **não aplica**. O motor aceita corrigir também o `cotitulares` de
 `usuarios`, que é o teto do CRM, e uma correção que sobe o teto desliga em silêncio a
