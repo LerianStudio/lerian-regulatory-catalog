@@ -872,8 +872,8 @@ class _CarregadorSemChaveRepetida(yaml.SafeLoader):
 
 def _confere_a_copia(copias, nomes, sufixo, organization_id):
     """Recusa a cópia que o texto da líder, escrito à mão em outro layout, deixou errada sem erro de YAML: uma
-    chave repetida, um nome ou uma citação que o sufixo não alcançou, ou uma leitura de tabela sem o filtro da
-    organização da empresa (exatamente um)."""
+    chave repetida, uma citação que o sufixo não alcançou (o nome entre aspas já não chega aqui: `_fecho` o
+    recusa antes), ou uma leitura de tabela sem o filtro da organização da empresa (exatamente um)."""
     esperados = {n + sufixo for n in nomes}
     filtro = {"field": "organization_id", "operator": "eq", "values": [organization_id]}
     for original, texto in zip(nomes, copias):
@@ -882,9 +882,6 @@ def _confere_a_copia(copias, nomes, sufixo, organization_id):
         except ValueError as erro:
             raise ValueError("a cópia de '%s' não vale: %s (o texto da líder foge do layout que a cópia espera)"
                              % (original, erro))
-        if consulta.get("name") != original + sufixo:
-            raise ValueError("a cópia de '%s' não leva o nome '%s%s' (o `name` entre aspas?)"
-                             % (original, original, sufixo))
         for citada in _consultas_citadas(consulta):
             if citada not in esperados:
                 raise ValueError("a cópia de '%s' cita '%s', que não é uma consulta da cópia (citação entre aspas?)"

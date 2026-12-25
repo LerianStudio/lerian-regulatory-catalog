@@ -1093,8 +1093,9 @@ class Conglomerado(unittest.TestCase):
             gerador.conglomerado(editado, ORGANIZACAO_B, "_c")
         self.assertIn("liberacoes_com_papel", str(erro.exception))
 
-    def test_a_copia_recusa_nome_entre_aspas(self):
-        """Verde desde o começo (o mapeamento de uma consulta de nome entre aspas já não monta): fica como prova."""
+    def test_o_fecho_recusa_nome_entre_aspas_antes_da_copia(self):
+        """Prova da recusa de `_fecho`, verde desde o começo: a consulta de nome entre aspas não entra no fecho, e a
+        cópia nem chega a `_confere_a_copia` (que por isso não confere o nome)."""
         texto = ler_referencia()
         editado = texto.replace("  - name: rotas_de_ponte\n", '  - name: "rotas_de_ponte"\n', 1)
         self.assertNotEqual(texto, editado)
