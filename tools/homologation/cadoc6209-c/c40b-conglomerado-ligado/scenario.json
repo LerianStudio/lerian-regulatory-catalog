@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Conglomerado de duas organizações somado pelo mapeamento de referência, com a cópia da empresa B que o gerador do catálogo monta para o bloco `conglomerado` (46 consultas com o sufixo `_b`, mais o `also` de `operacoes` e de `usuarios`), aplicada por edições de texto. Cada leitura traz as linhas da organização dela, e a consulta da cópia, as da empresa B. A líder (ISPB 11223344) vem em segundo em `participantes` e sai na primeira linha do CONGLOME, com o ISPB dela no cabeçalho dos oito arquivos (M p.6; M p.25, item 4). Empresa A: transferência de 03 com 2 transações e 1.500,25, boleto intrabancário de 02 com 3 transações e 300,00, 3 contas PF e 1 PJ. Empresa B: transferência de 03 com 5 transações e 2.000,50, boleto de 04 com 4 transações e 800,00, 2 contas PF e 2 PJ. Canal 01, acesso 04 e canal remoto mobile são constantes do cliente, iguais nas duas empresas. Resultado: TRANSOPA com 01/03/04 em 7 e 3.500,75, somando as duas, e 01/04/04 em 4 e 800,00, só da empresa B (M p.14); USUREMOT mobile PF 5 e mobile PJ 3 (M p.8, nota 3: PJ conta uma vez por conta); OPEINTRA 02 com 3 lidos da empresa A mais 2 declarados da empresa B, 5 e 420,40, e 10 só declarada, 1 e 250,00, porque o OPEINTRA das outras empresas se declara (M p.20). Não prova o filtro `organization_id` de cada leitura nem o filtro `trimestre`, que o harness nunca aplica: as linhas de cada consulta são as que a leitura devolveria depois dos filtros. Não prova o teto dos cotitulares do CRM nem a soma de uma terceira empresa. Precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "name": "TRANSOPA sem a fonte adicional da empresa B",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "    also:\n      - from: {query: operacoes_trimestre_b}\n        fields:\n          produto: {from: query, column: produto}\n          quantidade: {from: query, column: quantidade}\n          valor: {from: query, column: valor}\n          canal: {from: constant, value: \"01\"}\n          acessoAtm: {from: constant, value: \"04\"}\n",
+    "new": "",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 1,
+      "field": 1,
+      "column": 32
+    }
+  },
+  {
+    "name": "USUREMOT com o canal remoto da empresa B diferente do da líder",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "          cotitulares: {from: query, column: cotitulares}\n          canalRemoto: {from: constant, value: mobile}\n",
+    "new": "          cotitulares: {from: query, column: cotitulares}\n          canalRemoto: {from: constant, value: internet}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "USUREMOT.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 14
+    }
+  },
+  {
+    "name": "canal da empresa B diferente do da líder",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "          canal: {from: constant, value: \"01\"}\n          acessoAtm: {from: constant, value: \"04\"}\n  operacoesDeclaradas:",
+    "new": "          canal: {from: constant, value: \"03\"}\n          acessoAtm: {from: constant, value: \"04\"}\n  operacoesDeclaradas:",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 1,
+      "field": 1,
+      "column": 32
+    }
+  },
+  {
+    "name": "OPEINTRA sem as operações declaradas da empresa B",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "  intrabancariasDeclaradas:\n    rows:\n      - {operacao: \"02\", quantidade: 2, valor: \"120.40\", origem: \"Empresa B Exemplo S.A., boletos entre contas do mesmo banco\"}\n      - {operacao: \"10\", quantidade: 1, valor: \"250.00\", origem: \"Empresa B Exemplo S.A., crédito rotativo\"}\n",
+    "new": "  intrabancariasDeclaradas:\n    emptyReason: \"nenhuma operação intrabancária declarada da empresa B\"\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "OPEINTRA.TXT",
+      "line": 1,
+      "field": 1,
+      "column": 32
+    }
+  }
+]

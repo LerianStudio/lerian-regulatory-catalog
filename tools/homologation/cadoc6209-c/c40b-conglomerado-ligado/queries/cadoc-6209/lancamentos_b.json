@@ -1,0 +1,42 @@
+[
+  {
+    "mes": "2027-03",
+    "rotaTransacao": "00000000-0000-4000-8000-0000000000c1",
+    "route_id": "00000000-0000-4000-8000-0000000000d1",
+    "type": "CREDIT",
+    "direction": "credit",
+    "transacoes": 5,
+    "linhas": 5,
+    "valor": "2000.50"
+  },
+  {
+    "mes": "2027-03",
+    "rotaTransacao": "00000000-0000-4000-8000-0000000000c1",
+    "route_id": "00000000-0000-4000-8000-0000000000d2",
+    "type": "DEBIT",
+    "direction": "debit",
+    "transacoes": 5,
+    "linhas": 5,
+    "valor": "2000.50"
+  },
+  {
+    "mes": "2027-03",
+    "rotaTransacao": "00000000-0000-4000-8000-0000000000c2",
+    "route_id": "00000000-0000-4000-8000-0000000000d3",
+    "type": "CREDIT",
+    "direction": "credit",
+    "transacoes": 4,
+    "linhas": 4,
+    "valor": "800.00"
+  },
+  {
+    "mes": "2027-03",
+    "rotaTransacao": "00000000-0000-4000-8000-0000000000c2",
+    "route_id": "00000000-0000-4000-8000-0000000000d4",
+    "type": "DEBIT",
+    "direction": "debit",
+    "transacoes": 4,
+    "linhas": 4,
+    "valor": "800.00"
+  }
+]

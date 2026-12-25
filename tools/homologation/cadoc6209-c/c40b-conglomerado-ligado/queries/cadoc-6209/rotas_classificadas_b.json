@@ -1,0 +1,14 @@
+[
+  {
+    "entity_id": "00000000-0000-4000-8000-0000000000c1",
+    "metadata.cadoc6209Produto": "03",
+    "metadata.cadoc6209Operacao": "fora",
+    "metadata.cadoc6209Emprestimo": "fora"
+  },
+  {
+    "entity_id": "00000000-0000-4000-8000-0000000000c2",
+    "metadata.cadoc6209Produto": "04",
+    "metadata.cadoc6209Operacao": "fora",
+    "metadata.cadoc6209Emprestimo": "fora"
+  }
+]
