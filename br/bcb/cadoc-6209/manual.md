@@ -3699,7 +3699,9 @@ outra linha passar sem mudança. A exceção é o bloco `devolucao-pix-ted-jd`, 
 dele: ele lê também a marca da TED nas linhas do produto 03 e tira do 03 a devolução da TED. O
 USUREMOT segue a mesma marca, no mesmo lugar: uma perna que o bloco tira do 09 (`fora`) também
 sai do USUREMOT, e o titular que ela debita não vira usuário do canal; uma perna que o bloco
-conta no 09 (`conta`) faz do titular debitado um usuário do canal. Nos blocos do Pix BTG e do
+conta no 09 (`conta`) faz do titular debitado um usuário do canal. No bloco
+`devolucao-pix-ted-jd` vale o mesmo para a TED: a perna da TED que ele tira do 03 sai também do
+USUREMOT, e o titular que ela debita não vira usuário do canal. Nos blocos do Pix BTG e do
 Pix JD, uma linha do 09 sem a marca recusa a geração: a instituição confere então o trilho
 desse Pix. O bloco do Pix Lerian tira só as devoluções marcadas. Os comentários de cada bloco
 dizem como ele se confere antes do uso.
@@ -14501,38 +14503,50 @@ Corrigem-se `quantidade`, `valor`, `cotitulares` (o de `usuariosDeclarados`),
 O resto (chaves de grão, linhas novas) só muda no mapeamento, com uma nova geração.
 
 A devolução de TED que nenhum bloco tira do 03 sai por correção à mão. São três casos: o
-trilho sem a marca `flow`, que inclui quem usa o canal por rota (`canal-rota`); o TED JD com
-um só canal fixo no contrato; o TED JD com o Pix de outro trilho, que usa o bloco de devolução
-de Pix dele. Por isso o TED JD não se combina com `canal-rota`: ele lança a devolução na rota
-de envio, que é por fluxo, e a seção "Canal" proíbe a forma por rota com rotas por fluxo. Quem
-usa o Pix JD e o TED JD com o canal na coluna ou na metadata monta o bloco
-`devolucao-pix-ted-jd` e não corrige.
+trilho sem a marca `flow` e sem rota própria para a devolução, que inclui quem usa o canal por
+rota (`canal-rota`); o TED JD com um só canal fixo no mapeamento; o TED JD com o Pix de outro
+trilho, que usa o bloco de devolução de Pix dele. Se o trilho tem rota própria para a
+devolução, dê-lhe `fora` e não corrija (a regra da TED está em "A tabela de classificação"):
+essa devolução não chega ao 03. Note que o TED JD não se combina com `canal-rota`: ele
+lança a devolução na rota de envio, que é por fluxo, e a seção "Canal" proíbe a forma por
+rota com rotas por fluxo. Quem usa o Pix JD e o TED JD com o canal na
+coluna ou na metadata monta o bloco `devolucao-pix-ted-jd` e não corrige.
 
 Nos três casos, abra a prévia de `lancamentos`, ou de `lancamentos_por_transacao` quando o
 bloco do canal ou da devolução faz de `lancamentos` uma composição (o cabeçalho do bloco diz).
-Ela traz `transacoes` e `valor` por rota da transação (`rotaTransacao`), `type` e `direction`.
-O canal vem de onde o mapeamento o lê. Com o canal na coluna, a prévia traz `canalBruto`, o
-valor cru da coluna. Com o canal por rota, a rota diz o canal e a prévia não traz coluna de
-canal. Com o canal na metadata, a prévia agrupa por transação e não traz o canal: a lista que a
-instituição assina o diz. Com um só canal fixo, o canal é o do contrato.
+O 03 conta pernas de crédito: a `quantidade` dele é a soma de `linhas` das linhas com
+`direction` igual a `credit` (as pernas `OVERDRAFT` contam zero), e o `valor`, a soma de `valor`
+dessas linhas. Em `lancamentos` cada linha é um grupo de pernas por rota da transação
+(`rotaTransacao`) e `type`; em `lancamentos_por_transacao` ela traz também `transaction_id`. A
+rota diz o produto. O canal vem de onde o mapeamento o lê. Com o canal na coluna, a prévia traz
+`canalBruto`, o valor cru da coluna. Com o canal por rota, a rota diz o canal e a prévia não
+traz coluna de canal. Com o canal na metadata, a prévia agrupa por transação e não traz o
+canal: a lista que a instituição assina o diz. Com um só canal fixo, o canal é o que o
+mapeamento fixa.
 
 A linha do produto `03` do campo `operacoes`, no canal da devolução, traz `quantidade` (as
-transações) e `valor`. Quem aprova subtrai da `quantidade` o número de transações de
+pernas de crédito) e `valor`. Quem aprova subtrai da `quantidade` o número de pernas de
 devolução do trimestre nesse canal e do `valor` a soma delas, por uma lista que a instituição
-assina. Essa lista é a única marca: o trilho sem `flow` não tem outra marca de devolução
-neste manual. No TED JD, a lista traz toda transação com `flow` igual a `REFUND`, em qualquer
-direção, como os blocos `devolucao-ted-jd` e `devolucao-pix-ted-jd`. Repete a conta em cada
-linha do 03 com canal que tenha devolução. Registra o motivo na trilha de correções
-(`corrections`). A correção se repete em toda geração do trimestre (leitura nossa).
+assina. Essa lista é a única marca da devolução no trilho sem `flow` e sem rota própria. No
+TED JD, a lista traz toda transação com `flow` igual a `REFUND`, em qualquer direção da
+transação (`IN` ou `OUT` na metadata, não a coluna `direction` da prévia), cuja perna de
+crédito a linha do 03 contou, como os blocos `devolucao-ted-jd` e `devolucao-pix-ted-jd`.
+Repete a conta em cada linha do 03 com canal que tenha devolução. Registra o motivo na trilha
+de correções (`corrections`). A correção se repete em toda geração do trimestre (leitura
+nossa).
 
 Os blocos de devolução da TED tiram do USUREMOT o titular que a devolução debita. À mão, esse
 titular continua contado como usuário do canal, e o USUREMOT sai maior por ele, se a devolução
 foi a única operação dele no canal no trimestre (uma liberação de empréstimo no canal também
 o faz usuário). O motor aceita a correção de `quantidade` em `usuarios`: em cada linha
 `usuarios.<canal>.<pessoa>.quantidade` do canal da devolução, subtraia as contas cuja única
-operação no canal no trimestre foi a devolução, por tipo de pessoa, pela mesma lista assinada.
-O arquivo sai igual ao dos blocos. Registra o motivo na trilha de correções (`corrections`).
-Não baixe o `cotitulares` de `usuarios` à mão: a regra a seguir segura a aprovação.
+operação no canal no trimestre foi a devolução, por tipo de pessoa. A prévia não traz conta
+nem tipo de pessoa: a lista assinada traz, por devolução, a conta debitada e o tipo de pessoa
+dela (o tipo de pessoa vem do cadastro da instituição). Que a devolução foi a única operação
+da conta no canal no trimestre vem dos registros da própria instituição (a prévia e a lista
+não o mostram). O arquivo sai igual ao dos blocos. Registra o motivo na trilha de correções
+(`corrections`). Não baixe o `cotitulares` de `usuarios` à mão: a regra a seguir segura a
+aprovação.
 
 Há uma regra que o Reporter **não aplica**. O motor aceita corrigir também o `cotitulares` de
 `usuarios`, que é o teto do CRM, e uma correção que sobe o teto desliga em silêncio a

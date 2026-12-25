@@ -2765,6 +2765,36 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertNotIn("não muda o USUREMOT", plano)
         self.assertIn("`usuarios.<canal>.<pessoa>.quantidade`", plano)
 
+    def test_a_correcao_a_mao_da_ted_nao_leva_a_rota_propria_da_devolucao(self):
+        """Vermelho antes da correção: o caso 1 da correção à mão dizia que o trilho sem `flow` "não tem outra marca de
+        devolução neste manual", e a seção da TED dá outra: a rota própria da devolução, com `fora`, cuja devolução
+        nunca chega ao 03. O cliente com essa rota subtrairia do 03 uma linha que não a contém."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        rascunho = texto[texto.index("## O que se corrige no rascunho"):]
+        rascunho = rascunho[:rascunho.index("## O que o Reporter confere")]
+        self.assertNotIn("não tem outra marca de devolução", rascunho)
+        self.assertNotIn("Essa lista é a única marca: o trilho", rascunho)
+        self.assertIn("sem rota própria para a devolução", rascunho)
+        self.assertIn("tem rota própria para a devolução, dê-lhe `fora` e não corrija", rascunho)
+        # (a) o canal fixo é do mapeamento, não do contrato
+        self.assertNotIn("o canal é o do contrato", rascunho)
+        self.assertNotIn("fixo no contrato", rascunho)
+        self.assertIn("o canal é o que o mapeamento fixa", rascunho)
+        # (b) a lista do TED JD fica no que a linha do 03 contou, e "direção" não é a coluna da prévia
+        self.assertIn("cuja perna de crédito a linha do 03 contou", rascunho)
+        self.assertIn("não a coluna `direction` da prévia", rascunho)
+        # (c) o 03 conta pernas de crédito: `linhas` das linhas com `direction` igual a `credit`, em toda forma
+        self.assertIn("O 03 conta pernas de crédito", rascunho)
+        self.assertIn("soma de `linhas` das linhas com `direction` igual a `credit`", rascunho)
+        self.assertNotIn("Ela traz `transacoes`", rascunho)
+        # (d) o USUREMOT: de onde vem cada fato que a prévia não traz
+        for parte in ("a conta debitada", "o tipo de pessoa", "os registros da própria instituição"):
+            self.assertIn(parte, rascunho, parte)
+        # (e) a seção do Pix diz que o bloco junto muda também o 03 e o USUREMOT dele
+        inicio = texto.index("Cada bloco de devolução de Pix lê a marca do trilho só nas linhas do produto 09")
+        pix = texto[inicio:texto.index("Os blocos de devolução partem de `canal-coluna`", inicio)]
+        self.assertIn("a perna da TED que ele tira do 03 sai também do USUREMOT", pix)
+
     def test_o_manual_diz_que_o_bloco_de_ted_jd_junto_tambem_muda_o_03(self):
         texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
         inicio = texto.index("Cada bloco de devolução de Pix lê a marca do trilho só nas linhas do produto 09")
@@ -3954,6 +3984,17 @@ class PreviaDoCliente(unittest.TestCase):
             achados |= {n for n in re.findall(r"`(\w+)`", frase) if n in consultas}
         return achados - {"contas_ativas"}  # onde o cliente escreve os tipos que a prévia mostra, não o que se abre
 
+    # as palavras com sublinhado que as frases da prévia citam e que são coluna, não consulta
+    COLUNAS_CITADAS = {"transaction_id", "route_id"}
+
+    def consultas_citadas(self, texto):
+        """Os nomes de consulta que as frases da prévia citam: `lancamentos` e toda palavra com sublinhado (as colunas
+        com sublinhado ficam em COLUNAS_CITADAS). Não depende de a variante ter a consulta."""
+        citadas = set()
+        for frase in self.frases_da_previa(texto):
+            citadas |= {n for n in re.findall(r"`(\w+)`", frase) if n == "lancamentos" or re.fullmatch(r"[a-z]+(_[a-z]+)+", n)}
+        return citadas - self.COLUNAS_CITADAS - {"contas_ativas"}
+
     def test_toda_consulta_que_o_manual_manda_abrir_le_uma_tabela(self):
         ref = ler_referencia()
         consultas = {q["name"]: q for q in yaml.safe_load(ref)["queries"]}
@@ -3999,6 +4040,14 @@ class PreviaDoCliente(unittest.TestCase):
             # onde é composição, e a frase então nomeia `lancamentos_por_transacao` (o teste acima do manual a exige)
             do_manual = self.nomes_da_previa(MANUAL.read_text(encoding="utf-8"), consultas)
             self.assertLessEqual(self.ESPERADAS & set(consultas), do_manual, nome)
+            # toda consulta que o manual manda abrir existe na forma de que ele fala: `lancamentos_por_transacao` onde
+            # `lancamentos` é composição (a frase a nomeia só para essa forma), as outras em toda variante. Sem isto o
+            # nome que a variante não tem some do conjunto acima e a frase do manual segue sem consulta (o defeito da
+            # rodada 5)
+            for citada in self.consultas_citadas(MANUAL.read_text(encoding="utf-8")):
+                if citada == "lancamentos_por_transacao" and not composicao:
+                    continue
+                self.assertIn(citada, consultas, "%s: o manual manda abrir `%s`, que a variante não tem" % (nome, citada))
             a_abrir |= do_manual - ({"lancamentos"} if composicao else set())
             # o que o cabeçalho de cada bloco da variante manda abrir
             for bloco_nome in v["blocos"]:
