@@ -2582,6 +2582,16 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
         texto = self.manual()
         self.assertIn("| Pagamento ou depósito no ATM, autenticado na retaguarda | `06` |", texto)
         self.assertIn("A FAQ 6.4.15 (M p.32) é outro caso", texto)
+    def test_o_cheque_depositado_conta_uma_vez_no_opeintra_01(self):
+        """Vermelho contra o texto que deixava a rota de depósito `02`/`01` e a liquidação à parte `fora`/`01` juntas:
+        o mesmo cheque contava duas vezes no OPEINTRA 01."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        inicio = texto.index("- **Pix Automático, cheque e estorno de tarifa.**")
+        trecho = texto[inicio:texto.index("- **Benefício e contraprestação.**", inicio)]
+        for parte in ("a rota de depósito do cliente leva a operação `fora`, e não `01`",
+                      "o cheque conta uma vez só no OPEINTRA 01, pela liquidação"):
+            self.assertIn(parte, trecho)
+
 
 
 class DevolucaoDeTed(unittest.TestCase):

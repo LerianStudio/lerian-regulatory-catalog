@@ -1140,12 +1140,16 @@ Como ler a tabela:
   depositado conta no TRANSOPA 02 (M p.18) e, pela rota dele com operação `01`, no OPEINTRA 01. O
   cheque pago no guichê conta no TRANSOPA 01 (M p.18), pela rota do saque, e o OPEINTRA 01 dele vai
   em `intrabancariasDeclaradas`, como diz o motivo pendente desse conjunto. A liquidação que a
-  instituição lança à parte da operação do cliente leva `fora` e `01`. Uma rota própria com
-  operação `01` substitui a declaração. É um ou outro, nunca os dois: o template soma o lido e
-  o declarado da mesma chave (leitura nossa). A liberação de empréstimo por cheque administrativo
-  só conta na 01 quando o cheque é depositado na casa ou pago nos guichês (FAQ 6.4.5, M p.31). O
-  estorno de tarifa não vai à 10 (FAQ 6.5.6, M p.34): a rota dele leva `fora` nas chaves, e a
-  perna que debita a receita da tarifa leva o papel `tarifa`, para subtrair da 09.
+  instituição lança à parte da operação do cliente leva `fora` e `01`. Quando a
+  instituição lança a compensação do cheque depositado como transação própria (`fora` e
+  `01`), a rota de depósito do cliente leva a operação `fora`, e não `01`: o cheque conta
+  uma vez só no OPEINTRA 01, pela liquidação, e a tabela acima vale para quem não lança a
+  liquidação à parte. Uma rota própria com operação `01` substitui a declaração. É um ou
+  outro, nunca os dois: o template soma o lido e o declarado da mesma chave (leitura
+  nossa). A liberação de empréstimo por cheque administrativo só conta na 01 quando o
+  cheque é depositado na casa ou pago nos guichês (FAQ 6.4.5, M p.31). O estorno de tarifa
+  não vai à 10 (FAQ 6.5.6, M p.34): a rota dele leva `fora` nas chaves, e a perna que
+  debita a receita da tarifa leva o papel `tarifa`, para subtrair da 09.
 - **Benefício e contraprestação.** A 04 conta só os pagamentos aos beneficiários, e não as
   transferências entre instituições nem a distribuição de arrecadações (M p.21). A 10 inclui
   as contraprestações dos produtos e serviços do portfólio e exclui os repasses de
