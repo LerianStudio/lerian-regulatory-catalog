@@ -3114,13 +3114,33 @@ class Manual(unittest.TestCase):
         for parte in ("PSTA300", "janela de manutenção", "máster", "Não deixe o envio para essas horas"):
             self.assertIn(parte, antes, parte)
         prazos = self.secao_do_manual("## Quem entrega e quando")
-        for parte in ("Aprovar não envia", "ASPB009", "não quer dizer enviado", "sem erro",
-                      "importa esse resultado", "POST /v1/regulatory/results"):
+        for parte in ("Aprovar não envia", "ASPB009", "não quer dizer enviado", "sem erro"):
             self.assertIn(parte, prazos, parte)
         self.assertIn("Lei 13.506/2017", prazos)
         self.assertIn("art. 3º, IV e V", prazos)
         self.assertIn("art. 5º", prazos)
         self.assertNotIn("e este texto não afirma nenhuma", prazos)
+
+    def test_manual_nao_manda_o_resultado_do_6209_para_a_rota_de_resultados(self):
+        """Vermelho antes da correção: o manual mandava importar o resultado do Banco Central em
+        `POST /v1/regulatory/results`, rota que casa cada linha por um id de evento gerado; o 6209 não gera id, e toda
+        linha voltaria como desconhecida. O envio é pelo STA e o Reporter não grava o resultado do 6209 nesta versão."""
+        texto = MANUAL.read_text(encoding="utf-8")
+        plano = re.sub(r"\s+", " ", self.PADRAO.sub("", texto))
+        for proibido in ("regulatory/results", "rota de resultado do regulador", "importa esse resultado",
+                         "importe o resultado"):
+            self.assertNotIn(proibido, plano, proibido)
+        prazos = self.secao_do_manual("## Quem entrega e quando")
+        item = prazos[prazos.index("**Aprovar não envia.**"):]
+        item = item[:item.index("- **", 10)]
+        for parte in ("pelo STA", "fora do Reporter", "não grava o resultado do Banco Central do 6209",
+                      "arquivo de resposta", "sem erro", "30/04", "guarda o arquivo de resposta com a aprovação",
+                      "único controle"):
+            self.assertIn(parte, item, parte)
+        passo = plano[plano.index("Aprove, baixe e envie o `BACEN.ZIP`"):]
+        passo = passo[:passo.index(" ## ")]
+        self.assertIn("arquivo de resposta", passo)
+        self.assertIn("30/04", passo)
 
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
