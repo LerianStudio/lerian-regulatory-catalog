@@ -57,11 +57,12 @@ geração, um rascunho e uma aprovação.
   envio é pelo STA, fora do Reporter: quem envia carrega o `BACEN.ZIP` no STA, como arquivo
   ASPB009. Depois da aprovação o console mostra o trimestre como aprovado, e isso não quer dizer
   enviado. O prazo trimestral mostra o trimestre como aprovado a partir da aprovação, por isso
-  essa conferência é o único controle. O Reporter não grava o resultado do Banco Central do 6209
-  nesta versão (a rota `Resultado do regulador` do Reporter não serve ao 6209: ela casa cada
-  linha por um id de evento gerado, e este documento não gera id). O trimestre está entregue só
-  quando o arquivo de resposta do Banco Central, no STA, volta sem erro. Quem envia confere esse
-  arquivo de resposta até 30/04 e guarda o arquivo de resposta com a aprovação.
+  essa conferência é o único controle. O trimestre está entregue só quando o arquivo de
+  resposta do Banco Central, no STA, volta sem erro. Quem envia confere esse arquivo de resposta
+  até 30/04 e guarda o arquivo de resposta com a aprovação. Depois, na ação `Registrar o
+  resultado do regulador` do trimestre aprovado, registre "aceito" com o protocolo do STA como
+  recibo, ou "recusado". Essa ação é por filing e não usa id de evento; ela exige a permissão
+  de aprovação regulatória e uma pessoa, não um token de aplicação.
 - **O CRD pode recusar uma data-base quando a anterior não chegou.** O manual do CRD traz o
   código VCRD4002, "O documento não pode ser recebido pois não houve recebimento do documento
   da data-base anterior". O manual do 6209 não o lista, e não sabemos se ele vale para o 6209
@@ -168,8 +169,9 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
    **substitui** os dados que o Banco Central já tem. Siga só se é uma retificação.
 5. Aprove, baixe e envie o `BACEN.ZIP` pelo STA (código do arquivo ASPB009, M p.5).
 6. Confira no STA o arquivo de resposta do Banco Central até 30/04: o trimestre está entregue só
-   se ele volta sem erro. Guarde o arquivo de resposta com a aprovação. O Reporter não grava esse
-   resultado (seção "Quem entrega e quando", item "Aprovar não envia").
+   se ele volta sem erro. Guarde o arquivo de resposta com a aprovação. Em seguida registre o
+   resultado no trimestre aprovado, na ação `Registrar o resultado do regulador`: "aceito" com o
+   protocolo do STA como recibo, ou "recusado" (seção "Quem entrega e quando").
 
 ## Contagens que o manual do Banco Central define
 
@@ -14455,7 +14457,8 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
 - Toda linha que não retifica fica na lista, com o motivo, guardada com a aprovação.
 
 O envio é pelo STA, fora do Reporter. O resultado volta no arquivo de resposta do STA, que quem
-envia confere até 30/04; o Reporter não grava esse resultado nesta versão.
+envia confere até 30/04. Depois registre o resultado no trimestre aprovado, na ação
+`Registrar o resultado do regulador`: "aceito" com o protocolo do STA como recibo, ou "recusado".
 
 ### Quando o Banco Central recusa
 

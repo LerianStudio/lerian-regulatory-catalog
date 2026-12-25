@@ -3232,7 +3232,7 @@ class Manual(unittest.TestCase):
     def test_manual_nao_manda_o_resultado_do_6209_para_a_rota_de_resultados(self):
         """Vermelho antes da correção: o manual mandava importar o resultado do Banco Central em
         `POST /v1/regulatory/results`, rota que casa cada linha por um id de evento gerado; o 6209 não gera id, e toda
-        linha voltaria como desconhecida. O envio é pelo STA e o Reporter não grava o resultado do 6209 nesta versão."""
+        linha voltaria como desconhecida. O envio é pelo STA; o resultado do Banco Central se registra no filing aprovado pela ação por filing."""
         texto = MANUAL.read_text(encoding="utf-8")
         plano = re.sub(r"\s+", " ", self.PADRAO.sub("", texto))
         for proibido in ("regulatory/results", "rota de resultado do regulador", "importa esse resultado",
@@ -3241,14 +3241,19 @@ class Manual(unittest.TestCase):
         prazos = self.secao_do_manual("## Quem entrega e quando")
         item = prazos[prazos.index("**Aprovar não envia.**"):]
         item = item[:item.index("- **", 10)]
-        for parte in ("pelo STA", "fora do Reporter", "não grava o resultado do Banco Central do 6209",
-                      "arquivo de resposta", "sem erro", "30/04", "guarda o arquivo de resposta com a aprovação",
+        for parte in ("pelo STA", "fora do Reporter", "Registrar o resultado do regulador",
+                      "protocolo do STA", "arquivo de resposta", "sem erro", "30/04", "guarda o arquivo de resposta com a aprovação",
                       "único controle"):
             self.assertIn(parte, item, parte)
         passo = plano[plano.index("Aprove, baixe e envie o `BACEN.ZIP`"):]
         passo = passo[:passo.index(" ## ")]
         self.assertIn("arquivo de resposta", passo)
         self.assertIn("30/04", passo)
+        self.assertIn("Registrar o resultado do regulador", passo)
+        self.assertNotIn("não grava esse resultado", plano)
+        self.assertNotIn("não grava o resultado do Banco Central", plano)
+        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:600]
+        self.assertIn("Registrar o resultado do regulador", retif)
 
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
