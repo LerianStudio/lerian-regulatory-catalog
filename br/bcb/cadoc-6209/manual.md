@@ -73,11 +73,14 @@ geração, um rascunho e uma aprovação.
   Midaz, o arquivo sai sem ela, e nada recusa nem avisa. Antes de gerar, faça esta conferência:
   1. Pergunte: "desde que dia toda operação da instituição, e a do Lender, está no Midaz?" e
      guarde a resposta. Uma transação de migração com data passada não prova janeiro.
-  2. No começo de fevereiro, com janeiro fechado, copie `lancamentos_de_tarifa` para a prévia,
-     agrupada por [mes, route_id], com `dataBase` 2027-02. Abra-a rota por rota enquanto a
-     resposta disser que há mais.
-  3. Para cada rota de produto, as rotas COSIF do Lender inclusive, que tenha perna em
-     fevereiro e nenhuma em janeiro, pergunte se esse produto operou em janeiro fora do Midaz.
+  2. No começo de fevereiro, com janeiro fechado, copie para a prévia a leitura de tabela que
+     traz a rota de transação e o mês: `lancamentos`, ou `lancamentos_por_transacao` quando o
+     bloco do canal ou da devolução faz de `lancamentos` uma composição (o cabeçalho do bloco
+     diz). Agrupe por [mes, rotaTransacao], com `dataBase` 2027-02. Abra-a rota por rota
+     enquanto a resposta disser que há mais. A rota de operação (`route_id`) não serve: vários
+     produtos a dividem, e o produto fica na rota de transação.
+  3. Para cada rota de transação, a do Lender inclusive, que tenha perna em fevereiro e
+     nenhuma em janeiro, pergunte se o produto dela operou em janeiro fora do Midaz.
   4. Se operou, o trimestre inteiro sai pela variante de tabela (seção "Retificação"), porque
      o USUREMOT não se divide por mês. Monte a variante então: ela pede a tabela, a marca de
      escopo compartilhado e uma entrega real antes da geração de 30/04/2027.
@@ -13356,7 +13359,8 @@ origem do mapeamento passa a ser `customized`, e os números são os do cliente.
 entrega o formato, a definição de cada número neste manual, as saídas da implantação (as
 rotas com as chaves, as pernas sem rota, os grupos entre ledgers, os tomadores e a folha de
 correções do 08) e as leituras de tabela que a prévia mostra (`lancamentos`, ou
-`lancamentos_por_transacao` quando o canal vem da metadata, e `lancamentos_de_tarifa`, por
+`lancamentos_por_transacao` quando o bloco do canal ou da devolução faz de `lancamentos` uma
+composição (o cabeçalho do bloco diz), e `lancamentos_de_tarifa`, por
 mês e por rota, e `rotas_do_trimestre`).
 
 A tabela tem três partes, uma por conjunto declarado. Toda parte leva `trimestre` (texto
@@ -13457,7 +13461,8 @@ contra o arquivo assinado.
 
 - Os totais por produto, por operação e por canal, contra a base do cliente.
 - Os meses sem lacuna, contra a prévia das leituras de tabela (`lancamentos`, ou
-  `lancamentos_por_transacao` quando o canal vem da metadata, e `lancamentos_de_tarifa`).
+  `lancamentos_por_transacao` quando o bloco do canal ou da devolução faz de `lancamentos` uma
+  composição (o cabeçalho do bloco diz), e `lancamentos_de_tarifa`).
   Quando nenhum mês está sem lacuna, a conferência é só contra a base do cliente e contra
   as saídas da implantação.
 - O dia e a revisão que a geração leu, em `datasetReads`.

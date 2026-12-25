@@ -3091,9 +3091,31 @@ class Manual(unittest.TestCase):
         item = self.secao_do_manual("- **O 1T2027 leva janeiro, fevereiro e março**", "- **Lembrete:**")
         self.assertNotIn("primeiro `created_at` de cada organização", item)
         for parte in ("desde que dia toda operação da instituição, e a do Lender, está no Midaz",
-                      "`lancamentos_de_tarifa`", "[mes, route_id]", "2027-02", "e nenhuma em janeiro",
+                      "2027-02", "e nenhuma em janeiro",
                       "Se a instituição só começou a operar nessa data, o arquivo está certo"):
             self.assertIn(parte, item, parte)
+
+    def test_a_conferencia_de_janeiro_agrupa_pela_rota_de_transacao(self):
+        """Vermelho antes da correção: a conferência copiava `lancamentos_de_tarifa` agrupada por [mes, route_id], e
+        esse `route_id` é a rota de OPERAÇÃO, que vários produtos dividem: um produto que operou em janeiro fora do
+        Midaz passava, porque outro produto usou a mesma rota de operação em janeiro. O produto fica na rota de
+        transação, que `lancamentos` (ou `lancamentos_por_transacao`) traz como `rotaTransacao`."""
+        item = self.secao_do_manual("- **O 1T2027 leva janeiro, fevereiro e março**", "- **Lembrete:**")
+        self.assertNotIn("[mes, route_id]", item)
+        self.assertNotIn("lancamentos_de_tarifa", item)
+        for parte in ("[mes, rotaTransacao]", "`lancamentos_por_transacao`", "faz de `lancamentos` uma composição",
+                      "rota de transação", "2027-02"):
+            self.assertIn(parte, item, parte)
+        # a leitura que ela manda copiar existe, lê uma tabela e traz o mês e a rota de transação, em toda variante
+        for nome, v in VARIANTES.items():
+            consultas = {q["name"]: q for q in yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"],
+                                                                             v["respostas"]))["queries"]}
+            leitura = PreviaDoCliente.leitura_dos_lancamentos(consultas)
+            self.assertIn(leitura, consultas, nome)
+            self.assertTrue(PreviaDoCliente.le_uma_tabela(consultas[leitura]), nome)
+            agrupa = consultas[leitura]["aggregate"]["groupBy"]
+            self.assertIn("mes", agrupa, nome)
+            self.assertIn("rotaTransacao", agrupa, nome)
 
     def test_o_mapeamento_e_os_blocos_dizem_instituicao_autorizada(self):
         """Vermelho antes da correção: o comentário dos blocos da cópia dizia "outra empresa do conglomerado"."""
@@ -3788,6 +3810,36 @@ class PreviaDoCliente(unittest.TestCase):
             if "`lancamentos`" in frase:
                 self.assertIn("`lancamentos_por_transacao`", frase, frase)
         self.assertNotIn("tarifas_trimestre", self.nomes_da_previa(MANUAL.read_text(encoding="utf-8"), consultas))
+
+    @staticmethod
+    def leitura_dos_lancamentos(consultas):
+        """A leitura de tabela que o cliente abre no lugar dos lançamentos: `lancamentos` quando ela lê a tabela, e
+        `lancamentos_por_transacao` quando o bloco do canal ou da devolução a faz composição."""
+        if PreviaDoCliente.le_uma_tabela(consultas["lancamentos"]):
+            return "lancamentos"
+        return "lancamentos_por_transacao"
+
+    def test_a_condicao_do_manual_vale_para_toda_variante_montada(self):
+        """Vermelho antes da correção: o manual dizia `lancamentos_por_transacao` "quando o canal vem da metadata", e
+        os blocos de devolução da coluna do canal (devolucao-pix-btg-fora e os outros) também fazem de `lancamentos`
+        uma composição (`lancamentos_marcados`): o cliente abria `lancamentos` e a prévia recusava (RPT-0143)."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        self.assertNotIn("`lancamentos_por_transacao` quando o canal vem da metadata", texto)
+        self.assertGreaterEqual(texto.count("quando o bloco do canal ou da devolução faz de `lancamentos` uma "
+                                            "composição (o cabeçalho do bloco diz)"), 2)
+        ref = ler_referencia()
+        for nome, v in VARIANTES.items():
+            consultas = {q["name"]: q for q in yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))["queries"]}
+            composicao = "from" in consultas["lancamentos"]
+            a_abrir = {"lancamentos"} if not composicao else {"lancamentos_por_transacao"}
+            # o que o cabeçalho de cada bloco da variante manda abrir
+            for bloco_nome in v["blocos"]:
+                cabecalho = gerador.bloco(bloco_nome).split("\nqueries:\n", 1)[0]
+                a_abrir |= self.nomes_da_previa(cabecalho, consultas)
+            for n in sorted(a_abrir):
+                self.assertTrue(self.le_uma_tabela(consultas[n]), "%s: a prévia recusa `%s`" % (nome, n))
+            self.assertEqual(self.leitura_dos_lancamentos(consultas),
+                             "lancamentos_por_transacao" if composicao else "lancamentos", nome)
 
     def test_o_bloco_que_compoe_o_lancamentos_nomeia_a_leitura_de_tabela(self):
         ref = ler_referencia()
