@@ -1908,10 +1908,11 @@ uma vez só. Enquanto ele não muda, a geração recusa a linha do canal 06; sem
 ela gera. Um código só para todas as linhas do canal 06 é leitura nossa. Declare em
 `operacoesDeclaradas` só as operações do canal 06 que a base não lê. A operação que a base
 lê no canal 06 já sai com o código da instituição, e o declarado se soma a ela: declará-la de
-novo com outro código conta duas vezes. Para separar dois tipos que a base lê (01 e 03), tire os
-de um tipo da leitura com um filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e
-declare-os com o código deles. Sem bloco de canal, `acessoAtm` é uma resposta, com um valor para
-todas as linhas: serve só se toda operação entra pelo mesmo canal.
+novo com outro código conta duas vezes. Separar dois tipos que a base lê (01 e 03) é lacuna
+declarada: um `nin` na consulta que lê o canal tira também as linhas das intrabancárias e, na
+leitura por metadata, para a geração. Use um código só e leve a separação ao Banco Central.
+Sem bloco de canal, `acessoAtm` é uma resposta, com um valor para todas as linhas: serve só se
+toda operação entra pelo mesmo canal.
 
 O canal 06 é só o caixa da rede de atendimento da instituição: os terminais próprios e os de
 terceiros contratados em outsourcing (M p.19, notas 4 e 5), os mesmos que `caixasEletronicos`
@@ -2240,10 +2241,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -2833,10 +2834,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -3110,10 +3111,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -9237,10 +9238,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -10279,10 +10280,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -11524,10 +11525,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:
@@ -12594,10 +12595,10 @@ queries:
     # instituição (01, 02 ou 03), uma vez só: um código para o canal 06 inteiro é leitura
     # nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado em
     # `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas
-    # vezes. Para separar dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um
-    # filtro `nin` pelo valor cru do canal, na consulta que lê o canal, e declare-os com o código
-    # deles. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no
-    # canal 06 ela gera.
+    # vezes. Separar dois tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta
+    # que lê o canal tira também as linhas das intrabancárias e, na leitura por metadata, para a
+    # geração. Use um código só e leve a separação ao Banco Central. Enquanto o valor é o de
+    # fábrica, a geração recusa a linha do canal 06; sem linha no canal 06 ela gera.
     compute:
       - as: acessoAtm
         case:

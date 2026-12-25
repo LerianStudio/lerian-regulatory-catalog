@@ -2523,7 +2523,8 @@ class ManualDaClassificacaoDoCanalEDoPix(unittest.TestCase):
             self.assertIn("só as operações do canal 06 que a base não lê" if nome == "manual" else "a base não lê", texto, nome)
             self.assertIn("conta duas vezes", texto, nome)
         for nome in ("manual", *(n for n in textos if n.startswith("canal-"))):
-            self.assertIn("filtro `nin`", textos[nome], nome)
+            self.assertIn("lacuna declarada", textos[nome], nome)
+            self.assertNotIn("pelo valor cru do canal, na consulta que lê o canal", textos[nome], nome)
         self.assertIn("canal 06 que ela não lê vão em `operacoesDeclaradas`", textos["manual"])
 
     def test_o_participante_indireto_do_pix_conta_o_proprio_pix(self):
@@ -3844,6 +3845,28 @@ class Gabaritos(unittest.TestCase):
         # o mutante que tira o 04 de fora do caixa morre na regra do contrato, nos dois modos
         morte = [m["dies"] for m in livro["mutants"] if m["name"] == "acesso fora do caixa"][0]
         self.assertEqual("RPT-0138", morte["refused"]["code"])
+
+    def test_toda_edicao_de_livro_acha_o_texto_no_mapeamento(self):
+        """Cada livro de `cadoc6209-ledger` troca texto do mapeamento (`edits` do livro, das rodadas e dos mutantes) e o
+        motor recusa a troca cujo texto não está lá, ou está um número de vezes diferente de `count`: o livro inteiro
+        para antes de rodar. Aqui cada troca se aplica na ordem do motor (livro, depois rodada ou mutante), com a
+        mesma regra de contagem, para que mudar o texto do mapeamento sem mudar o livro fique vermelho no teste
+        local. Vermelho antes da correção: o livro `canal-atm` citava o texto antigo do `acessoAtm`."""
+        def aplicar(texto, trocas, onde):
+            for i, troca in enumerate(trocas or []):
+                achou = texto.count(troca["old"])
+                self.assertEqual(troca.get("count", 1), achou, "%s: troca %d acha %d vez(es)" % (onde, i + 1, achou))
+                texto = texto.replace(troca["old"], troca["new"])
+            return texto
+        for arquivo in sorted(LEDGER.glob("*/ledger.yaml")):
+            livro = yaml.safe_load(arquivo.read_text(encoding="utf-8"))
+            nome = arquivo.parent.name
+            mapeamento = (ROOT / livro["document"] / livro["mapping"]).resolve().read_text(encoding="utf-8")
+            base = aplicar(mapeamento, livro.get("edits"), nome)
+            for rodada in livro.get("runs", []):
+                aplicar(base, rodada.get("edits"), "%s/%s" % (nome, rodada["name"]))
+            for mutante in livro.get("mutants", []):
+                aplicar(base, mutante.get("edits"), "%s/mutante %s" % (nome, mutante["name"]))
 
     def test_gabaritos_conferem_com_a_tabela(self):
         for cenario in ENTREGUES:

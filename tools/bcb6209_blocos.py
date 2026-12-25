@@ -289,10 +289,11 @@ _COMENTARIO_DO_ACESSO_ATM = (
     "    # O acesso ATM sai do canal de cada linha (M p.19): o canal 06 leva o código de acesso da instituição, e todo\n"
     "    # outro canal leva 04. Troque `%s` pelo código da instituição (01, 02 ou 03), uma vez só: um código para o\n"
     "    # canal 06 inteiro é leitura nossa. A operação que a base lê no canal 06 já sai com esse código, e o declarado\n"
-    "    # em `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas vezes. Para separar\n"
-    "    # dois tipos que a base lê (01 e 03), tire os de um tipo da leitura com um filtro `nin` pelo valor cru do canal,\n"
-    "    # na consulta que lê o canal, e declare-os com o código deles. Enquanto o valor é o de fábrica, a geração\n"
-    "    # recusa a linha do canal 06; sem linha no canal 06 ela gera.\n" % ACESSO_ATM_A_DECLARAR)
+    "    # em `operacoesDeclaradas` se soma a ela: declare lá só o que a base não lê, ou conta duas vezes. Separar dois\n"
+    "    # tipos que a base lê (01 e 03) é lacuna declarada: um `nin` na consulta que lê o canal tira também as\n"
+    "    # linhas das intrabancárias e, na leitura por metadata, para a geração. Use um código só e leve a separação ao\n"
+    "    # Banco Central. Enquanto o valor é o de fábrica, a geração recusa a linha do canal 06; sem linha no canal 06\n"
+    "    # ela gera.\n" % ACESSO_ATM_A_DECLARAR)
 
 
 def _caso_do_acesso_atm():
