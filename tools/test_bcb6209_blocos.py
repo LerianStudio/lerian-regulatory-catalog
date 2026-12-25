@@ -2737,12 +2737,35 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         for parte in ("devolucao-pix-ted-jd", "devolucao-pix-ted-jd-metadado"):
             self.assertIn(parte, trecho)
         # a forma sem bloco (canal por rota, canal fixo, outro trilho de Pix) tem a correção à mão dita por inteiro
+        rascunho = texto[texto.index("## O que se corrige no rascunho"):]
+        rascunho = rascunho[:rascunho.index("## O que o Reporter confere")]
         for parte in ("`canal-rota`", "um só canal fixo", "Pix de outro trilho"):
-            self.assertIn(parte, re.sub(r"\s+", " ", texto[texto.index("## O que se corrige no rascunho"):]
-                                        [:2500]), parte)
-        rascunho = re.sub(r"\s+", " ", texto[texto.index("## O que se corrige no rascunho"):][:2500])
-        for parte in ("prévia de `lancamentos`", "`quantidade`", "`valor`", "produto `03`"):
             self.assertIn(parte, rascunho, parte)
+        for parte in ("`quantidade`", "`valor`", "produto `03`"):
+            self.assertIn(parte, rascunho, parte)
+        # a prévia é a da condição do resto do manual, e nenhuma forma é mandada a uma consulta que a prévia recusa
+        # ou que não existe nela (vermelho antes da correção: "prévia de `lancamentos` (com o Pix de outro trilho, a de
+        # `lancamentos_por_transacao`)" mandava a forma por metadata a uma composição, RPT-0143, e a reversão de Pix a
+        # uma consulta que ela não tem)
+        self.assertNotIn("prévia de `lancamentos` (com o Pix de outro trilho", rascunho)
+        self.assertIn("abra a prévia de `lancamentos`, ou de `lancamentos_por_transacao` quando o bloco do canal ou da "
+                      "devolução faz de `lancamentos` uma composição (o cabeçalho do bloco diz)", rascunho)
+        # o que a prévia traz por forma do canal: nenhuma forma ganha uma coluna de canal que não tem
+        for parte in ("`canalBruto`", "a rota diz o canal", "não traz o canal"):
+            self.assertIn(parte, rascunho, parte)
+        # a subtração segue os blocos: toda devolução com `REFUND`, em qualquer direção, e o USUREMOT é dito
+        self.assertIn("qualquer direção", rascunho)
+        self.assertNotIn("direção `OUT` nesse canal", rascunho)
+        self.assertIn("USUREMOT", rascunho)
+        self.assertIn("o TED JD não se combina com `canal-rota`", rascunho)
+
+    def test_o_manual_diz_que_o_bloco_de_ted_jd_junto_tambem_muda_o_03(self):
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        inicio = texto.index("Cada bloco de devolução de Pix lê a marca do trilho só nas linhas do produto 09")
+        trecho = texto[inicio:texto.index("Os blocos de devolução partem de `canal-coluna`", inicio)]
+        self.assertIn("devolucao-pix-ted-jd", trecho)
+        self.assertIn("produto 03", trecho)
+        self.assertNotIn("Cada bloco lê a marca do trilho só nas linhas do produto 09", texto)
 
 
 class DevolucaoDePixNaFormaDoMetadado(unittest.TestCase):
@@ -3949,6 +3972,12 @@ class PreviaDoCliente(unittest.TestCase):
             consultas = {q["name"]: q for q in yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))["queries"]}
             composicao = "from" in consultas["lancamentos"]
             a_abrir = {"lancamentos"} if not composicao else {"lancamentos_por_transacao"}
+            # o que o manual manda abrir (as frases com "prévia": a conferência da implantação, a do 6209 por mês, a
+            # correção à mão da TED): cada consulta que a variante tem é leitura de tabela nela. `lancamentos` sai só
+            # onde é composição, e a frase então nomeia `lancamentos_por_transacao` (o teste acima do manual a exige)
+            do_manual = self.nomes_da_previa(MANUAL.read_text(encoding="utf-8"), consultas)
+            self.assertLessEqual(self.ESPERADAS & set(consultas), do_manual, nome)
+            a_abrir |= do_manual - ({"lancamentos"} if composicao else set())
             # o que o cabeçalho de cada bloco da variante manda abrir
             for bloco_nome in v["blocos"]:
                 cabecalho = gerador.bloco(bloco_nome).split("\nqueries:\n", 1)[0]
