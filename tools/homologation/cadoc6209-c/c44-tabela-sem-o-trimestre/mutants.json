@@ -1,0 +1,14 @@
+[
+  {
+    "name": "operacoesDeclaradas declarado vazio, com motivo",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "  operacoesDeclaradas:\n    from: {query: operacoes_declaradas_da_tabela}\n    fields:\n      canal: {from: query, column: canal}\n      produto: {from: query, column: produto}\n      acessoAtm: {from: query, column: acessoAtm}\n      quantidade: {from: query, column: quantidade}\n      valor: {from: query, column: valor}\n      origem: {from: query, column: origem}\n",
+    "new": "  operacoesDeclaradas:\n    emptyReason: \"o trimestre não teve operação declarada na tabela do cliente\"\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "accepted": true
+    }
+  }
+]

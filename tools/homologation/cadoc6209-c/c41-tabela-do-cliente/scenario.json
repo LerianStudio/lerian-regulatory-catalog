@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Variante de tabela do mapeamento de referência (a que o gerador do catálogo monta para o bloco variante-tabela, aplicada aqui por edições de texto): operacoes, intrabancarias e usuarios ficam vazios, com emptyReason, e os três conjuntos declarados leem uma tabela do cliente cada, cadoc6209_operacoes, cadoc6209_intrabancarias e cadoc6209_usuarios, na fonte base_do_cliente. Os valores do 1T2027 vêm só dessas três leituras: TRANSOPA com duas linhas (canal 01, produto 09, acesso 04, 40 operações e R$ 812,30; canal 06, produto 05, acesso 02, 120 operações e valor zero), OPEINTRA com duas (operação 09, 15 e R$ 37,50; operação 10, 7 e R$ 1.250,75) e USUREMOT com internet PF 4, mobile PF 35, mobile PJ 6 e office PJ 3, sem a coluna cotitulares (o teto é 0: todo cotitular que usou o canal vai em quantidade). Uma quinta edição, só deste cenário, escreve os quatro contatos à mão em contatos (D, T1, T2 e I, M p.23), para o arquivo passar no conferidor da Lerian; o ISPB, conferidoEm, os cartões, os caixas e os participantes ficam abertos, como em c03, e o cabeçalho leva a raiz do CNPJ. O harness nunca aplica o filtro trimestre das três leituras (o formato AAAA-MM do filtro se prova na pré-visualização de staging): as linhas de queries/ são as que a leitura devolveria depois do filtro. O cenário não prova o filtro, nem a tabela compartilhada no escopo da instituição, nem a entrega do conjunto de arquivo, e precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

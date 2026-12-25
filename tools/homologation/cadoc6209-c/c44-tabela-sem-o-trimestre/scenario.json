@@ -1,0 +1,28 @@
+{
+  "description": "Sintético. A mesma variante de tabela de c41, mas a leitura da tabela do cliente de operacoesDeclaradas devolve zero linhas (a tabela não tem o trimestre da geração): a geração recusa com RPT-0195, porque operacoesDeclaradas declara emptyOnlyWhenDeclared e a variante só declara vazios operacoes, intrabancarias e usuarios, não o conjunto lido. Um conjunto declarado sem linha no trimestre não vira arquivo só com o cabeçalho. O harness nunca aplica o filtro trimestre: aqui, sem o trimestre, quer dizer que a consulta devolve zero linha (queries/ não traz operacoes_declaradas_da_tabela.json); o formato AAAA-MM do filtro, e a recusa de um formato que lê zero linha, se provam na pré-visualização de staging. As duas outras leituras trazem linhas e não mudam o resultado. O cenário precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0195",
+      "dataset 'operacoesDeclaradas' has no row, and the contract files it empty only when the mapping declares it",
+      "query 'operacoes_declaradas_da_tabela' returned 0 rows, filtered by trimestre eq parameter dataBase",
+      "declare the set empty (emptyReason) in the mapping"
+    ]
+  }
+}

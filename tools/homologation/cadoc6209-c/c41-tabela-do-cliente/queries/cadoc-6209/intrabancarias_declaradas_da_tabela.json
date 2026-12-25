@@ -1,0 +1,14 @@
+[
+  {
+    "operacao": "10",
+    "quantidade": 7,
+    "valor": "1250.75",
+    "origem": "tabela do cliente do 1T2027"
+  },
+  {
+    "operacao": "09",
+    "quantidade": 15,
+    "valor": "37.50",
+    "origem": "tabela do cliente do 1T2027"
+  }
+]

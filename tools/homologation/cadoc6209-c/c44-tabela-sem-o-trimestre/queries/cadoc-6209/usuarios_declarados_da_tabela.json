@@ -1,0 +1,26 @@
+[
+  {
+    "canalRemoto": "internet",
+    "pessoa": "PF",
+    "quantidade": 4,
+    "origem": "tabela do cliente do 1T2027"
+  },
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PF",
+    "quantidade": 35,
+    "origem": "tabela do cliente do 1T2027: titulares, cotitulares e tomadores"
+  },
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PJ",
+    "quantidade": 6,
+    "origem": "tabela do cliente do 1T2027"
+  },
+  {
+    "canalRemoto": "office",
+    "pessoa": "PJ",
+    "quantidade": 3,
+    "origem": "tabela do cliente do 1T2027"
+  }
+]

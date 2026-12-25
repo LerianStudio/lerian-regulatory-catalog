@@ -911,6 +911,8 @@ cadoc6209-c/<cenario>/
 | `c61-intrabancaria-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `intrabancariasDeclaradas`, linha 1, 13 caracteres | quantidade declarada com 13 dígitos: o campo tem 12 posições (M p.20) |
 | `c62-intrabancaria-valor-16-digitos` | recusa: `RPT-0138` em `valor` de `intrabancariasDeclaradas`, linha 1, 17 caracteres | valor declarado com 14 inteiros e 2 decimais (16 dígitos): um dígito além dos 13 inteiros do contrato; o campo tem 15 posições, com duas casas decimais (M p.20); a recusa traz também a cláusula do padrão `requires the whole value to match "^[0-9]{1,13}\\.[0-9]{2}$"`, que o cenário fixa, de modo que uma recusa de regra no mesmo campo não o satisfaz |
 | `c03-referencia-como-publicada` | gera, com lacunas | o mapeamento de referência exatamente como o catálogo o publica (sem edição), sobre um 1T2027 pequeno: uma transferência de 03 (2 transações, 1.500,25) e um boleto intrabancário de 02 (3 transações, 300,00). Os oito arquivos saem com as lacunas abertas como o template as escreve: o cabeçalho leva a raiz do CNPJ porque o ISPB está em aberto (M p.14); canal e acesso ao ATM do TRANSOPA em branco (M p.14); os outros cinco arquivos saem só com o cabeçalho. Prova o rascunho com lacunas. **Não** prova que ele não se aprova: o harness não tem etapa de aprovação. Essa recusa (`RPT-0156`) está em `approve-regulatory-report.go:341` do Reporter e é provada em `regulatory-generation_test.go:510` (`TestApproveRegulatoryGeneration_ApprovesEachDraftOnItsOwn`, linha 552) e em `comparison-gaps_test.go:80`, no pacote `components/reporter/internal/manager/services`. O harness não aplica o filtro de trimestre às linhas de consulta |
+| `c41-tabela-do-cliente` | gera, com lacunas | a variante de tabela do mapeamento de referência, aplicada por `binding-edits.json` (as edições de texto dão exatamente o que o gerador do catálogo monta para o bloco `variante-tabela`): `operacoes`, `intrabancarias` e `usuarios` ficam vazios, com `emptyReason`, e os três conjuntos declarados leem cada um a sua tabela do cliente (`cadoc6209_operacoes`, `cadoc6209_intrabancarias` e `cadoc6209_usuarios`, na fonte `base_do_cliente`). Os valores do 1T2027 vêm só delas: TRANSOPA com duas linhas (canal 01, produto 09, acesso 04, 40 e 812,30; canal 06, produto 05, acesso 02, 120 e zero), OPEINTRA com duas (operação 09, 15 e 37,50; operação 10, 7 e 1.250,75) e USUREMOT com internet PF 4, mobile PF 35, mobile PJ 6 e office PJ 3 (M p.8, p.14, p.20); sem a coluna `cotitulares`. Uma quinta edição, só deste cenário, escreve os quatro contatos à mão (M p.23), para o arquivo passar no conferidor da Lerian; ISPB, `conferidoEm`, cartões, caixas e participantes ficam abertos, como no c03. O harness não aplica o filtro `trimestre`: as linhas de `queries/` são as que a leitura devolveria depois dele. Não prova o filtro, o escopo da tabela nem a entrega do conjunto de arquivo |
+| `c44-tabela-sem-o-trimestre` | recusa: `RPT-0195` em `operacoesDeclaradas` | a mesma variante de tabela, com a leitura de `operacoesDeclaradas` sem nenhuma linha (a tabela não tem o trimestre da geração): o conjunto declara `emptyOnlyWhenDeclared`, e a variante só declara vazios os três conjuntos lidos, então a geração recusa em vez de gravar um arquivo só com o cabeçalho. O cenário fixa o código, o conjunto, a consulta com zero linhas e a saída `emptyReason`. Como o harness não aplica o filtro, "sem o trimestre" é a consulta sem linha: o formato `AAAA-MM` do filtro se prova na pré-visualização de staging |
 
 Os mutantes:
 
@@ -928,12 +930,13 @@ Os mutantes:
 | `canal fechado em 01` | `c03-referencia-como-publicada` | `binding-edits.json` (o mapeamento como as edições o deixam): o canal da operação, lacuna do mapeamento publicado, vira a constante 01 | TRANSOPA, linha 2, coluna 6 |
 | `acesso ao ATM fechado em 04` | `c03-referencia-como-publicada` | o mesmo arquivo: o acesso ao ATM, lacuna aberta, vira a constante 04 | TRANSOPA, linha 2, coluna 10 |
 | `ISPB fechado em 87654321` | `c03-referencia-como-publicada` | o mesmo arquivo: o ISPB da instituição, lacuna aberta, vira a constante 87654321 | CONGLOME, linha 1, coluna 17 |
+| `produto lido da coluna do acesso ao ATM` | `c41-tabela-do-cliente` | `binding-edits.json`: em `operacoesDeclaradas`, `produto` passa a ler a coluna `acessoAtm` da tabela do cliente | TRANSOPA, linha 2, coluna 9 |
+| `quantidade de usuarios fixa em 1` | `c41-tabela-do-cliente` | o mesmo arquivo: em `usuariosDeclarados`, `quantidade` vira a constante 1 em vez de ler a coluna da tabela | USUREMOT, linha 2, coluna 14 |
+| `operacoesDeclaradas declarado vazio, com motivo` | `c44-tabela-sem-o-trimestre` | o mesmo arquivo: `operacoesDeclaradas` deixa de ler a tabela e declara `emptyReason`, e a recusa some | gera (`accepted`) |
 
 Ficam fora desta família, porque precisam do mapeamento (`bindings`) com as consultas e o
 texto do mapeamento de referência:
 
-- os valores de uma tabela do cliente, com o trimestre e sem ele: a tabela sem linha do
-  trimestre recusa (RPT-0195) só quando o mapeamento lê o conjunto declarado dela;
 - o conglomerado de duas organizações somadas pelo mapeamento (`also`). Aqui, o
   `c40-conglomerado` traz as linhas já somadas;
 - a variante de tabela pelo mapeamento (`emptyReason` nos conjuntos lidos e as linhas da
@@ -944,7 +947,8 @@ Esses cenários ficam numa família que nomeia `bindings`, como o `scr/`.
 
 O `c03-referencia-como-publicada` é o primeiro cenário com `bindings` desta família (o `scenario.json` nomeia
 `binding.example.yaml` do documento e um `binding-edits.json` vazio, e as linhas de cada consulta ficam em
-`queries/cadoc-6209/<consulta>.json`). Um cenário com `bindings` precisa do mapeamento de referência da mesma versão
+`queries/cadoc-6209/<consulta>.json`). O `c41-tabela-do-cliente` e o `c44-tabela-sem-o-trimestre` também têm `bindings`:
+o `binding-edits.json` deles traz a variante de tabela como edições de texto sobre o mapeamento publicado. Um cenário com `bindings` precisa do mapeamento de referência da mesma versão
 do catálogo: com outro `binding.example.yaml` as consultas e as lacunas mudam. O teste das linhas
 (`TestCatalogHomologation`) não o gera e o deixa de fora, sem linha SKIP nem FAIL; ele roda em `TestCatalogHomologationBinding`.
 
