@@ -1073,7 +1073,7 @@ Como ler a tabela:
   `devolucao-pix-ted-jd`, ou `devolucao-pix-ted-jd-metadado` para quem grava o canal na
   metadata: ele tira do 09 a devolução do Pix e do 03 a da TED, lendo as duas marcas uma vez.
   Fica sem bloco a devolução de TED de quem usa o canal por rota (`canal-rota`, sem a marca
-  `flow`), de quem fixa um só canal no contrato e de quem usa o TED JD com o Pix de outro
+  `flow`), de quem fixa um só canal no mapeamento e de quem usa o TED JD com o Pix de outro
   trilho. Nessas formas a devolução da TED conta no 03 e se corrige no rascunho: "O que se
   corrige no rascunho" diz qual linha, qual contagem e de qual prévia.
 - **Recarga, cartão e Pix Automático.** A recarga de telefone celular é do 04 (M p.18). A
@@ -14515,14 +14515,15 @@ coluna ou na metadata monta o bloco `devolucao-pix-ted-jd` e não corrige.
 Nos três casos, abra a prévia de `lancamentos`, ou de `lancamentos_por_transacao` quando o
 bloco do canal ou da devolução faz de `lancamentos` uma composição (o cabeçalho do bloco diz).
 O 03 conta pernas de crédito: a `quantidade` dele é a soma de `linhas` das linhas com
-`direction` igual a `credit` (as pernas `OVERDRAFT` contam zero), e o `valor`, a soma de `valor`
-dessas linhas. Em `lancamentos` cada linha é um grupo de pernas por rota da transação
-(`rotaTransacao`) e `type`; em `lancamentos_por_transacao` ela traz também `transaction_id`. A
-rota diz o produto. O canal vem de onde o mapeamento o lê. Com o canal na coluna, a prévia traz
-`canalBruto`, o valor cru da coluna. Com o canal por rota, a rota diz o canal e a prévia não
-traz coluna de canal. Com o canal na metadata, a prévia agrupa por transação e não traz o
-canal: a lista que a instituição assina o diz. Com um só canal fixo, o canal é o que o
-mapeamento fixa.
+`direction` igual a `credit` cuja rota de operação (`route_id`) tem papel `principal` (as pernas
+`OVERDRAFT` contam zero; a perna de tarifa, de retenção ou `fora` não conta), e o `valor`, a soma
+de `valor` dessas linhas. Em `lancamentos` cada linha é um grupo de pernas por rota da transação
+(`rotaTransacao`), `route_id` e `type`; em `lancamentos_por_transacao` ela traz também
+`transaction_id`. A rota diz o produto. O canal vem de onde o mapeamento o lê. Com o canal na
+coluna, a prévia traz `canalBruto`, o valor cru da coluna. Com o canal por rota, a rota diz o
+canal e a prévia não traz coluna de canal. Com o canal na metadata, a prévia agrupa por
+transação e não traz o canal: a lista que a instituição assina o diz. Com um só canal fixo, o
+canal é o que o mapeamento fixa.
 
 A linha do produto `03` do campo `operacoes`, no canal da devolução, traz `quantidade` (as
 pernas de crédito) e `valor`. Quem aprova subtrai da `quantidade` o número de pernas de

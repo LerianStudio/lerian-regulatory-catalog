@@ -2787,6 +2787,11 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertIn("O 03 conta pernas de crédito", rascunho)
         self.assertIn("soma de `linhas` das linhas com `direction` igual a `credit`", rascunho)
         self.assertNotIn("Ela traz `transacoes`", rascunho)
+        # (c2) só a perna de crédito de rota de operação de papel `principal` entra no 03; tarifa não
+        self.assertIn("cuja rota de operação (`route_id`) tem papel `principal`", rascunho)
+        self.assertIn("(`rotaTransacao`), `route_id` e `type`", rascunho)
+        # (a2) o vizinho da TED, fora da seção do rascunho, também não põe o canal fixo no contrato
+        self.assertNotIn("canal no contrato", texto)
         # (d) o USUREMOT: de onde vem cada fato que a prévia não traz
         for parte in ("a conta debitada", "o tipo de pessoa", "os registros da própria instituição"):
             self.assertIn(parte, rascunho, parte)
