@@ -56,13 +56,14 @@ geração, um rascunho e uma aprovação.
 - **Aprovar não envia.** Aprovar o trimestre no Reporter não manda nada ao Banco Central. O
   envio é pelo STA, fora do Reporter: quem envia carrega o `BACEN.ZIP` no STA, como arquivo
   ASPB009. Depois da aprovação o console mostra o trimestre como aprovado, e isso não quer dizer
-  enviado. O prazo trimestral mostra o trimestre como aprovado a partir da aprovação, por isso
-  essa conferência é o único controle. O trimestre está entregue só quando o arquivo de
-  resposta do Banco Central, no STA, volta sem erro. Quem envia confere esse arquivo de resposta
-  até 30/04 e guarda o arquivo de resposta com a aprovação. Depois, na ação `Registrar o
-  resultado do regulador` do trimestre aprovado, registre "aceito" com o protocolo do STA como
-  recibo, ou "recusado". Essa ação é por filing e não usa id de evento; ela exige a permissão
-  de aprovação regulatória e uma pessoa, não um token de aplicação.
+  enviado. O trimestre está entregue só quando o arquivo de resposta do Banco Central, no STA,
+  volta sem erro. Quem envia confere esse arquivo de resposta até o prazo do trimestre
+  (30/04/2027 no 1T2027) e guarda o arquivo de resposta com a aprovação. Depois, na ação
+  `Registrar o resultado do regulador` do trimestre aprovado, registre "aceito" com o protocolo
+  do STA como recibo, ou "recusado". Essa ação vale para cada entrega e não usa id de evento;
+  ela exige a permissão de aprovação regulatória e uma pessoa, não um token de aplicação. O
+  prazo trimestral não lê o resultado registrado e mostra o trimestre como aprovado a partir da
+  aprovação, por isso a conferência do arquivo de resposta no STA é o único controle do prazo.
 - **O CRD pode recusar uma data-base quando a anterior não chegou.** O manual do CRD traz o
   código VCRD4002, "O documento não pode ser recebido pois não houve recebimento do documento
   da data-base anterior". O manual do 6209 não o lista, e não sabemos se ele vale para o 6209
@@ -168,7 +169,8 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
 4. Se aparecer o aviso "Já existe uma entrega deste trimestre...", enviar de novo
    **substitui** os dados que o Banco Central já tem. Siga só se é uma retificação.
 5. Aprove, baixe e envie o `BACEN.ZIP` pelo STA (código do arquivo ASPB009, M p.5).
-6. Confira no STA o arquivo de resposta do Banco Central até 30/04: o trimestre está entregue só
+6. Confira no STA o arquivo de resposta do Banco Central até o prazo do trimestre
+   (30/04/2027 no 1T2027): o trimestre está entregue só
    se ele volta sem erro. Guarde o arquivo de resposta com a aprovação. Em seguida registre o
    resultado no trimestre aprovado, na ação `Registrar o resultado do regulador`: "aceito" com o
    protocolo do STA como recibo, ou "recusado" (seção "Quem entrega e quando").
@@ -14457,13 +14459,21 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
 - Toda linha que não retifica fica na lista, com o motivo, guardada com a aprovação.
 
 O envio é pelo STA, fora do Reporter. O resultado volta no arquivo de resposta do STA, que quem
-envia confere até 30/04. Depois registre o resultado no trimestre aprovado, na ação
-`Registrar o resultado do regulador`: "aceito" com o protocolo do STA como recibo, ou "recusado".
+envia confere até o prazo do trimestre (30/04/2027 no 1T2027); a retificação de 2023 a 2026
+vai até 30/07/2027 (IN BCB 793, art. 3). Depois registre o resultado no trimestre aprovado, na
+ação `Registrar o resultado do regulador`: "aceito" com o protocolo do STA como recibo, ou
+"recusado".
 
 ### Quando o Banco Central recusa
 
-Guarde a recusa com a aprovação, corrija a base ou o mapeamento e gere de novo o mesmo trimestre,
-com a data do dia. O trimestre recusado não bloqueia a geração nova.
+Registre a recusa, guarde-a com a aprovação, corrija a base ou o mapeamento e gere de novo
+o mesmo trimestre, com a data do dia. O trimestre recusado não bloqueia a geração nova.
+
+1. **Registre a recusa antes de gerar de novo.** Na ação `Registrar o resultado do regulador`
+   da entrega recusada, registre "recusado" (sem recibo). Sem esse registro, a geração nova
+   mostra o aviso "Já existe uma entrega deste trimestre...", porque o aviso só deixa de contar
+   a entrega aprovada quando alguma entrega do trimestre tem resultado registrado. Com a recusa
+   registrada, o aviso não aparece.
 
 - **O arquivo de resposta do STA.** As validações de conteúdo do Banco Central só aparecem
   nele. Se ele indica falha, o Banco Central gera um relatório de erros e considera as

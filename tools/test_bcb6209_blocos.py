@@ -29,6 +29,7 @@ import bcb6209_blocos as gerador  # noqa: E402
 DOC = ROOT / "br" / "bcb" / "cadoc-6209"
 REFERENCIA = DOC / "binding.example.yaml"
 MANUAL = DOC / "manual.md"
+PRAZO_DO_TRIMESTRE = "até o prazo do trimestre (30/04/2027 no 1T2027)"
 CONTRATO = DOC / "contract.yaml"
 
 # As respostas do cliente que não são do canal: o que a implantação escreve de uma vez (síntese, sem pessoa real).
@@ -3242,18 +3243,43 @@ class Manual(unittest.TestCase):
         item = prazos[prazos.index("**Aprovar não envia.**"):]
         item = item[:item.index("- **", 10)]
         for parte in ("pelo STA", "fora do Reporter", "Registrar o resultado do regulador",
-                      "protocolo do STA", "arquivo de resposta", "sem erro", "30/04", "guarda o arquivo de resposta com a aprovação",
+                      "protocolo do STA", "arquivo de resposta", "sem erro", PRAZO_DO_TRIMESTRE, "guarda o arquivo de resposta com a aprovação",
                       "único controle"):
             self.assertIn(parte, item, parte)
+        # o `filing` em inglês sai da prosa, e o "único controle" vem depois da conferência a que se refere
+        self.assertNotIn("filing", item)
+        self.assertGreater(item.index("único controle"), item.index("arquivo de resposta do Banco Central"))
+        self.assertGreater(item.index("único controle"), item.index("Registrar o resultado do regulador"))
         passo = plano[plano.index("Aprove, baixe e envie o `BACEN.ZIP`"):]
         passo = passo[:passo.index(" ## ")]
         self.assertIn("arquivo de resposta", passo)
-        self.assertIn("30/04", passo)
+        self.assertIn(PRAZO_DO_TRIMESTRE, passo)
         self.assertIn("Registrar o resultado do regulador", passo)
         self.assertNotIn("não grava esse resultado", plano)
         self.assertNotIn("não grava o resultado do Banco Central", plano)
         retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:600]
         self.assertIn("Registrar o resultado do regulador", retif)
+        self.assertIn(PRAZO_DO_TRIMESTRE, retif)
+
+    def test_manual_nao_crava_30_04_nas_instrucoes_gerais(self):
+        """Vermelho antes da correção: três instruções gerais diziam "até 30/04", mas o prazo é o último dia útil do
+        mês seguinte ao trimestre (30/04/2027 só no 1T2027), e a retificação de 2023 a 2026 corre até 30/07/2027."""
+        plano = re.sub(r"\s+", " ", self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8")))
+        self.assertEqual([], re.findall(r"até 30/04(?!/2027)", plano))
+        self.assertEqual(3, plano.count(PRAZO_DO_TRIMESTRE))
+
+    def test_manual_manda_registrar_a_recusa_antes_de_gerar_de_novo(self):
+        """Vermelho antes da correção: "Quando o Banco Central recusa" mandava gerar o mesmo trimestre de novo sem
+        registrar a recusa. O aviso `trimestre-ja-entregue` lê `result: accepted, fallback: approved`; o recuo para
+        aprovado vale só quando nenhuma entrega ao alcance tem resultado registrado
+        (`regulatory-filing-facts.go`, `answer.WithResult`). Sem a recusa registrada, a geração nova mostra "Já existe
+        uma entrega deste trimestre" e o passo 4 manda seguir só numa retificação."""
+        secao = self.secao_do_manual("### Quando o Banco Central recusa", nivel="## ")
+        passos = secao[:secao.index("- **O arquivo de resposta do STA.**")]
+        for parte in ("Registrar o resultado do regulador", "recusado", "antes de gerar de novo"):
+            self.assertIn(parte, passos, parte)
+        self.assertLess(passos.index("Registrar o resultado do regulador"), secao.index("Gere de novo o mesmo trimestre"))
+        self.assertIn("Já existe uma entrega deste trimestre", secao)
 
     def test_manual_traz_todo_bloco(self):
         texto = MANUAL.read_text(encoding="utf-8")
