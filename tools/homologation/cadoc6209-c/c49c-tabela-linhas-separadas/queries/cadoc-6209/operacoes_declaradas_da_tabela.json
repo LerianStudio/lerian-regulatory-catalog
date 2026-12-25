@@ -1,0 +1,58 @@
+[
+  {
+    "canal": "06",
+    "produto": "05",
+    "acessoAtm": "02",
+    "quantidade": 120,
+    "valor": "0.00",
+    "origem": "tabela do cliente: consultas de saldo e extrato no caixa eletrônico, sem valor"
+  },
+  {
+    "canal": "06",
+    "produto": "07",
+    "acessoAtm": "03",
+    "quantidade": 30,
+    "valor": "0.00",
+    "origem": "tabela do cliente: outras operações não financeiras no caixa eletrônico, valor zero"
+  },
+  {
+    "canal": "06",
+    "produto": "01",
+    "acessoAtm": "01",
+    "quantidade": 50,
+    "valor": "5000.00",
+    "origem": "tabela do cliente: saques do canal 06 com o acesso 01"
+  },
+  {
+    "canal": "06",
+    "produto": "01",
+    "acessoAtm": "02",
+    "quantidade": 20,
+    "valor": "2000.00",
+    "origem": "tabela do cliente: saques do canal 06 com o acesso 02"
+  },
+  {
+    "canal": "06",
+    "produto": "01",
+    "acessoAtm": "03",
+    "quantidade": 10,
+    "valor": "1000.00",
+    "origem": "tabela do cliente: saques do canal 06 com o acesso 03"
+  },
+  {
+    "canal": "01",
+    "produto": "09",
+    "acessoAtm": "04",
+    "quantidade": 40,
+    "valor": "812.30",
+    "origem": "empresa A: Pix de carteira fora do razão"
+  },
+  {
+    "canal": "01",
+    "produto": "09",
+    "acessoAtm": "04",
+    "quantidade": 25,
+    "valor": "100.20",
+    "origem": "empresa B: Pix do mesmo produto"
+  }
+]

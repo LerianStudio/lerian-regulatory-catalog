@@ -1,0 +1,14 @@
+[
+  {
+    "operacao": "10",
+    "quantidade": 7,
+    "valor": "1250.75",
+    "origem": "tabela do cliente: acréscimos do crédito rotativo"
+  },
+  {
+    "operacao": "09",
+    "quantidade": 19,
+    "valor": "49.75",
+    "origem": "tabela do cliente, soma de duas empresas: empresa A: juros que o razão não grava; empresa B: juros do mesmo tipo"
+  }
+]

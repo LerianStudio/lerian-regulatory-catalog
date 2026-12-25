@@ -913,6 +913,8 @@ cadoc6209-c/<cenario>/
 | `c03-referencia-como-publicada` | gera, com lacunas | o mapeamento de referência exatamente como o catálogo o publica (sem edição), sobre um 1T2027 pequeno: uma transferência de 03 (2 transações, 1.500,25) e um boleto intrabancário de 02 (3 transações, 300,00). Os oito arquivos saem com as lacunas abertas como o template as escreve: o cabeçalho leva a raiz do CNPJ porque o ISPB está em aberto (M p.14); canal e acesso ao ATM do TRANSOPA em branco (M p.14); os outros cinco arquivos saem só com o cabeçalho. Prova o rascunho com lacunas. **Não** prova que ele não se aprova: o harness não tem etapa de aprovação. Essa recusa (`RPT-0156`) está em `approve-regulatory-report.go:341` do Reporter e é provada em `regulatory-generation_test.go:510` (`TestApproveRegulatoryGeneration_ApprovesEachDraftOnItsOwn`, linha 552) e em `comparison-gaps_test.go:80`, no pacote `components/reporter/internal/manager/services`. O harness não aplica o filtro de trimestre às linhas de consulta |
 | `c41-tabela-do-cliente` | gera, com lacunas | a variante de tabela do mapeamento de referência, aplicada por `binding-edits.json` (as edições de texto dão exatamente o que o gerador do catálogo monta para o bloco `variante-tabela`): `operacoes`, `intrabancarias` e `usuarios` ficam vazios, com `emptyReason`, e os três conjuntos declarados leem cada um a sua tabela do cliente (`cadoc6209_operacoes`, `cadoc6209_intrabancarias` e `cadoc6209_usuarios`, na fonte `base_do_cliente`). Os valores do 1T2027 vêm só delas: TRANSOPA com duas linhas (canal 01, produto 09, acesso 04, 40 e 812,30; canal 06, produto 05, acesso 02, 120 e zero), OPEINTRA com duas (operação 09, 15 e 37,50; operação 10, 7 e 1.250,75) e USUREMOT com internet PF 4, mobile PF 35, mobile PJ 6 e office PJ 3 (M p.8, p.14, p.20); sem a coluna `cotitulares`. Uma quinta edição, só deste cenário, escreve os quatro contatos à mão (M p.23), para o arquivo passar no conferidor da Lerian; ISPB, `conferidoEm`, cartões, caixas e participantes ficam abertos, como no c03. O harness não aplica o filtro `trimestre`: as linhas de `queries/` são as que a leitura devolveria depois dele. Não prova o filtro, o escopo da tabela nem a entrega do conjunto de arquivo |
 | `c44-tabela-sem-o-trimestre` | recusa: `RPT-0195` em `operacoesDeclaradas` | a mesma variante de tabela, com a leitura de `operacoesDeclaradas` sem nenhuma linha (a tabela não tem o trimestre da geração): o conjunto declara `emptyOnlyWhenDeclared`, e a variante só declara vazios os três conjuntos lidos, então a geração recusa em vez de gravar um arquivo só com o cabeçalho. O cenário fixa o código, o conjunto, a consulta com zero linhas e a saída `emptyReason`. Como o harness não aplica o filtro, "sem o trimestre" é a consulta sem linha: o formato `AAAA-MM` do filtro se prova na pré-visualização de staging |
+| `c49b-tabela-linha-somada` | gera | a variante de tabela de c41 com uma linha à mão de cada tipo que a instituição declara fora do razão, e a linha da empresa b somada, pelo cliente, na mesma chave de uma linha da empresa a. TRANSOPA: consultas de saldo (produto 05) e outras operações não financeiras (07), as duas com valor zero, o saque do canal 06 nos acessos 01, 02 e 03 (uma linha por acesso) e o Pix do canal 01 (40 e 812,30 da empresa a mais 25 e 100,20 da empresa b: 65 e 912,50, numa linha). OPEINTRA: o rotativo (10, 7 e 1.250,75) e os juros fora do razão (09, 15 e 37,50 mais 4 e 12,25 da empresa b: 19 e 49,75). USUREMOT: home PF 12, office PJ 3 e internet PF com quem só consultou (4 mais 2 da empresa b: 6), sem a coluna `cotitulares`. O gabarito sai campo a campo das posições do manual (M p.7-8, p.14-15 e p.20). A forma com `bindings` acrescenta ao c49 e ao c50 o carregamento real do mapeamento: `binding.Build` planeja a variante como a gravação o faz. A soma das duas empresas é do cliente; o motor lê a linha pronta. Não prova o filtro `trimestre`, que o harness nunca aplica |
+| `c49c-tabela-linhas-separadas` | recusa: `RPT-0138` em `operacoesDeclaradas`, linha 2 | a mesma tabela, com a linha da empresa b separada da linha da empresa a na chave canal 01, produto 09, acesso 04: a recusa nomeia a chave `canal, produto, acessoAtm`, o conjunto, a linha 2 como a repetida e a regra `declarada-uma-linha-por-chave`, e o cenário fixa as quatro partes. Só o TRANSOPA repete a chave, porque a recusa mostra só a primeira regra que falha; o OPEINTRA e o USUREMOT repetidos têm prova em c32b e c33b, com as linhas direto nos conjuntos. A forma com `bindings` acrescenta a repetição que vem da leitura da tabela, depois do carregamento real do mapeamento. Sem mutante: o contrato barra a chave repetida duas vezes (a regra `declarada-uma-linha-por-chave` e o grão do conjunto), então tirar a regra ainda recusa com o grão, e o conjunto lido não soma a chave que a mesma fonte repete; declarar o conjunto vazio deixa as linhas da tabela sem leitura, e o harness recusa linhas de uma consulta que nenhum conjunto lê. Uma recusa de conjunto declarado sem linha e sem `emptyReason` já tem prova em c44 |
 
 Os mutantes:
 
@@ -933,22 +935,21 @@ Os mutantes:
 | `produto lido da coluna do acesso ao ATM` | `c41-tabela-do-cliente` | `binding-edits.json`: em `operacoesDeclaradas`, `produto` passa a ler a coluna `acessoAtm` da tabela do cliente | TRANSOPA, linha 2, coluna 9 |
 | `quantidade de usuarios fixa em 1` | `c41-tabela-do-cliente` | o mesmo arquivo: em `usuariosDeclarados`, `quantidade` vira a constante 1 em vez de ler a coluna da tabela | USUREMOT, linha 2, coluna 14 |
 | `operacoesDeclaradas declarado vazio, com motivo` | `c44-tabela-sem-o-trimestre` | o mesmo arquivo: `operacoesDeclaradas` deixa de ler a tabela e declara `emptyReason`, e a recusa some | gera (`accepted`) |
+| `usuarios declarados fora da soma do arquivo` | `c49b-tabela-linha-somada` | `template.tpl`: o campo do USUREMOT deixa de somar a quantidade declarada (`q+d+dc` vira `q+dc`) | USUREMOT, linha 2, coluna 14 |
+| `quantidade da linha declarada só no TRANSOPA fixa em 1` | `c49b-tabela-linha-somada` | `template.tpl`: a linha só declarada do TRANSOPA escreve a quantidade 1 em vez da da tabela | TRANSOPA, linha 2, coluna 22 |
 
 Ficam fora desta família, porque precisam do mapeamento (`bindings`) com as consultas e o
 texto do mapeamento de referência:
 
 - o conglomerado de duas organizações somadas pelo mapeamento (`also`). Aqui, o
-  `c40-conglomerado` traz as linhas já somadas;
-- a variante de tabela pelo mapeamento (`emptyReason` nos conjuntos lidos e as linhas da
-  tabela em `queries/cadoc-6209/<consulta>.json`). Aqui, o `c49-variante-de-tabela` e o
-  `c50-variante-com-cotitulares` trazem as linhas declaradas.
+  `c40-conglomerado` traz as linhas já somadas.
 
 Esses cenários ficam numa família que nomeia `bindings`, como o `scr/`.
 
 O `c03-referencia-como-publicada` é o primeiro cenário com `bindings` desta família (o `scenario.json` nomeia
 `binding.example.yaml` do documento e um `binding-edits.json` vazio, e as linhas de cada consulta ficam em
-`queries/cadoc-6209/<consulta>.json`). O `c41-tabela-do-cliente` e o `c44-tabela-sem-o-trimestre` também têm `bindings`:
-o `binding-edits.json` deles traz a variante de tabela como edições de texto sobre o mapeamento publicado. Um cenário com `bindings` precisa do mapeamento de referência da mesma versão
+`queries/cadoc-6209/<consulta>.json`). O `c41-tabela-do-cliente`, o `c44-tabela-sem-o-trimestre`, o `c49b-tabela-linha-somada` e o `c49c-tabela-linhas-separadas` também têm `bindings`:
+o `binding-edits.json` deles traz a variante de tabela como edições de texto sobre o mapeamento publicado (a variante de tabela pelo mapeamento, com `emptyReason` nos conjuntos lidos e as linhas da tabela em `queries/cadoc-6209/<consulta>.json`; o `c49-variante-de-tabela` e o `c50-variante-com-cotitulares` dão as linhas declaradas direto aos conjuntos). Um cenário com `bindings` precisa do mapeamento de referência da mesma versão
 do catálogo: com outro `binding.example.yaml` as consultas e as lacunas mudam. O teste das linhas
 (`TestCatalogHomologation`) não o gera e o deixa de fora, sem linha SKIP nem FAIL; ele roda em `TestCatalogHomologationBinding`.
 
@@ -1003,6 +1004,7 @@ acima imprime, com o zip nomeado `<cenario>.zip`.
 | `c46-banco-completo` | 2027-03 | 12345678 | NÃO | 4 |
 | `c47-cotitulares-dentro-do-teto` | 2027-03 | 12345678 | NÃO | 3 |
 | `c49-variante-de-tabela` | 2026-06 | 12345678 | NÃO | 2 |
+| `c49b-tabela-linha-somada` | 2027-03 | 12345678 | NÃO | 3 |
 | `c51-ispb-diferente-da-raiz` | 2027-03 | 87654321 | SIM | 4 |
 | `c53-canal-99-no-primeiro-dia` | 2027-03 | 12345678 | NÃO | 3 |
 | `c57-nome-com-espaco-sem-quebra-e-email-50` | 2027-03 | 12345678 | NÃO | 4 |
