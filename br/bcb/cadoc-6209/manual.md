@@ -287,15 +287,19 @@ mapeamento, do contrato e do motor.
   as duas pertencem ao mesmo evento. Uma parcela com os juros e a tarifa na mesma transação, ou um
   pacote com duas tarifas, conta 2. O Banco Central conta "uma operação por evento de cobrança"
   (FAQ 6.5.13, M p.35), e o evento pode ser um só. Aqui uma transação é um evento de cobrança
-  (leitura nossa). Um pagamento de tarifa diferida (`FEE_SETTLEMENT`) é transação própria, e a
-  leitura da tarifa diferida logo acima não muda. A prévia de `lancamentos_de_tarifa` não mostra
+  (leitura nossa). A tarifa diferida segue a leitura logo acima: cada pagamento
+  (`FEE_SETTLEMENT`) conta uma cobrança, mesmo que um depósito pague várias na mesma
+  transação. A prévia de `lancamentos_de_tarifa` não mostra
   a transação, então a contagem por transação vem de uma cópia dela na prévia, com outro
   nome. A consulta de referência e as colunas dela não mudam. Na cópia, filtre `route_id` aos ids
-  das rotas `tarifa` da instituição (constantes) e `direction` a crédito. Agrupe por `mes`, com
-  `linhas` (contagem de `id`) e `{as: cobrancas, fn: countDistinct, of: transaction_id}`. Se uma
-  leitura passar dos 10 segundos (seção "A prévia"), abra um mês por vez. A soma de `cobrancas`
-  nos três meses é a quantidade da 09 por transação: quem aprova a escreve no rascunho quando
-  ela difere de `linhas`. O valor não muda, e as colunas da consulta também não (leitura nossa).
+  das rotas `tarifa` da instituição (constantes) e `direction` a crédito. Agrupe por `mes` e
+  `type`, com `linhas` (contagem de `id`) e
+  `{as: cobrancas, fn: countDistinct, of: transaction_id}`.
+  Se uma leitura passar dos 10 segundos (seção "A prévia"), abra um mês por vez. A quantidade da
+  09 por transação é a soma de `cobrancas` nas linhas de `type` igual a `CREDIT` com a soma de
+  `linhas` nas de outro `type` (cada pagamento de tarifa diferida conta um): quem aprova a escreve
+  no rascunho quando ela difere da soma de `linhas`. O valor não muda, e as colunas da consulta
+  também não (leitura nossa).
 - O mês e o trimestre de uma perna seguem o `REPORT_TIMEZONE` do Reporter (padrão
   `America/Sao_Paulo`), que vale para todos os tenants da instalação. Para o 6209 ele deve ser
   `America/Sao_Paulo`, porque o trimestre do Banco Central segue o horário de Brasília (leitura

@@ -3868,6 +3868,18 @@ class Gabaritos(unittest.TestCase):
             for mutante in livro.get("mutants", []):
                 aplicar(base, mutante.get("edits"), "%s/mutante %s" % (nome, mutante["name"]))
 
+    def test_a_contagem_da_09_por_transacao_conta_cada_pagamento_diferido(self):
+        """Um depósito paga várias tarifas diferidas na mesma transação (`FEE_SETTLEMENT`, uma perna por dívida): a
+        referência conta cada pagamento. A cópia por transação agrupa por `type` e soma `cobrancas` só nas linhas a
+        crédito; o manual não diz que o pagamento é transação própria."""
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        bullet = texto[texto.index("**Uma cobrança com duas pernas de tarifa.**"):]
+        bullet = bullet[:bullet.index(" - O mês e o trimestre")]
+        self.assertNotIn("é transação própria", bullet)
+        self.assertIn("Agrupe por `mes` e `type`", bullet)
+        self.assertIn("`CREDIT`", bullet)
+        self.assertIn("cada pagamento de tarifa diferida conta um", bullet)
+
     def test_gabaritos_conferem_com_a_tabela(self):
         for cenario in ENTREGUES:
             self.assertIn(cenario, NUMEROS)
