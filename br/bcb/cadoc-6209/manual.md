@@ -14493,13 +14493,21 @@ Siga a ordem abaixo. O trimestre recusado não bloqueia a geração nova.
    do mesmo trimestre tenha o resultado "aceito" registrado: o aviso conta toda entrega com
    resultado aceito, e a entrega só aprovada deixa de contar.
 3. **Corrija a base ou o mapeamento.** Corrija o que o relatório de erros aponta, na base da
-   instituição ou no mapeamento, antes de gerar de novo. Um problema do arquivo que o CRD aponta
-   (pasta, nome, codificação, zip; M p.25) não se corrige na base nem no mapeamento: veja "Os
-   erros do zip (M p.28)" em "O que se confere antes e no primeiro envio". Uma recusa do CRD por
-   identificador ou por data-base (VCRD3001, VCRD0010, VCRD0029; M p.24 e p.27-28) se corrige no
-   mapeamento ou na base: veja "Antes do primeiro envio". Se a célula recusada veio de uma
-   correção à mão (o `telefone` ou o `email` de um contato), a correção certa se faz à mão
-   no rascunho novo, no passo 4.
+   instituição ou no mapeamento, antes de gerar de novo. Um problema do arquivo que o CRD
+   aponta (pasta, nome, codificação, zip; M p.25) não se corrige na base nem no mapeamento:
+   veja "Os erros do zip (M p.28)" em "O que se confere antes e no primeiro envio". A recusa
+   VCRD3001 por identificador de outra empresa (causa 5; M p.28) se corrige no mapeamento (o
+   `ispb`) ou na base (o CNPJ): veja o item "O identificador" em "Antes do primeiro envio". As
+   recusas VCRD3001 por instituição não autorizada ou sem cadastro no Sisbacen (causas 3 e 4;
+   M p.27-28) não se corrigem no mapeamento nem na base: veja "Antes do primeiro envio". Uma
+   recusa do DATABASE.TXT por formato ou por data-base (VCRD0010, VCRD0029 e VCRD3001, causas 1 e
+   2; M p.24 e p.27-28) não vem da geração, que escreve um identificador de 8 caracteres e só
+   aceita data-base de março, junho, setembro ou dezembro dos últimos 60 meses. Ela mostra um
+   arquivo mudado depois da geração, por exemplo salvo de novo com outra codificação (M p.25,
+   item 2): rode o conferidor da Lerian sobre o arquivo enviado e envie o `BACEN.ZIP` como foi
+   baixado. Isto é uma leitura nossa, e não uma regra do manual. Se a célula recusada veio de
+   uma correção à mão (o `telefone` ou o `email` de um contato), a correção certa se faz à
+   mão no rascunho novo, no passo 4.
 4. **Gere de novo o mesmo trimestre.** Use "Gerar este período de novo" e a data do dia em
    `dataGeracao`. Só a geração mais nova do trimestre pode ser aprovada, e o `BACEN.ZIP` leva
    sempre os oito arquivos. Gerar de novo perde as correções à mão do rascunho recusado: quem

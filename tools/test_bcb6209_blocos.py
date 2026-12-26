@@ -3503,12 +3503,21 @@ class Manual(unittest.TestCase):
         # o passo 3 cobre a razão do CRD e a célula que veio de uma correção à mão
         corrige = secao[posicoes[2]:posicoes[3]]
         self.assertIn("Corrija o que o relatório de erros aponta, na base da instituição ou no mapeamento", corrige)
-        # o CRD aponta dois tipos de razão: o problema do arquivo não se corrige na base nem no mapeamento, e a
-        # recusa de identificador ou de data-base (VCRD3001, VCRD0010, VCRD0029) se corrige no mapeamento ou na base
+        # o CRD aponta quatro tipos de razão: o problema do arquivo não se corrige na base nem no mapeamento; só o
+        # identificador de outra empresa (VCRD3001, causa 5) se corrige no mapeamento ou na base; as causas 3 e 4 não;
+        # e o formato ou a data-base do DATABASE.TXT não vêm da geração (leitura nossa)
         self.assertIn("Um problema do arquivo que o CRD aponta (pasta, nome, codificação, zip; M p.25) não se corrige "
                       'na base nem no mapeamento: veja "Os erros do zip (M p.28)"', corrige)
-        self.assertIn("Uma recusa do CRD por identificador ou por data-base (VCRD3001, VCRD0010, VCRD0029; M p.24 e "
-                      "p.27-28) se corrige no mapeamento ou na base: veja \"Antes do primeiro envio\"", corrige)
+        flat = " ".join(corrige.split())
+        self.assertIn("A recusa VCRD3001 por identificador de outra empresa (causa 5; M p.28) se corrige no mapeamento "
+                      "(o `ispb`) ou na base (o CNPJ): veja o item \"O identificador\"", flat)
+        self.assertIn("(causas 3 e 4; M p.27-28) não se corrigem no mapeamento nem na base", flat)
+        self.assertIn("Uma recusa do DATABASE.TXT por formato ou por data-base (VCRD0010, VCRD0029 e VCRD3001, causas 1 "
+                      "e 2; M p.24 e p.27-28) não vem da geração, que escreve um identificador de 8 caracteres e só "
+                      "aceita data-base de março, junho, setembro ou dezembro dos últimos 60 meses", flat)
+        self.assertIn("rode o conferidor da Lerian sobre o arquivo enviado e envie o `BACEN.ZIP` como foi baixado. "
+                      "Isto é uma leitura nossa, e não uma regra do manual", flat)
+        self.assertNotIn('se corrige no mapeamento ou na base: veja "Antes do primeiro envio"', secao)
         self.assertNotIn("A razão do CRD é um problema do arquivo", secao)
         self.assertIn("a correção certa se faz à mão no rascunho novo", corrige)
         # o passo 4: a geração nova perde as correções à mão do rascunho recusado
@@ -3544,6 +3553,10 @@ class Manual(unittest.TestCase):
         # o bullet "O primeiro envio": a razão de um problema do arquivo está no CRD, com o protocolo do envio
         self.assertIn("A razão de um problema do arquivo está no CRD, no menu Documentos > Processamento, com o "
                       "protocolo de recebimento do envio (M p.25)", plano)
+        # o bullet "Os erros do zip": o alvo do ponteiro do passo 3 de "Quando o Banco Central recusa" (M p.28)
+        zip_erros = plano[plano.index("**Os erros do zip (M p.28).**"):][:260]
+        self.assertIn('**Os erros do zip (M p.28).** "ECAR001 – Erro: lista de arquivos dentro do zip incorreta" diz '
+                      "que faltam arquivos, que um nome está errado", zip_erros)
 
     def test_manual_retificacao_confere_a_resposta_quando_ela_chega(self):
         """Vermelho antes da correção: o parágrafo que fecha a lista de retificação mandava conferir o arquivo de
