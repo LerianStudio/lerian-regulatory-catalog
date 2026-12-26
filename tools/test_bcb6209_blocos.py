@@ -3415,7 +3415,7 @@ class Manual(unittest.TestCase):
         self.assertIn("Registrar o resultado do regulador", passo)
         self.assertNotIn("não grava esse resultado", plano)
         self.assertNotIn("não grava o resultado do Banco Central", plano)
-        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:600]
+        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:700]
         self.assertIn("Registrar o resultado do regulador", retif)
 
     def test_manual_nao_crava_30_04_nas_instrucoes_gerais(self):
@@ -3432,25 +3432,45 @@ class Manual(unittest.TestCase):
         (`regulatory-filing-facts.go`, `answer.WithResult`). Sem a recusa registrada, a geração nova mostra "Já existe
         uma entrega deste trimestre" e o passo 4 manda seguir só numa retificação."""
         secao = self.secao_do_manual("### Quando o Banco Central recusa", nivel="## ")
-        # a recusa só se sabe pelo arquivo de resposta: ler, registrar, corrigir, gerar de novo, nessa ordem
-        ordem = ["1. **Leia o arquivo de resposta do STA.**", "2. **Registre a recusa antes de gerar de novo.**",
+        # ler o status e o arquivo de resposta, registrar, corrigir, gerar de novo, nessa ordem
+        ordem = ["1. **Leia o status do envio e o arquivo de resposta do STA.**", "2. **Registre a recusa antes de gerar de novo.**",
                  "3. **Corrija a base ou o mapeamento.**", "4. **Gere de novo o mesmo trimestre.**"]
         posicoes = [secao.index(o) for o in ordem]
-        self.assertEqual(sorted(posicoes), posicoes)
         passos = secao[posicoes[1]:posicoes[2]]
         for parte in ("Registrar o resultado do regulador", 'registre "recusado" (sem recibo)', "antes de gerar de novo",
-                      "Guarde a recusa com a aprovação"):
+                      "Guarde a recusa com a aprovação", "da entrega recusada"):
             self.assertIn(parte, passos, parte)
         leitura = secao[posicoes[0]:posicoes[1]]
         self.assertIn("antes de corrigir a base ou o mapeamento", leitura)
-        self.assertIn("a recusa só se sabe por ele", leitura)
-        self.assertIn("a data do dia em `dataGeracao`", secao[posicoes[3]:])
+        # M p.25-26: o problema do arquivo mostra o status e tem a razão no CRD; o conteúdo vem na resposta
+        self.assertIn('Um problema do arquivo mostra o status "arquivo rejeitado" no STA, e a razão está no CRD '
+                      "(Documentos > Processamento, com o protocolo do envio; M p.25).", leitura)
+        self.assertIn("As validações de conteúdo vêm no arquivo de resposta do STA", leitura)
+        self.assertIn("considera as informações como não recebidas (M p.26)", leitura)
+        # o passo 3 cobre a razão do CRD e a célula que veio de uma correção à mão
+        corrige = secao[posicoes[2]:posicoes[3]]
+        self.assertIn("Corrija o que o relatório de erros ou a razão do CRD aponta", corrige)
+        self.assertIn("a correção certa se faz à mão no rascunho novo", corrige)
+        # o passo 4: a geração nova perde as correções à mão do rascunho recusado
+        gerar = secao[posicoes[3]:]
+        self.assertIn("a data do dia em `dataGeracao`", gerar)
+        self.assertIn('Use "Gerar este período de novo"', gerar)
+        self.assertIn("Só a geração mais nova do trimestre pode ser aprovada", gerar)
+        self.assertIn("refaz no rascunho novo as correções à mão de \"O que se corrige no rascunho\"", gerar)
+        self.assertIn("O trimestre recusado não bloqueia a geração nova", secao[:posicoes[0]])
         self.assertIn("Já existe uma entrega deste trimestre", secao)
         # a ordem se lê uma vez: quatro passos numerados, sem a lista de um passo e sem o passo repetido na abertura
         self.assertEqual(["1.", "2.", "3.", "4."], re.findall(r" (\d\.) \*\*", secao))
         self.assertNotIn("Registre a recusa, guarde-a", secao)
         # com a recusa registrada o aviso ainda conta outra entrega aceita do trimestre (`countInReach`)
         self.assertIn("a menos que outra entrega do mesmo trimestre tenha o resultado \"aceito\" registrado", secao)
+        # os dois cuidados no envio (M p.26): o trimestre errado não dá erro, e a entrega aceita se compara
+        cuidados = self.secao_do_manual("### Quando o Banco Central recusa", nivel="## ")
+        cuidados = cuidados[cuidados.index("Dois cuidados no envio"):]
+        self.assertIn("**Um trimestre enviado errado não dá erro de validação.** O Banco Central o acha depois, e um "
+                      "envio novo sobrescreve os dados já validados do trimestre que o arquivo traz. Se o trimestre "
+                      "errado já tinha dados validados, reenvie os dois trimestres (M p.26).", cuidados)
+        self.assertIn("compare o arquivo novo com ela antes de enviar", cuidados)
 
     def test_manual_retificacao_confere_a_resposta_quando_ela_chega(self):
         """Vermelho antes da correção: o parágrafo que fecha a lista de retificação mandava conferir o arquivo de
@@ -3459,9 +3479,11 @@ class Manual(unittest.TestCase):
         plano = re.sub(r"\s+", " ", self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8")))
         retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:700]
         self.assertNotIn("até o prazo do trimestre", retif)
-        self.assertNotIn("antes do prazo do trimestre", retif)
-        self.assertIn("logo que o arquivo de resposta chega", retif)
-        self.assertIn("limita o primeiro envio daquele trimestre", retif)
+        # o prazo limita a entrega (o envio sem erro, o reenvio depois de uma recusa incluído, M p.26), e a
+        # conferência da retificação de um trimestre aceito vem na chegada: nenhum prazo entra antes do ponto
+        self.assertIn("logo que o arquivo de resposta chega. O prazo do trimestre (30/04/2027 no 1T2027) limita a "
+                      "entrega daquele trimestre: o envio que volta sem erro, inclusive o reenvio depois de uma "
+                      "recusa (M p.26);", retif)
         self.assertNotIn("vale para um envio feito dentro dele", retif)
         # a retificação tardia: o exemplo de junho de 2027 e a conferência na chegada, mesmo depois do prazo
         self.assertIn("um fato do 1T2027 achado em junho de 2027, tem a resposta conferida quando o arquivo chega", retif)
