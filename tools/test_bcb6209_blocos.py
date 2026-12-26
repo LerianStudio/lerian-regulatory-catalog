@@ -2789,7 +2789,8 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertNotIn("Ela traz `transacoes`", rascunho)
         # (c2) só a perna de crédito de rota de operação de papel `principal` entra no 03; tarifa não
         self.assertIn("cuja rota de operação (`route_id`) tem papel `principal`", rascunho)
-        self.assertIn("(`rotaTransacao`), `route_id` e `type`", rascunho)
+        # (a lista de agrupamento é a do `lancamentos`, inteira: com `mes` e `direction`)
+        self.assertIn("por `mes`, `rotaTransacao`, `route_id`, `type` e `direction`", rascunho)
         # (a2) o vizinho da TED, fora da seção do rascunho, também não põe o canal fixo no contrato
         self.assertNotIn("canal no contrato", texto)
         # (d) o USUREMOT: de onde vem cada fato que a prévia não traz
@@ -2799,6 +2800,99 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         inicio = texto.index("Cada bloco de devolução de Pix lê a marca do trilho só nas linhas do produto 09")
         pix = texto[inicio:texto.index("Os blocos de devolução partem de `canal-coluna`", inicio)]
         self.assertIn("a perna da TED que ele tira do 03 sai também do USUREMOT", pix)
+
+    @staticmethod
+    def rascunho_corrido():
+        texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        rascunho = texto[texto.index("## O que se corrige no rascunho"):]
+        return texto, rascunho[:rascunho.index("## O que o Reporter confere")]
+
+    def test_a_rota_propria_da_devolucao_vale_por_lancamento_e_nao_por_trilho(self):
+        """Vermelho antes da correção: o manual dizia que o trilho com rota própria da devolução não corrige ("essa
+        devolução não chega ao 03"), mas a rota se fixa em cada lançamento: a devolução lançada na rota de envio (antes
+        de a rota existir, ou de um tipo que o trilho não separa) fica no 03 e precisa da correção à mão."""
+        texto, rascunho = self.rascunho_corrido()
+        self.assertNotIn("essa devolução não chega ao 03", rascunho)
+        for parte in ("A regra vale por lançamento, não por trilho",
+                      "a devolução lançada nela",
+                      "A devolução lançada na rota de envio conta no 03 e se corrige à mão, mesmo no trilho que hoje "
+                      "tem a rota própria",
+                      "antes de a rota existir", "de um tipo que o trilho não separa"):
+            self.assertIn(parte, rascunho, parte)
+        # a lista assinada é a marca da devolução que ficou na rota de envio, não de todo trilho sem rota própria
+        self.assertNotIn("a única marca da devolução no trilho sem `flow` e sem rota própria", rascunho)
+        self.assertIn("a única marca da devolução lançada na rota de envio", rascunho)
+        # o item da TED (fora da seção do rascunho) diz o mesmo: a exceção da rota própria é por lançamento
+        inicio = texto.index("Onde o trilho permite uma rota própria para a devolução, use-a com `fora`.")
+        ted = texto[inicio:texto.index("**Recarga, cartão e Pix Automático.**", inicio)]
+        self.assertIn("lançada antes de a rota existir fica na rota de envio, conta no 03 e se corrige à mão", ted)
+        fim = ted.index("Fica sem bloco a devolução de TED")
+        self.assertIn("lançada na rota de envio conta no 03 e se corrige no rascunho", ted[fim:])
+        self.assertIn("a lançada na rota própria, com `fora`, não conta", ted[fim:])
+
+    def test_o_usuremot_a_mao_segue_o_criterio_dos_blocos(self):
+        """Vermelho antes da correção: o manual mandava subtrair "as contas cuja única operação no canal no trimestre
+        foi a devolução". No motor a conta é usuária só como pagadora (conta debitada, `tipoOrigem` DEBIT) da perna
+        principal de uma transação de produto que não é `fora`, ou como conta de cliente creditada por liberação
+        (binding: `uso_lido`, `uso_por_mes`, `uso_de_liberacoes`); a TED recebida tem pagadora externa e produto `fora`,
+        e não faz o titular usuário. O titular de uma TED recebida e estornada ficava contado (+1)."""
+        _, rascunho = self.rascunho_corrido()
+        self.assertNotIn("cuja única operação no canal no trimestre foi a devolução", rascunho)
+        self.assertNotIn("foi a única operação", rascunho)
+        self.assertNotIn("o tipo de pessoa vem do cadastro da instituição", rascunho)
+        for parte in ("que o USUREMOT contou e que nenhuma outra transação do trimestre no canal fez usuárias",
+                      "a pagadora (a conta debitada) de uma transação de produto contado",
+                      "a conta de cliente que uma liberação de empréstimo credita",
+                      "A TED recebida (pagadora externa, produto `fora`) não faz o titular usuário",
+                      "conta de tipo `cliente` com titular no CRM",
+                      "o tipo de pessoa é o do titular no CRM (`NATURAL_PERSON` é PF e `LEGAL_PERSON` é PJ)",
+                      "os registros da própria instituição"):
+            self.assertIn(parte, rascunho, parte)
+        # o critério do manual é o do binding: a leitura do uso e o filtro de produto existem como o manual os descreve
+        mapa = {q["name"]: q for q in yaml.safe_load(ler_referencia())["queries"]}
+        uso = mapa["uso_lido"]
+        filtros = {f["field"]: f for f in uso["filters"]}
+        self.assertEqual(["DEBIT"], filtros["tipoOrigem"]["values"])
+        self.assertEqual(["CREDIT"], filtros["type"]["values"])
+        self.assertEqual(["fora"], mapa["uso_por_mes"]["filters"][0]["values"])
+        self.assertEqual("nin", mapa["uso_por_mes"]["filters"][0]["operator"])
+        self.assertEqual(["principal"], mapa["uso_de_liberacoes"]["filters"][0]["values"])
+
+    def test_a_subtracao_do_03_conta_as_pernas_principais_de_cada_transacao_da_lista(self):
+        """Vermelho antes da correção: o 03 soma `linhas` de pernas, e a lista do TED JD traz transações; o manual não
+        dizia quantas pernas subtrair por transação listada."""
+        _, rascunho = self.rascunho_corrido()
+        for parte in ("por transação da lista, as pernas de crédito de papel `principal` que a linha do 03 contou",
+                      "uma só na devolução comum", "e não uma por transação"):
+            self.assertIn(parte, rascunho, parte)
+
+    def test_a_previa_diz_qual_rota_da_o_produto_e_agrupa_como_o_lancamentos(self):
+        """Vermelho antes da correção: "A rota diz o produto" seguia duas colunas de rota sem dizer qual, e a lista de
+        agrupamento deixava de fora `mes` e `direction`. `canalBruto` não é o valor cru: é o valor que o `case` lista,
+        ou `semCanal` (a coluna vazia ou o valor não listado), em toda variante cuja prévia traz o canal."""
+        _, rascunho = self.rascunho_corrido()
+        self.assertNotIn("A rota diz o produto.", rascunho)
+        self.assertNotIn("o valor cru da coluna", rascunho)
+        for parte in ("por `mes`, `rotaTransacao`, `route_id`, `type` e `direction`",
+                      "A rota da transação (`rotaTransacao`) diz o produto, e a rota da operação (`route_id`) diz o "
+                      "papel da perna",
+                      "`canalBruto`: o valor da coluna que o `case` lista, ou `semCanal`"):
+            self.assertIn(parte, rascunho, parte)
+        # a lista do manual é a do `lancamentos` do binding, e o canal da prévia é preenchido com `semCanal`
+        ref = ler_referencia()
+        grupo = {q["name"]: q for q in yaml.safe_load(ref)["queries"]}["lancamentos"]["aggregate"]["groupBy"]
+        self.assertEqual(["mes", "rotaTransacao", "route_id", "type", "direction"], grupo)
+        com_canal = 0
+        for nome, v in VARIANTES.items():
+            consultas = {q["name"]: q for q in yaml.safe_load(gerador.montar(ref, v["blocos"], v["respostas"]))["queries"]}
+            previa = consultas[PreviaDoCliente.leitura_dos_lancamentos(consultas)]
+            agrupa = previa["aggregate"]["groupBy"]
+            self.assertEqual(set(grupo), set(agrupa) - {"canalBruto", "transaction_id"}, nome)
+            if "canalBruto" in agrupa:
+                com_canal += 1
+                caso = [c for c in previa["compute"] if c["as"] == "canalBruto"][0]["case"]
+                self.assertEqual({"constant": "semCanal"}, caso["otherwise"], nome)
+        self.assertGreater(com_canal, 0)
 
     def test_o_manual_diz_que_o_bloco_de_ted_jd_junto_tambem_muda_o_03(self):
         texto = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
@@ -4002,16 +4096,13 @@ class PreviaDoCliente(unittest.TestCase):
             achados |= {n for n in re.findall(r"`(\w+)`", frase) if n in consultas}
         return achados - {"contas_ativas"}  # onde o cliente escreve os tipos que a prévia mostra, não o que se abre
 
-    # as palavras com sublinhado que as frases da prévia citam e que são coluna, não consulta
-    COLUNAS_CITADAS = {"transaction_id", "route_id"}
-
     def consultas_citadas(self, texto):
-        """Os nomes de consulta que as frases da prévia citam: `lancamentos` e toda palavra com sublinhado (as colunas
-        com sublinhado ficam em COLUNAS_CITADAS). Não depende de a variante ter a consulta."""
+        """Os nomes de consulta que as frases da prévia citam: `lancamentos` e toda palavra com sublinhado.
+        Não depende de a variante ter a consulta."""
         citadas = set()
         for frase in self.frases_da_previa(texto):
             citadas |= {n for n in re.findall(r"`(\w+)`", frase) if n == "lancamentos" or re.fullmatch(r"[a-z]+(_[a-z]+)+", n)}
-        return citadas - self.COLUNAS_CITADAS - {"contas_ativas"}
+        return citadas - {"contas_ativas"}
 
     def test_toda_consulta_que_o_manual_manda_abrir_le_uma_tabela(self):
         ref = ler_referencia()
