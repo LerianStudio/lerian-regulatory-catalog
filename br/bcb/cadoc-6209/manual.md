@@ -14493,11 +14493,13 @@ Siga a ordem abaixo. O trimestre recusado não bloqueia a geração nova.
    do mesmo trimestre tenha o resultado "aceito" registrado: o aviso conta toda entrega com
    resultado aceito, e a entrega só aprovada deixa de contar.
 3. **Corrija a base ou o mapeamento.** Corrija o que o relatório de erros aponta, na base da
-   instituição ou no mapeamento, antes de gerar de novo. A razão do CRD é um problema do
-   arquivo, e a base e o mapeamento não o corrigem: veja "Os erros do zip (M p.28)" em "O que
-   se confere antes e no primeiro envio". Se a célula recusada veio de uma correção à mão (o
-   `telefone` ou o `email` de um contato), a correção certa se faz à mão no rascunho novo, no
-   passo 4.
+   instituição ou no mapeamento, antes de gerar de novo. Um problema do arquivo que o CRD aponta
+   (pasta, nome, codificação, zip; M p.25) não se corrige na base nem no mapeamento: veja "Os
+   erros do zip (M p.28)" em "O que se confere antes e no primeiro envio". Uma recusa do CRD por
+   identificador ou por data-base (VCRD3001, VCRD0010, VCRD0029; M p.24 e p.27-28) se corrige no
+   mapeamento ou na base: veja "Antes do primeiro envio". Se a célula recusada veio de uma
+   correção à mão (o `telefone` ou o `email` de um contato), a correção certa se faz à mão
+   no rascunho novo, no passo 4.
 4. **Gere de novo o mesmo trimestre.** Use "Gerar este período de novo" e a data do dia em
    `dataGeracao`. Só a geração mais nova do trimestre pode ser aprovada, e o `BACEN.ZIP` leva
    sempre os oito arquivos. Gerar de novo perde as correções à mão do rascunho recusado: quem

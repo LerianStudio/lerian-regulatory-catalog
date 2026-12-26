@@ -2861,6 +2861,12 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
                       "debita, sem conferir o produto",
                       "As devoluções da lista, e as que um bloco montado manda para `fora`, não fazem a conta usuária"):
             self.assertIn(parte, rascunho, parte)
+        # o alvo do ponteiro: o rótulo e as cláusulas do papel `principal` e da perna sem rota (a ponte)
+        alvo = re.sub(r"\s+", " ", MANUAL.read_text(encoding="utf-8"))
+        for parte in ("**Quem a transação faz usuário.** A transação de produto contado faz usuário o pagador",
+                      "quando a transação tem uma perna de crédito de rota de operação com papel `principal`",
+                      "A perna sem rota de operação também conta: é a ponte de uma transferência entre ledgers"):
+            self.assertIn(parte, alvo, parte)
         for parte in ("(caso 3) monta o bloco de reversão", "linha de uso", "linhas de uso"):
             self.assertNotIn(parte, rascunho, parte)
         # o critério do manual é o do binding: a leitura do uso e o filtro de produto existem como o manual os descreve
@@ -3497,19 +3503,24 @@ class Manual(unittest.TestCase):
         # o passo 3 cobre a razão do CRD e a célula que veio de uma correção à mão
         corrige = secao[posicoes[2]:posicoes[3]]
         self.assertIn("Corrija o que o relatório de erros aponta, na base da instituição ou no mapeamento", corrige)
-        self.assertIn('A razão do CRD é um problema do arquivo, e a base e o mapeamento não o corrigem: veja "Os erros '
-                      'do zip (M p.28)"', corrige)
+        # o CRD aponta dois tipos de razão: o problema do arquivo não se corrige na base nem no mapeamento, e a
+        # recusa de identificador ou de data-base (VCRD3001, VCRD0010, VCRD0029) se corrige no mapeamento ou na base
+        self.assertIn("Um problema do arquivo que o CRD aponta (pasta, nome, codificação, zip; M p.25) não se corrige "
+                      'na base nem no mapeamento: veja "Os erros do zip (M p.28)"', corrige)
+        self.assertIn("Uma recusa do CRD por identificador ou por data-base (VCRD3001, VCRD0010, VCRD0029; M p.24 e "
+                      "p.27-28) se corrige no mapeamento ou na base: veja \"Antes do primeiro envio\"", corrige)
+        self.assertNotIn("A razão do CRD é um problema do arquivo", secao)
         self.assertIn("a correção certa se faz à mão no rascunho novo", corrige)
         # o passo 4: a geração nova perde as correções à mão do rascunho recusado
         gerar = secao[posicoes[3]:]
         self.assertIn("a data do dia em `dataGeracao`", gerar)
         self.assertIn('Use "Gerar este período de novo"', gerar)
-        self.assertIn("Só a geração mais nova do trimestre pode ser aprovada", gerar)
+        self.assertIn("Só a geração mais nova do trimestre pode ser aprovada, e o `BACEN.ZIP` leva sempre os oito "
+                      "arquivos", gerar)
         self.assertIn("aprova refaz no rascunho novo toda correção dele que ainda vale, como a trilha de correções "
                       "(`corrections`) a lista, por exemplo a devolução de TED, o `USUREMOT`, a liberação tirada do 08, "
                       "a quantidade e o valor postos de volta numa retificação e o `telefone` ou o `email` do passo 3",
                       gerar)
-        self.assertIn("pode ser aprovada, e o `BACEN.ZIP` leva sempre os oito arquivos", gerar)
         self.assertIn("O trimestre recusado não bloqueia a geração nova", secao[:posicoes[0]])
         self.assertIn("Já existe uma entrega deste trimestre", secao)
         # a ordem se lê uma vez: quatro passos numerados, sem a lista de um passo e sem o passo repetido na abertura
@@ -3530,6 +3541,9 @@ class Manual(unittest.TestCase):
                       "validações de conteúdo voltam no arquivo de resposta do STA,", plano)
         self.assertIn('vem como "arquivo rejeitado" quando a validação falha, de arquivo ou de conteúdo (M p.26)', plano)
         self.assertNotIn("e não do conteúdo", plano)
+        # o bullet "O primeiro envio": a razão de um problema do arquivo está no CRD, com o protocolo do envio
+        self.assertIn("A razão de um problema do arquivo está no CRD, no menu Documentos > Processamento, com o "
+                      "protocolo de recebimento do envio (M p.25)", plano)
 
     def test_manual_retificacao_confere_a_resposta_quando_ela_chega(self):
         """Vermelho antes da correção: o parágrafo que fecha a lista de retificação mandava conferir o arquivo de
