@@ -1073,11 +1073,13 @@ Como ler a tabela:
   devolução de Pix: os dois trocam `operacoes_por_perna`. Quem usa o Pix JD e o TED JD monta o
   bloco `devolucao-pix-ted-jd`, ou `devolucao-pix-ted-jd-metadado` para quem grava o canal na
   metadata: ele tira do 09 a devolução do Pix e do 03 a da TED, lendo as duas marcas uma vez. Fica
-  sem bloco a devolução de TED de quem usa o canal por rota (`canal-rota`, sem a marca `flow`), de
-  quem fixa um só canal no mapeamento e de quem usa o TED JD com o Pix de outro trilho. Nessas
-  formas a devolução da TED lançada na rota de envio conta no 03 e se corrige no rascunho; a
-  lançada na rota própria, com `fora`, não conta. "O que se corrige no rascunho" diz qual linha,
-  qual contagem e de qual prévia.
+  sem bloco a devolução de TED do trilho sem a marca `flow` (de quem usa o canal por rota,
+  `canal-rota`, ou mantém o canal em coluna ou na metadata: os blocos de devolução da TED são
+  só do TED JD), de quem fixa um só canal no mapeamento e de quem usa o TED JD com o Pix de outro
+  trilho. Nessas formas a devolução da TED lançada na rota de envio conta no 03 e se corrige no
+  rascunho, com ou sem rota própria hoje (a lançada antes de a rota existir, e a de um tipo que o
+  trilho não separa); a lançada na rota própria, com `fora`, não conta. "O que se corrige no
+  rascunho" diz qual linha, qual contagem e de qual prévia.
 - **Recarga, cartão e Pix Automático.** A recarga de telefone celular é do 04 (M p.18). A
   compra com cartão no estabelecimento e o Pix Automático não têm regra do manual. Dar `fora`
   à compra com cartão é leitura nossa: o texto da 06 é amplo (M p.18), e a FAQ 6.4.19 (M p.33)
@@ -14518,11 +14520,11 @@ própria para a devolução, dê-lhe `fora` e não corrija a devolução lançad
 TED está em "A tabela de classificação"): essa não chega ao 03. A devolução lançada na rota
 de envio conta no 03 e se corrige à mão, mesmo no trilho que hoje tem a rota própria: a lançada
 antes de a rota existir (um trimestre de 2023 a 2026, por exemplo) e a de um tipo que o trilho não
-separa. A correção à mão vale para a devolução lançada na rota de envio em três casos: o
-trilho sem a marca `flow` e sem rota própria para a devolução, que inclui quem usa o canal por
-rota (`canal-rota`); o TED JD com um só canal fixo no mapeamento; o TED JD com o Pix de outro
-trilho, que usa o bloco de devolução de Pix dele. Note que o TED JD não se combina com
-`canal-rota`: ele lança a devolução na rota de envio, que é por fluxo, e a seção "Canal"
+separa. A correção à mão vale para a devolução lançada na rota de envio em três casos: a que
+o trilho sem a marca `flow` lança na rota de envio, com ou sem rota própria hoje, o que inclui
+quem usa o canal por rota (`canal-rota`); o TED JD com um só canal fixo no mapeamento; o TED JD com
+o Pix de outro trilho, que usa o bloco de devolução de Pix dele. Note que o TED JD não se combina
+com `canal-rota`: ele lança a devolução na rota de envio, que é por fluxo, e a seção "Canal"
 proíbe a forma por rota com rotas por fluxo. Quem usa o Pix JD e o TED JD com o canal na coluna ou
 na metadata monta o bloco `devolucao-pix-ted-jd` e não corrige.
 
@@ -14542,34 +14544,40 @@ canal na metadata, a prévia agrupa por transação e não traz o canal: a lista
 assina o diz. Com um só canal fixo, o canal é o que o mapeamento fixa.
 
 A linha do produto `03` do campo `operacoes`, no canal da devolução, traz `quantidade` (as pernas
-de crédito) e `valor`. Quem aprova subtrai da `quantidade` as pernas de crédito das devoluções
-do trimestre nesse canal e do `valor` a soma delas, por uma lista que a instituição assina. Essa
-lista é a única marca da devolução lançada na rota de envio, no trilho sem `flow`. No TED JD, a
-lista traz toda transação com `flow` igual a `REFUND`, em qualquer direção da transação (`IN`
-ou `OUT` na metadata, não a coluna `direction` da prévia), cuja perna de crédito a linha do 03
+de crédito) e `valor`. A devolução se tira por uma lista que a instituição assina. Essa lista
+é a única marca da devolução lançada na rota de envio, no trilho sem `flow`. No TED JD, a lista
+traz toda transação com `flow` igual a `REFUND`, em qualquer direção da transação (`IN` ou
+`OUT` na metadata, não a coluna `direction` da prévia), cuja perna de crédito a linha do 03
 contou, como os blocos `devolucao-ted-jd` e `devolucao-pix-ted-jd`. A linha do 03 conta pernas, e a
-lista traz transações: subtraia da `quantidade` as pernas, e não uma por transação. Subtraia,
-por transação da lista, as pernas de crédito de papel `principal` que a linha do 03 contou (uma
-só na devolução comum), e do `valor`, a soma delas. Repete a conta em cada linha do 03 com canal
-que tenha devolução. Registra o motivo na trilha de correções (`corrections`). A correção se
-repete em toda geração do trimestre (leitura nossa).
+lista traz transações: conte as pernas na prévia. Quem aprova subtrai, por transação da lista,
+as pernas de crédito de papel `principal` que a linha do 03 contou (uma só na devolução comum):
+da `quantidade`, essas pernas, e do `valor`, a soma delas com a perna `OVERDRAFT` que acompanha cada
+uma, de modo que a devolução que credita um titular em cheque especial sai inteira. Repete a conta
+em cada linha do 03 com canal que tenha devolução. Registra o motivo na trilha de correções
+(`corrections`). A correção se repete em toda geração do trimestre (leitura nossa).
 
 Os blocos de devolução da TED tiram do USUREMOT o titular que a devolução debita, se nenhuma
-outra transação do trimestre no canal o faz usuário. À mão, esse titular continua contado como
-usuário do canal, e o USUREMOT sai maior por ele. O motor aceita a correção de `quantidade` em
-`usuarios`: em cada linha `usuarios.<canal>.<pessoa>.quantidade` do canal da devolução, subtraia,
-por tipo de pessoa, as contas que o USUREMOT contou e que nenhuma outra transação do trimestre no
-canal fez usuárias. Nos blocos, a conta é usuária quando é a pagadora (a conta debitada) de uma
-transação de produto contado (não `fora`), ou a conta de cliente que uma liberação de
-empréstimo credita. A TED recebida (pagadora externa, produto `fora`) não faz o titular usuário:
-o titular que recebeu uma TED e teve o estorno dela na lista sai da conta. O USUREMOT conta só
-conta de tipo `cliente` com titular no CRM: a conta da casa ou de trânsito que a devolução debita
-não se subtrai. A prévia não traz conta nem tipo de pessoa: a lista assinada traz, por
-devolução, a conta debitada e o tipo de pessoa dela; o tipo de pessoa é o do titular no CRM
-(`NATURAL_PERSON` é PF e `LEGAL_PERSON` é PJ). Que nenhuma outra transação fez a conta usuária
-vem dos registros da própria instituição (a prévia e a lista não o mostram). O arquivo sai
-igual ao dos blocos. Registra o motivo na trilha de correções (`corrections`). Não baixe o
-`cotitulares` de `usuarios` à mão: a regra a seguir segura a aprovação.
+outra linha de uso do mapeamento montado o conta no canal no trimestre. À mão, esse titular
+continua contado como usuário do canal, e o USUREMOT sai maior por ele. O motor aceita a correção
+de `quantidade` em `usuarios`: em cada linha `usuarios.<canal>.<pessoa>.quantidade` do canal da
+devolução, subtraia, por tipo de pessoa, as contas que o USUREMOT contou e que nenhuma outra linha
+de uso do mapeamento montado conta no canal no trimestre. Há três linhas de uso. A conta é
+usuária quando é a pagadora (a conta debitada) de uma transação de produto contado (não `fora`)
+que tem uma perna de crédito de rota de operação com papel `principal` (a transação só de
+tarifa ou de retenção não faz usuário); quando é a conta de cliente que uma liberação de
+empréstimo credita; e, quando o Pix do outro trilho (caso 3) monta o bloco de reversão, quando é
+a conta que uma reversão do bloco `devolucao-pix-revert-conta` debita, sem conferir o produto. As
+devoluções da lista, e as que um bloco montado manda para `fora`, não são outra linha de uso: o
+chargeback do TED JD e o Pix que o bloco de devolução de Pix tira do 09 saem do uso, e duas
+devoluções da lista não mantêm a conta. A TED recebida (pagadora externa, produto `fora`) não
+faz o titular usuário: o titular que recebeu uma TED e teve o estorno dela na lista sai da conta. O
+USUREMOT conta só conta de tipo `cliente` com titular no CRM: a conta da casa ou de trânsito que a
+devolução debita não se subtrai. A prévia não traz conta nem tipo de pessoa: a lista assinada
+traz, por devolução, a conta debitada e o tipo de pessoa dela; o tipo de pessoa é o do titular no
+CRM (`NATURAL_PERSON` é PF e `LEGAL_PERSON` é PJ). Quais contas as outras linhas de uso contam vem
+dos registros da própria instituição (a prévia e a lista não o mostram). O arquivo sai igual ao
+dos blocos. Registra o motivo na trilha de correções (`corrections`). Não baixe o `cotitulares`
+de `usuarios` à mão: a regra a seguir segura a aprovação.
 
 Há uma regra que o Reporter **não aplica**. O motor aceita corrigir também o `cotitulares` de
 `usuarios`, que é o teto do CRM, e uma correção que sobe o teto desliga em silêncio a

@@ -2774,7 +2774,6 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         rascunho = rascunho[:rascunho.index("## O que o Reporter confere")]
         self.assertNotIn("não tem outra marca de devolução", rascunho)
         self.assertNotIn("Essa lista é a única marca: o trilho", rascunho)
-        self.assertIn("sem rota própria para a devolução", rascunho)
         self.assertIn("tem rota própria para a devolução, dê-lhe `fora` e não corrija", rascunho)
         # (a) o canal fixo é do mapeamento, não do contrato
         self.assertNotIn("o canal é o do contrato", rascunho)
@@ -2789,12 +2788,10 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertNotIn("Ela traz `transacoes`", rascunho)
         # (c2) só a perna de crédito de rota de operação de papel `principal` entra no 03; tarifa não
         self.assertIn("cuja rota de operação (`route_id`) tem papel `principal`", rascunho)
-        # (a lista de agrupamento é a do `lancamentos`, inteira: com `mes` e `direction`)
-        self.assertIn("por `mes`, `rotaTransacao`, `route_id`, `type` e `direction`", rascunho)
         # (a2) o vizinho da TED, fora da seção do rascunho, também não põe o canal fixo no contrato
         self.assertNotIn("canal no contrato", texto)
         # (d) o USUREMOT: de onde vem cada fato que a prévia não traz
-        for parte in ("a conta debitada", "o tipo de pessoa", "os registros da própria instituição"):
+        for parte in ("a conta debitada", "o tipo de pessoa"):
             self.assertIn(parte, rascunho, parte)
         # (e) a seção do Pix diz que o bloco junto muda também o 03 e o USUREMOT dele
         inicio = texto.index("Cada bloco de devolução de Pix lê a marca do trilho só nas linhas do produto 09")
@@ -2819,6 +2816,10 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
                       "tem a rota própria",
                       "antes de a rota existir", "de um tipo que o trilho não separa"):
             self.assertIn(parte, rascunho, parte)
+        # o caso 1 da correção à mão é por lançamento: o trilho sem `flow` lança na rota de envio, com ou sem rota
+        # própria hoje (vermelho antes: "o trilho sem a marca `flow` e sem rota própria para a devolução")
+        self.assertNotIn("sem rota própria para a devolução", rascunho)
+        self.assertIn("a que o trilho sem a marca `flow` lança na rota de envio, com ou sem rota própria hoje", rascunho)
         # a lista assinada é a marca da devolução que ficou na rota de envio, não de todo trilho sem rota própria
         self.assertNotIn("a única marca da devolução no trilho sem `flow` e sem rota própria", rascunho)
         self.assertIn("a única marca da devolução lançada na rota de envio", rascunho)
@@ -2829,6 +2830,12 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         fim = ted.index("Fica sem bloco a devolução de TED")
         self.assertIn("lançada na rota de envio conta no 03 e se corrige no rascunho", ted[fim:])
         self.assertIn("a lançada na rota própria, com `fora`, não conta", ted[fim:])
+        # o item lista também o trilho sem `flow` com o canal em coluna ou na metadata (sem bloco: só o TED JD os tem)
+        # e repete os dois casos por lançamento do rascunho (vermelho antes: só `canal-rota` e "lançada na rota de envio")
+        self.assertIn("do trilho sem a marca `flow` (de quem usa o canal por rota, `canal-rota`, ou mantém o canal em "
+                      "coluna ou na metadata", ted[fim:])
+        self.assertIn("com ou sem rota própria hoje (a lançada antes de a rota existir, e a de um tipo que o trilho "
+                      "não separa)", ted[fim:])
 
     def test_o_usuremot_a_mao_segue_o_criterio_dos_blocos(self):
         """Vermelho antes da correção: o manual mandava subtrair "as contas cuja única operação no canal no trimestre
@@ -2840,7 +2847,7 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertNotIn("cuja única operação no canal no trimestre foi a devolução", rascunho)
         self.assertNotIn("foi a única operação", rascunho)
         self.assertNotIn("o tipo de pessoa vem do cadastro da instituição", rascunho)
-        for parte in ("que o USUREMOT contou e que nenhuma outra transação do trimestre no canal fez usuárias",
+        for parte in ("que o USUREMOT contou e que nenhuma outra linha de uso do mapeamento montado conta no canal no trimestre",
                       "a pagadora (a conta debitada) de uma transação de produto contado",
                       "a conta de cliente que uma liberação de empréstimo credita",
                       "A TED recebida (pagadora externa, produto `fora`) não faz o titular usuário",
@@ -2848,6 +2855,15 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
                       "o tipo de pessoa é o do titular no CRM (`NATURAL_PERSON` é PF e `LEGAL_PERSON` é PJ)",
                       "os registros da própria instituição"):
             self.assertIn(parte, rascunho, parte)
+        # o critério é o do mapeamento montado: as três linhas de uso, e o que não conta como "outra transação"
+        # (vermelho antes: só o pagador de produto contado e a liberação; faltavam o papel `principal`, a reversão e
+        # as devoluções da lista ou as que um bloco manda para `fora`)
+        for parte in ("que tem uma perna de crédito de rota de operação com papel `principal`",
+                      "a transação só de tarifa ou de retenção não faz usuário",
+                      "a conta que uma reversão do bloco `devolucao-pix-revert-conta` debita, sem conferir o produto",
+                      "As devoluções da lista, e as que um bloco montado manda para `fora`, não são outra linha de uso"):
+            self.assertIn(parte, rascunho, parte)
+        self.assertNotIn("nenhuma outra transação", rascunho)
         # o critério do manual é o do binding: a leitura do uso e o filtro de produto existem como o manual os descreve
         mapa = {q["name"]: q for q in yaml.safe_load(ler_referencia())["queries"]}
         uso = mapa["uso_lido"]
@@ -2857,14 +2873,32 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertEqual(["fora"], mapa["uso_por_mes"]["filters"][0]["values"])
         self.assertEqual("nin", mapa["uso_por_mes"]["filters"][0]["operator"])
         self.assertEqual(["principal"], mapa["uso_de_liberacoes"]["filters"][0]["values"])
+        # a perna de crédito do uso é de rota com papel `principal`: o filtro tira as rotas sem esse papel
+        self.assertEqual(("nin", [{"query": "rotas_sem_papel_principal", "column": "entity_id"}]),
+                         (filtros["route_id"]["operator"], filtros["route_id"]["values"]))
+        # a reversão do bloco `devolucao-pix-revert-conta` faz usuário sem conferir o produto: `uso_revertidas` não
+        # lê `rotas_classificadas` nem calcula `produto`, e `aberturas_de_uso` a soma ao uso
+        v = VARIANTES["pix-revert-conta"]
+        montado = {q["name"]: q for q in yaml.safe_load(gerador.montar(ler_referencia(), v["blocos"], v["respostas"]))["queries"]}
+        revertidas = montado["uso_revertidas"]
+        self.assertNotIn("produto", [c["as"] for c in revertidas.get("compute", [])])
+        self.assertNotIn("rotas_classificadas", [j.get("query") for j in revertidas.get("join", [])])
+        self.assertEqual("uso_revertidas_por_mes", montado["aberturas_de_uso"]["from"])
 
     def test_a_subtracao_do_03_conta_as_pernas_principais_de_cada_transacao_da_lista(self):
         """Vermelho antes da correção: o 03 soma `linhas` de pernas, e a lista do TED JD traz transações; o manual não
         dizia quantas pernas subtrair por transação listada."""
         _, rascunho = self.rascunho_corrido()
         for parte in ("por transação da lista, as pernas de crédito de papel `principal` que a linha do 03 contou",
-                      "uma só na devolução comum", "e não uma por transação"):
+                      "uma só na devolução comum"):
             self.assertIn(parte, rascunho, parte)
+        # uma frase só, com o papel `principal` e a `OVERDRAFT` que acompanha a perna; sem a regra repetida
+        # (vermelho antes: três frases, a primeira sem o papel, e "e não uma por transação")
+        for parte in ("e não uma por transação", "as pernas de crédito das devoluções do trimestre nesse canal",
+                      "Subtraia, por transação"):
+            self.assertNotIn(parte, rascunho, parte)
+        self.assertEqual(1, rascunho.count("Quem aprova subtrai"))
+        self.assertIn("com a perna `OVERDRAFT` que acompanha cada uma", rascunho)
 
     def test_a_previa_diz_qual_rota_da_o_produto_e_agrupa_como_o_lancamentos(self):
         """Vermelho antes da correção: "A rota diz o produto" seguia duas colunas de rota sem dizer qual, e a lista de
@@ -2888,10 +2922,19 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
             previa = consultas[PreviaDoCliente.leitura_dos_lancamentos(consultas)]
             agrupa = previa["aggregate"]["groupBy"]
             self.assertEqual(set(grupo), set(agrupa) - {"canalBruto", "transaction_id"}, nome)
+            # o manual diz: `canalBruto` só nas formas do canal na coluna, e `transaction_id` só em
+            # `lancamentos_por_transacao`
+            self.assertEqual("canal-coluna" in v["blocos"] or "canal-lender" in v["blocos"], "canalBruto" in agrupa, nome)
+            self.assertEqual(previa["name"] == "lancamentos_por_transacao", "transaction_id" in agrupa, nome)
             if "canalBruto" in agrupa:
                 com_canal += 1
                 caso = [c for c in previa["compute"] if c["as"] == "canalBruto"][0]["case"]
                 self.assertEqual({"constant": "semCanal"}, caso["otherwise"], nome)
+                # o `case` mantém cada valor listado: o valor da coluna `canalCru`, não um código
+                self.assertEqual("canalCru", caso["column"], nome)
+                self.assertTrue(caso["when"], nome)
+                for valor, destino in caso["when"].items():
+                    self.assertEqual({"column": "canalCru"}, destino, "%s: %s" % (nome, valor))
         self.assertGreater(com_canal, 0)
 
     def test_o_manual_diz_que_o_bloco_de_ted_jd_junto_tambem_muda_o_03(self):
