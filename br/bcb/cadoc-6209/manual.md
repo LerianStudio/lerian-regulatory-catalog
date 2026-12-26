@@ -14464,8 +14464,9 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
 
 O envio é pelo STA, fora do Reporter. O resultado volta no arquivo de resposta do STA, que quem
 envia confere logo que o arquivo de resposta chega. O prazo do trimestre (30/04/2027 no 1T2027)
-vale para um envio feito dentro dele; uma retificação de um fato achado depois, como um fato do
-1T2027 achado em junho de 2027, se confere quando chega a resposta, mesmo depois desse prazo. A
+limita o primeiro envio daquele trimestre; uma retificação de um fato achado depois, como um fato
+do 1T2027 achado em junho de 2027, tem a resposta conferida quando o arquivo chega, mesmo depois
+desse prazo. A
 retificação de 2023 a 2026 vai até 30/07/2027 (IN BCB 793, art. 3). Depois registre o resultado
 no trimestre aprovado, na ação `Registrar o resultado do regulador`: "aceito" com o protocolo do
 STA como recibo, ou "recusado".
@@ -14474,18 +14475,20 @@ STA como recibo, ou "recusado".
 
 Siga a ordem abaixo. O trimestre recusado não bloqueia a geração nova.
 
-1. **Registre a recusa antes de gerar de novo.** Na ação `Registrar o resultado do regulador`
+1. **Leia o arquivo de resposta do STA.** As validações de conteúdo do Banco Central só
+   aparecem nele, e a recusa só se sabe por ele. Se ele indica falha, o Banco Central gera um
+   relatório de erros e considera as informações como não recebidas (M p.26). Leia o relatório
+   antes de corrigir a base ou o mapeamento.
+2. **Registre a recusa antes de gerar de novo.** Na ação `Registrar o resultado do regulador`
    da entrega recusada, registre "recusado" (sem recibo). Guarde a recusa com a aprovação. Sem
    esse registro, a geração nova mostra o aviso "Já existe uma entrega deste trimestre...",
    porque o aviso só deixa de contar a entrega aprovada quando alguma entrega do trimestre tem
    resultado registrado. Com a recusa registrada, o aviso não aparece, a menos que outra entrega
    do mesmo trimestre tenha o resultado "aceito" registrado: o aviso conta toda entrega com
    resultado aceito, e a entrega só aprovada deixa de contar.
-2. **Leia o arquivo de resposta do STA.** As validações de conteúdo do Banco Central só
-   aparecem nele. Se ele indica falha, o Banco Central gera um relatório de erros e considera
-   as informações como não recebidas (M p.26). Leia o relatório antes de corrigir a base ou o
-   mapeamento.
-3. **Gere de novo o mesmo trimestre.** Use "Gerar este período de novo" e a data do dia em
+3. **Corrija a base ou o mapeamento.** Corrija o que o relatório de erros aponta, na base da
+   instituição ou no mapeamento, antes de gerar de novo.
+4. **Gere de novo o mesmo trimestre.** Use "Gerar este período de novo" e a data do dia em
    `dataGeracao`. Só a geração mais nova do trimestre pode ser aprovada, e o `BACEN.ZIP` leva
    sempre os oito arquivos.
 
