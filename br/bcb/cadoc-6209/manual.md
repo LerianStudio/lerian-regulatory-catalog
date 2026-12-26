@@ -14554,35 +14554,35 @@ de crédito) e `valor`. A devolução se tira por uma lista que a instituição 
 traz toda transação com `flow` igual a `REFUND`, em qualquer direção da transação (`IN` ou
 `OUT` na metadata, não a coluna `direction` da prévia), cuja perna de crédito a linha do 03
 contou, como os blocos `devolucao-ted-jd` e `devolucao-pix-ted-jd`. A linha do 03 conta pernas, e a
-lista traz transações: conte as pernas na prévia. Quem aprova subtrai, por transação da lista,
-as pernas de crédito de papel `principal` que a linha do 03 contou (uma só na devolução comum):
-da `quantidade`, essas pernas, e do `valor`, a soma delas com a perna `OVERDRAFT` que acompanha cada
-uma, de modo que a devolução que credita um titular em cheque especial sai inteira. Repete a conta
-em cada linha do 03 com canal que tenha devolução. Registra o motivo na trilha de correções
-(`corrections`). A correção se repete em toda geração do trimestre (leitura nossa).
+lista traz transações: as pernas por transação da lista vêm de `lancamentos_por_transacao`, que
+traz `transaction_id`; com `lancamentos`, que não o traz, vêm da lista assinada ou dos registros
+da instituição. Quem aprova subtrai, por transação da lista, as pernas de crédito de papel
+`principal` que a linha do 03 contou (uma só na devolução comum): da `quantidade`, essas pernas,
+e do `valor`, a soma delas com a perna `OVERDRAFT` que acompanha cada uma, de modo que a devolução
+que credita um titular em cheque especial sai inteira. Repete a conta em cada linha do 03 com canal
+que tenha devolução. Registra o motivo na trilha de correções (`corrections`). A correção se
+repete em toda geração do trimestre (leitura nossa).
 
 Os blocos de devolução da TED tiram do USUREMOT o titular que a devolução debita, se nenhuma
-outra linha de uso do mapeamento montado o conta no canal no trimestre. À mão, esse titular
-continua contado como usuário do canal, e o USUREMOT sai maior por ele. O motor aceita a correção
-de `quantidade` em `usuarios`: em cada linha `usuarios.<canal>.<pessoa>.quantidade` do canal da
-devolução, subtraia, por tipo de pessoa, as contas que o USUREMOT contou e que nenhuma outra linha
-de uso do mapeamento montado conta no canal no trimestre. Há três linhas de uso. A conta é
-usuária quando é a pagadora (a conta debitada) de uma transação de produto contado (não `fora`)
-que tem uma perna de crédito de rota de operação com papel `principal` (a transação só de
-tarifa ou de retenção não faz usuário); quando é a conta de cliente que uma liberação de
-empréstimo credita; e, quando o Pix do outro trilho (caso 3) monta o bloco de reversão, quando é
-a conta que uma reversão do bloco `devolucao-pix-revert-conta` debita, sem conferir o produto. As
-devoluções da lista, e as que um bloco montado manda para `fora`, não são outra linha de uso: o
-chargeback do TED JD e o Pix que o bloco de devolução de Pix tira do 09 saem do uso, e duas
-devoluções da lista não mantêm a conta. A TED recebida (pagadora externa, produto `fora`) não
-faz o titular usuário: o titular que recebeu uma TED e teve o estorno dela na lista sai da conta. O
-USUREMOT conta só conta de tipo `cliente` com titular no CRM: a conta da casa ou de trânsito que a
-devolução debita não se subtrai. A prévia não traz conta nem tipo de pessoa: a lista assinada
-traz, por devolução, a conta debitada e o tipo de pessoa dela; o tipo de pessoa é o do titular no
-CRM (`NATURAL_PERSON` é PF e `LEGAL_PERSON` é PJ). Quais contas as outras linhas de uso contam vem
-dos registros da própria instituição (a prévia e a lista não o mostram). O arquivo sai igual ao
-dos blocos. Registra o motivo na trilha de correções (`corrections`). Não baixe o `cotitulares`
-de `usuarios` à mão: a regra a seguir segura a aprovação.
+outra transação do trimestre no canal faz a conta usuária. À mão, esse titular continua contado
+como usuário do canal, e o USUREMOT sai maior por ele. O motor aceita a correção de `quantidade`
+em `usuarios`: em cada linha `usuarios.<canal>.<pessoa>.quantidade` do canal da devolução,
+subtraia, por tipo de pessoa, as contas que o USUREMOT contou e que nenhuma outra transação do
+trimestre no canal faz usuária. Quem faz a conta usuária está em "Quem a transação faz
+usuário" (a transação que não foi desfeita), mais a conta de cliente que uma liberação de
+empréstimo credita e, quando o mapeamento monta o bloco `devolucao-pix-revert-conta`, a conta que
+uma reversão dele debita, sem conferir o produto. As devoluções da lista, e as que um bloco
+montado manda para `fora`, não fazem a conta usuária: o chargeback do TED JD e o Pix que o bloco
+de devolução de Pix tira do 09 saem do uso, e duas devoluções da lista não mantêm a conta. A
+TED recebida (pagadora externa, produto `fora`) não faz o titular usuário: o titular que recebeu
+uma TED e teve o estorno dela na lista sai da conta. O USUREMOT conta só conta de tipo `cliente`
+com titular no CRM: a conta da casa ou de trânsito que a devolução debita não se subtrai. A
+prévia não traz conta nem tipo de pessoa: a lista assinada traz, por devolução, a conta debitada
+e o tipo de pessoa dela; o tipo de pessoa é o do titular no CRM (`NATURAL_PERSON` é PF e
+`LEGAL_PERSON` é PJ). Quais outras transações fazem a conta usuária vem dos registros da
+própria instituição (a prévia e a lista não o mostram). O arquivo sai igual ao dos blocos.
+Registra o motivo na trilha de correções (`corrections`). Não baixe o `cotitulares` de `usuarios`
+à mão: a regra a seguir segura a aprovação.
 
 Há uma regra que o Reporter **não aplica**. O motor aceita corrigir também o `cotitulares` de
 `usuarios`, que é o teto do CRM, e uma correção que sobe o teto desliga em silêncio a

@@ -2791,8 +2791,7 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         # (a2) o vizinho da TED, fora da seção do rascunho, também não põe o canal fixo no contrato
         self.assertNotIn("canal no contrato", texto)
         # (d) o USUREMOT: de onde vem cada fato que a prévia não traz
-        for parte in ("a conta debitada", "o tipo de pessoa"):
-            self.assertIn(parte, rascunho, parte)
+        self.assertIn("a lista assinada traz, por devolução, a conta debitada e o tipo de pessoa dela", rascunho)
         # (e) a seção do Pix diz que o bloco junto muda também o 03 e o USUREMOT dele
         inicio = texto.index("Cada bloco de devolução de Pix lê a marca do trilho só nas linhas do produto 09")
         pix = texto[inicio:texto.index("Os blocos de devolução partem de `canal-coluna`", inicio)]
@@ -2847,23 +2846,23 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
         self.assertNotIn("cuja única operação no canal no trimestre foi a devolução", rascunho)
         self.assertNotIn("foi a única operação", rascunho)
         self.assertNotIn("o tipo de pessoa vem do cadastro da instituição", rascunho)
-        for parte in ("que o USUREMOT contou e que nenhuma outra linha de uso do mapeamento montado conta no canal no trimestre",
-                      "a pagadora (a conta debitada) de uma transação de produto contado",
+        for parte in ("que o USUREMOT contou e que nenhuma outra transação do trimestre no canal faz usuária",
                       "a conta de cliente que uma liberação de empréstimo credita",
                       "A TED recebida (pagadora externa, produto `fora`) não faz o titular usuário",
                       "conta de tipo `cliente` com titular no CRM",
                       "o tipo de pessoa é o do titular no CRM (`NATURAL_PERSON` é PF e `LEGAL_PERSON` é PJ)",
                       "os registros da própria instituição"):
             self.assertIn(parte, rascunho, parte)
-        # o critério é o do mapeamento montado: as três linhas de uso, e o que não conta como "outra transação"
-        # (vermelho antes: só o pagador de produto contado e a liberação; faltavam o papel `principal`, a reversão e
-        # as devoluções da lista ou as que um bloco manda para `fora`)
-        for parte in ("que tem uma perna de crédito de rota de operação com papel `principal`",
-                      "a transação só de tarifa ou de retenção não faz usuário",
-                      "a conta que uma reversão do bloco `devolucao-pix-revert-conta` debita, sem conferir o produto",
-                      "As devoluções da lista, e as que um bloco montado manda para `fora`, não são outra linha de uso"):
+        # o critério é o do mapeamento montado: o manual aponta "Quem a transação faz usuário" (o pagador, a ponte, o
+        # papel `principal`), e soma a liberação e a reversão do bloco, sem limitar a reversão ao caso 3 (vermelho
+        # antes: "(caso 3) monta o bloco de reversão"; "linha de uso" nomeava o tipo e a transação contada)
+        for parte in ("está em \"Quem a transação faz usuário\" (a transação que não foi desfeita)",
+                      "quando o mapeamento monta o bloco `devolucao-pix-revert-conta`, a conta que uma reversão dele "
+                      "debita, sem conferir o produto",
+                      "As devoluções da lista, e as que um bloco montado manda para `fora`, não fazem a conta usuária"):
             self.assertIn(parte, rascunho, parte)
-        self.assertNotIn("nenhuma outra transação", rascunho)
+        for parte in ("(caso 3) monta o bloco de reversão", "linha de uso", "linhas de uso"):
+            self.assertNotIn(parte, rascunho, parte)
         # o critério do manual é o do binding: a leitura do uso e o filtro de produto existem como o manual os descreve
         mapa = {q["name"]: q for q in yaml.safe_load(ler_referencia())["queries"]}
         uso = mapa["uso_lido"]
@@ -2898,6 +2897,10 @@ class DevolucaoDePixETedJuntos(unittest.TestCase):
                       "Subtraia, por transação"):
             self.assertNotIn(parte, rascunho, parte)
         self.assertEqual(1, rascunho.count("Quem aprova subtrai"))
+        # a prévia só traz `transaction_id` em `lancamentos_por_transacao` (vermelho antes: "conte as pernas na prévia")
+        self.assertNotIn("conte as pernas na prévia", rascunho)
+        self.assertIn("as pernas por transação da lista vêm de `lancamentos_por_transacao`, que traz `transaction_id`; "
+                      "com `lancamentos`, que não o traz, vêm da lista assinada ou dos registros da instituição", rascunho)
         self.assertIn("com a perna `OVERDRAFT` que acompanha cada uma", rascunho)
 
     def test_a_previa_diz_qual_rota_da_o_produto_e_agrupa_como_o_lancamentos(self):
