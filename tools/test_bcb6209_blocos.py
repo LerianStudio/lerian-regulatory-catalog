@@ -3458,7 +3458,7 @@ class Manual(unittest.TestCase):
         self.assertIn("Registrar o resultado do regulador", passo)
         self.assertNotIn("não grava esse resultado", plano)
         self.assertNotIn("não grava o resultado do Banco Central", plano)
-        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:700]
+        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:850]
         self.assertIn("Registrar o resultado do regulador", retif)
 
     def test_manual_nao_crava_30_04_nas_instrucoes_gerais(self):
@@ -3490,16 +3490,23 @@ class Manual(unittest.TestCase):
                       "(Documentos > Processamento, com o protocolo do envio; M p.25).", leitura)
         self.assertIn("As validações de conteúdo vêm no arquivo de resposta do STA", leitura)
         self.assertIn("considera as informações como não recebidas (M p.26)", leitura)
+        self.assertNotIn("só se sabe por ele", secao)
         # o passo 3 cobre a razão do CRD e a célula que veio de uma correção à mão
         corrige = secao[posicoes[2]:posicoes[3]]
-        self.assertIn("Corrija o que o relatório de erros ou a razão do CRD aponta", corrige)
+        self.assertIn("Corrija o que o relatório de erros aponta, na base da instituição ou no mapeamento", corrige)
+        self.assertIn('A razão do CRD é um problema do arquivo, e a base e o mapeamento não o corrigem: veja "Os erros '
+                      'do zip (M p.28)"', corrige)
         self.assertIn("a correção certa se faz à mão no rascunho novo", corrige)
         # o passo 4: a geração nova perde as correções à mão do rascunho recusado
         gerar = secao[posicoes[3]:]
         self.assertIn("a data do dia em `dataGeracao`", gerar)
         self.assertIn('Use "Gerar este período de novo"', gerar)
         self.assertIn("Só a geração mais nova do trimestre pode ser aprovada", gerar)
-        self.assertIn("refaz no rascunho novo as correções à mão de \"O que se corrige no rascunho\"", gerar)
+        self.assertIn("aprova refaz no rascunho novo toda correção dele que ainda vale, como a trilha de correções "
+                      "(`corrections`) a lista, por exemplo a devolução de TED, o `USUREMOT`, a liberação tirada do 08, "
+                      "a quantidade e o valor postos de volta numa retificação e o `telefone` ou o `email` do passo 3",
+                      gerar)
+        self.assertIn("pode ser aprovada, e o `BACEN.ZIP` leva sempre os oito arquivos", gerar)
         self.assertIn("O trimestre recusado não bloqueia a geração nova", secao[:posicoes[0]])
         self.assertIn("Já existe uma entrega deste trimestre", secao)
         # a ordem se lê uma vez: quatro passos numerados, sem a lista de um passo e sem o passo repetido na abertura
@@ -3508,19 +3515,25 @@ class Manual(unittest.TestCase):
         # com a recusa registrada o aviso ainda conta outra entrega aceita do trimestre (`countInReach`)
         self.assertIn("a menos que outra entrega do mesmo trimestre tenha o resultado \"aceito\" registrado", secao)
         # os dois cuidados no envio (M p.26): o trimestre errado não dá erro, e a entrega aceita se compara
-        cuidados = self.secao_do_manual("### Quando o Banco Central recusa", nivel="## ")
-        cuidados = cuidados[cuidados.index("Dois cuidados no envio"):]
+        cuidados = secao[secao.index("Dois cuidados no envio"):]
         self.assertIn("**Um trimestre enviado errado não dá erro de validação.** O Banco Central o acha depois, e um "
                       "envio novo sobrescreve os dados já validados do trimestre que o arquivo traz. Se o trimestre "
                       "errado já tinha dados validados, reenvie os dois trimestres (M p.26).", cuidados)
         self.assertIn("compare o arquivo novo com ela antes de enviar", cuidados)
+        # o resultado volta no status do STA e na resposta; o "arquivo rejeitado" vale para toda validação malsucedida
+        # (M p.26 item 8), e a razão de um problema do arquivo está no CRD (M p.25)
+        plano = re.sub(r"\s+", " ", self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8")))
+        self.assertIn("O resultado volta no status do envio no STA, com a razão de um problema do arquivo no CRD, e as "
+                      "validações de conteúdo voltam no arquivo de resposta do STA,", plano)
+        self.assertIn('vem como "arquivo rejeitado" quando a validação falha, de arquivo ou de conteúdo (M p.26)', plano)
+        self.assertNotIn("e não do conteúdo", plano)
 
     def test_manual_retificacao_confere_a_resposta_quando_ela_chega(self):
         """Vermelho antes da correção: o parágrafo que fecha a lista de retificação mandava conferir o arquivo de
         resposta do STA "até o prazo do trimestre (30/04/2027 no 1T2027)", mas a retificação de um trimestre de 2027
         em diante acontece depois do envio, muitas vezes depois desse prazo."""
         plano = re.sub(r"\s+", " ", self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8")))
-        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:700]
+        retif = plano[plano.index("O envio é pelo STA, fora do Reporter. O resultado"):][:850]
         self.assertNotIn("até o prazo do trimestre", retif)
         # o prazo limita a entrega (o envio sem erro, o reenvio depois de uma recusa incluído, M p.26), e a
         # conferência da retificação de um trimestre aceito vem na chegada: nenhum prazo entra antes do ponto

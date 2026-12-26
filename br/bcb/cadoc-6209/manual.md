@@ -14466,14 +14466,15 @@ cada rotina mensal da implantação e antes de aprovar. A regra é esta:
   gerado depois.
 - Toda linha que não retifica fica na lista, com o motivo, guardada com a aprovação.
 
-O envio é pelo STA, fora do Reporter. O resultado volta no arquivo de resposta do STA, que quem
-envia confere logo que o arquivo de resposta chega. O prazo do trimestre (30/04/2027 no 1T2027)
-limita a entrega daquele trimestre: o envio que volta sem erro, inclusive o reenvio depois de
-uma recusa (M p.26); uma retificação de um trimestre já aceito, como um fato do 1T2027 achado
+O envio é pelo STA, fora do Reporter. O resultado volta no status do envio no STA, com a razão de
+um problema do arquivo no CRD, e as validações de conteúdo voltam no arquivo de resposta do STA,
+que quem envia confere logo que o arquivo de resposta chega. O prazo do trimestre (30/04/2027 no
+1T2027) limita a entrega daquele trimestre: o envio que volta sem erro, inclusive o reenvio depois
+de uma recusa (M p.26); uma retificação de um trimestre já aceito, como um fato do 1T2027 achado
 em junho de 2027, tem a resposta conferida quando o arquivo chega, mesmo depois desse prazo. A
-retificação de 2023 a 2026 vai até 30/07/2027 (IN BCB 793, art. 3). Depois registre o
-resultado no trimestre aprovado, na ação `Registrar o resultado do regulador`: "aceito" com o
-protocolo do STA como recibo, ou "recusado".
+retificação de 2023 a 2026 vai até 30/07/2027 (IN BCB 793, art. 3). Depois registre o resultado
+no trimestre aprovado, na ação `Registrar o resultado do regulador`: "aceito" com o protocolo do
+STA como recibo, ou "recusado".
 
 ### Quando o Banco Central recusa
 
@@ -14491,15 +14492,19 @@ Siga a ordem abaixo. O trimestre recusado não bloqueia a geração nova.
    resultado registrado. Com a recusa registrada, o aviso não aparece, a menos que outra entrega
    do mesmo trimestre tenha o resultado "aceito" registrado: o aviso conta toda entrega com
    resultado aceito, e a entrega só aprovada deixa de contar.
-3. **Corrija a base ou o mapeamento.** Corrija o que o relatório de erros ou a razão do CRD
-   aponta, na base da instituição ou no mapeamento, antes de gerar de novo. Se a célula
-   recusada veio de uma correção à mão (o `telefone` ou o `email` de um contato), a correção
-   certa se faz à mão no rascunho novo, no passo 4.
+3. **Corrija a base ou o mapeamento.** Corrija o que o relatório de erros aponta, na base da
+   instituição ou no mapeamento, antes de gerar de novo. A razão do CRD é um problema do
+   arquivo, e a base e o mapeamento não o corrigem: veja "Os erros do zip (M p.28)" em "O que
+   se confere antes e no primeiro envio". Se a célula recusada veio de uma correção à mão (o
+   `telefone` ou o `email` de um contato), a correção certa se faz à mão no rascunho novo, no
+   passo 4.
 4. **Gere de novo o mesmo trimestre.** Use "Gerar este período de novo" e a data do dia em
    `dataGeracao`. Só a geração mais nova do trimestre pode ser aprovada, e o `BACEN.ZIP` leva
-   sempre os oito arquivos. Gerar de novo perde as correções à mão do rascunho recusado:
-   quem aprova refaz no rascunho novo as correções à mão de "O que se corrige no
-   rascunho" (a devolução de TED e o `USUREMOT`).
+   sempre os oito arquivos. Gerar de novo perde as correções à mão do rascunho recusado: quem
+   aprova refaz no rascunho novo toda correção dele que ainda vale, como a trilha de correções
+   (`corrections`) a lista, por exemplo a devolução de TED, o `USUREMOT`, a liberação tirada do
+   08, a quantidade e o valor postos de volta numa retificação e o `telefone` ou o `email` do
+   passo 3.
 
 Dois cuidados no envio:
 
@@ -14871,10 +14876,10 @@ O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
   sabe se ele trata o código ASPB009. Confira na consulta de tipo de arquivo desse ambiente se
   o código aparece na lista. Um código listado mostra só que o tipo está cadastrado. Ele não
   prova que o validador do 6209 o aceite.
-- **O primeiro envio.** O status do envio no STA vem como "arquivo rejeitado" quando o problema
-  é do arquivo, e não do conteúdo. A razão está no CRD, no menu Documentos > Processamento,
-  com o protocolo de recebimento do envio (M p.25). As validações de conteúdo só aparecem no
-  arquivo de resposta do STA (seção "Quando o Banco Central recusa").
+- **O primeiro envio.** O status do envio no STA vem como "arquivo rejeitado" quando a validação
+  falha, de arquivo ou de conteúdo (M p.26). A razão de um problema do arquivo está no CRD, no
+  menu Documentos > Processamento, com o protocolo de recebimento do envio (M p.25). Os erros
+  de conteúdo vêm no arquivo de resposta do STA (seção "Quando o Banco Central recusa").
 - **Os erros do zip (M p.28).** "ECAR001 – Erro: lista de arquivos dentro do zip incorreta"
   diz que faltam arquivos, que um nome está errado (um espaço antes ou depois do ponto, ou
   `DATABASE.TXT.TXT`) ou que os arquivos estão numa pasta. As mensagens sobre linhas
