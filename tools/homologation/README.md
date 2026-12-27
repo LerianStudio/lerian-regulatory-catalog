@@ -1066,6 +1066,8 @@ do TRANSOPA sem terminal de compartilhamento no ESTATATM, o cargo com palavra em
 identificador do cabeçalho com letras num conglomerado. A coluna Avisos conta o que a chamada
 acima imprime, com o zip nomeado `<cenario>.zip`.
 
+Uma geração de livro do ledger (`tools/homologation/cadoc6209-ledger/<livro>/expected/<trimestre>/`) dá só as lacunas abertas da referência: o erro de CONTATOS em todo livro, e os erros de canal, acesso e regra do acesso ATM só nos registros do TRANSOPA com canal e acesso em branco, nos livros que não preenchem o canal (os que usam o bloco `canal-coluna`, hoje o `canal-atm` e o `ted-devolucao`).
+
 | Cenário | `--trimestre` | `--identificador` | `--lider` | Avisos |
 |---|---|---|---|---|
 | `c01-trimestre-cheio` | 2027-03 | 12345678 | SIM | 3 |
