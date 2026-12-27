@@ -152,20 +152,11 @@ teto 0. O valor `0` numa linha declarada diz "o canal existe e não teve uso".
    seções "ESTATCRT: o que se conta" e "Caixas eletrônicos (ESTATATM)", abaixo.
 2. Escreva em `conferidoEm` o trimestre novo. A geração recusa um trimestre diferente, mesmo
    com todos os conjuntos declarados vazios.
-3. Gere. Rode o conferidor da Lerian para o formato do Banco Central
-   (`tools/bcb6209_conferencia.py`) sobre o `RASCUNHO_BACEN.ZIP` antes de aprovar, e de novo
-   sobre o `BACEN.ZIP` antes de enviar. Passe sempre o trimestre, o identificador e o
-   conglomerado: `--trimestre AAAA-MM`, `--identificador <ISPB ou raiz do CNPJ>` e
-   `--lider SIM` ou `--lider NÃO`. O identificador é o da própria instituição autorizada,
-   nunca o do liquidante nem o de outra empresa do grupo (M p.28, VCRD3001, causa 5). Ele lê o
-   zip, conhece só o manual do Banco Central e nunca imprime o CONTATOS. Ele confere a data dos
-   oito cabeçalhos: é **erro** quando os oito
-   não trazem a mesma data, e **aviso** quando essa data difere do dia em que o conferidor
-   roda (a pessoa escreve em `dataGeracao` a data do envio). Um **erro** impede o envio: não
-   envie, corrija e gere de novo. Um **aviso** fica com quem aprova, que decide. Um TRANSOPA
-   com quantidade `00000000` pode estar certo ou pode ser erro de escopo do mapeamento:
-   confira se as rotas e as fontes cobrem o que a instituição opera.
-   _Onde obter o conferidor: esta seção é completada na publicação._
+3. Gere. O identificador é o da própria instituição autorizada, nunca o do liquidante nem o
+   de outra empresa do grupo (M p.28, VCRD3001, causa 5). Escreva em `dataGeracao` a data do
+   envio: os oito cabeçalhos a levam. Um TRANSOPA com quantidade `00000000` pode estar certo
+   ou pode ser erro de escopo do mapeamento: confira se as rotas e as fontes cobrem o que a
+   instituição opera.
 4. Se aparecer o aviso "Já existe uma entrega deste trimestre...", enviar de novo
    **substitui** os dados que o Banco Central já tem. Siga só se é uma retificação.
 5. Aprove, baixe e envie o `BACEN.ZIP` pelo STA (código do arquivo ASPB009, M p.5).
@@ -1924,10 +1915,9 @@ mapeamento grava o canal que ele escolher.
 O campo Canal de Acesso do TRANSOPA (M p.14) ainda diz "01 a 08". A tabela da M p.16 (vigência
 até 31/03/2027) também não tem o 99, e a nota 1 dela manda ao 05 os casos que hoje vão no 99.
 Por isso a geração recusa o 99 quando a data de geração é anterior a 01/04/2027, e pede o 05.
-A partir de 01/04/2027 o 99 vale em qualquer trimestre. O conferidor independente avisa, sem
-recusar, o 99 numa data-base até 2026-12. Se o ASPB009 recusar o 99 nessa data-base, o Banco
-Central ainda não respondeu como o CRD escolhe a tabela (leitura nossa: a data de geração
-decide). Troque então o canal dessas linhas para 05 e gere de novo.
+A partir de 01/04/2027 o 99 vale em qualquer trimestre. Se o ASPB009 recusar o 99 numa data-base
+até 2026-12, o Banco Central ainda não respondeu como o CRD escolhe a tabela (leitura nossa: a
+data de geração decide). Troque então o canal dessas linhas para 05 e gere de novo.
 
 O acesso ATM depende do canal (M p.19): é 04 em todo canal fora do caixa eletrônico, e é 01, 02
 ou 03 no canal 06. Com um bloco de canal, a consulta `operacoes_trimestre` calcula o acesso de cada
@@ -14190,27 +14180,23 @@ pode ser aprovada.
   `conferidoEm` continua escrito à mão em cada geração.
   `usuariosDeclarados.cotitulares` fica vazio nesta variante: todos os cotitulares que
   usaram o canal vão em `quantidade`.
-- **Conferir a retificação.** Rode o conferidor com `--esperado <pasta>`, a pasta com os oito
-  TXT da cópia que o Banco Central aceitou, já com a correção que a retificação faz (M p.26,
-  4.1): ele compara os registros. Nos sete primeiros arquivos, uma diferença é erro; no
-  CONTATOS ele só avisa, porque os contatos são os de hoje.
-- **Gerar de novo lê a base de hoje.** Antes de enviar, compare cada linha com o arquivo
-  aceito. Numa linha que a retificação não corrige, ponha de volta a quantidade e o valor
-  aceitos, pela correção do rascunho, com o motivo. Isso vale para o desfazimento que veio
-  depois do envio: a consulta de lançamentos tira toda transação desfeita, sem limite de
-  data, e por isso a TED devolvida por revert e a liberação desfeita num trimestre seguinte
-  somem do TRANSOPA e do 08. Se a linha aceita sumiu do rascunho (a transação desfeita era a
-  única da chave), a correção do rascunho não a cria. No mapeamento do trimestre que se
-  retifica (o passo "Um trimestre": guarde a cópia antes e volte a ela depois), escreva a
-  chave com a quantidade e o valor aceitos em `operacoesDeclaradas` ou
-  `intrabancariasDeclaradas` (no USUREMOT, a chave sem linha em `usuarios` vai em
-  `usuariosDeclarados`), com `origem`, e gere de novo. Faça isso só na chave que a base não
-  lê mais: numa chave lida, o declarado se soma.
-  Um desfazimento gravado no Midaz antes da entrega tira a transação do trimestre, mesmo que
-  o estorno tenha data do trimestre seguinte e caia entre o fim do trimestre e a geração. Um
-  gravado depois da geração aparece na consulta de lançamentos tardios (rotina mensal da
-  implantação): gere de novo antes de enviar. Depois da entrega o número aceito fica, e numa
-  retificação a linha aceita volta como está dito acima.
+- **Gerar de novo lê a base de hoje.** A cópia a enviar é o `BACEN.ZIP` inteiro, já com a
+  correção que a retificação faz (M p.26, 4.1). O CONTATOS leva os contatos de hoje: ele pode
+  diferir do aceito. Antes de enviar, compare cada linha com o arquivo aceito. Numa linha que a
+  retificação não corrige, ponha de volta a quantidade e o valor aceitos, pela correção do
+  rascunho, com o motivo. Isso vale para o desfazimento que veio depois do envio: a consulta de
+  lançamentos tira toda transação desfeita, sem limite de data, e por isso a TED devolvida por
+  revert e a liberação desfeita num trimestre seguinte somem do TRANSOPA e do 08. Se a linha
+  aceita sumiu do rascunho (a transação desfeita era a única da chave), a correção do rascunho
+  não a cria. No mapeamento do trimestre que se retifica (o passo "Um trimestre": guarde a cópia
+  antes e volte a ela depois), escreva a chave com a quantidade e o valor aceitos em
+  `operacoesDeclaradas` ou `intrabancariasDeclaradas` (no USUREMOT, a chave sem linha em `usuarios`
+  vai em `usuariosDeclarados`), com `origem`, e gere de novo. Faça isso só na chave que a base
+  não lê mais: numa chave lida, o declarado se soma. Um desfazimento gravado no Midaz antes da
+  entrega tira a transação do trimestre, mesmo que o estorno tenha data do trimestre seguinte e
+  caia entre o fim do trimestre e a geração. Um gravado depois da geração aparece na consulta de
+  lançamentos tardios (rotina mensal da implantação): gere de novo antes de enviar. Depois da
+  entrega o número aceito fica, e numa retificação a linha aceita volta como está dito acima.
 - **Reclassificar uma rota** muda um trimestre já entregue se ele for gerado de novo: compare
   com o arquivo que o Banco Central aceitou antes de enviar.
 - **O que o ledger não tem mais não volta.** A retificação lê a base de hoje.
@@ -14493,21 +14479,20 @@ Siga a ordem abaixo. O trimestre recusado não bloqueia a geração nova.
    do mesmo trimestre tenha o resultado "aceito" registrado: o aviso conta toda entrega com
    resultado aceito, e a entrega só aprovada deixa de contar.
 3. **Corrija a base ou o mapeamento.** Corrija o que o relatório de erros aponta, na base da
-   instituição ou no mapeamento, antes de gerar de novo. Um problema do arquivo que o CRD
-   aponta (pasta, nome, codificação, zip; M p.25) não se corrige na base nem no mapeamento:
-   veja "Os erros do zip (M p.28)" em "O que se confere antes e no primeiro envio". A recusa
-   VCRD3001 por identificador de outra empresa (causa 5; M p.28) se corrige no mapeamento (o
-   `ispb`) ou na base (o CNPJ): veja o item "O identificador" em "Antes do primeiro envio". As
-   recusas VCRD3001 por instituição não autorizada ou sem cadastro no Sisbacen (causas 3 e 4;
-   M p.27-28) não se corrigem no mapeamento nem na base: veja "Antes do primeiro envio". Uma
-   recusa do DATABASE.TXT por formato ou por data-base (VCRD0010, VCRD0029 e VCRD3001, causas 1 e
-   2; M p.24 e p.27-28) não vem da geração, que escreve um identificador de 8 caracteres e só
-   aceita data-base de março, junho, setembro ou dezembro dos últimos 60 meses. Ela mostra um
-   arquivo mudado depois da geração, por exemplo salvo de novo com outra codificação (M p.25,
-   item 2): rode o conferidor da Lerian sobre o arquivo enviado e envie o `BACEN.ZIP` como foi
-   baixado. Isto é uma leitura nossa, e não uma regra do manual. Se a célula recusada veio de
-   uma correção à mão (o `telefone` ou o `email` de um contato), a correção certa se faz à
-   mão no rascunho novo, no passo 4.
+   instituição ou no mapeamento, antes de gerar de novo. Um problema do arquivo que o CRD aponta
+   (pasta, nome, codificação, zip; M p.25) não se corrige na base nem no mapeamento: veja "Os
+   erros do zip (M p.28)" em "O que se confere antes e no primeiro envio". A recusa VCRD3001 por
+   identificador de outra empresa (causa 5; M p.28) se corrige no mapeamento (o `ispb`) ou na base
+   (o CNPJ): veja o item "O identificador" em "Antes do primeiro envio". As recusas VCRD3001 por
+   instituição não autorizada ou sem cadastro no Sisbacen (causas 3 e 4; M p.27-28) não se
+   corrigem no mapeamento nem na base: veja "Antes do primeiro envio". Uma recusa do DATABASE.TXT
+   por formato ou por data-base (VCRD0010, VCRD0029 e VCRD3001, causas 1 e 2; M p.24 e p.27-28) não
+   vem da geração, que escreve um identificador de 8 caracteres e só aceita data-base de março,
+   junho, setembro ou dezembro dos últimos 60 meses. Ela mostra um arquivo mudado depois da
+   geração, por exemplo salvo de novo com outra codificação (M p.25, item 2): baixe de novo o
+   `BACEN.ZIP` da entrega aprovada e envie-o sem abrir nem salvar os TXT. Isto é uma leitura nossa,
+   e não uma regra do manual. Se a célula recusada veio de uma correção à mão (o `telefone` ou
+   o `email` de um contato), a correção certa se faz à mão no rascunho novo, no passo 4.
 4. **Gere de novo o mesmo trimestre.** Use "Gerar este período de novo" e a data do dia em
    `dataGeracao`. Só a geração mais nova do trimestre pode ser aprovada, e o `BACEN.ZIP` leva
    sempre os oito arquivos. Gerar de novo perde as correções à mão do rascunho recusado: quem
@@ -14880,8 +14865,6 @@ O `BACEN.ZIP` leva os oito TXT na raiz, sem pasta (M p.25).
 
 ### O que se confere antes e no primeiro envio
 
-- **O conferidor da Lerian.** Rode-o sobre o `RASCUNHO_BACEN.ZIP` antes de aprovar e sobre o
-  `BACEN.ZIP` antes de enviar (seção "A rotina de cada trimestre").
 - **O ambiente de homologação do STA.** Ele existe (`https://sta-h.bcb.gov.br/sta`). Não se
   sabe se ele trata o código ASPB009. Confira na consulta de tipo de arquivo desse ambiente se
   o código aparece na lista. Um código listado mostra só que o tipo está cadastrado. Ele não

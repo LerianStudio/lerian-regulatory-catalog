@@ -3320,8 +3320,9 @@ class Manual(unittest.TestCase):
 
     def test_manual_diz_quem_entra_no_conglomerado_e_quem_envia(self):
         """Vermelho antes da correção: o manual dizia "todas as instituições do conglomerado" e "cada outra empresa",
-        mandava rodar o conferidor sem opção, não dizia que só a líder envia nem que o CONGLOME só com o declarante é
-        recusado, não tinha a lista "Antes do primeiro envio" e o mapeamento de referência falava de empresa."""
+        não dizia que só a líder envia nem que o CONGLOME só com o declarante é recusado, não tinha a lista "Antes
+        do primeiro envio" e o mapeamento de referência falava de empresa. A rotina e a retificação não mandam o
+        cliente rodar o conferidor da Lerian, que é ferramenta do pipeline do catálogo: o manual não o nomeia."""
         texto = self.PADRAO.sub("", MANUAL.read_text(encoding="utf-8"))
 
         def secao(titulo):
@@ -3337,11 +3338,16 @@ class Manual(unittest.TestCase):
         self.assertNotIn("todas as instituições do conglomerado", cong)
         self.assertNotIn("cada outra empresa", cong)
         rotina = secao("### A rotina de cada trimestre")
-        for citacao in ("--trimestre", "--identificador", "--lider SIM", "--lider NÃO", "própria instituição autorizada"):
+        for citacao in ("3. Gere. O identificador é o da própria instituição autorizada, nunca o do liquidante",
+                        "Escreva em `dataGeracao` a data do envio: os oito cabeçalhos a levam",
+                        "confira se as rotas e as fontes cobrem o que a instituição opera"):
             self.assertIn(citacao, rotina, citacao)
-        self.assertIn("--esperado", secao("## Retificação"))
-        for citacao in ("já com a correção que a retificação faz", "M p.26, 4.1"):
+        for citacao in ("A cópia a enviar é o `BACEN.ZIP` inteiro", "O CONTATOS leva os contatos de hoje",
+                        "já com a correção que a retificação faz", "M p.26, 4.1"):
             self.assertIn(citacao, secao("## Retificação"), citacao)
+        inteiro = texto.lower()
+        for ausente in ("conferidor", "bcb6209_conferencia", "onde obter"):
+            self.assertNotIn(ausente, inteiro, ausente)
         antes = secao("### Antes do primeiro envio")
         for citacao in ("M p.25, item 5", "Sisbacen", "VCRD3001", "M p.27", "M p.28", "M p.37",
                         "estatisticas.spb@bcb.gov.br", "suporte.ti@bcb.gov.br", "não envie o 6209"):
@@ -3515,7 +3521,7 @@ class Manual(unittest.TestCase):
         self.assertIn("Uma recusa do DATABASE.TXT por formato ou por data-base (VCRD0010, VCRD0029 e VCRD3001, causas 1 "
                       "e 2; M p.24 e p.27-28) não vem da geração, que escreve um identificador de 8 caracteres e só "
                       "aceita data-base de março, junho, setembro ou dezembro dos últimos 60 meses", flat)
-        self.assertIn("rode o conferidor da Lerian sobre o arquivo enviado e envie o `BACEN.ZIP` como foi baixado. "
+        self.assertIn("baixe de novo o `BACEN.ZIP` da entrega aprovada e envie-o sem abrir nem salvar os TXT. "
                       "Isto é uma leitura nossa, e não uma regra do manual", flat)
         self.assertNotIn('se corrige no mapeamento ou na base: veja "Antes do primeiro envio"', secao)
         self.assertNotIn("A razão do CRD é um problema do arquivo", secao)
