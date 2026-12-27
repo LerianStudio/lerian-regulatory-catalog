@@ -73,6 +73,9 @@ jobs:
       - run: python3 tools/test_simba.py
       - run: python3 tools/test_simba_conferencia.py
       - run: python3 tools/test_bcb6209_conferencia.py
+      # Without REPORTER_CHECKOUT, test_bcb6209_blocos.py skips 2 tests (the ones that read a Reporter checkout).
+      - run: python3 tools/test_bcb6209_blocos.py
+      - run: python3 tools/test_bcb6209_gabaritos.py
       - run: python3 tools/test_ispb_compe.py
       - run: python3 tools/test_ispb_cnpj.py
       - run: python3 tools/test_dere_d2211.py
