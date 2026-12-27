@@ -983,8 +983,6 @@ cadoc6209-c/<cenario>/
 | `c55-geracao-no-fim-do-trimestre` | recusa: geração antes de fechar o trimestre | geração em 31/03/2027 do 1T2027, o último dia do trimestre: a data de geração vem depois do fim do trimestre (leitura nossa; VCRD5001, M p.27, só diz que a data é o dia do envio) |
 | `c56-email-duas-arrobas` | recusa: `RPT-0138` em `email`, linha 2, 32 caracteres | e-mail com dois arrobas numa linha de contato: o campo leva o endereço corporativo em minúsculas (M p.23) |
 | `c57-nome-com-espaco-sem-quebra-e-email-50` | gera | nome com espaço sem quebra (U+00A0), que vira o byte 0xA0 no ISO-8859-1 (M p.5), e e-mail de exatamente 50 caracteres no campo de 50 posições (M p.23) |
-
-Uma geração de livro do ledger (`tools/homologation/cadoc6209-ledger/<livro>/expected/<trimestre>/`) dá só as lacunas abertas da referência, com o canal e o acesso do TRANSOPA em branco em todo livro, menos o `canal-atm` e o `ted-devolucao`, que preenchem o canal e só podem dar o erro de CONTATOS.
 | `c58-cartao-funcao-fora-do-dominio` | recusa: `RPT-0138` em `funcao` de `cartoes` | função D, fora das duas funções do manual, S e E (M p.10); a recusa nomeia a linha 1 e traz a cláusula do domínio `allows only "S", "E"`, e o cenário fixa as duas |
 | `c59-cartao-bandeira-05` | recusa: `RPT-0138` em `bandeira` de `cartoes` | bandeira 05 na função E, fora da tabela de bandeiras: 00 a 04 e 99 (M p.10-11); a recusa nomeia a linha 1 e traz a cláusula do domínio `allows only "00", "01", "02", "03", "04", "99"`, e o cenário fixa as duas |
 | `c60-cartao-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade` de `cartoes`, linha 1, 13 caracteres | quantidade de transações de cartão com 13 dígitos: o campo tem 12 posições (M p.10) |
@@ -1090,6 +1088,8 @@ acima imprime, com o zip nomeado `<cenario>.zip`.
 | `c51-ispb-diferente-da-raiz` | 2027-03 | 87654321 | SIM | 4 |
 | `c53-canal-99-no-primeiro-dia` | 2027-03 | 12345678 | NÃO | 3 |
 | `c57-nome-com-espaco-sem-quebra-e-email-50` | 2027-03 | 12345678 | NÃO | 4 |
+
+Uma geração de livro do ledger (`tools/homologation/cadoc6209-ledger/<livro>/expected/<trimestre>/`) dá só as lacunas abertas da referência, com o canal e o acesso do TRANSOPA em branco em todo livro, menos o `canal-atm` e o `ted-devolucao`, que preenchem o canal e só podem dar o erro de CONTATOS.
 
 ## O que esta ferramenta já encontrou
 
