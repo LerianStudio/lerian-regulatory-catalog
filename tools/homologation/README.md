@@ -1047,7 +1047,11 @@ espaços do nome trocados por `_`. Um cenário com `bindings` roda em
 
 O conferidor (`tools/bcb6209_conferencia.py`) lê só os oito arquivos de um zip e só
 conhece o manual do BCB: ele não usa o contrato nem o motor. Por isso ele confere o
-gabarito por outro caminho. Monte o zip na pasta do gabarito e rode da raiz do catálogo:
+gabarito por outro caminho.
+
+A CI do catálogo roda o conferidor sobre todo gabarito do 6209 (`tools/test_bcb6209_gabaritos.py`): os
+cenários da família C com `expected/` e as gerações dos livros do ledger. Para rodar à mão sobre um só
+gabarito, monte o zip na pasta do gabarito e rode da raiz do catálogo:
 
     cd tools/homologation/cadoc6209-c/<cenario>/expected/cadoc-6209
     python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED); [z.write(n) for n in sys.argv[2:]]; z.close()' /tmp/<cenario>.zip CONGLOME.TXT USUREMOT.TXT ESTATCRT.TXT ESTATATM.TXT TRANSOPA.TXT OPEINTRA.TXT CONTATOS.TXT DATABASE.TXT

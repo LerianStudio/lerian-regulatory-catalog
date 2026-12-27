@@ -5,8 +5,8 @@
 """Confere um BACEN.ZIP do documento 6209 contra o manual v2.0.8 do BCB, sem o contrato e sem o motor.
 
 O conferidor lê só os oito arquivos do zip e só conhece o manual: não importa o
-validador, não lê `br/` nem o catálogo. Quem aprova roda sobre o RASCUNHO_BACEN.ZIP
-antes de aprovar, e de novo sobre o BACEN.ZIP antes do envio ao BCB.
+validador, não lê `br/` nem o catálogo. A CI do catálogo roda o conferidor sobre todo
+gabarito do 6209 (tools/test_bcb6209_gabaritos.py); também dá para rodá-lo à mão sobre um BACEN.ZIP.
 
 ERRO (não envie):
   * arquivo do §4 item 1 que não está na raiz do zip, ou entrada que não é um dos
