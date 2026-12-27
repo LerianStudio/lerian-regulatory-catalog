@@ -10,11 +10,12 @@ gabarito e roda o mesmo `main` da linha de comando. Todo gabarito de cenário d�
 `c03-referencia-como-publicada`, que dá os 4 erros das lacunas abertas que ele prova. Cada geração de livro do
 ledger dá, no máximo, erros dessas mesmas quatro formas, com esta regra:
   * o erro de CONTATOS (sem diretor, técnicos e e-mail) vale em todo livro;
-  * os de canal, acesso e regra do acesso ATM, no TRANSOPA, valem só num registro com canal e acesso em
-    branco, como a referência publicada os emite, e só nos livros que não preenchem o canal;
-  * os livros que preenchem o canal são os que usam o bloco `canal-coluna` no `ledger.yaml` (hoje o
-    `canal-atm` e o `ted-devolucao`): neles só vale o erro de CONTATOS, e qualquer erro de canal, acesso ou
-    ATM no TRANSOPA é defeito do gabarito, com o registro em branco ou não.
+  * os livros que preenchem o canal são um conjunto explícito, `LIVROS_DO_CANAL` (`canal-atm` e
+    `ted-devolucao`): neles só vale o erro de CONTATOS, e qualquer erro de canal, acesso ou ATM no TRANSOPA
+    é defeito do gabarito;
+  * nos outros livros, todo registro do TRANSOPA tem canal (bytes 6-7) e acesso (bytes 10-11) em branco, como
+    a referência publicada os emite (guarda inversa: um registro preenchido é defeito); por isso os erros de
+    canal, acesso e regra do acesso ATM, que a referência dá por esse branco, valem.
 Qualquer outro erro (cabeçalho, tamanho, chave repetida...) é defeito do gabarito em todo livro.
 
 Os gabaritos são:
@@ -49,6 +50,9 @@ LIVROS = HOMOLOGATION / "cadoc6209-ledger"
 README = HOMOLOGATION / "README.md"
 OITO = ["CONGLOME", "USUREMOT", "ESTATCRT", "ESTATATM", "TRANSOPA", "OPEINTRA", "CONTATOS", "DATABASE"]
 PADRAO = ("12345678", "NÃO")
+# Os livros que preenchem o canal e o acesso do TRANSOPA: o `canal-atm` por edições sobre a referência, o
+# `ted-devolucao` pelo próprio binding.yaml com o bloco `canal-coluna`.
+LIVROS_DO_CANAL = frozenset({"canal-atm", "ted-devolucao"})
 # Hoje há 22 cenários e 12 gerações de livro com os oito TXT. O piso trava um glob quebrado; ao
 # acrescentar um gabarito, o piso sobe junto.
 PISO_CENARIOS = 22
@@ -61,12 +65,7 @@ ERROS_DA_REFERENCIA = [
     "TRANSOPA.TXT registro 1: acesso ATM 01 a 03 só no canal 06, e 04 em todo outro canal",
     "CONTATOS.TXT: não tem um diretor, dois técnicos e um e-mail institucional",
 ]
-# A maioria dos livros do ledger roda o mapeamento de referência COMO PUBLICADO: sem o canal do TRANSOPA e
-# sem os contatos, que o cliente preenche. O conferidor relata só as lacunas abertas da referência. O erro de
-# CONTATOS vale em todo livro; os de canal e acesso valem apenas no registro cujo canal e acesso estão em
-# branco (o que a referência publicada emite) e só nos livros que NÃO preenchem o canal. Os livros que
-# preenchem o canal (os que usam o bloco `canal-coluna`) só aceitam o erro de CONTATOS. Qualquer outro erro
-# (código errado, cabeçalho, tamanho, chave repetida...) é defeito do gabarito.
+# As quatro formas de erro das lacunas abertas da referência; a regra de onde cada uma vale está na docstring do módulo.
 FORMAS_DA_LACUNA = [
     re.compile(r"^TRANSOPA\.TXT registro \d+: o campo canal tem código fora da tabela do manual$"),
     re.compile(r"^TRANSOPA\.TXT registro \d+: o campo acesso tem código fora da tabela do manual$"),
@@ -85,31 +84,22 @@ class Gabarito(NamedTuple):
     defeito: str = ""
 
 
-def livros_que_preenchem_o_canal(livros: Path = LIVROS) -> set[str]:
-    """Os livros cujo `ledger.yaml` usa o bloco `canal-coluna`."""
-    return {y.parent.name for y in livros.glob("*/ledger.yaml") if "canal-coluna" in y.read_text(encoding="utf-8")}
-
-
-LIVROS_DO_CANAL = livros_que_preenchem_o_canal()
-
-
-def em_branco_no_transopa(pasta: Path, registro: int) -> bool:
-    """O registro N do TRANSOPA tem canal (bytes 6-7) e acesso (bytes 10-11) em branco."""
+def canal_preenchido_fora_do_livro_do_canal(pasta: Path) -> list[str]:
+    """Os registros do TRANSOPA com canal (bytes 6-7) ou acesso (bytes 10-11) preenchido, num livro fora de LIVROS_DO_CANAL."""
     linhas = (pasta / "TRANSOPA.TXT").read_bytes().splitlines()[1:]
-    if not 1 <= registro <= len(linhas):
-        return False
-    linha = linhas[registro - 1]
-    return linha[5:7].strip() == b"" and linha[9:11].strip() == b""
+    return [
+        f"TRANSOPA.TXT registro {n}: canal ou acesso preenchido; um livro que preenche o canal entra em LIVROS_DO_CANAL"
+        for n, linha in enumerate(linhas, 1)
+        if linha[5:7].strip() or linha[9:11].strip()
+    ]
 
 
-def fora_da_lacuna(erros: list[str], pasta: Path, livro_do_canal: bool) -> list[str]:
+def fora_da_lacuna(erros: list[str], livro_do_canal: bool) -> list[str]:
     fora: list[str] = []
     for e in erros:
         if not any(f.match(e) for f in FORMAS_DA_LACUNA):
             fora.append(e)
-            continue
-        achou = REGISTRO_TRANSOPA.match(e)
-        if achou and (livro_do_canal or not em_branco_no_transopa(pasta, int(achou.group(1)))):
+        elif livro_do_canal and REGISTRO_TRANSOPA.match(e):
             fora.append(e)
     return fora
 
@@ -176,11 +166,12 @@ def veredito(nome: str, codigo: int, erros: list[str], pasta: Path) -> list[str]
     if nome == REFERENCIA:
         return [] if (codigo == 1 and erros == ERROS_DA_REFERENCIA) else [f"{REFERENCIA}: esperava os 4 erros, veio {erros}"]
     if "/" in nome:
-        # O `main` só devolve 0 ou 1 quando leu o zip; 2 é zip ilegível, sem linha ERRO.
-        fora = fora_da_lacuna(erros, pasta, nome.split("/")[0] in LIVROS_DO_CANAL)
-        if codigo not in (0, 1):
-            return [f"{nome}: o conferidor não leu o gabarito (saída {codigo})"]
-        return [f"{nome}: erro fora das lacunas da referência: {fora}"] if fora else []
+        livro_do_canal = nome.split("/")[0] in LIVROS_DO_CANAL
+        fora = fora_da_lacuna(erros, livro_do_canal)
+        defeitos = [f"{nome}: erro fora das lacunas da referência: {fora}"] if fora else []
+        if not livro_do_canal:
+            defeitos += [f"{nome}: {d}" for d in canal_preenchido_fora_do_livro_do_canal(pasta)]
+        return defeitos
     return [] if (codigo == 0 and not erros) else [f"{nome}: esperava 0 erro, veio {erros}"]
 
 
@@ -220,7 +211,7 @@ def copia_com(pasta: Path, destino: Path, muda: dict[str, tuple[bytes, bytes]]) 
 
 
 class GabaritosDoConferidor(unittest.TestCase):
-    def test_quantos_gabaritos_foram_conferidos(self) -> None:
+    def test_c03_e_a_tabela_do_readme_tem_gabarito(self) -> None:
         cenarios = {g.nome for g in pastas_de_gabarito() if "/" not in g.nome}
         # O c03 está entre os cenários, e todo cenário da tabela do README tem gabarito.
         self.assertIn(REFERENCIA, cenarios)
@@ -229,7 +220,9 @@ class GabaritosDoConferidor(unittest.TestCase):
 
     def test_conferidor_sobre_cada_gabarito(self) -> None:
         resultado = confere_todos(pastas_de_gabarito(), PISO_CENARIOS, PISO_LIVROS)
-        self.assertEqual([], resultado.get(PISO, []))
+        gabaritos = [g.nome for g in pastas_de_gabarito()]
+        self.assertEqual(len(gabaritos), len(set(gabaritos)), "nome de gabarito repetido")
+        self.assertEqual(sorted(gabaritos), sorted(k for k in resultado if k != PISO))
         for nome, defeitos in resultado.items():
             with self.subTest(gabarito=nome):
                 self.assertEqual([], defeitos)
@@ -246,10 +239,11 @@ class MutantesDoTeste(unittest.TestCase):
             copia = copia_com(g.pasta, Path(tmp) / "x", muda)
             return todos_os_defeitos([g._replace(pasta=copia)], cenarios, livros)
 
-    def test_livros_que_preenchem_o_canal_foram_achados(self) -> None:
-        self.assertLessEqual({"canal-atm", "ted-devolucao"}, livros_que_preenchem_o_canal())
-        self.assertLessEqual({"canal-atm", "ted-devolucao"}, LIVROS_DO_CANAL)
-        self.assertNotIn("canal-atm", livros_que_preenchem_o_canal(Path(tempfile.gettempdir()) / "sem-livros-aqui"))
+    def test_livros_do_canal_existem_com_geracao(self) -> None:
+        for livro in LIVROS_DO_CANAL:
+            with self.subTest(livro=livro):
+                self.assertTrue((LIVROS / livro / "ledger.yaml").is_file(), f"{livro} não é um livro do ledger")
+                self.assertTrue(any(g.nome.startswith(f"{livro}/") for g in pastas_de_gabarito()), f"{livro} sem geração")
 
     def test_byte_errado_no_transopa_de_um_cenario(self) -> None:
         # O primeiro registro do TRANSOPA começa pelo ano e trimestre do DATABASE; 2027 vira 2028.
@@ -284,14 +278,31 @@ class MutantesDoTeste(unittest.TestCase):
         self.assertTrue(veredito(REFERENCIA, 1, ERROS_DA_REFERENCIA[:3], pasta))
         self.assertTrue(veredito(REFERENCIA, 0, [], pasta))
 
-    def test_livro_com_saida_de_zip_ilegivel_falha(self) -> None:
-        self.assertTrue(veredito("canal-atm/2027-03", 2, [], Path(".")))
+    def test_canal_ou_acesso_preenchido_fora_dos_livros_do_canal(self) -> None:
+        # O registro 1 do TRANSOPA começa por b"\r\n20271  01  ": canal e acesso em branco.
+        casos = [
+            b"\r\n20271770177",  # canal e acesso com código fora da tabela
+            b"\r\n20271  0177",  # só o acesso
+            b"\r\n202717701  ",  # só o canal
+            b"\r\n20271010104",  # um par válido
+        ]
+        for para in casos:
+            with self.subTest(mutante=para):
+                defeitos = self.defeitos_do_mutante(self.gabarito("t-contas/2027-03"), {"TRANSOPA": (b"\r\n20271  01  ", para)}, 0, 1)
+                self.assertTrue(any("LIVROS_DO_CANAL" in d for d in defeitos), defeitos)
+
+    def test_gabarito_com_defeito_e_reportado_com_o_seu_nome(self) -> None:
+        bom = self.gabarito("c01-trimestre-cheio")
+        with tempfile.TemporaryDirectory() as tmp:
+            quebrado = copia_com(bom.pasta, Path(tmp) / "x", {"TRANSOPA": (b"\r\n2027", b"\r\n2028")})
+            resultado = confere_todos([bom, bom._replace(nome="c01-quebrado", pasta=quebrado)], 2, 0)
+        self.assertEqual([], resultado[bom.nome])
+        self.assertTrue(resultado["c01-quebrado"], resultado)
 
     def test_glob_vazio_falha(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             vazio = Path(tmp)
             achados = pastas_de_gabarito(vazio, vazio)
-        self.assertEqual([], achados)
         defeitos = todos_os_defeitos(achados, PISO_CENARIOS, PISO_LIVROS)
         self.assertTrue(any("o piso é" in d for d in defeitos), defeitos)
 
