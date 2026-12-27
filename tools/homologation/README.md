@@ -920,7 +920,6 @@ cadoc6209-c/<cenario>/
 | `c11-quantidade-13-digitos` | recusa: `RPT-0138` em `quantidade`, linha 1, 13 caracteres | quantidade de 13 dígitos; o campo tem 12 (M p.15) |
 | `c12-valor-16-digitos` | recusa: `RPT-0138` em `valor`, linha 1, 17 caracteres | valor acima de 15 posições (M p.15); a recusa traz também a cláusula do padrão `requires the whole value to match "^[0-9]{1,13}\\.[0-9]{2}$"`, que o cenário fixa, de modo que uma recusa de regra no mesmo campo não o satisfaz |
 | `c13-soma-passa-do-campo` | recusa: a soma passa do campo | cada linha cabe, a soma do lido com o declarado não (M p.15) |
-| `c03-referencia-como-publicada` | 2027-03 | 12345678 | NÃO | 3 (4 erros esperados) |
 | `c14-soma-no-limite` | gera | a soma do lido com o declarado no limite do TRANSOPA, do OPEINTRA e do USUREMOT; ESTATCRT e ESTATATM, uma linha só no limite da largura (M p.7-8, p.10, p.12, p.15, p.20). Um dígito a mais tem prova em operacoes.quantidade (c11), operacoes.valor (c12), cartoes.quantidade (c60), intrabancariasDeclaradas.quantidade (c61) e intrabancariasDeclaradas.valor (c62), cada um numa linha só; a soma que passa da largura tem prova só na soma do valor do TRANSOPA (c13). Sem prova de um dígito a mais, por conjunto de entrada: operacoesDeclaradas (quantidade e valor), intrabancarias (quantidade e valor), usuarios e usuariosDeclarados (quantidade e cotitulares), cartoes.quantidadeCartoes, cartoes.valor e caixasEletronicos.quantidade; sem prova de soma que passa da largura: a quantidade do TRANSOPA, a quantidade e o valor do OPEINTRA e o USUREMOT |
 | `c15-devolucao-maior-que-a-tarifa` | recusa: `RPT-0138` em `valor` de `intrabancarias` | 09 negativa: o campo não tem sinal (FAQ 6.5.6, M p.34; M p.20); a saída declara a 09 e tira do lido a 09 que o mapeamento lê |
 | `c16-centavo-fracionado` | gera | 1,005 dá 1,01 e 2,675 dá 2,68 (aritmética decimal; campo com duas casas, M p.15) |
@@ -960,7 +959,6 @@ cadoc6209-c/<cenario>/
 | `c38-canal-desconhecido` | recusa: `RPT-0138` em `canal`, linha 1, com os códigos aceitos | canal fora da tabela (M p.17) |
 | `c39-cnpj-de-outra-instituicao` | recusa: `RPT-0196` | as linhas de outra instituição: regra do motor (conferência do declarante), não do manual |
 | `c40-conglomerado` | gera | conglomerado de três, líder no meio das linhas e na primeira linha do arquivo; mobile PF 16 + 11 + 4 cotitulares = 31, teto 4 do CRM (regra do catálogo) (M p.6) |
-| `c41-tabela-do-cliente` | 2027-03 | 12345678 | NÃO | 3 |
 | `c42-todas-as-chaves` | gera | as 110 chaves de TRANSOPA (95 lidas, 55 declaradas, cabeçalho 110; zero no produto 07 é regra (M p.18), o zero do 05 é escolha do cenário) e as 1.944 de ESTATATM (M p.11-19); o arquivo é do 1T2027 e usa a tabela de canais com vigência a partir de 01/04/2027 (M p.17), leitura nossa |
 | `c43-texto-com-cara-de-numero` | gera | texto com cara de número sai como foi escrito (M p.6, p.23) |
 | `c45-rotativo-declarado` | gera | o rotativo declarado: OPEINTRA 10 com 24 e 3.860,00, o par impresso do manual, declarado como está escrito (M p.36); a tabela do exemplo impresso (M p.36) soma 25 e 3.860,00, o 24 impresso não tem conciliação única, e o motor não o calcula: passa adiante o declarado |
@@ -1070,6 +1068,7 @@ acima imprime, com o zip nomeado `<cenario>.zip`.
 |---|---|---|---|---|
 | `c01-trimestre-cheio` | 2027-03 | 12345678 | SIM | 3 |
 | `c02-sem-movimento` | 2027-03 | 12345678 | NÃO | 4 |
+| `c03-referencia-como-publicada` | 2027-03 | 12345678 | NÃO | 3 |
 | `c14-soma-no-limite` | 2027-03 | 12345678 | NÃO | 2 |
 | `c16-centavo-fracionado` | 2027-03 | 12345678 | NÃO | 3 |
 | `c28-nome-e-cargo-cortados` | 2027-03 | 12345678 | NÃO | 5 |
@@ -1078,6 +1077,7 @@ acima imprime, com o zip nomeado `<cenario>.zip`.
 | `c36-retificacao-2t2026` | 2026-06 | 12345678 | NÃO | 4 |
 | `c40-conglomerado` | 2027-03 | 12345678 | SIM | 2 |
 | `c40b-conglomerado-ligado` | 2027-03 | 11223344 | SIM | 2 |
+| `c41-tabela-do-cliente` | 2027-03 | 12345678 | NÃO | 3 |
 | `c42-todas-as-chaves` | 2027-03 | 12345678 | NÃO | 3 |
 | `c43-texto-com-cara-de-numero` | 2027-03 | 12345678 | SIM | 4 |
 | `c45-rotativo-declarado` | 2027-03 | 12345678 | NÃO | 4 |
