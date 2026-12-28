@@ -256,7 +256,7 @@ class Ledger:
             fail("organização %s: o CNPJ %s não tem dígitos verificadores válidos" % (wanted["legalName"], wanted["legalDocument"]))
         found = [o for o in self.midaz.items("/v1/organizations") if o.get("legalName") == wanted["legalName"]]
 
-        if found and self.sc.get("transactionApi") == "v2" and found[0].get("legalDocument") != wanted["legalDocument"]:
+        if found and (self.sc.get("transactionApi") == "v2" or self.sc.get("checkCnpj")) and found[0].get("legalDocument") != wanted["legalDocument"]:
             fail("a organização '%s' já existe com o CNPJ %s, e o cenário declara %s; não a adoto"
                  % (wanted["legalName"], found[0].get("legalDocument"), wanted["legalDocument"]))
 
@@ -521,8 +521,8 @@ class Ledger:
                             "amount": {"asset": "BRL", "value": p["amount"]}, "routeId": self.routes[k]}
         return {
             "description": t["description"],
-            "routeId": self.transaction_route_legs(*keys),
-            "metadata": {"homologacao": t["key"]},
+            "routeId": self.transaction_route_legs(*keys, route=t.get("route")),
+            "metadata": self.entry_metadata(t),
             "send": {
                 "asset": "BRL", "value": t["amount"],
                 "source": {"from": [leg(p, k) for p, k in zip(sides[0], keys[0])]},
@@ -530,23 +530,39 @@ class Ledger:
             },
         }
 
-    def transaction_route_legs(self, debit_keys, credit_keys):
+    def entry_metadata(self, t):
+        """The metadata of a v1 entry: its key (with the scenario's prefix, when it has
+        one) and, when the entry names one, its channel."""
+        prefix = self.sc.get("homologacaoPrefix")
+        metadata = {"homologacao": "%s-%s" % (prefix, t["key"]) if prefix else t["key"]}
+        if t.get("canal"):
+            metadata["canal"] = t["canal"]
+        return metadata
+
+    def transaction_route_legs(self, debit_keys, credit_keys, route=None):
         """The transaction route of an entry with several legs: every leg's operation
-        route, once each (Midaz counts the routes against the legs, 0116)."""
+        route, once each (Midaz counts the routes against the legs, 0116). `route` is the
+        FC7 metadata, as in transaction_route."""
         keys = debit_keys + credit_keys
         if len(set(keys)) != len(keys):
             fail("um lançamento de várias pernas com a mesma conta duas vezes: %s -> %s" % (debit_keys, credit_keys))
         routes = [self.routes[k] for k in keys]
         title = "%s -> %s [%s]" % (" + ".join(debit_keys), " + ".join(credit_keys), " ".join(r[-8:] for r in routes))
+        if (route or {}).get("name"):
+            title = "%s: %s" % (route["name"], title)
+        metadata = {k: v for k, v in (route or {}).items() if k != "name"}
         cache = self.state.setdefault("transactionRoutes", {})
         if title not in cache:
             found = [r for r in self.midaz.items(self.lp + "/transaction-routes") if r.get("title") == title]
             if found:
                 cache[title] = found[0]["id"]
             else:
-                _, created = self.midaz.call("POST", self.lp + "/transaction-routes",
-                                             {"title": title, "operationRoutes": routes})
+                body = {"title": title, "operationRoutes": routes}
+                if metadata:
+                    body["metadata"] = metadata
+                _, created = self.midaz.call("POST", self.lp + "/transaction-routes", body)
                 cache[title] = created["id"]
+        self.check_route_metadata("transaction-routes", cache[title], metadata)
         return cache[title]
 
     def post_transactions(self):
@@ -592,8 +608,8 @@ class Ledger:
                 target["balanceKey"] = t["creditBalance"]
             body = {
                 "description": t["description"],
-                "routeId": self.transaction_route(debit_key, credit_key),
-                "metadata": {"homologacao": key},
+                "routeId": self.transaction_route(debit_key, credit_key, t.get("route")),
+                "metadata": self.entry_metadata(t),
                 "send": {
                     "asset": "BRL", "value": t["amount"],
                     "source": {"from": [source]},
@@ -2190,11 +2206,11 @@ def state_belongs_to(lg, state):
 
 
 def v2_target_guard(scenario, midaz_url):
-    """A v2 scenario names the Midaz it is meant for and refuses any other: the default
-    is the shared sandbox, and one forgotten MIDAZ_URL must never build there."""
-    if scenario.get("transactionApi") != "v2":
-        return
+    """A v2 scenario, or any scenario that declares "midaz", names the Midaz it is meant for and
+    refuses any other: the default is the shared sandbox, and one forgotten MIDAZ_URL must never build there."""
     wanted = scenario.get("midaz")
+    if scenario.get("transactionApi") != "v2" and not wanted:
+        return
     if not wanted:
         fail("o cenário v2 declara o Midaz alvo na chave \"midaz\" (por exemplo http://localhost:3002)")
     if midaz_url.rstrip("/") != wanted.rstrip("/"):
@@ -2264,9 +2280,25 @@ def v2_state_loss_guard(state):
 def v2_existing_postings_guard(lg, state, scenario):
     """A state with no posting but a ledger that already has this scenario's: the state was lost.
     One exception: the first create alone (a crash between its answer and the first save), which
-    the run adopts by its metadata.homologacao tag."""
+    the run adopts by its metadata.homologacao tag.
+    v1 has no exception: a rerun posts again whatever the state does not record, so every entry the
+    ledger holds under the prefix must be one the state knows; the refusal lists the unknown ones
+    (tag and id), which are either a lost state or a POST Midaz applied that was never saved."""
     prefix = scenario.get("homologacaoPrefix")
-    if scenario.get("transactionApi") != "v2" or not prefix:
+    if not prefix:
+        return
+    if scenario.get("transactionApi") != "v2":
+        recorded = {t.get("id") for t in (state.get("transactions") or {}).values() if t.get("id")}
+        unknown = [(str((t.get("metadata") or {}).get("homologacao", "")), t.get("id"))
+                   for t in lg.midaz.items(lg.tx_list_path())
+                   if str((t.get("metadata") or {}).get("homologacao", "")).startswith(prefix)
+                   and t.get("id") not in recorded]
+        if unknown:
+            fail("o ledger já tem %d lançamento(s) com metadata.homologacao %s* que o estado não registra: %s. "
+                 "O estado foi perdido, ou um POST que o Midaz aplicou não foi salvo nele (timeout de leitura, "
+                 "queda antes de save_state). Se o arquivo de estado existe, registre esses ids nele; "
+                 "se ele se perdeu, restaure a cópia de segurança (lançar de novo duplicaria os movimentos datados)"
+                 % (len(unknown), prefix, ", ".join("%s (%s)" % u for u in unknown)))
         return
     if any(t.get("id") for t in (state.get("transactions") or {}).values()):
         return

@@ -13,6 +13,7 @@ Reporter are needed.
 from __future__ import annotations
 
 import contextlib
+import copy
 import datetime
 from decimal import Decimal
 import csv
@@ -564,6 +565,8 @@ class FakeMidaz:
     def __init__(self):
         self.holders, self.accounts, self.instruments, self.balances = {}, {}, {}, {}
         self.deleted_instruments = []
+        self.refuse_instrument_create = False
+        self.instrument_error = None  # an account POST answers 201 with this block and no instrument
         self.posts, self.bodies = [], []
         self.seq = 0
 
@@ -597,6 +600,8 @@ class FakeMidaz:
                 next(k for k, v in self.instruments.items() if v["id"] == route.rsplit("/", 1)[1])))
             return 204, None
         if route.startswith(V2O + "/holders/") and route.endswith("/instruments") and method == "POST":
+            if self.refuse_instrument_create:
+                return 500, None
             self.instruments[body["accountId"]] = {"id": self.new_id("inst"), "accountId": body["accountId"],
                                                    "relatedParties": body.get("relatedParties"),
                                                    "bankingDetails": body.get("bankingDetails"),
@@ -635,6 +640,9 @@ class FakeMidaz:
             self.instruments[account["id"]] = {"id": self.new_id("inst"), "accountId": account["id"],
                                                "relatedParties": body.get("relatedParties"),
                                                "regulatoryFields": body.get("regulatoryFields")}
+            if self.instrument_error:
+                del self.instruments[account["id"]]
+                return 201, {"account": account, "instrumentError": self.instrument_error}
             return 201, {"account": account, "instrument": self.instruments[account["id"]]}
         if route == V2O + "/instruments":
             found = self.instruments.get(q.get("account_id"))
@@ -784,6 +792,123 @@ class MovOpFinSetup(unittest.TestCase):
         crm.ensure_holder_accounts()
         midaz.instruments[crm.state["holderAccounts"]["@acme"]["id"]]["relatedParties"] = []
         self.assertIn("@acme", self.stopped(crm.check_holder_accounts))
+
+    def setup_without_instrument(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(), {}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        ana = state["holderAccounts"]["@ana"]["id"]
+        # Midaz committed the account and dropped its instrument (an instrument create that failed after the account).
+        del midaz.instruments[ana]
+        del midaz.posts[:], midaz.bodies[:]
+        return midaz, sc, state, ana
+
+    def test_setup_creates_the_missing_instrument_of_an_existing_holder_account(self):
+        midaz, sc, state, ana = self.setup_without_instrument()
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        holder = state["holders"]["ana"]["id"]
+        self.assertEqual(midaz.posts, ["%s/holders/%s/instruments" % (V2O, holder)])
+        body = midaz.bodies[0][1]
+        self.assertEqual(body, {"ledgerId": LEDGER, "accountId": ana, "regulatoryFields": {"accountType": "DEPOSIT"},
+                                "bankingDetails": {"branch": "0001", "account": "1001"},
+                                "relatedParties": sc["accounts"][0]["relatedParties"]})
+        crm.check_holder_accounts()
+        # A second setup finds the instrument and creates nothing.
+        del midaz.posts[:]
+        efinanceira_mov.Crm(self.ledger(midaz, sc, state)).ensure_holder_accounts()
+        self.assertEqual(midaz.posts, [])
+
+    def test_ledger_still_refuses_a_holder_account_without_its_instrument(self):
+        midaz, sc, state, _ = self.setup_without_instrument()
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        self.assertIn("0 instrumentos", self.stopped(crm.check_holder_accounts))
+        self.assertEqual(midaz.posts, [])
+
+    def test_an_account_with_its_instrument_gets_no_create_on_setup(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(), {}
+        efinanceira_mov.Crm(self.ledger(midaz, sc, state)).ensure_holders()
+        efinanceira_mov.Crm(self.ledger(midaz, sc, state)).ensure_holder_accounts()
+        del midaz.posts[:]
+        efinanceira_mov.Crm(self.ledger(midaz, sc, state)).ensure_holder_accounts()
+        self.assertEqual(midaz.posts, [])
+
+    def test_a_swap_stopped_between_its_delete_and_its_create_gets_no_extra_instrument(self):
+        midaz = FakeMidaz()
+        history = [{"bankingDetails": {"branch": "0001", "account": "1999"}},
+                   {"bankingDetails": {"branch": "0001", "account": "2999"}}]
+        sc = crm_scenario(instrumentHistory={"@ana": history})
+        efinanceira_mov.check_scenario(sc)
+        state = {}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        crm.swap_instruments()
+        ana = state["holderAccounts"]["@ana"]["id"]
+        # The run stopped after step 1's DELETE and before its POST was recorded.
+        del state["instrumentSwaps"]["@ana"]["1"]
+        midaz.deleted_instruments.append(midaz.instruments.pop(ana))
+        del midaz.posts[:], midaz.bodies[:]
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holder_accounts()
+        self.assertEqual(midaz.posts, [])
+        crm.swap_instruments()
+        self.assertEqual(midaz.posts, ["%s/holders/%s/instruments" % (V2O, state["holders"]["ana"]["id"])])
+        self.assertEqual(midaz.instruments[ana]["bankingDetails"]["account"], "2999")
+
+    def test_a_swap_stopped_between_the_first_delete_and_create_gets_no_extra_instrument(self):
+        midaz = FakeMidaz()
+        history = [{"bankingDetails": {"branch": "0001", "account": "1999"}},
+                   {"bankingDetails": {"branch": "0001", "account": "2999"}}]
+        sc = crm_scenario(instrumentHistory={"@ana": history})
+        efinanceira_mov.check_scenario(sc)
+        state, saved = {}, []
+        homologate.save_state.side_effect = lambda s: saved.append(copy.deepcopy(s))
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        crm.ensure_holder_accounts()
+        # Midaz refuses the create: the run stops after step 0's DELETE, before its POST.
+        midaz.refuse_instrument_create = True
+        self.stopped(crm.swap_instruments)
+        ana = state["holderAccounts"]["@ana"]["id"]
+        self.assertNotIn(ana, midaz.instruments)
+        midaz.refuse_instrument_create = False
+        del midaz.posts[:], midaz.bodies[:]
+        # The rerun starts from the last state the run SAVED, not from the live dict.
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, copy.deepcopy(saved[-1])))
+        crm.ensure_holder_accounts()
+        self.assertEqual(midaz.posts, [])
+        crm.swap_instruments()
+        self.assertEqual(midaz.posts, ["%s/holders/%s/instruments" % (V2O, state["holders"]["ana"]["id"])] * 2)
+        self.assertEqual(midaz.instruments[ana]["bankingDetails"]["account"], "2999")
+
+    def test_a_new_account_answering_instrument_error_gets_its_instrument_before_anything_else(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(), {}
+        midaz.instrument_error = {"status": "FAILED", "reason": "0007"}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        del midaz.posts[:]
+        with mock.patch.object(efinanceira_mov.time, "sleep"):
+            # The fake drops the instrument of every account POST; the repair create succeeds.
+            crm.ensure_holder_accounts()
+        creates = [p for p in midaz.posts if p.endswith("/instruments")]
+        self.assertEqual(len(creates), 2)
+        self.assertEqual(len(midaz.instruments), 2)
+        # The repair comes right after the account POST that dropped it.
+        self.assertTrue(midaz.posts[1].endswith("/instruments"))
+        crm.check_holder_accounts()
+
+    def test_a_new_account_whose_instrument_cannot_be_repaired_stops_naming_the_reason_code(self):
+        midaz, sc, state = FakeMidaz(), crm_scenario(), {}
+        midaz.instrument_error = {"status": "FAILED", "reason": "0007"}
+        crm = efinanceira_mov.Crm(self.ledger(midaz, sc, state))
+        crm.ensure_holders()
+        midaz.refuse_instrument_create = True
+        with mock.patch.object(efinanceira_mov.time, "sleep"):
+            err = self.stopped(crm.ensure_holder_accounts)
+        self.assertIn("0007", err)
 
     def test_an_instrument_history_replaces_the_live_instrument_one_step_at_a_time_once(self):
         midaz = FakeMidaz()
@@ -965,6 +1090,33 @@ class MovOpFinScenario(unittest.TestCase):
              "description": "x"}])
         self.assertIn("@ana -> @acme", self.refused(sc))
 
+    def test_a_v1_transfer_may_carry_the_fc7_route_and_the_channel(self):
+        route = {"name": "pix", "cadoc6209Produto": "09", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        t = {"key": "P1", "date": "2026-07-10T10:00:00-03:00", "amount": "1", "debit": "@ana", "credit": "@acme",
+             "description": "x", "route": route, "canal": "app"}
+        efinanceira_mov.check_scenario(crm_scenario(transactions=[t]))
+        fora = dict(route, cadoc6209Produto="fora")
+        efinanceira_mov.check_scenario(crm_scenario(transactions=[dict(t, route=fora, canal=None, noCanal=True)]))
+
+    def test_a_v1_transfer_route_is_checked_like_the_v2_one(self):
+        route = {"name": "pix", "cadoc6209Produto": "09", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        t = {"key": "P1", "date": "2026-07-10T10:00:00-03:00", "amount": "1", "debit": "@ana", "credit": "@acme",
+             "description": "x", "route": route, "canal": "app"}
+        self.assertIn("cadoc6209Produto", self.refused(crm_scenario(
+            transactions=[dict(t, route=dict(route, cadoc6209Produto="77"))])))
+        self.assertIn("canal", self.refused(crm_scenario(transactions=[dict(t, canal=None)])))
+
+    def test_a_v1_transfer_without_route_is_still_accepted_and_route_stays_refused_elsewhere(self):
+        """Compatibility: guards the v1 scenarios without route or canal."""
+        t = {"key": "P1", "date": "2026-07-10T10:00:00-03:00", "amount": "1", "debit": "@ana", "credit": "@acme",
+             "description": "x"}
+        efinanceira_mov.check_scenario(crm_scenario(transactions=[t]))
+        route = {"name": "x", "cadoc6209Produto": "fora", "cadoc6209Operacao": "fora", "cadoc6209Emprestimo": "fora"}
+        sc = crm_scenario(transactions=[
+            {"key": "H0", "kind": "hold", "amount": "1", "debit": "@caixa", "credit": "@ana", "description": "x"},
+            {"key": "H1", "kind": "commit", "of": "H0", "route": route}])
+        self.assertIn("route só vale", self.refused(sc))
+
 
 class SplitLegs(unittest.TestCase):
     """An entry with several legs on a side (scenario R): every leg posted, one route
@@ -1004,6 +1156,78 @@ class SplitLegs(unittest.TestCase):
                          [("@acme", "100.00", "route-acme"), ("@bia", "100.00", "route-bia")])
         self.assertEqual(body["transactionDate"], t["date"])
         self.assertEqual(lg.state["transactions"]["R6"]["id"], "tr-2")
+
+    class RouteMidaz(Midaz):
+        """Keeps what a route was created with, so the read-back of its metadata finds it."""
+
+        def __init__(self):
+            super().__init__()
+            self.routes = {}
+
+        def call(self, method, path, body=None, idempotency=None, ok=(200, 201)):
+            status, answer = super().call(method, path, body, idempotency, ok)
+            if path.endswith("/transaction-routes"):
+                self.routes[answer["id"]] = body
+            return status, answer
+
+        def get(self, path):
+            return 200, {"metadata": self.routes[path.rsplit("/", 1)[1]].get("metadata")}
+
+    def route_lg(self, prefix=None):
+        lg = self.lg()
+        lg.midaz = self.RouteMidaz()
+        if prefix:
+            lg.sc["homologacaoPrefix"] = prefix
+        return lg
+
+    ROUTE = {"name": "folha", "cadoc6209Produto": "03", "cadoc6209Operacao": "05", "cadoc6209Emprestimo": "fora"}
+
+    def test_the_fc7_route_and_channel_reach_a_single_leg_entry(self):
+        lg = self.route_lg("P")
+        t = {"key": "T1", "date": "2026-07-15T11:00:00-03:00", "amount": "60.00", "description": "x",
+             "debit": "@ana", "credit": "@acme", "route": self.ROUTE, "canal": "app"}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertEqual(route["metadata"], {"cadoc6209Produto": "03", "cadoc6209Operacao": "05",
+                                             "cadoc6209Emprestimo": "fora"})
+        self.assertTrue(route["title"].startswith("folha: "))
+        self.assertEqual(body["metadata"], {"homologacao": "P-T1", "canal": "app"})
+
+    def test_a_single_leg_entry_without_route_or_canal_posts_as_before(self):
+        """Compatibility: guards the v1 scenarios without route or canal."""
+        lg = self.route_lg()
+        t = {"key": "T1", "date": "2026-07-15T11:00:00-03:00", "amount": "60.00", "description": "x",
+             "debit": "@ana", "credit": "@acme"}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertNotIn("metadata", route)
+        self.assertEqual(body["metadata"], {"homologacao": "T1"})
+
+    def test_the_fc7_route_and_channel_reach_a_several_legs_entry(self):
+        lg = self.route_lg("P")
+        t = {"key": "FL", "date": "2026-09-05T08:00:00-03:00", "amount": "200.00", "description": "x",
+             "debit": "@ana", "route": self.ROUTE, "canal": "api",
+             "credits": [{"account": "@acme", "amount": "100.00"}, {"account": "@bia", "amount": "100.00"}]}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertEqual(route["metadata"]["cadoc6209Operacao"], "05")
+        self.assertTrue(route["title"].startswith("folha: "))
+        self.assertEqual(route["operationRoutes"], ["route-ana", "route-acme", "route-bia"])
+        self.assertEqual(body["metadata"], {"homologacao": "P-FL", "canal": "api"})
+
+    def test_a_several_legs_entry_without_route_posts_as_before(self):
+        """Compatibility: guards the v1 scenarios without route or canal."""
+        lg = self.route_lg()
+        t = {"key": "R6", "date": "2026-04-08T10:00:00-03:00", "amount": "200.00", "description": "x",
+             "debit": "@ana", "credits": [{"account": "@acme", "amount": "100.00"}, {"account": "@bia", "amount": "100.00"}]}
+        with mock.patch.object(homologate, "save_state"), contextlib.redirect_stdout(io.StringIO()):
+            lg.post_one(t)
+        (_, route), (_, body) = lg.midaz.bodies
+        self.assertEqual(set(route), {"title", "operationRoutes"})
+        self.assertEqual(body["metadata"], {"homologacao": "R6"})
 
     def test_legs_that_do_not_add_up_stop(self):
         t = {"key": "R9", "date": "2026-04-14T10:00:00-03:00", "amount": "100.00", "description": "x",
@@ -2488,7 +2712,54 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
         homologate.v2_target_guard(sc, "http://localhost:3002/")
         self.assertIn("localhost:3002", self.refuses(homologate.v2_target_guard, sc, homologate.DEFAULT_MIDAZ))
         self.assertIn("\"midaz\"", self.refuses(homologate.v2_target_guard, v2_scenario(), "http://localhost:3002"))
-        homologate.v2_target_guard({"ledger": "x"}, homologate.DEFAULT_MIDAZ)  # v1 scenarios are not bound
+        homologate.v2_target_guard({"ledger": "x"}, homologate.DEFAULT_MIDAZ)  # a scenario that names no Midaz is not bound
+
+    def test_a_v1_scenario_that_names_its_midaz_is_bound_to_it(self):
+        sc = {"ledger": "x", "midaz": "http://localhost:3002"}
+        homologate.v2_target_guard(sc, "http://localhost:3002/")
+        self.assertIn("localhost:3002", self.refuses(homologate.v2_target_guard, sc, homologate.DEFAULT_MIDAZ))
+
+    def test_a_v1_scenario_with_check_cnpj_does_not_adopt_an_organization_with_another_cnpj(self):
+        base = {"organization": {"legalName": "Org V1", "legalDocument": "62090410000128"}, "ledger": "x"}
+        other = [{"id": "o-1", "legalName": "Org V1", "legalDocument": "11111111000111"}]
+        for sc, adopts in ((dict(base, checkCnpj=True), False), (dict(base), True)):
+            lg = homologate.Ledger(self.midaz, sc, {})
+            lg.midaz = mock.Mock()
+            lg.midaz.items.return_value = other
+            if adopts:
+                lg.ensure_organization(True)
+                self.assertEqual(lg.org, "o-1")
+            else:
+                self.assertIn("já existe com o CNPJ 11111111000111, e o cenário declara 62090410000128; não a adoto",
+                              self.refuses(lg.ensure_organization, True))
+
+    def test_a_v1_lost_state_on_a_ledger_that_has_the_entries_is_refused(self):
+        sc = {"ledger": "x", "homologacaoPrefix": "6209-V1-NR", "listFrom": "2026-07-01",
+              "transactions": [{"key": "F", "debit": "@a", "credit": "@b"}, {"key": "P1", "debit": "@a", "credit": "@b"}]}
+        lg = homologate.Ledger(mock.Mock(), sc, {})
+        lg.org, lg.ledger = ORG, LEDGER
+        self.assertIn("start_date=2026-07-01", lg.tx_list_path())
+        entry = lambda i, key: {"id": i, "metadata": {"homologacao": "6209-V1-NR-" + key}}
+        lg.midaz.items.return_value = [entry("tx-1", "F"), entry("tx-2", "P1"), {"id": "tx-9", "metadata": {"homologacao": "outro"}}]
+        guard = lambda state: homologate.v2_existing_postings_guard(lg, state, sc)
+        self.assertIn("perdido", self.refuses(guard, {}))
+        said = self.refuses(guard, {"transactions": {"F": {"id": "tx-1", "finished": True}}})
+        self.assertIn("perdido", said)
+        # The message names the unknown entries (tag and id) and the two ways out.
+        self.assertIn("6209-V1-NR-P1 (tx-2)", said)
+        self.assertNotIn("tx-1)", said)
+        self.assertIn("registre esses ids nele", said)
+        self.assertIn("restaure a cópia de segurança", said)
+        # Every unknown entry is listed, however many there are.
+        lg.midaz.items.return_value = [entry("tx-%d" % i, "K%d" % i) for i in range(13)]
+        said = self.refuses(guard, {})
+        for i in range(13):
+            self.assertIn("6209-V1-NR-K%d (tx-%d)" % (i, i), said)
+        lg.midaz.items.return_value = [entry("tx-1", "F"), entry("tx-2", "P1"), {"id": "tx-9", "metadata": {"homologacao": "outro"}}]
+        # The rerun the seed needs: the state records every entry the ledger holds.
+        guard({"transactions": {"F": {"id": "tx-1"}, "P1": {"id": "tx-2"}}})
+        lg.midaz.items.return_value = []
+        guard({})  # an empty ledger passes
 
     def test_the_version_gate_refuses_another_version_unless_allowed(self):
         sc = v2_scenario(midazVersion="v4.7.0")
@@ -2586,7 +2857,8 @@ class Cadoc6209V2Guards(V2Fixture, unittest.TestCase):
         lg = homologate.Ledger(self.midaz, sc, {})
         lg.midaz = mock.Mock()
         lg.midaz.items.return_value = [{"id": "o-1", "legalName": "Org V2", "legalDocument": "11111111000111"}]
-        self.assertIn("CNPJ", self.refuses(lg.ensure_organization, True))
+        self.assertIn("já existe com o CNPJ 11111111000111, e o cenário declara 62090410000128; não a adoto",
+                              self.refuses(lg.ensure_organization, True))
 
     def test_the_state_is_written_whole_or_not_at_all(self):
         with tempfile.TemporaryDirectory() as d:

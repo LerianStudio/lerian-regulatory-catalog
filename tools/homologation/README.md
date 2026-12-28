@@ -1324,3 +1324,19 @@ antes de seguir); só depois os cenários reais, que lançam de forma irreversí
   pagador (débito, conta e rota do pagador, valor do pacote) e uma da receita (crédito, conta e rota da receita, valor do pacote,
   `metadata.source` o pagador). As operações são relidas até estabilizar. O estorno de uma tarifa não confere lista de tarifas
   em nenhum dos modos.
+
+### CADOC 6209: teste V1 vivo
+
+`cadoc6209-v1-rotas.json` (`validateRoutes` ligado) e `cadoc6209-v1-sem-rotas.json` (desligado) lançam pela API v1, com
+data passada (`transactionDate` em `-03:00`), os 12 movimentos do teste V1 (11 no 3T2026 e o Pix de 01/10, fora do trimestre de propósito) e um aporte auxiliar que dá saldo à folha: depósito, aporte, Pix, transferências,
+boleto, TED, saque, folha com três créditos, tarifa e devolução. Cada lançamento `transfer` leva `route` (`name` e as três
+chaves do FC7) e `canal` (vai em `metadata.canal`), ou `noCanal: true` quando a rota é de produto `fora`. Uma rota de produto
+diferente de `fora` sem `canal` é recusada. Com `homologacaoPrefix`,
+`metadata.homologacao` leva o prefixo, como no v2. Uma organização por teste; rodar setup de novo na mesma organização só completa um setup interrompido (por exemplo o reparo de um instrumento que o Midaz perdeu). As datas do v1 já passaram: para
+refazer o teste, use outra organização (outro CNPJ, ledger e prefixo), no mesmo Midaz.
+O setup repara o instrumento que o Midaz largou numa conta de titular (a conta existe com 0 instrumentos, ou o POST da conta
+respondeu 201 com `instrumentError`): ele cria o instrumento antes de qualquer lançamento, e pode precisar de uma segunda
+execução se o reparo falhar. O campo `"midaz"` de um cenário v1 vincula o alvo: outro endereço é recusado. `checkCnpj` compara
+também o CNPJ de uma organização de mesmo nome e recusa adotá-la se for outro. Um ledger que já tem lançamentos com a
+`metadata.homologacao` do cenário que o estado não registra é recusado com a lista de etiquetas e ids: com o arquivo de estado
+presente, registre esses ids nele; se o arquivo se perdeu, restaure a cópia de segurança.

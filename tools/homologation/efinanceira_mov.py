@@ -224,10 +224,17 @@ def check_scenario(sc):
                 for k in ("subType", "canal"):
                     if not t.get(k):
                         h.fail("lançamento %s: uma criação v2 leva '%s' (ou noCanal, se não é do canal)" % (t["key"], k))
-        if kind in ("direct", "hold"):
+        v1_transfer = kind == "transfer" and not v2
+        if kind in ("direct", "hold") or v1_transfer:
             check_route("lançamento %s" % t["key"], t.get("route"), required=v2)
         elif t.get("route"):
-            h.fail("lançamento %s: route só vale em direct e hold (o fee usa a rota do pacote)" % t["key"])
+            h.fail("lançamento %s: route só vale em direct, hold e transfer da API v1 (o fee usa a rota do pacote)"
+                   % t["key"])
+        if v1_transfer:
+            # The past-dated seed is irreversible: this stops a run that would otherwise fail only at generation.
+            produto = (t.get("route") or {}).get("cadoc6209Produto", "fora")
+            if produto != "fora" and not t.get("canal"):
+                h.fail("lançamento %s: uma rota de produto %s leva o canal" % (t["key"], produto))
         if t.get("notBefore"):
             if kind not in ("commit", "cancel", "revert"):
                 h.fail("lançamento %s: notBefore só vale em commit, cancel e revert" % t["key"])
@@ -437,12 +444,48 @@ class Crm:
                                              idempotency="%s-account-%s" % (self.slug, a["alias"]))
                 account = created["account"]
                 self.lg.accounts[a["alias"]] = account
+                if created.get("instrumentError"):
+                    # Midaz committed the account and dropped the instrument (partial failure
+                    # surfaced for retry): repair it now, before any transaction.
+                    self.repair_dropped_instrument(a, holder, account, created["instrumentError"])
             elif self.holder_of(account) != holder:
                 h.fail("a conta %s já existe com o titular %s, e o cenário a declara de %s (%s)"
                        % (a["alias"], self.holder_of(account), a["holder"], holder))
+            else:
+                self.ensure_instrument(a, holder, account)
             done[a["alias"]] = {"id": account["id"], "holder": holder, "ledger": self.lg.ledger}
             h.save_state(self.state)
         print("contas tit.  %d" % len(self.holder_accounts()))
+
+    def repair_dropped_instrument(self, a, holder, account, error):
+        """The account POST answered 201 with an instrumentError: wait briefly, create the
+        instrument at once, and stop naming Midaz's reason code if it is still missing."""
+        # Midaz v4.7.0 sends InstrumentFailure{status, reason}.
+        code = "%s %s" % (error.get("status"), error.get("reason"))
+        time.sleep(1)
+        try:
+            self.ensure_instrument(a, holder, account)
+        except SystemExit:
+            h.fail("a conta %s foi criada sem o instrumento (instrumentError %s) e o novo pedido falhou; "
+                   "rode setup de novo" % (a["alias"], code))
+
+    def ensure_instrument(self, a, holder, account):
+        """An account Midaz committed but whose instrument it dropped (a failed create after the
+        account) gets the instrument it would have had with the account; one that has it gets nothing.
+        An account `instrumentHistory` names is owned by the swap from the moment the swap starts it."""
+        if a["alias"] in (self.state.get("instrumentSwaps") or {}):
+            return
+        if self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
+            return
+        body = {"ledgerId": self.lg.ledger, "accountId": account["id"],
+                "regulatoryFields": {"accountType": a["accountType"]}}
+        if a.get("bankingDetails"):
+            body["bankingDetails"] = a["bankingDetails"]
+        if a.get("relatedParties"):
+            body["relatedParties"] = a["relatedParties"]
+        self.midaz.call("POST", "%s/holders/%s/instruments" % (self.op, holder), body,
+                        idempotency="%s-instrument-%s" % (self.slug, a["alias"]))
+        print("instrumento  %s  criado (a conta existia sem ele)" % a["alias"])
 
     def check_holder_accounts(self):
         """Each holder account answers its holder, and its instrument the scenario's parties."""
@@ -491,8 +534,11 @@ class Crm:
                 h.fail("instrumentHistory: a conta %s não existe; rode setup antes" % alias)
             holder = self.state["holders"][self.holder_accounts_by_alias()[alias]["holder"]]["id"]
             kind = self.holder_accounts_by_alias()[alias]["accountType"]
+            if alias not in done:
+                done[alias] = {}
+                h.save_state(self.state)
             for index, step in enumerate(steps):
-                if str(index) in done.setdefault(alias, {}):
+                if str(index) in done[alias]:
                     continue
                 for live in self.midaz.items("%s/instruments?account_id=%s" % (self.op, account["id"])):
                     self.midaz.call("DELETE", "%s/holders/%s/instruments/%s" % (self.op, holder, live["id"]),

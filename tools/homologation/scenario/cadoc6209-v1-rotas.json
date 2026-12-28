@@ -1,0 +1,435 @@
+{
+ "_about": "Teste V1 do CADOC 6209, organização Rotas (validateRoutes ligado): os movimentos do 3T2026 do teste V1, lançados pela API v1 do Midaz com data passada (transactionDate em -03:00, transação direta), para gerar a data-base 2026-09 e comparar o BACEN.ZIP com o gabarito do teste V1. O canal vai em metadata.canal: app (01), internet (03), atm (06) e api (08), pela tabela da M p.16 (sem 99). F: depósito de 10.000,00 (TED recebida, rota fora, sem canal). A: aporte auxiliar de 3.800,00 na conta da empresa (rota fora, sem canal; fora do gabarito, só dá saldo para a folha). P1 e P2: Pix no 3T (P2 às 23h30 de 30/09); P3: Pix de 01/10 às 0h10, fora do 3T. T1: transferência entre clientes; T2: entre duas contas da mesma titular. B: boleto. D: TED pelo internet banking. S: saque no caixa eletrônico próprio (acesso 01). FL: folha com três créditos numa transação, pela API. TF: tarifa de 20,00; TD: devolução de 5,00 dessa tarifa. Rodar sempre com --midaz http://localhost:3002. Todos os dados são sintéticos: CNPJs e CPFs inventados, com dígitos verificadores válidos, que não são de pessoa ou empresa real; e-mails e endereços também inventados.",
+ "organization": {
+  "legalName": "Homologacao 6209 V1 Rotas Ltda",
+  "doingBusinessAs": "Homologacao 6209 V1 Rotas",
+  "legalDocument": "62090710000107",
+  "address": {
+   "line1": "Av. Paulista 1000",
+   "zipCode": "01310100",
+   "city": "Sao Paulo",
+   "state": "SP",
+   "country": "BR"
+  }
+ },
+ "checkCnpj": true,
+ "ledger": "v1-6209-rotas",
+ "validateRoutes": true,
+ "midaz": "http://localhost:3002",
+ "midazVersion": "v4.7.0",
+ "homologacaoPrefix": "6209-V1-VR",
+ "listFrom": "2026-07-01",
+ "accountTypes": [
+  {
+   "keyValue": "deposit",
+   "name": "Deposito",
+   "defaultDirection": "credit"
+  },
+  {
+   "keyValue": "revenue",
+   "name": "Receita",
+   "defaultDirection": "credit"
+  }
+ ],
+ "holders": [
+  {
+   "key": "bia",
+   "type": "NATURAL_PERSON",
+   "document": "62097100180",
+   "name": "Bia V1 Rotas Homologacao",
+   "birthDate": "1991-03-14",
+   "address": {
+    "line1": "Rua Vergueiro 6209",
+    "zipCode": "01504001",
+    "city": "Sao Paulo",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "caio",
+   "type": "NATURAL_PERSON",
+   "document": "62097100260",
+   "name": "Caio V1 Rotas Homologacao",
+   "birthDate": "1988-07-02",
+   "address": {
+    "line1": "Rua Vergueiro 6209",
+    "zipCode": "01504001",
+    "city": "Sao Paulo",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "dora",
+   "type": "NATURAL_PERSON",
+   "document": "62097100341",
+   "name": "Dora V1 Rotas Homologacao",
+   "birthDate": "1995-11-23",
+   "address": {
+    "line1": "Rua Vergueiro 6209",
+    "zipCode": "01504001",
+    "city": "Sao Paulo",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "edu",
+   "type": "NATURAL_PERSON",
+   "document": "62097100422",
+   "name": "Edu V1 Rotas Homologacao",
+   "birthDate": "1999-01-30",
+   "address": {
+    "line1": "Rua Vergueiro 6209",
+    "zipCode": "01504001",
+    "city": "Sao Paulo",
+    "state": "SP",
+    "country": "BR"
+   }
+  },
+  {
+   "key": "empresa",
+   "type": "LEGAL_PERSON",
+   "document": "62090810000133",
+   "name": "Empresa Folha V1 Rotas Homologacao Ltda",
+   "foundingDate": "2015-03-10",
+   "address": {
+    "line1": "Rua Vergueiro 6209",
+    "zipCode": "01504001",
+    "city": "Sao Paulo",
+    "state": "SP",
+    "country": "BR"
+   }
+  }
+ ],
+ "accounts": [
+  {
+   "alias": "@external/BRL",
+   "type": "external",
+   "code": "4993000003",
+   "name": "Externa BRL",
+   "papel": "principal"
+  },
+  {
+   "alias": "@v1-bia-1",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Bia V1 conta 1",
+   "holder": "bia",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209111",
+    "type": "TRAN",
+    "openingDate": "2026-06-01"
+   }
+  },
+  {
+   "alias": "@v1-bia-2",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Bia V1 conta 2",
+   "holder": "bia",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209112",
+    "type": "TRAN",
+    "openingDate": "2026-06-01"
+   }
+  },
+  {
+   "alias": "@v1-caio",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Caio V1 conta",
+   "holder": "caio",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209113",
+    "type": "TRAN",
+    "openingDate": "2026-06-01"
+   }
+  },
+  {
+   "alias": "@v1-dora",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Dora V1 conta",
+   "holder": "dora",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209114",
+    "type": "TRAN",
+    "openingDate": "2026-06-01"
+   }
+  },
+  {
+   "alias": "@v1-edu",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Edu V1 conta",
+   "holder": "edu",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209115",
+    "type": "TRAN",
+    "openingDate": "2026-06-01"
+   }
+  },
+  {
+   "alias": "@v1-empresa",
+   "type": "deposit",
+   "code": "4111000005",
+   "name": "Empresa Folha V1 conta",
+   "holder": "empresa",
+   "accountType": "DEPOSIT",
+   "papel": "principal",
+   "bankingDetails": {
+    "branch": "0001",
+    "account": "6209116",
+    "type": "TRAN",
+    "openingDate": "2026-06-01"
+   }
+  },
+  {
+   "alias": "@v1-receita-tarifas",
+   "type": "revenue",
+   "code": "7179900003",
+   "name": "Receita de tarifas",
+   "papel": "tarifa"
+  }
+ ],
+ "transactions": [
+  {
+   "key": "F",
+   "kind": "transfer",
+   "date": "2026-07-01T09:00:00-03:00",
+   "amount": "10000.00",
+   "description": "Deposito de 10.000,00 (TED recebida)",
+   "debit": "@external/BRL",
+   "credit": "@v1-bia-1",
+   "route": {
+    "name": "deposito",
+    "cadoc6209Produto": "fora",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "noCanal": true
+  },
+  {
+   "key": "A",
+   "kind": "transfer",
+   "date": "2026-07-01T09:10:00-03:00",
+   "amount": "3800.00",
+   "description": "Aporte auxiliar da empresa (fora do gabarito)",
+   "debit": "@external/BRL",
+   "credit": "@v1-empresa",
+   "route": {
+    "name": "aporte",
+    "cadoc6209Produto": "fora",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "noCanal": true
+  },
+  {
+   "key": "P1",
+   "kind": "transfer",
+   "date": "2026-07-10T10:00:00-03:00",
+   "amount": "150.25",
+   "description": "Pix de 150,25",
+   "debit": "@v1-bia-1",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "pix",
+    "cadoc6209Produto": "09",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "app"
+  },
+  {
+   "key": "T1",
+   "kind": "transfer",
+   "date": "2026-07-15T11:00:00-03:00",
+   "amount": "60.00",
+   "description": "Transferencia de 60,00 entre clientes",
+   "debit": "@v1-bia-1",
+   "credit": "@v1-caio",
+   "route": {
+    "name": "transferencia",
+    "cadoc6209Produto": "03",
+    "cadoc6209Operacao": "03",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "app"
+  },
+  {
+   "key": "T2",
+   "kind": "transfer",
+   "date": "2026-08-05T11:00:00-03:00",
+   "amount": "70.00",
+   "description": "Transferencia de 70,00 entre contas da mesma titular",
+   "debit": "@v1-bia-1",
+   "credit": "@v1-bia-2",
+   "route": {
+    "name": "transferencia",
+    "cadoc6209Produto": "03",
+    "cadoc6209Operacao": "03",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "app"
+  },
+  {
+   "key": "B",
+   "kind": "transfer",
+   "date": "2026-08-12T14:00:00-03:00",
+   "amount": "45.10",
+   "description": "Boleto de 45,10",
+   "debit": "@v1-bia-1",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "boleto",
+    "cadoc6209Produto": "04",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "app"
+  },
+  {
+   "key": "D",
+   "kind": "transfer",
+   "date": "2026-08-20T15:00:00-03:00",
+   "amount": "1000.00",
+   "description": "TED de 1.000,00 pelo internet banking",
+   "debit": "@v1-bia-1",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "ted",
+    "cadoc6209Produto": "03",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "internet"
+  },
+  {
+   "key": "S",
+   "kind": "transfer",
+   "date": "2026-09-02T12:00:00-03:00",
+   "amount": "100.00",
+   "description": "Saque de 100,00 no caixa eletronico proprio",
+   "debit": "@v1-bia-1",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "saque",
+    "cadoc6209Produto": "01",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "atm"
+  },
+  {
+   "key": "FL",
+   "kind": "transfer",
+   "date": "2026-09-05T08:00:00-03:00",
+   "amount": "3800.00",
+   "description": "Folha: 1.000,00, 2.300,00 e 500,00 numa transacao, pela API",
+   "debit": "@v1-empresa",
+   "credits": [
+    {
+     "account": "@v1-caio",
+     "amount": "1000.00"
+    },
+    {
+     "account": "@v1-dora",
+     "amount": "2300.00"
+    },
+    {
+     "account": "@v1-edu",
+     "amount": "500.00"
+    }
+   ],
+   "route": {
+    "name": "folha",
+    "cadoc6209Produto": "03",
+    "cadoc6209Operacao": "05",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "api"
+  },
+  {
+   "key": "TF",
+   "kind": "transfer",
+   "date": "2026-09-10T09:00:00-03:00",
+   "amount": "20.00",
+   "description": "Tarifa de 20,00",
+   "debit": "@v1-bia-1",
+   "credit": "@v1-receita-tarifas",
+   "route": {
+    "name": "tarifa",
+    "cadoc6209Produto": "fora",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "noCanal": true
+  },
+  {
+   "key": "TD",
+   "kind": "transfer",
+   "date": "2026-09-15T09:00:00-03:00",
+   "amount": "5.00",
+   "description": "Devolucao de 5,00 da tarifa",
+   "debit": "@v1-receita-tarifas",
+   "credit": "@v1-bia-1",
+   "route": {
+    "name": "devolucao-tarifa",
+    "cadoc6209Produto": "fora",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "noCanal": true
+  },
+  {
+   "key": "P2",
+   "kind": "transfer",
+   "date": "2026-09-30T23:30:00-03:00",
+   "amount": "49.75",
+   "description": "Pix de 49,75 as 23h30 de 30/09",
+   "debit": "@v1-bia-1",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "pix",
+    "cadoc6209Produto": "09",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "app"
+  },
+  {
+   "key": "P3",
+   "kind": "transfer",
+   "date": "2026-10-01T00:10:00-03:00",
+   "amount": "10.00",
+   "description": "Pix de 10,00 as 0h10 de 01/10 (fora do 3T)",
+   "debit": "@v1-bia-1",
+   "credit": "@external/BRL",
+   "route": {
+    "name": "pix",
+    "cadoc6209Produto": "09",
+    "cadoc6209Operacao": "fora",
+    "cadoc6209Emprestimo": "fora"
+   },
+   "canal": "app"
+  }
+ ]
+}
