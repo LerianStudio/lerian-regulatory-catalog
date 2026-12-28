@@ -1,0 +1,32 @@
+# A devolução da TED do TED JD fora do 03, lida no ledger. O `binding.yaml` desta pasta é a referência montada com os
+# blocos `canal-coluna` e `devolucao-ted-jd` (o teste de tools/test_bcb6209_blocos.py a confere contra o gerador).
+description: A TRANSOPA com os blocos `canal-coluna` e `devolucao-ted-jd`. A TED enviada com documento de metadata (`flow` CASH_OUT) e a sem documento contam no 03 (2 transações, 1.200,00) e a geração não recusa a sem documento. O chargeback (`REFUND`, `OUT`) sai do 03, e a perna de tarifa dele segue na OPEINTRA 09 (1, 1,00); o USUREMOT conta os dois titulares (ana, PF, e bia, PJ) uma vez no canal móvel. A devolução recebida (`REFUND`, `IN`) já é `fora` pela rota. Sem o bloco, o 03 sairia com 3 transações e 1.250,00.
+document: br/bcb/cadoc-6209
+mapping: ../../../tools/homologation/cadoc6209-ledger/ted-devolucao/binding.yaml
+edits:
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            external: {constant: fora}\n"
+    count: 1
+runs:
+  - name: "2027-03"
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  routes:
+    ted-enviada: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    ted-recebida: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    receita: {metadata: {cadoc6209Papel: tarifa}}
+  accounts:
+    ana: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    bia: {type: deposit, person: LEGAL_PERSON, route: cliente}
+    externa: {type: external, route: contraparte}
+    tarifas: {type: revenue, route: receita}
+  transactions:
+    - {name: TED com metadata, route: ted-enviada, from: {bia: "1000.00"}, to: {externa: "1000.00"}, direct: "2027-02-01T10:00:00-03:00", subType: app, metadata: {flow: CASH_OUT, direction: OUT}}
+    - {name: TED sem metadata, route: ted-enviada, from: {ana: "200.00"}, to: {externa: "200.00"}, direct: "2027-02-02T10:00:00-03:00", subType: app}
+    - {name: Chargeback, route: ted-enviada, from: {ana: "50.00"}, to: {externa: "50.00"}, direct: "2027-02-03T10:00:00-03:00", subType: app, metadata: {flow: REFUND, direction: OUT}, fee: {from: ana, to: tarifas, amount: "1.00", routeTo: receita}}
+    - {name: Reembolso recebido, route: ted-recebida, from: {externa: "30.00"}, to: {ana: "30.00"}, direct: "2027-02-04T10:00:00-03:00", subType: app, metadata: {flow: REFUND, direction: IN}}

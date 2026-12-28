@@ -1,0 +1,73 @@
+# O canal da TRANSOPA lido no ledger: o `canal` do bloco `canal-coluna` e o `acessoAtm` do canal 06.
+description: A TRANSOPA com o bloco do canal pela coluna `sub_type` da transação (valores `app` e `caixa`, canais 01 e 06). A Pix enviada de ana é do canal `app` (01, acesso 04), a TED enviada de bia é do canal `caixa` (06, com o acesso de ATM que a instituição escreveu, 02) e o Pix recebido não traz canal e gera sem ele. As linhas saem por canal, acesso e produto. O livro leva só as consultas do bloco que a TRANSOPA lê (o USUREMOT fica como na referência).
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+edits:
+  # Os tipos de conta do ledger: deposit é conta de cliente; external fica fora.
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            external: {constant: fora}\n"
+    count: 1
+  - old: "    description: Os lançamentos do trimestre, somados por rota.\n    dataSource: midaz_transaction\n    table: operation\n    join:\n      - table: transaction\n        match: {transaction_id: id}\n        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}\n"
+    new: "    description: Os lançamentos do trimestre, somados por rota.\n    dataSource: midaz_transaction\n    table: operation\n    join:\n      - table: transaction\n        match: {transaction_id: id}\n        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id, canalCru: sub_type}\n"
+    count: 1
+  - old: "        columns: {estornadaPor: parent_transaction_id}      # nunca {estornadaPor: id}: 38 s contra 6 s\n    derive:\n      - {as: mes, from: created_at, apply: month}\n"
+    new: "        columns: {estornadaPor: parent_transaction_id}      # nunca {estornadaPor: id}: 38 s contra 6 s\n    derive:\n      - {as: mes, from: created_at, apply: month}\n      # Preenche o canal antes do agrupamento: `sub_type` e `scheme` podem ser nulos, e o\n      # agrupamento do motor recusa chave de grupo vazia. O valor que a instituição lista fica, e\n      # o vazio ou o não listado vira `semCanal`.\n    compute:\n      - as: canalBruto\n        case:\n          column: canalCru\n          when:\n            \"app\": {column: canalCru}\n            \"caixa\": {column: canalCru}\n          otherwise: {constant: semCanal}\n"
+    count: 1
+  - old: "      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+    new: "      groupBy: [mes, rotaTransacao, route_id, canalBruto, type, direction]\n"
+    count: 1
+  - old: "    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por perna.\n    dataSource: midaz_transaction\n    table: operation\n    join:\n      - table: transaction\n        match: {transaction_id: id}\n        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id}\n"
+    new: "    description: As pernas de crédito das transações de empréstimo do trimestre, uma linha por perna.\n    dataSource: midaz_transaction\n    table: operation\n    join:\n      - table: transaction\n        match: {transaction_id: id}\n        columns: {situacao: status, estornaDe: parent_transaction_id, rotaTransacao: route_id, canalBruto: sub_type}\n"
+    count: 1
+  - old: "    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao]\n"
+    new: "    select: [id, transaction_id, route_id, account_id, type, mes, amount, rotaTransacao, canalBruto]\n"
+    count: 1
+  - old: "          when: {bruto: {constant: \"08\"}, liquido: {constant: \"08\"}}\n          otherwise: refuse\n    aggregate:\n      groupBy: [produto]\n"
+    new: "          when: {bruto: {constant: \"08\"}, liquido: {constant: \"08\"}}\n          otherwise: refuse\n      - as: canal\n        case:\n          column: canalBruto\n          when:\n            \"app\": {constant: \"01\"}\n            \"caixa\": {constant: \"06\"}\n          otherwise: refuse\n    aggregate:\n      groupBy: [canal, produto]\n"
+    count: 1
+  - old: "  - name: operacoes_por_mes\n    from: operacoes_por_perna\n    filters:\n      - {field: produto, operator: nin, values: [fora]}\n    aggregate:\n      groupBy: [produto, mes]\n"
+    new: "  - name: operacoes_por_mes\n    from: operacoes_por_perna\n    filters:\n      - {field: produto, operator: nin, values: [fora]}\n    compute:\n      - as: canal\n        case:\n          column: canalBruto\n          when:\n            \"app\": {constant: \"01\"}\n            \"caixa\": {constant: \"06\"}\n          otherwise: refuse\n    aggregate:\n      groupBy: [canal, produto, mes]\n"
+    count: 1
+  - old: "  - name: operacoes_com_liberacoes\n    from: operacoes_por_mes\n    aggregate:\n      groupBy: [produto, mes]\n"
+    new: "  - name: operacoes_com_liberacoes\n    from: operacoes_por_mes\n    aggregate:\n      groupBy: [canal, produto, mes]\n"
+    count: 1
+  - old: "        - {as: quantidadeAcumulada, of: quantidadeDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: liberacoes_trimestre, match: {produto: produto}, column: quantidade}}\n        - {as: valorAcumulado, of: valorDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: liberacoes_trimestre, match: {produto: produto}, column: valor}}\n"
+    new: "        - {as: quantidadeAcumulada, of: quantidadeDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: liberacoes_trimestre, match: {canal: canal, produto: produto}, column: quantidade}}\n        - {as: valorAcumulado, of: valorDoMes, along: mes, span: {parameter: dataBase, of: semester}, opening: {query: liberacoes_trimestre, match: {canal: canal, produto: produto}, column: valor}}\n"
+    count: 1
+  - old: "  - name: operacoes_trimestre\n    from: operacoes_com_liberacoes\n    filters:\n      - {field: mes, operator: eq, values: [{parameter: dataBase}]}\n    aggregate:\n      groupBy: [produto]\n"
+    new: "  - name: operacoes_trimestre\n    from: operacoes_com_liberacoes\n    filters:\n      - {field: mes, operator: eq, values: [{parameter: dataBase}]}\n    compute:\n      - as: acessoAtm\n        case:\n          column: canal\n          when:\n            \"06\": {constant: \"02\"}\n          otherwise: {constant: \"04\"}\n    aggregate:\n      groupBy: [canal, acessoAtm, produto]\n"
+    count: 1
+  - old: "      canal:\n        from: manual\n        pendingReason: \"O Midaz não guarda o canal. Diga de onde ele sai: a coluna `sub_type` ou `scheme` da transação, a metadata que a instituição preenche, ou a rota (só se as rotas forem por canal). Valor fixo só para instituição com um canal só\"\n      acessoAtm:\n        from: manual\n        pendingReason: \"Depende do canal: 04 fora do caixa eletrônico; 01, 02 ou 03 no canal 06. Com um bloco de canal, o código sai da consulta, linha a linha; sem ele, escreva o código do canal fixo. Declare em `operacoesDeclaradas` só as operações do canal 06 que a base não lê: a que a base lê já sai com o código, e declará-la de novo conta duas vezes\"\n"
+    new: "      canal: {from: query, column: canal}\n      acessoAtm: {from: query, column: acessoAtm}\n"
+    count: 1
+runs:
+  - name: "2027-03"
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+mutants:
+  # O acesso fora do caixa deixa de ser 04: a regra do contrato (`operacao-acesso-04-fora-do-atm`) recusa a linha do canal 01.
+  - name: acesso fora do caixa
+    edits:
+      - old: "          otherwise: {constant: \"04\"}\n"
+        new: "          otherwise: {constant: \"02\"}\n"
+        count: 1
+    dies: {run: "2027-03", refused: {code: RPT-0138, contains: "operacao-acesso-04-fora-do-atm"}}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  routes:
+    pix-enviado: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    ted-enviada: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-recebido: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    receita: {metadata: {cadoc6209Papel: tarifa}}
+  accounts:
+    ana: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    bia: {type: deposit, person: LEGAL_PERSON, route: cliente}
+    externa: {type: external, route: contraparte}
+    tarifas: {type: revenue, route: receita}
+  transactions:
+    - {name: Pix enviado, route: pix-enviado, from: {ana: "100.00"}, to: {externa: "100.00"}, direct: "2027-02-01T10:00:00-03:00", subType: app, fee: {from: ana, to: tarifas, amount: "2.00", routeTo: receita}}
+    - {name: TED enviada, route: ted-enviada, from: {bia: "1000.00"}, to: {externa: "1000.00"}, direct: "2027-02-02T10:00:00-03:00", subType: caixa}
+    - {name: Pix recebido, route: pix-recebido, from: {externa: "50.00"}, to: {ana: "50.00"}, direct: "2027-02-03T10:00:00-03:00"}

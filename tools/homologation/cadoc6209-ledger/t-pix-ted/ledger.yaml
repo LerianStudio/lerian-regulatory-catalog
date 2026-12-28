@@ -1,0 +1,73 @@
+# Pix e TED do trimestre, com as bordas de 31/03, 01/04, 31/12 e 01/01 no horário de São Paulo.
+description: Pix e TED nas rotas do ledger. Conta o Pix enviado, com tarifa por cima e com a tarifa deduzida da TED; deixa de fora o desfeito, o Pix recebido, o indireto e a TED cancelada; a TED retida conta no dia da confirmação; as bordas do trimestre seguem o horário de São Paulo.
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+edits:
+  # Os tipos de conta do ledger: deposit é conta de cliente; internal (o pagador instituicao e a conta do participante do Pix indireto) fica fora, como external.
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            internal: {constant: fora}\n            external: {constant: fora}\n"
+    count: 1
+runs:
+  - name: 2027-03
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+  - name: 2026-12
+    parameters: {dataBase: "2026-12", dataGeracao: "2027-01-15"}
+  - name: 2027-06
+    parameters: {dataBase: "2027-06", dataGeracao: "2027-07-15"}
+mutants:
+  # Sem a anti-junção do desfeito, T02 (desfeito 5 s depois) e T47 (desfeito no trimestre seguinte) voltam: a TRANSOPA de 2027-03 passa de 5 para 7 transações e de 205,00 para 272,00. O desfazer de T02 não entra, pois o filtro `estornaDe isNull` do `lancamentos` segue no lugar.
+  - name: lancamentos without the anti-join of the reverted transaction
+    edits:
+      - old: "      - {field: estornadaPor, operator: isNull}\n    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+        new: "    aggregate:\n      groupBy: [mes, rotaTransacao, route_id, type, direction]\n"
+        count: 1
+    dies: {run: "2027-03", entry: TRANSOPA.TXT}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  routes:
+    pix-out: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-devolucao-in: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-intra: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-out-indireto: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    pix-saque: {metadata: {cadoc6209Produto: "10", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    ted-out: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+    ted-obrigacao-propria: {metadata: {cadoc6209Produto: "03", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    receita: {metadata: {cadoc6209Papel: tarifa}}
+    propria: {metadata: {cadoc6209Papel: fora}}
+  accounts:
+    a1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    b1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    externa: {type: external, route: contraparte}
+    tarifas: {type: internal, route: receita}
+    instituicao: {type: internal, route: propria}
+    pi12345678: {type: internal, route: propria}
+  transactions:
+    # 01 a 06: Pix.
+    - {name: T01, route: pix-out, from: {a1: "100.00"}, to: {externa: "100.00"}, direct: "2027-02-01T10:00:00-03:00", fee: {from: a1, to: tarifas, amount: "2.00", routeTo: receita}}
+    - {name: T02, route: pix-out, from: {a1: "50.00"}, to: {externa: "50.00"}, direct: "2027-02-01T11:00:00-03:00", revert: "2027-02-01T11:00:05-03:00", fee: {from: a1, to: tarifas, amount: "2.00", routeTo: receita}}
+    - {name: T03, route: pix-out, from: {a1: "70.00"}, to: {externa: "70.00"}, direct: "2027-02-02T10:00:00-03:00"}
+    - {name: T03d, route: pix-devolucao-in, from: {externa: "70.00"}, to: {a1: "70.00"}, direct: "2027-02-03T10:00:00-03:00"}
+    - {name: T04, route: pix-intra, from: {a1: "30.00"}, to: {b1: "30.00"}, direct: "2027-02-02T11:00:00-03:00"}
+    - {name: T05, route: pix-out-indireto, from: {pi12345678: "1000.00"}, to: {externa: "1000.00"}, direct: "2027-02-02T12:00:00-03:00"}
+    - {name: T06, route: pix-saque, from: {a1: "200.00"}, to: {externa: "200.00"}, direct: "2027-02-02T13:00:00-03:00"}
+    # 07: TED retida em 31/03 às 23:00 e confirmada em 01/04 às 00:30 (conta no trimestre seguinte).
+    - {name: T07, route: ted-out, from: {a1: "500.00"}, to: {externa: "500.00"}, hold: "2027-03-31T23:00:00-03:00", commit: "2027-04-01T00:30:00-03:00"}
+    # 08: TED retida em 31/12 e confirmada em 01/01 (conta no trimestre de 2027-03).
+    - {name: T08a, route: ted-out, from: {a1: "700.00"}, to: {externa: "700.00"}, hold: "2026-12-31T23:50:00-03:00", commit: "2027-01-01T00:10:00-03:00"}
+    - {name: T08b, route: ted-out, from: {a1: "800.00"}, to: {externa: "800.00"}, hold: "2026-12-31T23:50:00-03:00", commit: "2027-01-01T00:10:00-03:00"}
+    # 09: TED retida e cancelada: não conta.
+    - {name: T09a, route: ted-out, from: {a1: "300.00"}, to: {externa: "300.00"}, hold: "2027-02-05T10:00:00-03:00", cancel: "2027-02-05T11:00:00-03:00"}
+    - {name: T09b, route: ted-out, from: {a1: "301.00"}, to: {externa: "301.00"}, hold: "2027-02-05T10:00:00-03:00", cancel: "2027-02-05T11:00:00-03:00"}
+    # 10: TED de obrigação da própria instituição; 11: TED com a tarifa deduzida do valor.
+    - {name: T10, route: ted-obrigacao-propria, from: {instituicao: "1500.00"}, to: {externa: "1500.00"}, direct: "2027-02-06T10:00:00-03:00"}
+    - {name: T11, route: ted-out, from: {a1: "1000.00"}, to: {externa: "990.00", tarifas: "10.00"}, direct: "2027-02-06T11:00:00-03:00"}
+    # 46: bordas do trimestre em America/Sao_Paulo; 47: Pix da borda desfeito no trimestre seguinte.
+    - {name: T46a, route: pix-out, from: {a1: "1.00"}, to: {externa: "1.00"}, direct: "2027-03-31T23:59:59.999-03:00"}
+    - {name: T46b, route: pix-out, from: {a1: "2.00"}, to: {externa: "2.00"}, direct: "2027-04-01T00:00:00-03:00"}
+    - {name: T46c, route: pix-out, from: {a1: "4.00"}, to: {externa: "4.00"}, direct: "2027-01-01T00:00:00-03:00"}
+    - {name: T46d, route: pix-out, from: {a1: "8.00"}, to: {externa: "8.00"}, direct: "2026-12-31T23:59:59.999-03:00"}
+    - {name: T47, route: pix-out, from: {a1: "17.00"}, to: {externa: "17.00"}, direct: "2027-03-31T23:59:50-03:00", revert: "2027-04-01T00:00:05-03:00"}

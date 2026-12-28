@@ -1,0 +1,69 @@
+# O USUREMOT com o canal escrito, para provar quem a perna de ponte faz usuário nos dois modos do ledger.
+description: O canal sai da pessoa (um canal só, `internet`, como a instituição de um canal só). A transferência entre ledgers de ana faz dela usuária nos dois modos, pela perna de ponte, que num modo leva a rota `fora` e noutro não leva rota. A devolução de Pix de bia, numa rota própria de papel `fora`, não faz ninguém usuário. Uma devolução de cia, paga e creditada dentro do ledger l2 (que não valida rotas em nenhum modo), a uma conta externa de l2 que leva a rota da ponte na perna de crédito, também não faz usuária; o `id nin` tira essa perna, e a prova só aparece no modo que valida rotas do ledger padrão, onde a rota da ponte existe (no modo noRoutes o mutante dessa perna vive). A leitura pernas_externas_fora_de_grupo_em_rota_de_ponte (a perna @external/BRL fora de grupo na rota da ponte) não tem prova de ledger neste livro, porque o harness do Reporter não dá rota à conta `external` num ledger que não valida rotas (leitura nossa; lacuna da próxima onda). Conta um usuário PF (ana) e nenhum PJ.
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+edits:
+  # Os tipos de conta do ledger: deposit é conta de cliente; external fica fora.
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            external: {constant: fora}\n"
+    count: 1
+  # O canal sai do tipo do titular, com um canal só: toda conta usada é do canal `internet`.
+  - old: "          otherwise: refuse\n    filters:\n      - {field: tipoConta, operator: eq, values: [cliente]}\n    aggregate:\n      groupBy: [pessoa]\n      measures:\n        - {as: quantidade, fn: count, of: contaCliente}\n"
+    new: "          otherwise: refuse\n      - as: canalRemoto\n        case:\n          column: type\n          when:\n            NATURAL_PERSON: {constant: internet}\n            LEGAL_PERSON: {constant: internet}\n          otherwise: refuse\n    filters:\n      - {field: tipoConta, operator: eq, values: [cliente]}\n    aggregate:\n      groupBy: [canalRemoto, pessoa]\n      measures:\n        - {as: quantidade, fn: count, of: contaCliente}\n"
+    count: 1
+  - old: "      canalRemoto:\n        from: manual\n        pendingReason: \"O Midaz não guarda o canal. Diga de onde ele sai: internet, home, office ou mobile\"\n"
+    new: "      canalRemoto: {from: query, column: canalRemoto}\n"
+    count: 1
+runs:
+  - name: "2027-03"
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+mutants:
+  # Sem o `id nin`, a perna de crédito da devolução de cia em l2, que leva a rota da ponte, volta a fazer usuário. Morre só no modo validateRoutes (verificado: sem a transação devolucao-na-ponte ele vive); no modo noRoutes vive, e a declaração diz isso. Não prova a leitura da perna @external/BRL.
+  - name: perna alheia na rota da ponte
+    edits:
+      - old: "      - {field: id, operator: nin, values: [{query: pernas_comuns_em_rota_de_ponte, column: id}, {query: pernas_externas_fora_de_grupo_em_rota_de_ponte, column: id}]}\n"
+        new: ""
+        count: 1
+    dies: {run: "2027-03", entry: USUREMOT.TXT, modes: [validateRoutes]}
+  # A rota da ponte na lista do papel `fora`: o pagador da ponte sai do USUREMOT no modo que valida rotas (PF de 1 para 0).
+  - name: ponte na lista do papel fora
+    edits:
+      - old: "      - {field: entity_id, operator: nin, values: [{query: rotas_de_ponte, column: route_id}]}\n"
+        new: ""
+        count: 1
+    dies: {run: "2027-03", entry: USUREMOT.TXT, modes: [validateRoutes]}
+  # Só a perna com rota de operação classificada conta: o pagador da ponte sai do modo que não valida rotas (a ponte não tem rota) e a devolução de bia, de papel `fora`, entra em ambos. O PJ passa de 0 para 1.
+  - name: so conta perna com rota
+    edits:
+      - old: "      - {field: route_id, operator: nin, values: [{query: rotas_sem_papel_principal, column: entity_id}]}\n"
+        new: "      - {field: route_id, operator: in, values: [{query: pernas_classificadas, column: entity_id}]}\n"
+        count: 1
+    dies: {run: "2027-03", entry: USUREMOT.TXT}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  ledgers:
+    l2: {mode: noRoutes}
+  routes:
+    # A rota de transação da ponte: o grupo tem dois ledgers da mesma organização; o ledger padrão valida rotas num dos modos.
+    transferencia: {crossLedger: ponte, metadata: {cadoc6209Produto: "03", cadoc6209Operacao: "03", cadoc6209Emprestimo: fora}}
+    pix-devolvido: {metadata: {cadoc6209Produto: "09", cadoc6209Operacao: fora, cadoc6209Emprestimo: fora}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    contraparte: {metadata: {cadoc6209Papel: principal}}
+    ponte: {metadata: {cadoc6209Papel: fora}}
+    devolucao: {metadata: {cadoc6209Papel: fora}}
+  accounts:
+    ana: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    bia: {type: deposit, person: LEGAL_PERSON, route: cliente}
+    cia: {type: deposit, person: NATURAL_PERSON, ledger: l2, route: cliente}
+    d1: {type: deposit, person: NATURAL_PERSON, ledger: l2, route: cliente}
+    externa: {type: external, route: contraparte}
+    externa-l2: {type: external, ledger: l2, route: contraparte}
+  transactions:
+    # A transferência de ana ao ledger l2: a perna de ponte é a conta externa do grupo.
+    - {name: ponte, route: transferencia, from: {ana: "100.00"}, to: {d1: "100.00"}, direct: "2027-02-07T10:00:00-03:00"}
+    # A devolução de bia: o crédito da conta externa leva uma rota própria de papel `fora`, fora de grupo.
+    - {name: devolucao, route: pix-devolvido, from: {bia: "40.00"}, to: {externa: "40.00"}, legRoutes: {externa: devolucao}, direct: "2027-02-08T10:00:00-03:00"}
+    # A devolução de cia, toda em l2 (ledger que não valida rotas, nos dois modos, o único onde o Midaz deixa outra perna levar a rota da ponte): o crédito da conta externa-l2 leva a rota da ponte, fora de grupo. A conta não é a `external` do harness, que não ganha rota num ledger sem rotas; por isso a perna fica na leitura das pernas comuns, não na da @external/BRL.
+    - {name: devolucao-na-ponte, route: pix-devolvido, from: {cia: "30.00"}, to: {externa-l2: "30.00"}, legRoutes: {externa-l2: ponte}, direct: "2027-02-09T10:00:00-03:00"}

@@ -1,0 +1,27 @@
+# A mesma T25b da liberação líquida, com a rota marcada como bruto: a chave muda o número do 08.
+description: Contas do ledger no 1T2027. A T25b (IOF retido) com a chave da rota em bruto conta todo crédito da transação no produto 08 (5.000,00); a OPEINTRA 10 continua com a conta do cliente creditada (4.900,00).
+document: br/bcb/cadoc-6209
+mapping: binding.example.yaml
+edits:
+  # Os tipos de conta do ledger: deposit é conta de cliente; internal (empréstimos, IOF) fica fora.
+  - old: "            external: {constant: fora}\n"
+    new: "            deposit: {constant: cliente}\n            internal: {constant: fora}\n            external: {constant: fora}\n"
+    count: 1
+runs:
+  - name: 2027-03
+    parameters: {dataBase: "2027-03", dataGeracao: "2027-04-15"}
+ledger:
+  modes: [validateRoutes, noRoutes]
+  institution: {name: Instituicao Exemplo S.A., cnpj: "12345678000195"}
+  routes:
+    emprestimo-liquido: {metadata: {cadoc6209Produto: fora, cadoc6209Operacao: "10", cadoc6209Emprestimo: bruto}}
+  operationRoutes:
+    cliente: {metadata: {cadoc6209Papel: principal}}
+    propria: {metadata: {cadoc6209Papel: fora}}
+    iof-retido: {metadata: {cadoc6209Papel: retencao}}
+  accounts:
+    a1: {type: deposit, person: NATURAL_PERSON, route: cliente}
+    emprestimos: {type: internal, route: propria}
+    iof: {type: internal}
+  transactions:
+    - {name: T25b, route: emprestimo-liquido, from: {emprestimos: "5000.00"}, to: {a1: "4900.00", iof: "100.00"}, legRoutes: {iof: iof-retido}, direct: "2027-02-12T12:00:00-03:00"}
