@@ -1,0 +1,65 @@
+# Mapeamento PROVISÓRIO do Cadoc 6209.
+#
+# Este arquivo existe para o documento carregar inteiro (contrato, template e mapeamento)
+# enquanto o mapeamento de referência contra o Midaz é escrito. Ele não lê o razão: os três
+# conjuntos que a base responde (operacoes, intrabancarias, usuarios) estão declarados
+# vazios, e o que a instituição escreve à mão fica como pendência, com o texto final.
+# Não gere com ele: o arquivo sairia sem nenhuma operação lida da base.
+
+apiVersion: reporter.lerian.io/v1alpha1
+kind: DocumentBinding
+
+contract: br.bcb.cadoc-6209
+contractVersion: 1.0.0
+
+queries:
+  - name: declarante
+    dataSource: midaz_onboarding
+    table: organization
+    filters:
+      - {field: deleted_at, operator: isNull}
+
+datasets:
+  institution:
+    from: {query: declarante}
+    fields:
+      cnpj: {from: query, column: legal_document}
+      ispb:
+        from: manual
+        pendingReason: "Escreva o ISPB da instituição. Se ela não tem ISPB, apague este campo: o arquivo leva a raiz do CNPJ"
+      conferidoEm:
+        from: manual
+        pendingReason: "Escreva o trimestre (AAAA-MM) dos dados preenchidos à mão, depois de conferir todos eles"
+
+  operacoes:
+    emptyReason: "mapeamento provisório: a leitura do razão ainda não foi escrita"
+  operacoesDeclaradas:
+    rows: []
+    pendingReason: "Escreva as consultas de saldo e extrato (05), as outras operações não financeiras (07) e o que a base não guarda; declare o TRANSOPA de outra empresa do conglomerado só se nenhuma fonte adicional o lê; ou declare que não há"
+
+  intrabancarias:
+    emptyReason: "mapeamento provisório: a leitura do razão ainda não foi escrita"
+  intrabancariasDeclaradas:
+    rows: []
+    pendingReason: "Escreva o crédito rotativo (10, cada acréscimo do saldo usado) e o que a base não guarda; os juros (09) só quando o razão não os grava; inclua as operações das outras empresas do conglomerado; ou declare que não há"
+
+  usuarios:
+    emptyReason: "mapeamento provisório: a leitura do razão ainda não foi escrita"
+  usuariosDeclarados:
+    rows: []
+    pendingReason: "Escreva os usuários que a base não mostra: quem só consulta ou só recebe alerta por SMS, e todo usuário de home e office banking; declare outra empresa do conglomerado só no que nenhuma fonte adicional lê; os tomadores sem uso no canal de toda empresa, da lista do CL.0, entram aqui, salvo se quem aprova adotar a leitura literal (`manual.md`); em `cotitulares`, escreva os cotitulares que usaram o canal (por conta usada no canal, os titulares que movimentaram essa conta no canal, menos um, que o padrão já contou), só de contas que `usuarios` contou na mesma chave; o cotitular de conta que só existe aqui (só consulta, SMS, home, office, outra empresa) vai em `quantidade`, com `origem`; ou declare que não há"
+
+  cartoes:
+    rows: []
+    pendingReason: "Escreva os cartões por função e bandeira no último dia do trimestre; ou declare que não há"
+  caixasEletronicos:
+    rows: []
+    pendingReason: "Escreva os caixas eletrônicos no último dia do trimestre; ou declare que não há"
+  participantes:
+    rows: []
+    pendingReason: "Escreva as instituições do conglomerado, a líder inclusive; ou declare que não há"
+  contatos:
+    rows: []
+    pendingReason: "Escreva os quatro contatos: D (diretor), T1 e T2 (técnicos) e I (e-mail institucional)"
+
+manualOverrides: []
