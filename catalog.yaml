@@ -403,6 +403,7 @@ documents:
     summary: >-
       Arquivo diário do CCS com as inclusões, alterações e exclusões de relacionamento de clientes por
       participante, calculado entre o espelho aceito pelo BCB e o cadastro de contas e vínculos da instituição.
+
   - id: br.bcb.cadoc-6209
     path: br/bcb/cadoc-6209
     country: BR

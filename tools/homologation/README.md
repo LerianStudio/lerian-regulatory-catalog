@@ -860,6 +860,7 @@ python3 tools/test_ccs_xsd.py
 ```
 
 Mudou o template, o contrato ou o binding de um documento da família: gere o `expected` de novo com o motor, leia a diferença (`iconv`), confira os mutantes e o `CASES`, o `ABSENT` e o `SEQUENCES` do teste Python.
+
 ## CADOC 6209: cenários C, sem Midaz (`cadoc6209-c/`)
 
 Mesma forma do `simba/`. O motor do Reporter recebe as linhas de cada conjunto do contrato
