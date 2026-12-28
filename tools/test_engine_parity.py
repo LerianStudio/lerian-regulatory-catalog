@@ -139,6 +139,112 @@ class EngineParity(unittest.TestCase):
         code, out = self._conform(fixtures.bundle(), _fixture_ids())
         self.assertEqual(code, 0, f"o motor recusou o catálogo de fixtures:\n{out[-4000:]}")
 
+    def test_the_archive_documents_load_in_the_engine(self) -> None:
+        """O zip de `filing.archive` que o validador aceita, o motor também carrega.
+
+        O SEMESTRAL (um arquivo no zip) e o PLANO entregue como zip (dois arquivos, e
+        `validator` ao lado de `archive`), cada um sozinho: o catálogo inteiro falha em
+        `zz.fixture.fechado`, que é de outro dono.
+        """
+        data = fixtures.bundle()
+        code, out = self._conform({test_validate.SEMESTRAL: data[test_validate.SEMESTRAL]}, ["zz.fixture.semestral"])
+        self.assertEqual(code, 0, f"o motor recusou o SEMESTRAL em zip:\n{out[-4000:]}")
+
+        archived = test_validate.archived(fixtures.bundle())
+        code, out = self._conform({test_validate.PLANO: archived[test_validate.PLANO]}, ["zz.fixture.plano"])
+        self.assertEqual(code, 0, f"o motor recusou o PLANO em zip:\n{out[-4000:]}")
+
+    def test_the_layout_forms_load_in_the_engine(self) -> None:
+        """Toda forma de leiaute que o validador aceita, num template só, o motor também carrega."""
+        data = test_validate.every_layout_form(fixtures.bundle())
+        code, out = self._conform({test_validate.PLANO: data[test_validate.PLANO]}, ["zz.fixture.plano"])
+        self.assertEqual(code, 0, f"o motor recusou as formas de leiaute:\n{out[-4000:]}")
+
+    def test_a_field_read_through_plain_loads_in_the_engine(self) -> None:
+        """`c._plain.valor`, em toda forma de leiaute, o motor também aceita (só a aceitação).
+
+        Este teste não prova que o motor LÊ o `_plain`: um motor sem o leitor também o
+        aceita, porque `resolveRead` não recusa nada quando sobra mais de um segmento. Quem
+        prova o leitor é a mutação `plain-campo-nao-declarado`, que o motor só recusa porque
+        tira o `_plain` e confere o campo que vem depois.
+        """
+        data = test_validate.read_through_plain(test_validate.every_layout_form(fixtures.bundle()))
+        code, out = self._conform({test_validate.PLANO: data[test_validate.PLANO]}, ["zz.fixture.plano"])
+        self.assertEqual(code, 0, f"o motor recusou o campo lido por _plain:\n{out[-4000:]}")
+
+    def test_a_set_empty_only_when_declared_loads_in_the_engine(self) -> None:
+        """A pendência de um conjunto `emptyOnlyWhenDeclared`, o motor também carrega: num binding que gera
+        e num que não gera e a lista em `incompleteFields`."""
+        pending = {"rows": [], "pendingReason": "as ocorrências do semestre"}
+        for label, extra in (("um binding que gera", {}),
+                             ("um binding que não gera", {"generatable": False,
+                                                          "incompleteReason": "a fonte das ocorrências ainda não existe",
+                                                          "incompleteFields": ["ocorrencias"]})):
+            data = test_validate.ocorrencias(fixtures.bundle(), dict(pending), **extra)
+            code, out = self._conform({test_validate.SEMESTRAL: data[test_validate.SEMESTRAL]}, ["zz.fixture.semestral"])
+            self.assertEqual(code, 0, f"o motor recusou a pendência em {label}:\n{out[-4000:]}")
+
+    def test_count_measures_and_a_quarter_load_in_the_engine(self) -> None:
+        """`count`, `countDistinct` e `quarter`, o motor também lê: cada forma sozinha, num só documento."""
+        for builder, path, doc_id in (
+            (test_validate.count_and_quarter, test_validate.PLANO, "zz.fixture.plano"),
+            (test_validate.quarter_at_the_end, test_validate.PLANO, "zz.fixture.plano"),
+            (test_validate.count_distinct_on_its_narrowed_column, test_validate.SPLIT, "zz.fixture.split"),
+        ):
+            with self.subTest(builder=builder.__name__):
+                data = builder(fixtures.bundle())
+                code, out = self._conform({path: data[path]}, [doc_id])
+                self.assertEqual(code, 0, out[-4000:])
+
+    def test_gt_against_the_start_of_a_period_loads_in_the_engine(self) -> None:
+        """`gt` contra o start (o fim exclusivo de um intervalo alcança o período), o motor também carrega."""
+        data = test_validate.gt_against_the_start(fixtures.bundle())
+        code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+        self.assertEqual(code, 0, out[-4000:])
+
+    def test_gt_against_the_start_and_the_end_on_one_column_is_refused_by_the_engine(self) -> None:
+        """`gt` contra o start e uma ponta end do mesmo parâmetro, na mesma coluna: o motor também recusa."""
+        data = test_validate.gt_start_and_end_on_one_column(fixtures.bundle())
+        code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+        self.assertNotEqual(code, 0, out[-4000:])
+        self.assertIn("on one column", out)
+
+    def test_gt_against_the_start_beside_what_is_not_the_same_column_and_parameter_loads_in_the_engine(self) -> None:
+        """Outro parâmetro, `gte` com `lt` e outra coluna: o motor carrega o que o validador aceita."""
+        for builder in (test_validate.gt_start_beside_other_parameter, test_validate.gte_start_and_lt_end,
+                        test_validate.gt_start_beside_other_column):
+            with self.subTest(builder=builder.__name__):
+                data = builder(fixtures.bundle())
+                code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+                self.assertEqual(code, 0, out[-4000:])
+
+    def test_a_having_on_a_table_read_loads_in_the_engine(self) -> None:
+        """O having que o motor executa, numa leitura agregada e numa estreitada, também carrega: cada um num só documento."""
+        for builder, path, doc_id in (
+            (test_validate.having_on_a_table_read, test_validate.PLANO, "zz.fixture.plano"),
+            (test_validate.having_on_a_narrowed_read, test_validate.SPLIT, "zz.fixture.split"),
+        ):
+            with self.subTest(builder=builder.__name__):
+                data = builder(fixtures.bundle())
+                code, out = self._conform({path: data[path]}, [doc_id])
+                self.assertEqual(code, 0, out[-4000:])
+
+    def test_a_warning_over_its_own_document_loads_in_the_engine(self) -> None:
+        """O motor nunca recusou o aviso sobre o próprio documento (a regra era só do catálogo): carrega."""
+        for kind in ("filing", "noFiling"):
+            with self.subTest(forma=kind):
+                data = test_validate.warning_over_its_own_document(fixtures.bundle(), kind)
+                code, out = self._conform({test_validate.SPLIT: data[test_validate.SPLIT]}, ["zz.fixture.split"])
+                self.assertEqual(code, 0, out[-4000:])
+
+    def test_a_top_level_open_set_empty_only_when_declared_loads_in_the_engine(self) -> None:
+        """O conjunto aberto de topo `emptyOnlyWhenDeclared`, com e sem `nonEmpty: false` ao lado, o motor também carrega."""
+        for label, non_empty in (("sem nonEmpty", None), ("nonEmpty: false ao lado", False)):
+            with self.subTest(forma=label):
+                data = test_validate.open_top_level_set_empty_only_when_declared(fixtures.bundle(), non_empty)
+                code, out = self._conform({test_validate.PLANO: data[test_validate.PLANO]}, ["zz.fixture.plano"])
+                self.assertEqual(code, 0, out[-4000:])
+
     def test_every_engine_mutation_is_refused_by_the_engine(self) -> None:
         """Cada quebra marcada `engine=True` o motor também recusa, nomeando o documento."""
         mutations = [m for m in test_validate.MUTATIONS if m.engine is True]

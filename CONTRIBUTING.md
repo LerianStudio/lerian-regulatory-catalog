@@ -139,6 +139,95 @@ aceita só o `<arquivo>_VALIDADO.zip`) tem o documento com `validator: <nome>`: 
 letras minúsculas, dígitos e hífens (`bcb-scr3040`). O Reporter roda esse validador sobre o
 rascunho antes da aprovação; o nome é a chave do validador no Reporter, não um caminho.
 
+## O documento entregue num zip (`filing.archive`)
+
+Um regulador que recebe vários arquivos de uma vez (o BACEN, no CADOC 6209, recebe um
+`BACEN.ZIP`) tem o documento entregue como um zip: `metadata.output: zip` e, em `filing`,
+o bloco `archive`. Um não vive sem o outro.
+
+```yaml
+metadata:
+  output: zip
+filing:
+  period: [semestre]
+  archive:
+    fileName: "{semestre}_SEMESTRAL.ZIP"
+    files: [SEMESTRAL.XML]
+```
+
+- `fileName` é o nome do zip, lido como o `filing.fileName`: texto e marcadores
+  `{parametro}`, até 200 bytes, sem começar por `.` ou `-`, e termina em `.zip`, em qualquer caixa.
+- `files` é a lista dos arquivos da raiz do zip, na ordem: de 1 a 100, cada nome com uma letra, um
+  algarismo ou `_` seguido de até 99 letras, algarismos, `.`, `_` ou `-` (sem pasta, sem
+  espaço), sem repetir um nome que só difere na caixa.
+- `metadata.output: zip` sem `archive` é recusado, e `archive` sem `metadata.output: zip` também.
+- `archive` não convive com `filing.fileName` (o zip tem o nome dele em `archive.fileName`) nem com
+  `filing.splitBy` (o zip é um arquivo para a entrega inteira). `filing.validator` convive.
+- `filing.allowEmpty` vale por arquivo: cada arquivo do zip pode ficar vazio.
+- O leiaute escreve cada arquivo num bloco `archivefile`; a seção própria dos blocos explica como.
+
+O motor recusa na carga (RPT-0137) cada um desses casos, e o validador os recusa no mesmo lugar.
+
+## Os arquivos do zip no leiaute (`archivefile`)
+
+Num documento com `filing.archive`, o `template.tpl` escreve cada arquivo do zip num bloco:
+
+```
+{% archivefile "CONTAS.TXT" %}...{% endarchivefile %}
+```
+
+- Um bloco por arquivo de `filing.archive.files`, e cada um uma vez só.
+- O nome é literal, entre aspas duplas ou simples: `{% archivefile nome %}` ou um segundo
+  argumento recusa. O motor pula espaço, tabulação e CR em volta do argumento; um espaço não
+  separável colado ao nome faz a tag não ser literal.
+- Nunca dentro de `for`, `if`, `ifequal`, `ifnotequal`, `ifchanged`, `macro` ou de outro
+  `archivefile`: o bloco vai dentro do archivefile, e não em volta dele.
+- Um bloco que o motor não roda não conta: dentro de um `{# #}` que fecha na mesma linha, de um
+  `{% comment %}` ou de um `{% verbatim %}`. Um `{#` que não fecha na linha é texto, e a tag
+  depois dele roda.
+- A tabulação e as marcas de corte (`{%- archivefile "A.TXT" -%}`) servem.
+- Fora dos blocos, só espaço e quebra de linha: o motor recusa o resto na geração, e o validador
+  não confere esse texto.
+- Um bloco para um arquivo que `files` não lista, ou o `archivefile` num documento sem
+  `filing.archive`, também recusa.
+
+O motor pergunta isso na instalação da release, no worker e no teste de conformidade
+(`RefuseUnwritableCuratedLayout`), e só a primeira recusa do leiaute é a que se vê; o validador
+faz o mesmo e a diz com a linha. Um espaço de controle (`\v`, `\f`) colado à borda da marca fica
+para a renderização.
+
+## A codificação da saída (marcador `output-encoding`)
+
+O leiaute escolhe a codificação do arquivo com um marcador, na forma única que o motor lê:
+
+```
+{# reporter:output-encoding=iso-8859-1 #}
+```
+
+- Um marcador por template. O motor lê o texto cru, então um segundo marcador também conta
+  dentro de um `{# #}`, de um `{% comment %}` ou de um `{% verbatim %}`.
+- As codificações são `utf-8`, `ascii`, `iso-8859-1` e `utf-16be`, em qualquer caixa. Outro valor
+  recusa na instalação e na assinatura do documento curado.
+- Uma forma que parece marcador e o motor não lê (`{#- reporter:output-encoding=... #}`,
+  `{# reporter: output-encoding=... #}`, sem o `=`) é recusada: o arquivo sairia em UTF-8 sem
+  aviso.
+- A recusa da codificação vem antes da dos blocos `archivefile`.
+
+## O valor sem formatação (`_plain`)
+
+`x._plain.campo` lê o campo `campo` do conjunto `x` sem a formatação que o contrato declara,
+para a conta que o leiaute faz com ele, como `n(soma(x._plain.valor, "0"), 15)`, em que `n` e
+`soma` são macros que o próprio template define (sem elas o motor recusa o template, RPT-0141):
+
+- É o mesmo campo declarado. Um campo que o contrato não declara é recusado como em qualquer
+  leitura (`template usa x.campo, que o contrato não declara`), e o motor o recusa também.
+- O `_plain` só vale logo depois de um conjunto (ou do nome de um laço sobre ele). Em `system`, no
+  iterável de um `for` ou depois de um nome que não resolve para conjunto, o validador segue
+  recusando como sem o `_plain` (o motor recusa só o último caso; nos outros o render não tem
+  `_plain` e o valor sai vazio). Um `x._plain` sem campo também continua recusado.
+- O que vem depois do campo (`x._plain.valor.extra`) nenhuma conferência olha: o validador e o
+  motor leem `x.valor` e param ali.
+
 ## O que uma exclusão exclui (`filing.excludes`)
 
 Um regulador que só retira uma entrega aceita por outra entrega (uma exclusão, com o
@@ -244,6 +333,39 @@ num conjunto `nonEmpty`, num `singleton` nem num de linhas do catálogo (`rowSet
 conjunto pendurado num conjunto declarado vazio também é declarado vazio. Quem tem o
 dado troca a declaração pela origem dele.
 
+## Conjunto que só sai vazio quando o mapeamento o declara (`emptyOnlyWhenDeclared`)
+
+Um conjunto que o documento exige quando o declarante tem o que informar — as
+ocorrências do semestre, os cartões — mas que pode sair sem linha quando o declarante
+não tem nenhuma. A diferença para o conjunto comum é quem diz que está vazio: aqui,
+só o mapeamento, com `emptyReason`. Zero linha lida ou linha nenhuma escrita não basta.
+
+```yaml
+datasets:
+  - name: ocorrencias
+    emptyOnlyWhenDeclared: true   # booleano, padrão false
+    childOf: {dataset: declarante}
+```
+
+O que muda em cada forma do mapeamento do conjunto:
+
+- `rows: []` com `pendingReason`: a lacuna passa a ser **obrigatória**, do cliente
+  preencher. O rascunho sai com ela, aprovar recusa (RPT-0156), e um mapeamento que
+  não gera pode listar o conjunto em `incompleteFields`.
+- `rows: []` sem motivo: recusado ao salvar (RPT-0143). Escreva as linhas, diga por
+  que ainda não estão lá, ou declare o conjunto vazio.
+- Lido de consulta, zero linhas: a geração recusa (RPT-0195) e pede para declarar o
+  conjunto vazio (`emptyReason`).
+- `emptyReason: "..."`: o conjunto sai vazio, sem pendência. É a forma de dizer que
+  está vazio, e a chave não a recusa.
+- Conjunto apagado do mapeamento: lacuna obrigatória em todo campo, mesmo opcional.
+
+A chave é booleana e recusada ao lado de `nonEmpty: true` (um conjunto que nunca sai
+vazio não tem vazio a declarar), num `singleton`, num conjunto de linhas do catálogo
+(`rowSet`) e sob um pai que não é um singleton de topo. Num conjunto aberto de nível
+superior ela vale, e o vazio se declara com `emptyReason`, já que `rows: []` ali é
+recusado ao salvar.
+
 ## A versão da fonte (`sourceVersion`)
 
 Uma tabela que a fonte publica por período, em versões (cada linha traz a versão, e o mesmo
@@ -316,6 +438,94 @@ abertura mais a soma de `of` até aquele mês, inclusive; um mês sem movimento 
 anterior. `opening` lê o saldo de antes do período, que um filtro escreve como `lt {at:
 start, of: semester}`, pareando toda coluna da partição. Só numa composição (`from` outra
 consulta), nunca numa consulta lida de tabela.
+
+## Contar linhas e valores diferentes (`count`, `countDistinct`)
+
+Duas funções de medida além de `sum` e `only`, num `aggregate` de uma leitura de tabela ou de uma composição:
+
+```yaml
+aggregate:
+  groupBy: [mes, rota]
+  measures:
+    - {as: linhas, fn: count, of: id}                    # linhas com `of` não nulo
+    - {as: transacoes, fn: countDistinct, of: transacao}  # valores diferentes e não nulos
+```
+
+- `of` é obrigatório nas duas. `count` conta as linhas em que `of` não é nulo; `countDistinct`, os
+  valores não nulos diferentes, comparados como o PostgreSQL os compara (um UUID na forma canônica
+  minúscula, um texto como está, com a caixa, um número normalizado). Sobre nenhuma linha, as duas dão zero.
+- Numa leitura estreitada (`narrowBy`), o `countDistinct` pede a coluna estreitada no `groupBy` (um total sem `groupBy` não a tem). Sem ela
+  as partes são dobradas de novo, e um valor visto em duas partes contaria duas vezes: agrupe a consulta
+  pela coluna, ou conte os valores diferentes numa composição sobre a leitura. O `count` dobra como soma
+  das partes e não pede nada.
+- Um total acumulado (`running`) carrega só uma medida `sum`: sobre uma contagem ele é recusado.
+- Numa leitura do MongoDB ou do CRM o Reporter não executa a contagem, e a prontidão bloqueia a geração.
+  O validador não conhece a loja e não vê isso.
+
+## O trimestre (`of: quarter`)
+
+Um período de um parâmetro `month` pode ser aberto no trimestre:
+
+```yaml
+filters:
+  - {field: criado_em, operator: gte, values: [{parameter: dataBase, at: start, of: quarter}]}
+  - {field: criado_em, operator: lt,  values: [{parameter: dataBase, at: end}]}
+```
+
+- O início do trimestre é `at: start` com `of: quarter`: com `dataBase` `2027-03`, 01/01/2027 à 00:00 do
+  fuso do documento.
+- O fim é `at: end`, sem `of`, quando o parâmetro já é o último mês do trimestre (`closed` com
+  `allowedMonths` de 03, 06, 09 e 12). `of: quarter` ao lado de `at: end` também é aceito.
+- Um total acumulado (`running`) não abre num trimestre: `span.of` continua `semester` ou `year`.
+- As pontas de um período têm regras próprias, em [As pontas de um período (`at`)](#as-pontas-de-um-período-at).
+
+## As pontas de um período (`at`)
+
+A ponta de um período mantém o período semiaberto, e cada ponta aceita só alguns operadores. O `start`
+aceita `gte` (dentro do período), `lt` (tudo o que vem antes dele) e `gt` (a coluna guarda o fim
+exclusivo de um intervalo, como o limite de uma unidade de partição: o intervalo alcança o período, ou
+passa dele, quando termina depois do `start`). O `end` aceita só `lt`. Qualquer outro par é recusado, em
+`filters`, em `having` e dentro de `anyOf` e `allOf`, a qualquer profundidade.
+
+Uma coluna não toma `gt` contra o `start` e uma ponta `end` do mesmo parâmetro na mesma lista de
+condições (`filters`, `having` ou um `allOf`; os membros de um `anyOf` são alternativas e ficam fora):
+uma coluna de instante toma `gte` contra o `start`, e o fim exclusivo de um intervalo não toma ponta `end`.
+
+## Reduzir os grupos (`having`)
+
+O `having` fica ao lado do `aggregate` e guarda só os grupos cuja medida passa na comparação:
+
+```yaml
+aggregate:
+  groupBy: [rota]
+  measures:
+    - {as: contas, fn: countDistinct, of: conta}
+having:
+  - {field: contas, operator: gt, values: ["1"]}
+```
+
+O motor o executa numa forma só: a leitura agregada de uma tabela PostgreSQL (sem `from`) que não é fonte
+do conjunto dividido, em que cada condição é uma folha de UM valor, um número, num operador `eq`, `gt`,
+`gte`, `lt` ou `lte`, sobre o `as` de uma medida `sum`, `count` ou `countDistinct` da mesma consulta. Numa
+leitura estreitada (`narrowBy`) ele roda depois da dobra das partes.
+
+O resto o motor guarda e não executa, e o validador o recusa numa consulta que um conjunto lê (a geração
+pararia nela):
+
+- uma composição (`from`) e a fonte particionada do conjunto dividido;
+- uma condição combinada (`anyOf`, `allOf`) ou mais de um valor numa condição;
+- um valor que vem de um parâmetro, ou que não é um número (veja abaixo);
+- uma medida `only` ou uma coluna do `groupBy` como campo;
+- um operador que não compara (`in`, `nin`).
+
+O valor vale pelo texto ESCRITO, como o motor o lê (`model.ParseAmount`): um número decimal com sinal e
+expoente opcionais (`0`, `-1.5`, `1e3`). `0x1A`, `1_000`, `1:30` e `.inf` não são números para o motor,
+mesmo sem aspas, embora o YAML leia alguns deles como número; o expoente do decimal, o escrito menos as
+casas depois do `.`, também tem de ficar em ±1000 (`0.5e1001` vale, `0.1e-1000` é recusado).
+
+Para reduzir os grupos fora dessa forma, filtre as linhas numa composição sobre a leitura. Numa leitura do
+MongoDB, de um arquivo ou do CRM o Reporter não executa o `having`, e a prontidão bloqueia a geração; o
+validador não conhece a loja e não vê isso.
 
 ## O dia útil de cada linha, duas colunas e a exclusão por outra leitura
 
@@ -531,7 +741,9 @@ alcance é o mesmo de `fromFilings` (`document`, `within`/`covering`, `result`, 
 e não é o conjunto dividido nem um pendurado nele, cujas linhas são de cada entrega filha.
 Cada aviso declara exatamente uma condição, um `id` de letras minúsculas, dígitos e hífens
 (até 64, único no contrato) e uma `message` de uma linha, até 300 caracteres. O documento
-nomeado é um id do `catalog.yaml` e não o próprio documento.
+nomeado é um id do `catalog.yaml`. Um aviso pode nomear o próprio documento (por exemplo,
+já existe uma entrega aceita deste período); um parâmetro derivado (`fromFilings`) não pode,
+porque leria a entrega que está nascendo.
 
 ## Revisão
 

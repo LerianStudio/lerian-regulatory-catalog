@@ -427,7 +427,8 @@ def check_template(doc_dir: Path, contract: dict) -> None:
     ninguém definiu, e o cliente não tem onde amarrá-lo — a célula sai vazia num
     arquivo que parece completo. O caminho inverso é mais brando: um campo
     declarado que nenhum template usa é provavelmente contrato adiantado, então
-    avisa em vez de reprovar.
+    avisa em vez de reprovar. `x._plain.campo` é lido como o campo `campo`: o valor sem
+    a formatação que o contrato declara.
     """
     template = doc_dir / "template.tpl"
     if not template.exists():
@@ -436,7 +437,6 @@ def check_template(doc_dir: Path, contract: dict) -> None:
 
     body = template.read_text(encoding="utf-8")
     body = re.sub(r"\{#.*?#\}", "", body, flags=re.DOTALL)  # comentários não contam
-
     datasets, parameters = declared_names(contract)
     children = {
         ds["name"]: child_parent(ds)
@@ -479,6 +479,19 @@ def check_template(doc_dir: Path, contract: dict) -> None:
                 return child
 
         return None
+
+    # `linha._plain.campo` é o mesmo campo, sem a marca que o motor põe no valor formatado
+    # (contract.PlainKey). O motor tira o `_plain` só logo depois de um conjunto que ele
+    # resolveu (document-reads.go, resolveRead), com `system` já posto de lado; em outro
+    # lugar o render não tem `_plain`, e a leitura continua recusada como qualquer nome
+    # que o contrato não declara.
+    def read_plain(match: re.Match) -> str:
+        head = match.group(1)
+        if head == "system" or dataset_of(head) is None:
+            return match.group(0)
+        return f"{head}."
+
+    body = re.sub(r"(?<![\w.])([A-Za-z_]\w*)\._plain\.(?=[A-Za-z_])", read_plain, body)
 
     refs = set(re.findall(r"\{\{\s*([A-Za-z_]\w*)\.(\w+)", body))
 
@@ -702,7 +715,12 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
 
     check_binding_queries(doc_dir, binding)
     _check_query_joins(doc_dir, binding)
-    _check_unexecuted_constructs(doc_dir, binding)
+    # Só compõe o YAML de novo quando alguma consulta declara having (nenhum documento real declara).
+    queries_written = binding.get("queries")
+    declares_having = isinstance(queries_written, list) and any(
+        isinstance(q, dict) and "having" in q for q in queries_written)
+    written = _having_as_written(example) if declares_having else {}
+    _check_unexecuted_constructs(doc_dir, contract, binding, written)
     check_parent_match(doc_dir, contract, binding)
     check_column_survival(doc_dir, binding)
     _check_additional_source_fields(doc_dir, binding)
@@ -816,7 +834,9 @@ def _check_binding_file(doc_dir: Path, contract: dict, example: Path) -> None:
 
         # `rows`: o cliente escreve as linhas do conjunto à mão, uma a uma, e
         # `rows: []` com `pendingReason` enquanto não as escreveu. Num conjunto
-        # nonEmpty a pendência é do cliente preencher, como a lista manual.
+        # nonEmpty ou emptyOnlyWhenDeclared a pendência é do cliente preencher, como a lista
+        # manual; sem motivo, `rows: []` num emptyOnlyWhenDeclared é recusado (o vazio se
+        # declara com `emptyReason`).
         if isinstance(entry, dict) and "rows" in entry:
             if _check_manual_rows(doc_dir, contract, dataset, entry, bound, by_name, raw_rows.get(dataset)):
                 client_fills.add(dataset)
@@ -1208,6 +1228,9 @@ def _check_empty_set(doc_dir: Path, dataset: str, entry: dict, declared: dict) -
     O motor não lê nem cria pendência para ele, e o arquivo sai sem nenhuma linha
     do conjunto. Recusado onde o arquivo exige linha — `nonEmpty`, um singleton,
     linhas do catálogo — e ao lado de qualquer outra chave do conjunto.
+
+    `emptyReason` é também como se declara vazio um conjunto `emptyOnlyWhenDeclared`:
+    a chave não é recusada nele (só onde o arquivo exige linha).
     """
     where = doc_dir.relative_to(ROOT)
     reason = entry.get("emptyReason")
@@ -1382,14 +1405,49 @@ def _node_child(node: object, key: str) -> object:
 YAML_NULL = "tag:yaml.org,2002:null"
 
 
+def _having_as_written(example: Path) -> dict[int, list]:
+    """Os textos dos valores de cada condição de having, lidos do NÓ YAML.
+
+    yaml.safe_load lê `0x1A` como 26, `1_000` como 1000 e `1:30` como 90; o motor lê o
+    texto do escalar (`HavingConditions` passa `Values[0]` a model.ParseAmount) e recusa os
+    três. Responde, pela POSIÇÃO da consulta na lista `queries` escrita (a mesma de
+    `binding["queries"]`, não a de query_list, que descarta as malformadas), uma lista com,
+    por condição e na ordem, os textos dos `values`; None quando a condição não tem `values`
+    como lista de escalares não nulos. Uma forma errada dá None ou nenhuma entrada, nunca um estouro.
+    """
+    try:
+        root = yaml.compose(example.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, yaml.YAMLError):
+        return {}  # load() já reprovou
+
+    out: dict[int, list] = {}
+    queries = _node_child(root, "queries")
+    if not isinstance(queries, yaml.SequenceNode):
+        return out
+    for position, node in enumerate(queries.value):
+        having = _node_child(node, "having")
+        if not isinstance(having, yaml.SequenceNode):
+            continue
+        texts: list = []
+        for condition in having.value:
+            values = _node_child(condition, "values")
+            if (isinstance(values, yaml.SequenceNode)
+                    and all(isinstance(v, yaml.ScalarNode) and v.tag != YAML_NULL for v in values.value)):
+                texts.append([v.value for v in values.value])
+            else:
+                texts.append(None)
+        out[position] = texts
+    return out
+
+
 def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict, bound: dict,
                        by_name: dict, raw) -> bool:
     """Um conjunto que o mapeamento preenche à mão, linha a linha (`rows`).
 
     O motor recusa os mesmos casos ao ler e ao planejar o mapeamento
     (readManualRows, readManualRow, refuseRowsItCannotFill). Responde se o conjunto
-    é uma pendência do CLIENTE: `rows: []` com `pendingReason` num conjunto nonEmpty
-    — o rascunho sai com a lacuna, que impede aprovar e baixar até o cliente
+    é uma pendência do CLIENTE: `rows: []` com `pendingReason` num conjunto nonEmpty ou
+    `emptyOnlyWhenDeclared` — o rascunho sai com a lacuna, que impede aprovar e baixar até o cliente
     escrever as linhas. Não bloqueia a geração, como a lista manual pendente.
     """
     where = f"{doc_dir.relative_to(ROOT)}: {dataset}.rows"
@@ -1439,12 +1497,18 @@ def _check_manual_rows(doc_dir: Path, contract: dict, dataset: str, entry: dict,
                  f"vazio ou mapeie '{dataset}' de outro jeito")
 
     if not rows:
+        only_declared = declared.get("emptyOnlyWhenDeclared") is True
+        if only_declared and not reason:
+            fail(f"{where} está vazio e sem pendingReason, e '{dataset}' só sai vazio quando o mapeamento o "
+                 f"declara vazio; escreva as linhas, diga por que ainda não estão lá, ou declare o "
+                 f"conjunto vazio (emptyReason)")
+            return False
         if declared.get("nonEmpty") is True and not reason:
             fail(f"{where} está vazio e sem pendingReason, e '{dataset}' não pode sair vazio (nonEmpty); "
                  f"quem completa o mapeamento não tem o que fazer. Escreva as linhas, ou diga por que "
                  f"ainda não estão lá")
             return False
-        return declared.get("nonEmpty") is True and bool(reason)
+        return (declared.get("nonEmpty") is True or only_declared) and bool(reason)
 
     fields = {f["name"]: f for f in fields_of(declared)}
     derived = {f: s for (d, f), s in derived_fields(contract).items() if d == dataset}
@@ -1735,7 +1799,8 @@ def _verdict_on_pending(doc_dir: Path, generatable, declared_incomplete, overrid
     É a regra que a prosa do binding descrevia e nada impunha.
 
     Um binding que se declara `generatable: false` pode ainda ENUMERAR, entre os
-    incompletos, campos obrigatórios `manual` simples sem valor (`client_fills`): eles
+    incompletos, campos obrigatórios `manual` simples sem valor e conjuntos `nonEmpty` ou
+    `emptyOnlyWhenDeclared` com `rows: []` e `pendingReason` (`client_fills`): eles
     não o obrigam a se declarar incompleto, mas também não tornam a lista
     desatualizada — é o que a referência ainda não tem e o cliente preenche.
     """
@@ -1901,54 +1966,93 @@ def _check_source_version(doc_dir: Path, qname: str, query: dict) -> None:
             fail(f"{where}: sourceVersion tem {key} {value!r}; {key} é o nome de uma coluna da tabela, em texto")
 
 
-def _check_parameter_values(doc_dir: Path, qname: str, filters: object) -> None:
-    """Um valor de filtro lido de um parâmetro: um só, e a ponta certa do período."""
-    if not isinstance(filters, list):
-        return
+def _check_parameter_values(doc_dir: Path, qname: str, query: dict) -> None:
+    """Um valor de filtro lido de um parâmetro: um só, e a ponta certa do período.
 
+    Como o motor, em todo lugar onde ele lê uma condição: filters e having, a qualquer
+    profundidade de anyOf e allOf.
+    """
     edges = {"start": "gte", "end": "lt"}
-    for condition in filters:
-        if not isinstance(condition, dict):
-            continue
+
+    def check_leaf(condition: dict, place: str) -> None:
         values = condition.get("values")
         if not isinstance(values, list):
-            continue
+            return
         references = [v for v in values if isinstance(v, dict)]
         if not references:
-            continue
+            return
         if any(is_query_value(v) for v in references):
-            continue  # _check_filter_values confere o valor de consulta, em todo caminho
+            return  # _check_filter_values confere o valor de consulta, em todo caminho
         if any("column" in v and "parameter" not in v for v in references):
-            continue  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
+            return  # _check_row_calendar confere a coluna da mesma linha, em todo caminho
 
-        where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' de '{qname}'"
+        where = f"{doc_dir.relative_to(ROOT)}: filtro '{condition.get('field')}' em {place} de '{qname}'"
         if len(values) != 1:
             fail(f"{where}: lê um parâmetro e outros valores; uma condição lê valores escritos ou um parâmetro")
-            continue
+            return
 
         reference = references[0]
         if set(reference) - PARAMETER_VALUE_KEYS or not isinstance(reference.get("parameter"), str):
             fail(f"{where}: um valor de parâmetro é parameter, e opcionalmente at, of e calendar")
-            continue
+            return
 
         at = reference.get("at")
         if at is None:
             if "of" in reference or "calendar" in reference:
                 fail(f"{where}: descreve um período sem dizer a ponta (`at`)")
-            continue
+            return
         if not isinstance(at, str) or at not in edges:
             fail(f"{where}: at é {at!r}; um período tem start e end")
-        # espelha refuseMisalignedEdge: o start também se compara com lt — tudo o que vem
-        # ANTES do período, o estoque de que um total corrido abre —, o complemento
-        # semiaberto de `gte start`.
-        elif condition.get("operator") != edges[at] and not (at == "start" and condition.get("operator") == "lt"):
+        # espelha refuseMisalignedEdge: o start se compara com gte, lt (o que vem antes) ou gt (o fim exclusivo de um intervalo); o end só com lt.
+        elif not (condition.get("operator") == edges[at]
+                  or (at == "start" and condition.get("operator") in ("lt", "gt"))):
             fail(f"{where}: compara o {at} do período com {condition.get('operator')!r}; use {edges[at]!r}"
-                 + (", ou 'lt' para o que vem antes dele" if at == "start" else ""))
+                 + (", ou 'lt' para o que vem antes dele, ou 'gt' para o fim de um intervalo que passa dele"
+                    if at == "start" else ""))
         # espelha periodbound.Granularities
-        if reference.get("of") not in (None, "day", "month", "semester", "year"):
-            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, semester ou year")
+        if reference.get("of") not in (None, "day", "month", "quarter", "semester", "year"):
+            fail(f"{where}: of é {reference.get('of')!r}; um período é day, month, quarter, semester ou year")
         if reference.get("calendar") not in (None, "business"):
             fail(f"{where}: calendar é {reference.get('calendar')!r}; o calendário publicado é business")
+
+    def check_one_column(conditions: list, place: str) -> None:
+        # espelha refuseStartAndEndOnOneColumn: numa lista em que todas valem, `gt start` e uma
+        # ponta end do mesmo parâmetro na mesma coluna erram nas duas leituras (uma coluna de
+        # instante toma `gte` no start; o fim exclusivo de um intervalo não toma ponta end).
+        starts: set = set()
+        ends: set = set()
+        for condition in conditions:
+            values = condition.get("values")
+            if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
+                continue
+            field_name, parameter = condition.get("field"), values[0].get("parameter")
+            if not isinstance(field_name, str) or not isinstance(parameter, str):
+                continue
+            key = (field_name, parameter)
+            if values[0].get("at") == "start" and condition.get("operator") == "gt":
+                starts.add(key)
+            elif values[0].get("at") == "end":
+                ends.add(key)
+        for field_name, parameter in sorted(starts & ends):
+            fail(f"{doc_dir.relative_to(ROOT)}: filtro '{field_name}' em {place} de '{qname}' lê o start e o end do "
+                 f"parâmetro '{parameter}' na mesma coluna; uma coluna de instante toma 'gte' contra o "
+                 f"start, e o fim exclusivo de um intervalo não toma ponta end")
+
+    def walk(conditions: object, conjunctive: bool, place: str) -> None:
+        if not isinstance(conditions, list):
+            return
+        if conjunctive:
+            check_one_column([c for c in conditions if isinstance(c, dict)], place)
+        for index, condition in enumerate(conditions):
+            if not isinstance(condition, dict):
+                continue
+            here = f"{place}[{index}]"
+            walk(condition.get("anyOf"), False, f"{here}.anyOf")
+            walk(condition.get("allOf"), True, f"{here}.allOf")
+            check_leaf(condition, here)
+
+    walk(query.get("filters"), True, "filters")
+    walk(query.get("having"), True, "having")
 
 
 def _check_span_edges(doc_dir: Path, contract: dict, binding: dict) -> None:
@@ -2327,7 +2431,7 @@ def check_binding_queries(doc_dir: Path, binding: dict) -> None:
         _check_computes(doc_dir, qname, query)
         _check_measure_fns(doc_dir, qname, query)
         _check_derive_apply(doc_dir, qname, query)
-        _check_parameter_values(doc_dir, qname, query.get("filters"))
+        _check_parameter_values(doc_dir, qname, query)
         _check_source_version(doc_dir, qname, query)
 
         raw_join = query.get("join")
@@ -2712,24 +2816,32 @@ def _queries_read_by_sets(binding: dict) -> set[str]:
     return read
 
 
-def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
+def _check_unexecuted_constructs(doc_dir: Path, contract: dict, binding: dict, written: dict) -> None:
     """Um binding de referência usa só o que o motor executa (espelha unsupportedIn).
 
     O motor carrega e guarda o que ainda não executa, e o diz no plano; numa consulta
     que um conjunto lê, a geração para nele. O binding de referência é o que o cliente
     copia, então ele não pode ensinar o que não roda: o motor de conformidade o recusa.
     Uma consulta que nenhum conjunto lê não é extraída, e o que só ela usa não para nada.
+    O having é a exceção que roda, e só numa forma (`_having_is_executed`); qualquer outra
+    o motor guarda e não executa. O valor dele vale pelo texto escrito (`written`).
     """
     read = _queries_read_by_sets(binding)
+    split_sources = _split_source_queries(contract, binding)
+    raw = binding.get("queries")
+    positions = {id(q): i for i, q in enumerate(raw)} if isinstance(raw, list) else {}
 
     for query in query_list(binding):
         qname = query.get("name")
         if not isinstance(qname, str) or qname not in read:
             continue
         at = f"{doc_dir.relative_to(ROOT)}: consulta '{qname}'"
-        if query.get("having"):
-            fail(f"{at} declara having, e o motor ainda não executa a redução depois da agregação; "
-                 "um conjunto lê esta consulta, e a geração pararia nela")
+        if query.get("having") and not _having_is_executed(
+                query, split_sources, written.get(positions.get(id(query)), [])):
+            fail(f"{at} declara having, e o motor o executa só numa leitura agregada de uma tabela, "
+                 "comparando uma medida (sum, count ou countDistinct) da própria consulta com um número "
+                 "escrito, por eq, gt, gte, lt ou lte, e não numa fonte do conjunto dividido; um conjunto "
+                 "lê esta consulta, e a geração pararia nela. Reduza os grupos numa composição sobre a leitura")
         filters = query.get("filters")
         if isinstance(filters, list) and any(
                 isinstance(c, dict) and ("anyOf" in c or "allOf" in c) for c in filters):
@@ -2741,6 +2853,85 @@ def _check_unexecuted_constructs(doc_dir: Path, binding: dict) -> None:
                 fail(f"{at} compõe sobre '{query.get('from')}' e junta uma tabela ou seleciona; uma composição "
                      "lê as linhas de outra consulta, não tem tabela a juntar, e o select sobre elas o motor "
                      "ainda não executa")
+
+
+# O que strings.TrimSpace corta e `unicode.IsSpace` chama de espaço (a palavra de uma tag parte aqui): não é o
+# str.strip() nem o str.isspace() do Python, que também leem \x1c a \x1f como espaço.
+GO_TRIM_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+# O que strconv.ParseInt (base 10) aceita: sinal ASCII opcional e algarismos ASCII, sem `_` nem `0x`.
+GO_INTEGER = re.compile(r"[+-]?[0-9]+", re.ASCII)
+MAX_AMOUNT_EXPONENT = 1000
+
+
+def _reads_as_amount(text: str) -> bool:
+    """Se o motor lê o texto como número (porta exata de model.ParseAmount e BoundAmount).
+
+    `decimal.NewFromString(strings.TrimSpace(texto))`: o primeiro `e` ou `E` separa o expoente, que
+    cabe em 32 bits e é um inteiro de base 10; o resto tem no máximo um `.`, e sem ele sobram algarismos
+    com sinal opcional (`5.` e `.-5` valem; `.`, `-` e `1_000` não). O expoente do decimal, o escrito
+    menos as casas depois do `.`, fica em ±1000 (`1e1001` recusa). Nada de int(), float() ou Decimal():
+    cada um aceita o que o motor recusa (`_`, algarismos Unicode, `inf`, `nan`).
+    """
+    value = text.strip(GO_TRIM_SPACE)
+    exponent = 0
+    for index, char in enumerate(value):
+        if char in "eE":
+            written = value[index + 1:]
+            if not GO_INTEGER.fullmatch(written):
+                return False
+            digits = written.lstrip("+-").lstrip("0")
+            if len(digits) > 10:  # além de 32 bits sem montar o int (o Python 3.11+ recusa mais de 4300 algarismos)
+                return False
+            exponent = -int(digits or "0") if written.startswith("-") else int(digits or "0")
+            if not -2**31 <= exponent < 2**31:
+                return False
+            value = value[:index]
+            break
+    if value.count(".") > 1:
+        return False
+    if "." in value:
+        point = value.index(".")
+        exponent -= len(value) - point - 1
+        value = value[:point] + value[point + 1:]
+    if not GO_INTEGER.fullmatch(value):
+        return False
+    return -MAX_AMOUNT_EXPONENT <= exponent <= MAX_AMOUNT_EXPONENT
+
+
+def _having_is_executed(query: dict, split_sources: set[str], texts: list) -> bool:
+    """Se o motor executa o having desta consulta (espelha executedHaving e HavingConditions).
+
+    Roda numa consulta sem `from` (uma composição nunca o roda) que não é fonte do conjunto
+    dividido, com `aggregate`, e cada condição uma folha de UM valor, número, num operador
+    de HAVING_OPERATORS, sobre o `as` de uma medida do MESMO aggregate que não é `only`.
+    O valor é um número pelo texto como foi ESCRITO (`texts`, de _having_as_written), como o motor
+    o lê (model.ParseAmount): `0x1A` não é número, mesmo que o YAML o leia como 26. Condição sem
+    texto não executa. Qualquer forma errada é "não executa", nunca um estouro.
+    """
+    having = query.get("having")
+    aggregate = _aggregation(query)
+    if (aggregate is None or query.get("from") is not None or not isinstance(having, list) or not having
+            or (isinstance(query.get("name"), str) and query["name"] in split_sources)):
+        return False
+    measures = aggregate.get("measures")
+    if not isinstance(measures, list):
+        return False
+    runnable = {m.get("as") for m in measures
+                if isinstance(m, dict) and isinstance(m.get("as"), str) and m.get("fn") != "only"}
+
+    for position, condition in enumerate(having):
+        if not isinstance(condition, dict) or "anyOf" in condition or "allOf" in condition:
+            return False
+        values = condition.get("values")
+        text = texts[position] if position < len(texts) else None
+        field, operator = condition.get("field"), condition.get("operator")
+        if (not isinstance(operator, str) or operator not in HAVING_OPERATORS
+                or not isinstance(field, str) or field not in runnable
+                or not isinstance(values, list) or len(values) != 1
+                or not isinstance(text, list) or len(text) != 1 or not _reads_as_amount(text[0])):
+            return False
+
+    return True
 
 
 def _pairing_field(ds: dict, entry: dict, key: str, column: object) -> bool:
@@ -2798,8 +2989,11 @@ def _as_names(items: object) -> set[str] | None:
 
 
 MEASURE_KEYS = {"as", "fn", "of"}
-# As funções que o motor calcula numa medida (dataset.Measure.validate).
-MEASURE_FNS = ("sum", "only")
+# As funções que o motor calcula numa medida (dataset.IsMeasureFn): soma, o valor único,
+# a contagem das linhas com `of` não nulo e a dos valores diferentes e não nulos.
+MEASURE_FNS = ("sum", "only", "count", "countDistinct")
+# Os operadores com que o motor executa um having (HavingOperators).
+HAVING_OPERATORS = ("eq", "gt", "gte", "lt", "lte")
 DERIVE_REQUIRED = ("as", "from", "apply")
 DERIVE_KEYS = set(DERIVE_REQUIRED) | {"civilDate"}
 # As transformações que o motor EXECUTA numa derivada (binding.DeriveApplyMonth e
@@ -2822,7 +3016,7 @@ def _texts(items: object) -> list[str]:
 
 
 def _check_measure_fns(doc_dir: Path, qname: str, query: dict) -> None:
-    """Uma medida é as, fn e of, e fn é uma função que o motor calcula: `sum` ou `only`.
+    """Uma medida é as, fn e of, e fn é uma função que o motor calcula (as de MEASURE_FNS: `sum`, `only`, `count`, `countDistinct`).
 
     espelha readMeasure e dataset.Spec.Validate: uma função desconhecida seria
     ignorada, e o arquivo levaria uma soma com o nome de outra coisa.
@@ -3493,6 +3687,20 @@ def _check_narrow_by(doc_dir: Path, contract: dict, binding: dict, partitioned: 
         if reason:
             fail(f"{at}.column nomeia '{narrow['column']}', {reason}; o estreitamento é empurrado à tabela como "
                  "um `in`, então nomeia uma coluna da tabela")
+            continue
+        # espelha refusesRefoldedCountDistinct: a leitura estreitada por uma coluna que os grupos dela
+        # não trazem é dobrada de novo, e uma contagem distinta não se refaz das partes
+        aggregate = query.get("aggregate")
+        # um total sem groupBy não tem grupo algum: a ausência vale lista vazia, como no motor
+        grouped = aggregate.get("groupBy") if isinstance(aggregate, dict) else None
+        grouped = grouped if isinstance(grouped, list) else []
+        if isinstance(aggregate, dict) \
+                and narrow["column"] not in grouped and isinstance(aggregate.get("measures"), list) \
+                and any(isinstance(m, dict) and m.get("fn") == "countDistinct" for m in aggregate["measures"]):
+            fail(f"{at}.column: a consulta '{qname}' se divide por '{narrow['column']}', que os grupos dela não "
+                 "trazem, então as partes são dobradas de novo; um countDistinct não se refaz das partes (um valor "
+                 "visto em duas contaria duas vezes). Agrupe a consulta pela coluna, ou conte os valores "
+                 "diferentes numa composição sobre a leitura")
             continue
         produced = _readable_columns(narrow["query"], queries)
         if produced is not None and narrow["as"] not in produced:
@@ -4806,9 +5014,10 @@ def check_dataset_shapes(doc_dir: Path, contract: dict) -> None:
 
         _check_grain(doc_dir, ds, name, seen_fields)
         _check_childof_shape(doc_dir, ds, name)
-        _check_non_empty(doc_dir, ds, name,
-                         {d["name"]: d for d in datasets_of(contract)
-                          if isinstance(d, dict) and isinstance(d.get("name"), str)})
+        parents = {d["name"]: d for d in datasets_of(contract)
+                   if isinstance(d, dict) and isinstance(d.get("name"), str)}
+        _check_non_empty(doc_dir, ds, name, parents)
+        _check_empty_only_when_declared(doc_dir, ds, name, parents)
 
     _check_childof_cycles(doc_dir, contract)
 
@@ -4864,6 +5073,40 @@ def _check_non_empty(doc_dir: Path, ds: dict, name: str, parents: dict) -> None:
              f"poderia ser sob um pai ou sob todos")
 
 
+def _check_empty_only_when_declared(doc_dir: Path, ds: dict, name: str, parents: dict) -> None:
+    """`emptyOnlyWhenDeclared` é booleano e vale onde `nonEmpty` vale, e não ao lado dele.
+
+    O conjunto que só sai vazio quando o mapeamento o declara vazio (`emptyReason`) não
+    tem sentido num singleton (é sempre uma linha), num conjunto fechado (a leitura que
+    não alcança linha nenhuma já é recusada) nem sob um pai de várias linhas ("vazio"
+    poderia ser sob um pai ou sob todos); e ao lado de `nonEmpty: true` ele diria o
+    mesmo duas vezes: um conjunto que nunca sai vazio não tem vazio a declarar.
+    O motor recusa o mesmo (readEmptyOnlyWhenDeclared, resolveChildOf).
+    """
+    if "emptyOnlyWhenDeclared" not in ds:
+        return
+
+    where = f"{doc_dir.relative_to(ROOT)}: {name}.emptyOnlyWhenDeclared"
+    value = ds.get("emptyOnlyWhenDeclared")
+
+    if not isinstance(value, bool):
+        fail(f"{where} é {value!r}; é true ou false")
+        return
+
+    if not value:
+        return
+
+    if ds.get("grain") == "singleton":
+        fail(f"{where} declarado num singleton, que é sempre exatamente uma linha")
+    elif "rowSet" in ds:
+        fail(f"{where} declarado num conjunto fechado; a leitura que não alcança linha nenhuma já é recusada")
+    elif ds.get("nonEmpty") is True:
+        fail(f"{where} ao lado de nonEmpty; um conjunto que nunca sai vazio não tem vazio a declarar")
+    elif "childOf" in ds and not _hangs_from_top_singleton(ds, parents):
+        fail(f"{where} declarado num conjunto aninhado num pai que não é singleton de topo, onde vazio "
+             f"poderia ser sob um pai ou sob todos")
+
+
 def _hangs_from_top_singleton(ds: dict, parents: dict) -> bool:
     """O conjunto pende de um singleton de topo: lá, "vazio" tem um só sentido."""
     child_of = ds.get("childOf")
@@ -4914,7 +5157,8 @@ def _check_childof_cycles(doc_dir: Path, contract: dict) -> None:
 
 
 # As chaves que o motor lê em `filing` (pkg/reporter/contract/filing.go, filingKeys).
-FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName", "validator"}
+FILING_KEYS = {"period", "remittance", "approve", "allowEmpty", "splitBy", "eventId", "excludes", "fileName", "validator",
+               "archive"}
 # `filing.validator`: o nome do validador do regulador (filing_validator.go, validatorNamePattern).
 VALIDATOR_NAME = re.compile(r"[a-z0-9-]{1,40}")
 EVENT_ID_KEYS = {"field", "prefix"}
@@ -4926,6 +5170,13 @@ FILE_NAME_MAX_BYTES = 200
 FILE_NAME_PIECE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # Um caractere do texto de `fileName`, fora dos marcadores (isFileNameRune).
 FILE_NAME_CHAR = re.compile(r"[A-Za-z0-9._-]")
+# `filing.archive`: o documento entregue como um zip (pkg/reporter/contract/filing_archive.go):
+# as chaves que ele lê, o formato de saída que pede, quantos arquivos o zip leva e o que um
+# nome de arquivo na raiz do zip é (archiveFileNamePattern).
+ARCHIVE_KEYS = {"fileName", "files"}
+ARCHIVE_OUTPUT = "zip"
+ARCHIVE_MAX_FILES = 100
+ARCHIVE_FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 # `filing.eventId.prefix`: no máximo tantos caracteres (filing_event_id.go, maxEventIDPrefix).
 EVENT_ID_PREFIX_MAX = 16
 # Quais gerações de uma entrega podem ser aprovadas: qualquer uma (o padrão, igual a
@@ -4981,7 +5232,7 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     where = f"{doc_dir.relative_to(ROOT)}: filing"
     filing = mapping_at(where, contract.get("filing"),
                         "filing é um mapeamento de period, remittance, approve, allowEmpty, splitBy, "
-                        "eventId, excludes e fileName")
+                        "eventId, excludes, fileName, validator e archive")
     if filing is None:
         return
 
@@ -5035,6 +5286,7 @@ def check_filing(doc_dir: Path, contract: dict) -> None:
     metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
     _check_split_set(where, contract, filing, params, split_by)
     _check_file_name(where, filing, params, metadata.get("output"), split_by)
+    _check_archive(where, filing, params, metadata.get("output"), split_by)
     _check_event_id(where, contract, filing)
     _check_excludes(where, filing, params, metadata.get("id"), split_by)
 
@@ -5473,45 +5725,338 @@ def _check_file_name(where: str, filing: dict, params: dict, output: object, spl
     if template is None:
         return
 
-    at = f"{where}.fileName"
+    if not _delivered_name_is_usable(f"{where}.fileName", template, params, output):
+        return
+
+    if split_by is not None:
+        fail(f"{where}.fileName num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por "
+             "linha do conjunto, e um nome só não os distingue")
+
+
+def _check_archive(where: str, filing: dict, params: dict, output: object, split_by: str | None) -> None:
+    """`filing.archive`: o documento entregue como um zip, e os arquivos que ele leva.
+
+    O motor recusa na carga (pkg/reporter/contract/filing_archive.go) a chave que não
+    conhece, o `filing.fileName` ao lado, o `metadata.output` que não é zip, o zip sem
+    nome ou sem a extensão .zip, a lista com menos de 1 ou mais de 100 arquivos, o nome
+    que não serve na raiz de um zip, o nome repetido (sem caixa) e o documento dividido.
+    Na mesma ordem, e só a primeira recusa, como ele. O zip sem `archive` não é daqui:
+    vale também sem o bloco `filing`, e é de `check_archive_output`.
+
+    Só uma recusa é do catálogo e não do motor, e não muda o que ele aceita: aqui cada chave
+    desconhecida é dita, uma recusa por chave, e o motor diz só a primeira. O resto é dele,
+    na mesma ordem; o documento dividido é a última, que no motor é `refuseArchiveMismatch`.
+    """
+    block = optional_at(where, filing, "archive")
+    if block is None:
+        return
+
+    at = f"{where}.archive"
+    if not isinstance(block, dict):
+        fail(f"{at} é {block!r}; archive é um mapeamento de fileName e files")
+        return
+
+    unknown = sorted(set(block) - ARCHIVE_KEYS)
+    for key in unknown:
+        fail(f"{at} declara {key!r}, que o motor não conhece; archive aceita {sorted(ARCHIVE_KEYS)}")
+    if unknown:
+        return
+
+    if filing.get("fileName"):
+        fail(f"{where}.fileName ao lado de filing.archive, que dá nome ao zip em archive.fileName; o arquivo "
+             "entregue tem um nome só")
+        return
+
+    if not isinstance(output, str) or output.lower() != ARCHIVE_OUTPUT:
+        fail(f"{at} com metadata.output {output!r}; o documento entregue como um zip tem metadata.output zip")
+        return
+
+    if "fileName" not in block:
+        fail(f"{at}.fileName está ausente; é o nome com que o zip é entregue, como ENTREGA.ZIP")
+        return
+    template = optional_at(at, block, "fileName")
+    if template is None or not _delivered_name_is_usable(f"{at}.fileName", template, params, output):
+        return
+
+    files = block.get("files")
+    if not isinstance(files, list) or not 1 <= len(files) <= ARCHIVE_MAX_FILES:
+        fail(f"{at}.files é {files!r}; é a lista dos arquivos do zip, de 1 a {ARCHIVE_MAX_FILES}, na ordem")
+        return
+    for index, name in enumerate(files):
+        if not isinstance(name, str) or not ARCHIVE_FILE_NAME.fullmatch(name):
+            fail(f"{at}.files lista {name!r}; um arquivo fica na raiz do zip, e o nome é uma letra, um algarismo ou "
+                 "'_' seguido de até 99 letras, algarismos, '.', '_' ou '-'")
+            return
+        if name.lower() in [other.lower() for other in files[:index]]:
+            fail(f"{at}.files lista {name!r} duas vezes")
+            return
+
+    if split_by is not None:
+        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha do "
+             "conjunto, e o zip é um arquivo para a entrega inteira")
+
+
+def check_archive_output(doc_dir: Path, contract: dict) -> None:
+    """`metadata.output: zip` sem `filing.archive`: o zip não diz quais arquivos leva.
+
+    É a recusa de `refuseArchiveMismatch` (pkg/reporter/contract/filing_archive.go), que
+    vale em todo documento, também no que não tem o bloco `filing`. Um `archive` presente
+    e malformado é de `_check_archive`: aqui só a falta da chave.
+    """
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), dict) else {}
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    output = metadata.get("output")
+    if isinstance(output, str) and output.lower() == ARCHIVE_OUTPUT and "archive" not in filing:
+        fail(f"{doc_dir.relative_to(ROOT)}: metadata.output é zip, e filing.archive não diz quais arquivos o zip leva")
+
+
+def archive_files(contract: dict) -> list[str]:
+    """Os arquivos que `filing.archive` declara; [] no documento de um arquivo só."""
+    filing = contract.get("filing") if isinstance(contract.get("filing"), dict) else {}
+    block = filing.get("archive") if isinstance(filing.get("archive"), dict) else {}
+    files = block.get("files")
+    return [name for name in files if isinstance(name, str)] if isinstance(files, list) else []
+
+
+# As codificações de saída que o motor escreve (pongo.OutputEncodings) e os blocos que decidem
+# se, ou quantas vezes, o corpo de um archivefile roda (templateutils/archive-blocks.go, deciders).
+OUTPUT_ENCODINGS = ("utf-8", "ascii", "iso-8859-1", "utf-16be")
+ARCHIVE_DECIDERS = {"for", "if", "ifequal", "ifnotequal", "ifchanged", "macro", "archivefile"}
+
+# O `\s` do Go é exatamente estes cinco caracteres; o do Python também leva `\v` e os espaços
+# Unicode. Cada expressão do motor entra como ele a escreve, e `_go_regex` troca o `\s`.
+GO_REGEX_SPACE = "[\\t\\n\\f\\r ]"
+
+
+def _go_regex(pattern: str, flags: int = 0) -> re.Pattern:
+    """Uma expressão do motor (RE2), com `\\s` como o Go o lê e o resto em ASCII."""
+    return re.compile(pattern.replace("\\s", GO_REGEX_SPACE), flags | re.ASCII)
+
+
+# Onde o motor vê um marcador, escrito como estiver (OutputEncodingMarkers, outputEncodingWords),
+# e o que ele de fato lê como marcador (pongo.ReadsOutputEncodingMarker, outputEncodingRegex).
+OUTPUT_ENCODING_WORDS = _go_regex(r"\{#-?\s*reporter\s*:\s*output[-_ ]?encoding\b\s*=?\s*([^#]*?)\s*#\}", re.IGNORECASE)
+OUTPUT_ENCODING_READ = _go_regex(r"\{#\s*reporter:output-encoding\s*=\s*([\w-]+)\s*#\}")
+# O fecho de um `{% comment %}` (templateutils/template.go, commentCloseRegex).
+COMMENT_CLOSE = _go_regex(r"\{%-?\s*endcomment\s*-?%\}")
+ARCHIVE_TAG_KEYWORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+ARCHIVE_TAG_NAME = re.compile(r"\"([^\"]*)\"|'([^']*)'")
+
+
+def _scan_tags(template: str) -> list[tuple[int, str]]:
+    """As tags `{% %}` que o motor RODA, em ordem: (posição, corpo sem espaço e sem marca de corte).
+
+    Port de `scanTemplate` (pkg/reporter/templateutils/template.go), numa passada só: um `{#` é
+    comentário só quando o `#}` está na mesma linha, senão seus dois bytes são texto; o
+    `{% verbatim %}` vai até o `{% endverbatim %}` literal; um `{% comment %}` vai até o
+    `{% endcomment %}`; uma tag acaba no primeiro `%}` (sem ele, a leitura para); um `{{` sem
+    `}}` é texto e faz de texto todo `{{` depois, enquanto as tags seguem rodando.
+    """
+    tags: list[tuple[int, str]] = []
+    size = len(template)
+    expression_open = False
+    # Como o motor, a passada é LINEAR: `no_closer` marca até onde uma busca de `#}` que falhou já
+    # chegou (um `{#` antes dele está numa linha sem fecho), e `next_line` e `next_closer` são
+    # cursores que só andam para a direita (templateutils/template.go, noCloser e commentEnd).
+    no_closer = 0
+    next_line = next_closer = -1
+    i = 0
+    while i < size:
+        if template.startswith("{#", i):
+            if i < no_closer:
+                i += 2
+                continue
+            if next_line < i + 2:
+                found = template.find("\n", i + 2)
+                next_line = size if found < 0 else found
+            if next_closer < i + 2:
+                found = template.find("#}", i + 2)
+                next_closer = size if found < 0 else found
+            if next_closer >= size:
+                no_closer = size
+                i += 2
+            elif next_closer > next_line:
+                no_closer = next_line
+                i += 2
+            else:
+                i = next_closer + 2
+        elif template.startswith("{% verbatim %}", i):
+            end = template.find("{% endverbatim %}", i + len("{% verbatim %}"))
+            i = size if end < 0 else end + len("{% endverbatim %}")
+        elif template.startswith("{%", i):
+            closer = template.find("%}", i + 2)
+            if closer < 0:
+                break
+            body = template[i + 2:closer].strip(" \t\n\r\v\f-")
+            end = closer + 2
+            keyword = body
+            for at, char in enumerate(body):
+                if char in GO_TRIM_SPACE:
+                    keyword = body[:at]
+                    break
+            if keyword == "comment":
+                after = COMMENT_CLOSE.search(template, end)
+                i = size if after is None else after.end()
+                continue
+            tags.append((i, body))
+            i = end
+        elif template.startswith("{{", i):
+            if expression_open:
+                i += 2
+                continue
+            closer = template.find("}}", i + 2)
+            if closer < 0:
+                expression_open = True
+                i += 2
+            else:
+                i = closer + 2
+        else:
+            nxt = template.find("{", i + 1)
+            if nxt < 0:
+                break
+            i = nxt
+    return tags
+
+
+def _archive_tag_name(body: str) -> tuple[str, str]:
+    """A palavra da tag (identificador ASCII) e o argumento, sem " \\t\\r" nas pontas (archiveTagName)."""
+    word = ARCHIVE_TAG_KEYWORD.match(body)
+    if word is None:
+        return "", body.strip(" \t\r")
+    return word.group(0), body[word.end():].strip(" \t\r")
+
+
+def archive_blocks(template: str) -> list[tuple[str, int, str, bool]]:
+    """Os blocos `{% archivefile %}` do leiaute, na ordem em que ele os escreve.
+
+    Cada bloco é `(nome, linha, inside, not_literal)`, na ordem dos campos de `ArchiveBlock`
+    do motor (templateutils/archive-blocks.go): `inside` é o bloco que decide se, ou quantas
+    vezes, este roda (for, if, macro, outro archivefile), vazio quando roda uma vez só; uma tag
+    que não é um nome literal tem `not_literal` e `nome` vazio. Lê só as tags que o motor roda
+    (`_scan_tags`); a decisão R1-c é cobrir o que uma pessoa digita, sem refazer o lexer do pongo2.
+    """
+    blocks: list[tuple[str, int, str, bool]] = []
+    opened: list[str] = []
+    for start, body in _scan_tags(template):
+        keyword, argument = _archive_tag_name(body)
+        if keyword.startswith("end") and keyword[3:] in ARCHIVE_DECIDERS:
+            if opened:
+                opened.pop()
+            continue
+        if keyword == "archivefile":
+            line = 1 + template.count("\n", 0, start)
+            inside = opened[-1] if opened else ""
+            literal = ARCHIVE_TAG_NAME.fullmatch(argument)
+            if literal is None:
+                blocks.append(("", line, inside, True))
+            else:
+                blocks.append(((literal.group(1) or "") + (literal.group(2) or ""), line, inside, False))
+        if keyword in ARCHIVE_DECIDERS:
+            opened.append(keyword)
+    return blocks
+
+
+def _encoding_refusal(template: str) -> str:
+    """A primeira recusa do motor ao marcador de codificação (refuseUnknownEncoding), ou "".
+
+    Lê o texto cru: um marcador num `{# #}`, num `{% comment %}` ou num `{% verbatim %}` conta.
+    """
+    names = ", ".join(OUTPUT_ENCODINGS)
+    markers = [(match.group(1), 1 + template.count("\n", 0, match.start()), OUTPUT_ENCODING_READ.search(match.group(0)))
+               for match in OUTPUT_ENCODING_WORDS.finditer(template)]
+    if len(markers) > 1:
+        return (f"tem {len(markers)} marcadores output-encoding, nas linhas {markers[0][1]} e {markers[1][1]}; "
+                "a saída inteira tem uma codificação só")
+    for value, line, read in markers:
+        if read is None:
+            return (f"declara a codificação {value!r} na linha {line} numa forma que o motor não lê, e o arquivo "
+                    "sairia em UTF-8; escreva {# reporter:output-encoding=NOME #}; "
+                    f"as codificações são {names}")
+        if value.lower() not in OUTPUT_ENCODINGS:
+            return f"declara a codificação {value!r} na linha {line}, que o motor não escreve; as codificações são {names}"
+    return ""
+
+
+def _archive_blocks_refusal(blocks: list[tuple[str, int, str, bool]], files: list[str]) -> str:
+    """A primeira recusa do motor aos blocos archivefile (refuseArchiveBlocks), ou "" quando servem."""
+    printed: set[str] = set()
+    for name, line, inside, not_literal in blocks:
+        if not_literal:
+            return (f"tem uma tag archivefile na linha {line} que não é um nome de arquivo literal; "
+                    'escreva {% archivefile "NOME" %}')
+        if not files:
+            return f"escreve o arquivo {name!r} na linha {line}, e o contrato não declara filing.archive"
+        if name not in files:
+            return f"escreve o arquivo {name!r} na linha {line}, que filing.archive.files não lista"
+        if name in printed:
+            return f"escreve o arquivo {name!r} de novo na linha {line}"
+        if inside:
+            return (f"escreve o arquivo {name!r} na linha {line} dentro de um bloco {inside!r}; todo arquivo sai "
+                    "exatamente uma vez, então o bloco vai dentro do archivefile e não em volta dele")
+        printed.add(name)
+    for name in files:
+        if name not in printed:
+            return f"não tem bloco archivefile para {name!r}, que filing.archive.files lista"
+    return ""
+
+
+def check_layout_output(doc_dir: Path, contract: dict) -> None:
+    """Como o leiaute escreve a saída: o marcador de codificação e os blocos archivefile.
+
+    É o `RefuseUnwritableCuratedLayout` do motor (pkg/reporter/contract/layout_output.go), que a
+    instalação da release, o worker e o teste de conformidade perguntam: a recusa de codificação
+    antes da dos blocos, e só a primeira, como ele. O texto fora dos blocos só se recusa na
+    renderização, e aqui não se confere. Sem template, `check_template` já reprova.
+    """
+    template = doc_dir / "template.tpl"
+    if not template.exists():
+        return
+    # Os bytes, não `read_text`: o Go conta só `\n` e lê o `\r` como ele vem.
+    body = template.read_bytes().decode("utf-8")
+    problem = _encoding_refusal(body) or _archive_blocks_refusal(archive_blocks(body), archive_files(contract))
+    if problem:
+        fail(f"{doc_dir.relative_to(ROOT)}: template.tpl {problem}")
+
+
+def _delivered_name_is_usable(at: str, template: object, params: dict, output: object) -> bool:
+    """As recusas do motor a um nome de entrega (readFileName); registra a primeira e diz se o nome serve."""
     if not isinstance(template, str):
         fail(f"{at} é {template!r}, que não é texto; é o nome com que o arquivo é entregue, como "
              "{caso}_CONTAS.txt")
-        return
+        return False
     if not template:
         fail(f"{at} está vazio; é o nome com que o arquivo é entregue, como {{caso}}_CONTAS.txt")
-        return
+        return False
 
     size = len(template.encode("utf-8"))
     if size > FILE_NAME_MAX_BYTES:
         fail(f"{at} tem {size} bytes; um nome de arquivo tem no máximo {FILE_NAME_MAX_BYTES}")
-        return
+        return False
 
     parts, problem = _parse_file_name(template)
     if problem:
         fail(f"{at} é {template!r}, e {problem}")
-        return
+        return False
 
     problem = _file_name_marker_refusal(at, parts, params)
     if problem:
         fail(problem)
-        return
+        return False
 
     if template[0] in ".-":
         fail(f"{at} é {template!r}, e começa com {template[0]!r}; um nome de arquivo começa com letra, "
              "algarismo, '_' ou um marcador")
-        return
+        return False
 
     if isinstance(output, str) and output:
         extension = "." + output.lower()
         if not template.lower().endswith(extension):
             fail(f"{at} é {template!r}, que não termina em {extension!r}; o arquivo é entregue no formato "
                  f"de metadata.output ({output!r}), e o nome termina nessa extensão")
-            return
+            return False
 
-    if split_by is not None:
-        fail(f"{at} num documento dividido por {split_by!r}; a entrega dividida sai em um arquivo por linha "
-             "do conjunto, e um nome só não os distingue")
+    return True
+
 
 CONSOLIDATION_KEYS = {"key", "whenKeyRepeats", "withinSource", "columns"}
 CONSOLIDATION_MODES = {"combine", "refuse"}
@@ -6740,7 +7285,9 @@ def check_warn_when(doc_dir: Path, contract: dict) -> list[dict]:
             continue
 
         _unknown_keys(f"{where}.{kind}", block, FILING_REACH_KEYS)
-        reaches.append(_check_filing_reach(f"{where}.{kind}", block, params))
+        reach = _check_filing_reach(f"{where}.{kind}", block, params)
+        reach["_warning"] = True  # marca estruturada: _check_named_documents deixa o aviso olhar o próprio documento
+        reaches.append(reach)
 
     return reaches
 
@@ -6772,7 +7319,8 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
     julga o documento alcançado no pedido, e o `yields.field` contra o contrato a que
     a entrega lida foi fixada (Parameter.ResolveYieldField). Aqui, com a árvore
     inteira à mão, um id errado ou um campo que não existe aparece antes de qualquer
-    cliente gerar.
+    cliente gerar. Um aviso (`warnWhen`) pode nomear o próprio documento; um parâmetro derivado,
+    não.
     """
     documents = catalog.get("documents") if isinstance(catalog, dict) else None
     indexed = {e["id"] for e in documents if isinstance(e, dict) and isinstance(e.get("id"), str)} \
@@ -6783,7 +7331,9 @@ def _check_named_documents(catalog: dict, contracts: dict[str, dict],
             where, document = reach["where"], reach["document"]
             if not document.strip():
                 continue  # já reprovado como em branco
-            if document == doc_id:
+            # Um AVISO pode olhar as entregas do próprio documento (já existe uma deste período);
+            # um parâmetro derivado não: ele leria a entrega que está nascendo.
+            if document == doc_id and not reach.get("_warning"):
                 fail(f"{where}.document é o próprio documento ('{doc_id}'); o alcance lê as entregas de OUTRO "
                      "documento do mesmo declarante")
                 continue
@@ -7801,6 +8351,8 @@ def main() -> int:
         check_engine_parity(doc_dir, contract)
         check_parameters(doc_dir, contract)
         check_filing(doc_dir, contract)
+        check_archive_output(doc_dir, contract)
+        check_layout_output(doc_dir, contract)
         reaches[doc_id] = _check_from_filings(doc_dir, contract) + check_warn_when(doc_dir, contract)
         check_multiple_period(doc_dir, contract)
         check_compare(doc_dir, contract)

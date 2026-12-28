@@ -113,6 +113,15 @@ def warning(bundle: dict, index: int) -> dict:
     return bundle[SPLIT]["contract"]["warnWhen"][index]
 
 
+def warning_over_its_own_document(bundle: dict, kind: str) -> dict:
+    """SPLIT com um aviso (`warnWhen`) que lê as entregas do próprio documento, na forma `kind`.
+
+    `filing` é o aviso 1 e `noFiling` o 0. O teste do validador e o do motor chamam este mesmo construtor.
+    """
+    warning(bundle, {"filing": 1, "noFiling": 0}[kind])[kind]["document"] = "zz.fixture.split"
+    return bundle
+
+
 def with_reference(contract: dict) -> dict:
     """O contrato com duas substituições (S e R) e o recibo do que a substituição substitui."""
     parameter(contract, "tipoRemessa")["domain"] = ["I", "S", "R"]
@@ -126,13 +135,123 @@ def with_reference(contract: dict) -> dict:
 def having(bundle: dict) -> list:
     """O having de `por_titular` (HIER), escrito quando a fixture não o traz.
 
-    O motor carrega um having e ainda não o executa (unsupportedIn), então o binding de
-    referência válido não o declara; as mutações que conferem a forma dele o escrevem aqui.
+    `por_titular` é uma composição, e o motor não executa o having de uma composição
+    (nem uma condição combinada), então o binding de referência válido não o declara;
+    as mutações que conferem a forma dele o escrevem aqui. A forma que o motor executa
+    é a de `having_on_a_table_read`.
     """
     return query(bundle[HIER]["binding"], "por_titular").setdefault("having", [{"anyOf": [
         {"field": "tipo", "operator": "eq", "values": ["PJ"]},
         {"field": "total", "operator": "gte", "values": ["100.00"]},
     ]}])
+
+
+def having_on_a_table_read(bundle: dict) -> dict:
+    """PLANO `saldos_por_rubrica`: um having sobre a leitura agregada de uma tabela, a forma que o motor executa."""
+    query(bundle[PLANO]["binding"], "saldos_por_rubrica")["having"] = [
+        {"field": "valor", "operator": "gt", "values": ["0"]}]
+    return bundle
+
+
+def having_on_a_narrowed_read(bundle: dict) -> dict:
+    """SPLIT `movimentos`: um having numa leitura estreitada por `narrowBy`, que não é fonte do conjunto dividido."""
+    query(bundle[SPLIT]["binding"], "movimentos")["having"] = [
+        {"field": "creditos", "operator": "gt", "values": ["0"]}]
+    return bundle
+
+
+def having_on_a_split_source(bundle: dict) -> None:
+    """SPLIT `pessoas`, a fonte particionada: sem `select` (uma consulta que agrega e seleciona o motor recusa
+    ao carregar), agregada por contagem e com um having, que o motor não executa nela."""
+    pessoas = query(bundle[SPLIT]["binding"], "pessoas")
+    pessoas.pop("select", None)
+    pessoas["aggregate"] = {"groupBy": ["tipo", "documento", "nome"],
+                            "measures": [{"as": "quantas", "fn": "count", "of": "documento"}]}
+    pessoas["having"] = [{"field": "quantas", "operator": "gt", "values": ["0"]}]
+
+
+def count_and_quarter(bundle: dict) -> dict:
+    """PLANO `saldos_por_rubrica` com as medidas `count` e `countDistinct` e um início de trimestre.
+
+    O motor as lê; o teste do validador e o do motor chamam este mesmo construtor.
+    """
+    saldos = query(bundle[PLANO]["binding"], "saldos_por_rubrica")
+    saldos["aggregate"]["measures"].extend([
+        {"as": "linhas", "fn": "count", "of": "montante"},
+        {"as": "rotas", "fn": "countDistinct", "of": "rota"},
+    ])
+    saldos["filters"].append({"field": "criado_em", "operator": "gte",
+                              "values": [{"parameter": "dataBase", "at": "start", "of": "quarter"}]})
+    return bundle
+
+
+def quarter_at_the_end(bundle: dict) -> dict:
+    """PLANO `saldos_por_rubrica`: o fim do período com `of: quarter` ao lado de `at: end`."""
+    query(bundle[PLANO]["binding"], "saldos_por_rubrica")["filters"][1]["values"][0]["of"] = "quarter"
+    return bundle
+
+
+def gt_against_the_start(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: o fim exclusivo de um intervalo comparado com `gt` contra o start do período."""
+    query(bundle[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"})
+    return bundle
+
+
+def _saldo_gt_start_beside(bundle: dict, *more: dict) -> dict:
+    """SPLIT `saldo_anterior`: o `gt` contra o start (o fim exclusivo de um intervalo) e mais as condições dadas."""
+    gt_against_the_start(bundle)
+    query(bundle[SPLIT]["binding"], "saldo_anterior")["filters"].extend(more)
+    return bundle
+
+
+def an_unread_query(bundle: dict, **extra: object) -> dict:
+    """SPLIT: uma consulta que nenhum conjunto lê, a leitura em que o motor confere cada condição sem outro corte antes.
+
+    As consultas que um conjunto lê têm as suas regras (sem filtro combinado, o having numa forma só); esta
+    mostra só a conferência das pontas, em toda condição que o motor lê.
+    """
+    base = {"name": "lida_por_ninguem", "dataSource": "fonte_x", "table": "movimento"}
+    base.update(extra)
+    bundle[SPLIT]["binding"]["queries"].append(base)
+    return bundle
+
+
+SALDO_AGGREGATE = {"groupBy": ["documento"], "measures": [{"as": "saldo", "fn": "sum", "of": "valor"}]}
+MES_END = {"field": "data_mov", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}
+MES_START_LTE = {"field": "data_mov", "operator": "lte", "values": [{"parameter": "mes", "at": "start"}]}
+
+
+def gt_start_and_end_on_one_column(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gt` contra o start e `lt` contra o end do MESMO parâmetro, na mesma coluna."""
+    return _saldo_gt_start_beside(bundle, dict(MES_END))
+
+
+def gt_start_beside_other_parameter(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gt` contra o start de `mes` e `lt` contra o end de OUTRO parâmetro, na mesma coluna."""
+    bundle[SPLIT]["contract"]["parameters"].append(
+        {"name": "mesFim", "type": "month", "required": False, "closed": True, "description": "Outro mês."})
+    return _saldo_gt_start_beside(bundle, {
+        "field": "data_mov", "operator": "lt", "values": [{"parameter": "mesFim", "at": "end"}]})
+
+
+def gte_start_and_lt_end(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gte` contra o start e `lt` contra o end do mesmo parâmetro, na mesma coluna."""
+    filters = query(bundle[SPLIT]["binding"], "saldo_anterior")["filters"]
+    filters[0].update({"operator": "gte"})
+    filters.append(dict(MES_END))
+    return bundle
+
+
+def gt_start_beside_other_column(bundle: dict) -> dict:
+    """SPLIT `saldo_anterior`: `gt` contra o start e `lt` contra o end do mesmo parâmetro, em colunas DIFERENTES."""
+    return _saldo_gt_start_beside(bundle, dict(MES_END, field="data_fim"))
+
+
+def count_distinct_on_its_narrowed_column(bundle: dict) -> dict:
+    """SPLIT `movimentos`: um `countDistinct` numa leitura estreitada por `documento`, que está no `groupBy`."""
+    query(bundle[SPLIT]["binding"], "movimentos")["aggregate"]["measures"].append(
+        {"as": "contas_distintas", "fn": "countDistinct", "of": "conta"})
+    return bundle
 
 
 def civil_leaf(bundle: dict) -> dict:
@@ -165,6 +284,28 @@ def nifs_by_hand(bundle: dict, rows: list, **entry) -> dict:
     dataset(bundle[FECHADO]["contract"], "nifs")["fields"].append(
         {"name": "pais", "type": "string", "required": False, "length": 2, "description": "País."})
     bundle[FECHADO]["binding"]["datasets"]["nifs"] = {"rows": rows, **entry}
+    return bundle
+
+
+def open_top_level_set_empty_only_when_declared(bundle: dict, non_empty: object = None) -> dict:
+    """PLANO com `saldos`, conjunto aberto de topo, `emptyOnlyWhenDeclared: true` em vez de `nonEmpty: true`.
+
+    É a forma dos conjuntos de topo do plano (operacoes, intrabancarias, usuarios). Com `non_empty`
+    dado (False), o `nonEmpty` fica escrito ao lado. O teste do validador e o do motor chamam este
+    mesmo construtor.
+    """
+    saldos = dataset(bundle[PLANO]["contract"], "saldos")
+    saldos.pop("nonEmpty", None)
+    saldos["emptyOnlyWhenDeclared"] = True
+    if non_empty is not None:
+        saldos["nonEmpty"] = non_empty
+    return bundle
+
+
+def ocorrencias(bundle: dict, entry: dict, **top) -> dict:
+    """SEMESTRAL com `ocorrencias` (`emptyOnlyWhenDeclared`) escrito como `entry`, e `top` na raiz do binding."""
+    bundle[SEMESTRAL]["binding"]["datasets"]["ocorrencias"] = entry
+    bundle[SEMESTRAL]["binding"].update(top)
     return bundle
 
 
@@ -223,6 +364,59 @@ def file_name(bundle: dict, doc: str, template: object, **filing) -> dict:
     `tipoRemessa`, e o HIER tem a lista `titularesPedidos`.
     """
     bundle[doc]["contract"]["filing"].update({"fileName": template, **filing})
+    return bundle
+
+
+def archived(bundle: dict, files: tuple = ("CONTAS.TXT", "SALDOS.TXT"), **block) -> dict:
+    """O PLANO entregue como um zip, com um bloco archivefile por arquivo.
+
+    As chaves de `block` trocam as de `filing.archive` (`None` tira a chave).
+    """
+    doc = bundle[PLANO]
+    doc["contract"]["metadata"]["output"] = "zip"
+    declared = {"fileName": "ENTREGA.ZIP", "files": list(files), **block}
+    doc["contract"]["filing"]["archive"] = {key: value for key, value in declared.items() if value is not None}
+    first, *others = files or ["CONTAS.TXT"]
+    doc["template"] = (
+        f'{{% archivefile "{first}" %}}{doc["template"]}{{% endarchivefile %}}\n'
+        + "".join(f'{{% archivefile "{name}" %}}fim{{% endarchivefile %}}\n' for name in others))
+    return bundle
+
+
+def every_layout_form(bundle: dict) -> dict:
+    """O PLANO num zip, escrito em toda forma de leiaute que o motor aceita (archive-blocks.go).
+
+    O marcador em maiúscula; tabulação e marcas de corte na tag; aspas simples; e blocos
+    que o motor não roda: num comentário de uma linha, num verbatim e num comment.
+    """
+    data = archived(bundle)
+    doc = data[PLANO]
+    contas = '{% archivefile "CONTAS.TXT" %}'
+    saldos = '{% archivefile "SALDOS.TXT" %}fim'
+    assert contas in doc["template"] and saldos in doc["template"], "o archived mudou: ajuste os dois replace"
+    doc["template"] = ("{# reporter:output-encoding=ISO-8859-1 #}{% autoescape off %}"
+                       + doc["template"]
+                       .replace(contas, '{%- archivefile\t"CONTAS.TXT" -%}')
+                       .replace(saldos,
+                                "{% archivefile 'SALDOS.TXT' %}fim{# {% archivefile \"VELHO.TXT\" %} #}"
+                                '{% verbatim %}{% archivefile "CRU.TXT" %}{% endverbatim %}')
+                       + "{% endautoescape %}"
+                       + '{% comment %}{% archivefile "VELHO.TXT" %}{% endcomment %}')
+    return data
+
+
+def read_through_plain(bundle: dict) -> dict:
+    """O PLANO com o valor lido por `c._plain.valor` no lugar de `c.valor` (o campo sem formatação)."""
+    doc = bundle[PLANO]
+    assert "{{ c.valor }}" in doc["template"], "o PLANO mudou: ajuste o replace"
+    doc["template"] = doc["template"].replace("{{ c.valor }}", "{{ c._plain.valor }}")
+    return bundle
+
+
+def relayout(bundle: dict, edit: Callable[[str], str]) -> dict:
+    """O PLANO como zip, com o template trocado por `edit(template)`."""
+    archived(bundle)
+    bundle[PLANO]["template"] = edit(bundle[PLANO]["template"])
     return bundle
 
 
@@ -917,9 +1111,107 @@ MUTATIONS: list[Mutation] = [
     # ele usa só o que o motor executa (unsupportedIn).
     Mutation(
         "having-numa-consulta-lida",
-        "o motor ainda não executa a redução depois da agregação",
+        "o motor não executa o having de uma composição, nem uma condição combinada (anyOf)",
         having,
-        "consulta 'por_titular' declara having, e o motor ainda não executa",
+        "consulta 'por_titular' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-em-composicao",
+        "o motor não executa o having de uma composição: ela lê as linhas de outra consulta",
+        lambda b: query(b[HIER]["binding"], "por_titular").update({"having": [{"field": "total", "operator": "gte", "values": ["100.00"]}]}),
+        "consulta 'por_titular' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-em-fonte-do-conjunto-dividido",
+        "o motor não executa o having na fonte particionada do conjunto dividido",
+        having_on_a_split_source,
+        "consulta 'pessoas' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-operador-que-nao-compara",
+        "o motor executa o having só com eq, gt, gte, lt ou lte",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "nin", "values": ["0"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-dois-valores",
+        "o motor executa o having com um valor só por condição",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "in", "values": ["1", "2"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-dois-valores-que-compara",
+        "o motor executa o having com um valor só por condição, mesmo num operador que compara",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["1", "2"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-de-parametro",
+        "o motor compara o having com um número escrito, não com um parâmetro",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "lt", "values": [{"parameter": "dataBase", "at": "end"}]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-sobre-medida-only",
+        "o motor executa o having só sobre uma medida sum, count ou countDistinct",
+        lambda b: query(b[SPLIT]["binding"], "movimentos").update({"having": [{"field": "tipo", "operator": "gt", "values": ["0"]}]}),
+        "consulta 'movimentos' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-sobre-coluna-do-agrupamento",
+        "o motor executa o having só sobre uma medida, não sobre uma coluna do agrupamento",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "rota", "operator": "gt", "values": ["0"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-que-nao-e-numero",
+        "o motor compara o having com um número",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["zero"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-combinado",
+        "o motor não executa uma condição combinada (anyOf) no having",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"anyOf": [{"field": "valor", "operator": "gt", "values": ["0"]}, {"field": "valor", "operator": "lt", "values": ["-10"]}]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-hexadecimal",
+        "o motor lê o texto do valor do having, e 0x1A não é um número decimal",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["0x1A"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-com-sublinhado",
+        "o motor lê o texto do valor do having, e 1_000 não é um número decimal",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["1_000"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-valor-infinito",
+        "o motor lê o texto do valor do having, e .inf não é um número decimal",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": [".inf"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
+        engine=True,
+    ),
+    Mutation(
+        "having-com-expoente-fora-do-limite",
+        "o motor recusa um valor de having cujo expoente passa de 1000 (BoundAmount)",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica").update({"having": [{"field": "valor", "operator": "gt", "values": ["1e1001"]}]}),
+        "consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada de uma tabela",
         engine=True,
     ),
     Mutation(
@@ -1994,6 +2286,128 @@ MUTATIONS: list[Mutation] = [
         lambda b: file_name(b, PLANO, "{dataBase}_PLANO.xml", splitBy="saldos"),
         "fileName num documento dividido por 'saldos'",
     ),
+    # filing.archive e metadata.output zip, como o motor os lê na carga
+    # (pkg/reporter/contract/filing_archive.go: readArchive, readArchiveFiles, refuseArchiveMismatch).
+    Mutation("filing-archive-chave", "uma chave que o motor não conhece não faz nada",
+             lambda b: archived(b, compression="none"), "archive declara 'compression'", engine=True),
+    Mutation("filing-archive-mapa", "archive é um mapeamento de fileName e files, não um nome",
+             lambda b: archived(b)[PLANO]["contract"]["filing"].update({"archive": "BACEN.ZIP"}),
+             "archive é 'BACEN.ZIP'; archive é um mapeamento", engine=True),
+    Mutation("filing-archive-com-file-name", "dois nomes para um arquivo só",
+             lambda b: file_name(archived(b), PLANO, "PLANO.zip"), "ao lado de filing.archive", engine=True),
+    Mutation("filing-archive-output-xml", "um zip com o formato de um arquivo sairia com a extensão errada",
+             lambda b: archived(b)[PLANO]["contract"]["metadata"].update({"output": "xml"}),
+             "com metadata.output 'xml'", engine=True),
+    Mutation("output-zip-sem-archive", "um zip sem a lista dos arquivos não diz o que leva",
+             lambda b: archived(b)[PLANO]["contract"]["filing"].pop("archive"),
+             "metadata.output é zip, e filing.archive não diz", engine=True),
+    Mutation("output-zip-sem-filing", "o zip sem filing nenhum também não diz o que leva",
+             lambda b: archived(b)[PLANO]["contract"].pop("filing"),
+             "metadata.output é zip, e filing.archive não diz", engine=True),
+    Mutation("filing-archive-sem-nome", "o zip é entregue com um nome",
+             lambda b: archived(b, fileName=None), "archive.fileName está ausente", engine=True),
+    Mutation("filing-archive-nome-txt", "o nome do zip termina em .zip",
+             lambda b: archived(b, fileName="ENTREGA.TXT"), "não termina em '.zip'", engine=True),
+    Mutation("filing-archive-nome-com-espaco", "o nome do zip leva só letra, algarismo, '.', '_' e '-'",
+             lambda b: archived(b, fileName="ENTREGA FINAL.ZIP"), "' ' não cabe num nome de arquivo", engine=True),
+    Mutation("filing-archive-sem-arquivos", "um zip vazio não é entrega",
+             lambda b: archived(b, files=()), "é a lista dos arquivos do zip, de 1 a 100", engine=True),
+    Mutation("filing-archive-cento-e-um", "um zip leva até cem arquivos",
+             lambda b: archived(b, files=tuple(f"A{n:03d}.TXT" for n in range(101))),
+             "é a lista dos arquivos do zip, de 1 a 100", engine=True),
+    Mutation("filing-archive-pasta", "o arquivo fica na raiz do zip",
+             lambda b: archived(b, files=("dados/CONTAS.TXT",)), "um arquivo fica na raiz do zip", engine=True),
+    Mutation("filing-archive-repetido", "dois nomes iguais sem caixa se sobrescrevem ao descompactar",
+             lambda b: archived(b, files=("CONTAS.TXT", "contas.txt")), "lista 'contas.txt' duas vezes", engine=True),
+    Mutation("filing-archive-com-split-by", "a entrega dividida já é um arquivo por linha",
+             lambda b: archived(b)[PLANO]["contract"]["filing"].update({"splitBy": "saldos"}),
+             "archive num documento dividido por 'saldos'", engine=True),
+    # Como o leiaute escreve a saída: o marcador de codificação e os blocos archivefile, na ordem
+    # do motor, e a primeira recusa só (pkg/reporter/contract/layout_output.go:
+    # RefuseUnwritableCuratedLayout, refuseUnknownEncoding, refuseArchiveBlocks).
+    Mutation("archivefile-sem-archive", "um bloco de arquivo num documento de um arquivo só",
+             lambda b: b[PLANO].update({"template": '{% archivefile "A.TXT" %}' + b[PLANO]["template"]
+                                        + "{% endarchivefile %}"}),
+             "e o contrato não declara filing.archive", engine=True),
+    Mutation("archivefile-fora-da-lista", "um arquivo que o contrato não lista",
+             lambda b: relayout(b, lambda t: t.replace('"SALDOS.TXT"', '"OUTRO.TXT"')),
+             "que filing.archive.files não lista", engine=True),
+    Mutation("archivefile-faltando", "um arquivo da lista que ninguém escreve",
+             lambda b: relayout(b, lambda t: t.split('{% archivefile "SALDOS.TXT" %}')[0]),
+             "não tem bloco archivefile para 'SALDOS.TXT'", engine=True),
+    Mutation("archivefile-duas-vezes", "o mesmo arquivo escrito duas vezes",
+             lambda b: relayout(b, lambda t: t + '{% archivefile "SALDOS.TXT" %}x{% endarchivefile %}'),
+             "escreve o arquivo 'SALDOS.TXT' de novo", engine=True),
+    Mutation("archivefile-condicional", "um arquivo que só sai às vezes falta no zip",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}',
+                 '{% if true %}{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endif %}')),
+             "dentro de um bloco 'if'", engine=True),
+    Mutation("archivefile-nome-nao-literal", "o nome do arquivo é lido do contexto, e a lista não o alcança",
+             lambda b: relayout(b, lambda t: t.replace('{% archivefile "SALDOS.TXT" %}', "{% archivefile nome %}")),
+             "tem uma tag archivefile na linha", engine=True),
+    Mutation("archivefile-dois-argumentos", "a tag lê um nome só, e o que sobra a tira do literal",
+             lambda b: relayout(b, lambda t: t.replace('{% archivefile "SALDOS.TXT" %}',
+                                                       '{% archivefile "SALDOS.TXT" x %}')),
+             "que não é um nome de arquivo literal", engine=True),
+    Mutation("archivefile-espaco-nao-separavel", "o espaço não separável colado ao nome não é espaço para o motor",
+             lambda b: relayout(b, lambda t: t.replace('{% archivefile "SALDOS.TXT" %}',
+                                                       '{% archivefile\u00a0"SALDOS.TXT" %}')),
+             "que não é um nome de arquivo literal", engine=True),
+    Mutation("archivefile-dentro-de-for", "um arquivo escrito uma vez por linha sairia várias vezes",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}',
+                 '{% for r in saldos %}{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endfor %}')),
+             "dentro de um bloco 'for'", engine=True),
+    Mutation("archivefile-dentro-de-macro", "o corpo de uma macro roda onde ela é chamada, e não onde está",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}',
+                 '{% macro m() %}{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endmacro %}')),
+             "dentro de um bloco 'macro'", engine=True),
+    Mutation("archivefile-aninhado", "um arquivo dentro do outro não é um arquivo só",
+             lambda b: relayout(b, lambda t: t.replace(
+                 '{% endarchivefile %}\n{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}\n',
+                 '{% archivefile "SALDOS.TXT" %}fim{% endarchivefile %}{% endarchivefile %}\n')),
+             "dentro de um bloco 'archivefile'", engine=True),
+    Mutation("output-encoding-desconhecida", "uma codificação que o motor não escreve sairia em UTF-8 sem aviso",
+             lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=latin1 #}" + b[PLANO]["template"]}),
+             "declara a codificação 'latin1'", engine=True),
+    Mutation("output-encoding-repetida", "duas codificações para uma saída",
+             lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=ascii #}"
+                                        "{# reporter:output-encoding=iso-8859-1 #}" + b[PLANO]["template"]}),
+             "tem 2 marcadores output-encoding", engine=True),
+    Mutation("output-encoding-forma-nao-lida", "o marcador com espaço depois dos dois pontos o motor não lê",
+             lambda b: b[PLANO].update({"template": "{# reporter: output-encoding=utf-8 #}" + b[PLANO]["template"]}),
+             "numa forma que o motor não lê", engine=True),
+    Mutation("output-encoding-com-marca-de-corte", "a marca de corte depois de `{#` tira o marcador da leitura",
+             lambda b: b[PLANO].update({"template": "{#- reporter:output-encoding=utf-8 #}" + b[PLANO]["template"]}),
+             "numa forma que o motor não lê", engine=True),
+    Mutation("output-encoding-repetida-em-comentario", "o motor lê os bytes, e um marcador num comment também conta",
+             lambda b: b[PLANO].update({"template": "{# reporter:output-encoding=ascii #}{% comment %}"
+                                        "{# reporter:output-encoding=utf-8 #}{% endcomment %}" + b[PLANO]["template"]}),
+             "tem 2 marcadores output-encoding", engine=True),
+    Mutation("plain-campo-nao-declarado", "um campo lido depois de `_plain` que o contrato não declara",
+             lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
+                 "{{ c.valor }}", "{{ c._plain.naoDeclarado }}")}),
+             "template usa saldos.naoDeclarado", engine=True),
+    # O motor tira o `_plain` só logo depois de um conjunto que ele resolveu, com `system` já
+    # posto de lado (document-reads.go, resolveRead); em outro lugar a leitura segue recusada.
+    Mutation("plain-em-system", "`system` não tem `_plain`: o parâmetro vai direto, sem a marca",
+             lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
+                 "{{ system.dataBase }}", "{{ system._plain.dataBase }}")}),
+             "template usa system._plain", engine=False,
+             catalog_only="o motor deixa `system` de lado e não confere o que vem depois dele; o render não tem `_plain` ali, "
+                          "e o parâmetro sairia vazio num arquivo que parece completo"),
+    Mutation("plain-no-iteravel-de-laco", "o iterável de um laço não lê `_plain`: o filho não resolve e o laço sai vazio",
+             lambda b: b[HIER].update({"template": b[HIER]["template"].replace(
+                 "r.detalhes", "r._plain.detalhes")}),
+             "'d' não resolve para nenhum conjunto", engine=False,
+             catalog_only="o motor não resolve um iterável com `_plain` e não confere o laço; as linhas do filho "
+                          "saem em branco num arquivo que parece completo"),
+    Mutation("plain-em-nome-sem-conjunto", "um nome que não resolve para conjunto não vira campo por levar `_plain`",
+             lambda b: b[PLANO].update({"template": b[PLANO]["template"].replace(
+                 "{{ c.valor }}", "{{ zz._plain.valor }}")}),
+             "'zz' não resolve para nenhum conjunto", engine=True),
     # splitBy, eventId e excludes: a forma que o motor lê na carga e as recusas dele que só
     # pedem parâmetros, metadata e conjuntos, na ordem dele (pkg/reporter/contract/filing.go
     # resolveSplit, filing_event_id.go, filing_excludes.go).
@@ -2428,6 +2842,41 @@ MUTATIONS: list[Mutation] = [
         "declarado num singleton",
     ),
     Mutation(
+        "vazio-so-declarado-nao-booleano",
+        "emptyOnlyWhenDeclared escrito como texto passaria por verdadeiro sem ninguém ter decidido",
+        lambda b: dataset(b[SEMESTRAL]["contract"], "ocorrencias").update({"emptyOnlyWhenDeclared": "sim"}),
+        "emptyOnlyWhenDeclared é 'sim'",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-em-singleton",
+        "um singleton é sempre uma linha: não há vazio a declarar",
+        lambda b: dataset(b[PLANO]["contract"], "institution").update({"emptyOnlyWhenDeclared": True}),
+        "emptyOnlyWhenDeclared declarado num singleton",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-em-conjunto-fechado",
+        "num conjunto fechado o motor já recusa a leitura que não alcançou linha nenhuma",
+        lambda b: dataset(b[JANELAS]["contract"], "linhas").update({"emptyOnlyWhenDeclared": True}),
+        "emptyOnlyWhenDeclared declarado num conjunto fechado",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-ao-lado-de-nao-vazio",
+        "um conjunto que nunca sai vazio não tem vazio a declarar",
+        lambda b: dataset(b[PLANO]["contract"], "saldos").update({"emptyOnlyWhenDeclared": True}),
+        "emptyOnlyWhenDeclared ao lado de nonEmpty",
+        engine=True,
+    ),
+    Mutation(
+        "vazio-so-declarado-linhas-vazias-sem-motivo",
+        "rows: [] sem pendingReason, num conjunto que só sai vazio declarado, não diz nem o que escrever nem por que não há",
+        lambda b: ocorrencias(b, {"rows": []}),
+        "só sai vazio quando o mapeamento o declara",
+        engine=True,
+    ),
+    Mutation(
         "derivado-de-campo-inexistente",
         "prefixOf apontando para campo que o conjunto não declara não tem de onde cortar",
         lambda b: field(b[PLANO]["contract"], "institution", "cnpj8").update({"prefixOf": "cnpj14"}),
@@ -2723,6 +3172,13 @@ MUTATIONS: list[Mutation] = [
         "sob um pai de várias linhas, vazio poderia ser sob um ou sob todos",
         lambda b: dataset(b[HIER]["contract"], "detalhes").update({"nonEmpty": True}),
         "não é singleton de topo",
+    ),
+    Mutation(
+        "vazio-so-declarado-sob-pai-de-varias-linhas",
+        "sob um pai de várias linhas, vazio poderia ser sob um ou sob todos",
+        lambda b: dataset(b[HIER]["contract"], "detalhes").update({"emptyOnlyWhenDeclared": True}),
+        "não é singleton de topo",
+        engine=True,
     ),
     Mutation(
         "gerado-mapeado-no-binding",
@@ -3233,16 +3689,78 @@ MUTATIONS: list[Mutation] = [
     # ------------------------------- a gramática de binding das Fases 1–2 (doc-split)
     Mutation(
         "periodo-de-granularidade-desconhecida",
-        "um período é dia, mês, semestre ou ano; outra palavra não corta nada",
-        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "quarter"}),
-        "um período é day, month, semester ou year",
+        "um período é dia, mês, trimestre, semestre ou ano; outra palavra não corta nada",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][0]["values"][0].update({"of": "week"}),
+        "um período é day, month, quarter, semester ou year",
         engine=True,
     ),
     Mutation(
-        "inicio-do-periodo-com-gt",
-        "o início do período é dentro dele (gte) ou o que vem antes dele (lt); gt perderia o primeiro instante",
-        lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "gt"}),
-        "compara o start do período com 'gt'; use 'gte', ou 'lt' para o que vem antes dele",
+        "inicio-do-periodo-com-lte",
+        "o início do período é dentro dele (gte), o que vem antes dele (lt) ou o fim de um intervalo que passa dele (gt); lte tomaria o intervalo que só termina no início",
+        lambda b: query(b[SPLIT]["binding"], "saldo_anterior")["filters"][0].update({"operator": "lte"}),
+        "compara o start do período com 'lte'; use 'gte', ou 'lt' para o que vem antes dele, ou 'gt' para o fim de um intervalo que passa dele",
+        engine=True,
+    ),
+    Mutation(
+        "fim-do-periodo-com-gt",
+        "o fim do período só se compara com lt; gt tomaria o período seguinte",
+        lambda b: query(b[SPLIT]["binding"], "movimentos")["filters"][1].update({"operator": "gt"}),
+        "compara o end do período com 'gt'; use 'lt'",
+        engine=True,
+    ),
+    Mutation(
+        "ponta-errada-dentro-de-anyof",
+        "o motor confere a ponta de um período em toda condição, também no membro de um anyOf",
+        lambda b: an_unread_query(b, filters=[{"anyOf": [{"field": "x", "operator": "eq", "values": ["a"]}, dict(MES_START_LTE)]}]),
+        "filters[0].anyOf[1] de 'lida_por_ninguem': compara o start do período com 'lte'",
+        engine=True,
+    ),
+    Mutation(
+        "ponta-errada-dentro-de-allof",
+        "o motor confere a ponta de um período no membro de um allOf, a qualquer profundidade",
+        lambda b: an_unread_query(b, filters=[{"anyOf": [{"allOf": [dict(MES_START_LTE)]}]}]),
+        "filters[0].anyOf[0].allOf[0] de 'lida_por_ninguem': compara o start do período com 'lte'",
+        engine=True,
+    ),
+    Mutation(
+        "ponta-errada-no-having",
+        "o motor confere a ponta de um período também no having",
+        lambda b: an_unread_query(b, aggregate=SALDO_AGGREGATE, having=[
+            {"field": "saldo", "operator": "lte", "values": [{"parameter": "mes", "at": "start"}]}]),
+        "having[0] de 'lida_por_ninguem': compara o start do período com 'lte'",
+        engine=True,
+    ),
+    Mutation(
+        "gt-start-e-end-na-mesma-coluna",
+        "`gt` contra o start e uma ponta end do mesmo parâmetro na mesma coluna erram nas duas leituras de coluna",
+        gt_start_and_end_on_one_column,
+        "lê o start e o end do parâmetro 'mes' na mesma coluna",
+        engine=True,
+    ),
+    Mutation(
+        "gt-start-e-end-na-mesma-coluna-num-allof",
+        "os membros de um allOf valem juntos: a mesma coluna com gt start e end, dentro de um allOf, também erra",
+        lambda b: an_unread_query(b, filters=[{"allOf": [
+            {"field": "data_mov", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
+            dict(MES_END)]}]),
+        "em filters[0].allOf de 'lida_por_ninguem' lê o start e o end do parâmetro 'mes' na mesma coluna",
+        engine=True,
+    ),
+    Mutation(
+        "gt-start-e-end-na-mesma-coluna-no-having",
+        "o having é uma lista em que todas valem: a mesma coluna com gt start e end também erra nele",
+        lambda b: an_unread_query(b, aggregate=SALDO_AGGREGATE, having=[
+            {"field": "saldo", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
+            {"field": "saldo", "operator": "lt", "values": [{"parameter": "mes", "at": "end"}]}]),
+        "em having de 'lida_por_ninguem' lê o start e o end do parâmetro 'mes' na mesma coluna",
+        engine=True,
+    ),
+    Mutation(
+        "gt-start-e-end-com-of-na-mesma-coluna",
+        "o `of` do end não desfaz o par: gt start ao lado de lt {mes, at: end, of: year} na mesma coluna erra igual",
+        lambda b: _saldo_gt_start_beside(b, {
+            "field": "data_mov", "operator": "lt", "values": [{"parameter": "mes", "at": "end", "of": "year"}]}),
+        "lê o start e o end do parâmetro 'mes' na mesma coluna",
         engine=True,
     ),
     Mutation(
@@ -3252,6 +3770,36 @@ MUTATIONS: list[Mutation] = [
         "a medida 'tipo' tem fn 'avg'",
         engine=False,
         catalog_only=CATALOG_ONLY_AT_GENERATION,
+    ),
+    Mutation(
+        "contagem-distinta-dobrada-de-novo",
+        "uma contagem distinta não se refaz das partes: um valor visto em duas contaria duas vezes",
+        lambda b: (
+            query(b[SPLIT]["binding"], "movimentos").update(
+                {"narrowBy": {"column": "conta", "query": "contas", "as": "numero"}}),
+            query(b[SPLIT]["binding"], "movimentos")["aggregate"]["measures"].append(
+                {"as": "contas_distintas", "fn": "countDistinct", "of": "conta"}),
+        ),
+        "se divide por 'conta', que os grupos dela não trazem, então as partes são dobradas de novo",
+        engine=True,
+    ),
+    Mutation(
+        "contagem-distinta-dobrada-sem-groupby",
+        "um total sem grupos também dobra de novo a leitura estreitada, e o motor a recusa do mesmo jeito",
+        lambda b: b[SPLIT]["binding"]["queries"].append(
+            {"name": "contas_no_total", "dataSource": "fonte_x", "table": "movimento",
+             "narrowBy": {"column": "documento", "query": "contas", "as": "documento"},
+             "aggregate": {"measures": [{"as": "contas_distintas", "fn": "countDistinct", "of": "conta"}]}}),
+        "se divide por 'documento', que os grupos dela não trazem, então as partes são dobradas de novo",
+        engine=True,
+    ),
+    Mutation(
+        "contagem-sem-coluna",
+        "uma contagem sem of não diz sobre que coluna contar",
+        lambda b: query(b[PLANO]["binding"], "saldos_por_rubrica")["aggregate"]["measures"].append(
+            {"as": "linhas", "fn": "count"}),
+        "tem of None",
+        engine=True,
     ),
     Mutation(
         "medida-com-chave-desconhecida",
@@ -3471,6 +4019,25 @@ MUTATIONS: list[Mutation] = [
         lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
             {"of": "month"}),
         "abre o período com 'month'",
+        engine=True,
+    ),
+    Mutation(
+        "corrido-de-periodo-trimestral",
+        "um total corrido anda desde o início de um semestre ou de um ano, não de um trimestre",
+        lambda b: query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0]["span"].update(
+            {"of": "quarter"}),
+        "abre o período com 'quarter'",
+        engine=True,
+    ),
+    Mutation(
+        "corrido-sobre-contagem",
+        "um total corrido soma uma medida sum; sobre uma contagem ele não diria o que o motor soma",
+        lambda b: (
+            query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["measures"].append(
+                {"as": "n", "fn": "count", "of": "creditos"}),
+            query(b[SPLIT]["binding"], "creditos_mes")["aggregate"]["running"][0].update({"of": "n"}),
+        ),
+        "que não é uma medida 'sum' desta agregação",
         engine=True,
     ),
     Mutation(
@@ -5615,14 +6182,6 @@ MUTATIONS: list[Mutation] = [
         catalog_only=CATALOG_ONLY_CROSS_DOCUMENT,
     ),
     Mutation(
-        "aviso-do-proprio-documento",
-        "o alcance lê as entregas de outro documento",
-        lambda b: warning(b, 1)["filing"].update({"document": "zz.fixture.split"}),
-        "warnWhen[1].filing.document é o próprio documento ('zz.fixture.split')",
-        engine=False,
-        catalog_only=CATALOG_ONLY_SELF_REFERENCE,
-    ),
-    Mutation(
         "aviso-linhas-conjunto-desconhecido",
         "o aviso é sobre as linhas de um conjunto declarado",
         lambda b: warning(b, 2)["hasRows"].update({"set": "semTitular"}),
@@ -6694,6 +7253,142 @@ class ValidatorSuite(unittest.TestCase):
                 code, out = _run(self._write(data))
                 self.assertEqual(code == 0, ok, out)
 
+    def test_filing_archive_is_valid(self) -> None:
+        """`filing.archive` com `metadata.output: zip`: o PLANO entregue como um zip.
+
+        O PLANO traz `validator: bcb-fixture`, então este é também o caso de borda em que
+        `archive` ao lado de `validator` carrega. O formato vale em qualquer caixa, e o
+        nome do zip termina em `.zip` em qualquer caixa.
+        """
+        data = archived(fixtures.bundle())
+        self.assertIn("validator", data[PLANO]["contract"]["filing"])
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, out)
+
+        data = archived(fixtures.bundle(), fileName="ENTREGA.zip")
+        data[PLANO]["contract"]["metadata"]["output"] = "ZIP"
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, out)
+
+    def test_the_block_scanner_reads_what_the_engine_reads(self) -> None:
+        """`archive_blocks` devolve o que `templateutils.ArchiveBlocks` devolve.
+
+        Primeiro a tabela do próprio motor (archive-blocks_test.go), caso a caso; depois as
+        regras do `scanTemplate` (template.go) que ela não exerce. Cada bloco é
+        (nome, linha, o que decide, não literal), na ordem dos campos do motor.
+        """
+        blocks = validate.archive_blocks
+
+        # TestArchiveBlocks_NamesLinesAndWhatDecidesThem
+        layout = ('{% archivefile "A.TXT" %}x{% endarchivefile %}\n'
+                  "{% for r in rows %}{% archivefile 'B.TXT' %}{% endarchivefile %}{% endfor %}\n"
+                  '{# {% archivefile "C.TXT" %}{% endarchivefile %} #}')
+        self.assertEqual(blocks(layout), [("A.TXT", 1, "", False), ("B.TXT", 2, "for", False)])
+
+        # TestArchiveBlocks_ReportsATagThatIsNotOneLiteralName
+        layout = ('{% archivefile "A.TXT" %}x{% endarchivefile %}\n'
+                  "{% archivefile nome %}x{% endarchivefile %}\n"
+                  '{% archivefile "B.TXT" x %}x{% endarchivefile %}\n'
+                  "{% archivefile %}x{% endarchivefile %}")
+        self.assertEqual(blocks(layout), [("A.TXT", 1, "", False), ("", 2, "", True), ("", 3, "", True),
+                                          ("", 4, "", True)])
+
+        # TestArchiveBlocks_ReadsATagNameTheWayPongo2Does
+        self.assertEqual(blocks('{% archivefile"A.TXT" %}x{% endarchivefile %}\n'
+                                "{% archivefile'B.TXT' %}x{% endarchivefile %}"),
+                         [("A.TXT", 1, "", False), ("B.TXT", 2, "", False)])
+        self.assertEqual(blocks("{% archivefile(nome) %}x{% endarchivefile %}"), [("", 1, "", True)])
+        for opener, keyword in (("{% if(x) %}", "if"), ('{% if"a" %}', "if"), ('{% ifequal"a" "a" %}', "ifequal"),
+                                ('{% ifnotequal"a" "b" %}', "ifnotequal"), ('{% ifchanged"a" %}', "ifchanged")):
+            self.assertEqual(blocks(opener + '{% archivefile "A.TXT" %}{% endarchivefile %}{% end' + keyword + " %}"),
+                             [("A.TXT", 1, keyword, False)], opener)
+
+        # TestArchiveBlocks_ReportsUnicodeAndVerticalWhitespaceAsNotLiteral
+        for label, tag in (("espaço não separável depois do nome", '{% archivefile\u00a0"A.TXT" %}'),
+                           ("tabulação vertical depois do nome", '{% archivefile\v"A.TXT" %}'),
+                           ("espaço não separável depois do texto", '{% archivefile "A.TXT"\u00a0%}')):
+            self.assertEqual(blocks(tag + "x{% endarchivefile %}"), [("", 1, "", True)], label)
+
+        # As regras do scanTemplate que a tabela não exerce.
+        for label, layout, expected in (
+            ("uma expressão imprime o texto da tag", '{{ "{% archivefile \\"X.TXT\\" %}" }}', []),
+            ("um `{#` que não fecha na linha é texto, e a tag roda",
+             '{# abre\n{% archivefile "A.TXT" %}{% endarchivefile %} #}', [("A.TXT", 2, "", False)]),
+            ("verbatim não roda", '{% verbatim %}{% archivefile "A.TXT" %}{% endarchivefile %}{% endverbatim %}', []),
+            ("comment não roda", '{%- comment -%}{% archivefile "A.TXT" %}{% endarchivefile %}{%- endcomment -%}', []),
+            ("`{{` sem fim é texto, e as tags depois rodam",
+             '{{ x {% archivefile "A.TXT" %}{% endarchivefile %}', [("A.TXT", 1, "", False)]),
+            ("um archivefile dentro de outro",
+             '{% archivefile "A.TXT" %}{% archivefile "B.TXT" %}', [("A.TXT", 1, "", False),
+                                                                    ("B.TXT", 1, "archivefile", False)]),
+            ("fechar o decider tira da pilha",
+             '{% if x %}{% endif %}{% archivefile "A.TXT" %}', [("A.TXT", 1, "", False)]),
+            ("`%}` que nunca vem encerra a leitura", '{% archivefile "A.TXT" ', []),
+        ):
+            self.assertEqual(blocks(layout), expected, label)
+
+    def test_the_layout_reports_only_its_first_refusal(self) -> None:
+        """Uma codificação desconhecida e um bloco faltando: só a primeira, como o motor."""
+        data = archived(fixtures.bundle())
+        template = data[PLANO]["template"]
+        data[PLANO]["template"] = "{# reporter:output-encoding=latin9 #}" + template.split(
+            '{% archivefile "SALDOS.TXT" %}')[0]
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 1, out)
+        self.assertIn("'latin9'", out)
+        self.assertNotIn("não tem bloco archivefile", out)
+
+    def test_every_layout_form_the_engine_accepts_is_valid(self) -> None:
+        """Toda forma de leiaute que o motor aceita passa, e nenhuma recusa nomeia o template."""
+        code, out = _run(self._write(every_layout_form(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("template.tpl", out)
+
+    def test_a_tag_keyword_ends_at_the_spaces_the_engine_knows(self) -> None:
+        """`{% comment<US>%}` não é um bloco de comentário: o `\\x1f` não é espaço para o Go.
+
+        O motor parte a palavra da tag em `unicode.IsSpace`, que não leva `\\x1c` a `\\x1f`; o
+        `str.isspace` do Python leva, e o validador lia um comentário onde o motor lê uma tag
+        comum. O `\\xa0`, que os dois leem como espaço, segue abrindo o comentário.
+        """
+        block = '{% archivefile "A.TXT" %}x{% endarchivefile %}'
+        for char in ("\x1c", "\x1d", "\x1e", "\x1f"):
+            with self.subTest(char=repr(char)):
+                self.assertEqual(validate.archive_blocks(f"{{% comment{char}%}}" + block + "{% endcomment %}"),
+                                 [("A.TXT", 1, "", False)])
+        with self.subTest(char="'\\xa0'"):
+            self.assertEqual(validate.archive_blocks("{% comment\xa0%}" + block + "{% endcomment %}"), [])
+
+    def test_a_template_of_unclosed_comment_openers_scans_in_linear_time(self) -> None:
+        """1 MiB de `{#` sem fecho lê em menos de 2 s, como o `noCloser` e os cursores do motor.
+
+        A busca do `#}` e da quebra de linha, refeita a cada `{#`, era quadrática: 32 KiB levavam
+        0,59 s, e 64 KiB não terminavam em 600 s. Roda num processo à parte, com limite, para que
+        uma regressão reprove em vez de prender a suíte.
+        """
+        code = ("import sys, time\nsys.path.insert(0, sys.argv[1])\nimport validate\n"
+                "text = '{#' * (1 << 19)\nstart = time.monotonic()\n"
+                "validate._scan_tags(text); validate.archive_blocks(text)\n"
+                "print(time.monotonic() - start)\n")
+        try:
+            proc = subprocess.run([sys.executable, "-c", code, str(TOOLS)], capture_output=True, text=True,
+                                  check=False, timeout=30)
+        except subprocess.TimeoutExpired:
+            self.fail("1 MiB de `{#` sem fecho não terminou em 30 s")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertLess(float(proc.stdout), 2.0)
+
+    def test_a_field_read_through_plain_is_the_field(self) -> None:
+        """`c._plain.valor` é o campo `valor`: passa, e nenhuma recusa nomeia o template."""
+        for label, data in (
+            ("sozinho", read_through_plain(fixtures.bundle())),
+            ("em toda forma de leiaute", read_through_plain(every_layout_form(fixtures.bundle()))),
+        ):
+            with self.subTest(label):
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("template usa", out)
+
     def test_filing_file_name_is_valid(self) -> None:
         """`filing.fileName`: o nome com que o arquivo é entregue, como o regulador o pede.
 
@@ -6799,6 +7494,169 @@ class ValidatorSuite(unittest.TestCase):
         query(data[SPLIT]["binding"], "movimentos")["filters"][1]["values"][0].update({"of": "semester"})
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"of: semester no end deveria validar:\n{out}")
+
+    def test_the_end_of_a_range_is_compared_with_gt_against_the_start(self) -> None:
+        """`gt` contra o start vale: um intervalo que termina depois do primeiro instante alcança o período.
+
+        É a coluna que guarda o fim exclusivo de um intervalo (o limite de uma unidade de partição).
+        """
+        data = gt_against_the_start(fixtures.bundle())
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"gt contra o start deveria validar:\n{out}")
+
+    def test_gt_against_the_start_loads_beside_what_is_not_the_same_column_and_parameter(self) -> None:
+        """A regra da mesma coluna é estreita: outro parâmetro, `gte` com `lt`, outra coluna e os membros de um anyOf carregam."""
+        def across_any_of(bundle: dict) -> dict:
+            return an_unread_query(bundle, filters=[{"anyOf": [
+                {"field": "data_mov", "operator": "gt", "values": [{"parameter": "mes", "at": "start"}]},
+                dict(MES_END)]}])
+
+        for builder in (gt_start_beside_other_parameter, gte_start_and_lt_end, gt_start_beside_other_column,
+                        across_any_of):
+            with self.subTest(builder=builder.__name__):
+                code, out = _run(self._write(builder(fixtures.bundle())))
+                self.assertEqual(code, 0, f"{builder.__name__} deveria validar:\n{out}")
+
+    def test_count_measures_and_a_quarter_are_valid(self) -> None:
+        """`count`, `countDistinct` e o início de um trimestre; o fim com `of: quarter` ao lado de `at: end`."""
+        for builder in (count_and_quarter, quarter_at_the_end):
+            with self.subTest(builder=builder.__name__):
+                code, out = _run(self._write(builder(fixtures.bundle())))
+                self.assertEqual(code, 0, out)
+
+    def test_count_distinct_on_a_read_grouped_by_its_narrowed_column_is_valid(self) -> None:
+        """Estreitada por `documento`, que está no `groupBy`, a leitura não dobra de novo: o `countDistinct` vale."""
+        code, out = _run(self._write(count_distinct_on_its_narrowed_column(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+
+    def test_a_having_on_an_aggregated_table_read_is_valid(self) -> None:
+        """A forma que o motor executa: um having sobre a leitura agregada de uma tabela, uma medida contra um número."""
+        code, out = _run(self._write(having_on_a_table_read(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+
+        def count_having(saldos: dict) -> None:
+            saldos["aggregate"]["measures"].append({"as": "linhas", "fn": "count", "of": "montante"})
+            saldos["having"] = [{"field": "linhas", "operator": "gt", "values": ["1"]}]
+
+        cases = {
+            "um inteiro do YAML": lambda s: s.update({"having": [{"field": "valor", "operator": "gt", "values": [0]}]}),
+            "um decimal negativo": lambda s: s.update({"having": [{"field": "valor", "operator": "gt", "values": ["-1.5"]}]}),
+            "um número com espaços": lambda s: s.update({"having": [{"field": "valor", "operator": "gt", "values": [" 2 "]}]}),
+            "o operador lte": lambda s: s.update({"having": [{"field": "valor", "operator": "lte", "values": ["0"]}]}),
+            "uma contagem": count_having,
+        }
+        for label, change in cases.items():
+            with self.subTest(caso=label):
+                data = fixtures.bundle()
+                change(query(data[PLANO]["binding"], "saldos_por_rubrica"))
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, out)
+
+    def test_a_having_value_is_read_as_written(self) -> None:
+        """O valor do having vale pelo TEXTO escrito, como o motor o lê (model.ParseAmount).
+
+        yaml.safe_load lê `0x1A` como 26, `1_000` como 1000 e `1:30` como 90; o motor lê o texto e
+        recusa os três. Cada caso aqui vem sem aspas, como o cliente o escreveria; medido contra o
+        motor de integração com o mesmo texto YAML.
+        """
+        refused = ["0x1A", "1_000", ".inf", "1:30", "1e1001"]
+        valid = ["0", "1.5", "1e3", "-2", "5.", "+7", ".-5"]
+        for text, code_expected in [(t, 1) for t in refused] + [(t, 0) for t in valid]:
+            with self.subTest(texto=text):
+                data = fixtures.bundle()
+                query(data[PLANO]["binding"], "saldos_por_rubrica").update(
+                    {"having": [{"field": "valor", "operator": "gt", "values": ["__VALOR__"]}]})
+                root = self._write(data)
+                example = root / PLANO / "binding.example.yaml"
+                written = example.read_text(encoding="utf-8")
+                for quoted in ("'__VALOR__'", '"__VALOR__"', "__VALOR__"):
+                    if written.count(quoted) == 1:
+                        break
+                else:
+                    self.fail("o marcador deveria aparecer uma vez")
+                example.write_text(written.replace(quoted, text), encoding="utf-8")
+                code, out = _run(root)
+                self.assertEqual(code_expected, code, out)
+                if code_expected:
+                    self.assertIn("consulta 'saldos_por_rubrica' declara having, e o motor o executa só numa leitura agregada", out)
+
+    def test_the_amount_reader_is_the_engine_s(self) -> None:
+        """`_reads_as_amount` é a porta de model.ParseAmount: cada texto foi medido no motor de integração
+        como valor de `valor gt` do PLANO (os verdadeiros rodam, os falsos ficam sem executar pelo having)."""
+        true_texts = ["0", "1.5", "-2", "+7", "5.", ".-5", "+.5", "1e3", "1E3", "1e+3", "1e1000", "1e-1000",
+                      "10e1000", "0.5e1001", " 2 ", "\u00a02"]
+        false_texts = ["0x1A", "1_000", ".inf", "1:30", "1e1001", "1e-1001", "1e2147483648", "zero", "NaN",
+                       "Inf", "", "-", ".", "1e", "e5", "1.2.3", "\u0661"]
+        for text in true_texts:
+            with self.subTest(texto=text, esperado=True):
+                self.assertTrue(validate._reads_as_amount(text))
+        for text in false_texts:
+            with self.subTest(texto=text, esperado=False):
+                self.assertFalse(validate._reads_as_amount(text))
+
+    def test_the_amount_reader_judges_a_huge_exponent_without_overflow(self) -> None:
+        """Um expoente de milhares de algarismos não estoura o int() do Python 3.11+ (limite de 4300): vale pelo
+        valor, como no ParseInt de 32 bits do motor. Os zeros à esquerda não contam; um valor grande recusa."""
+        self.assertTrue(validate._reads_as_amount("1e" + "0" * 5000 + "5"))
+        self.assertTrue(validate._reads_as_amount("1e-" + "0" * 5000 + "5"))
+        self.assertFalse(validate._reads_as_amount("1e" + "9" * 5000))
+        self.assertFalse(validate._reads_as_amount("1e-" + "9" * 5000))
+        self.assertFalse(validate._reads_as_amount("1e" + "0" * 5000 + "2147483648"))
+
+    def test_a_warning_over_its_own_document_is_valid(self) -> None:
+        """Um aviso pode olhar as entregas do próprio documento (já existe uma deste período), nas duas formas."""
+        for kind in ("filing", "noFiling"):
+            with self.subTest(forma=kind):
+                code, out = _run(self._write(warning_over_its_own_document(fixtures.bundle(), kind)))
+                self.assertEqual(code, 0, out)
+
+    def test_a_top_level_open_set_empty_only_when_declared_is_valid(self) -> None:
+        """Um conjunto aberto de topo com `emptyOnlyWhenDeclared: true`, e com `nonEmpty: false` ao lado: valida.
+
+        Verde desde o início (o comportamento já existia): a recusa de todo conjunto de topo
+        deixava os demais testes verdes.
+        """
+        for label, non_empty in (("sem nonEmpty", None), ("nonEmpty: false ao lado", False)):
+            with self.subTest(forma=label):
+                data = open_top_level_set_empty_only_when_declared(fixtures.bundle(), non_empty)
+                code, out = _run(self._write(data))
+                self.assertEqual(code, 0, out)
+
+    def test_a_having_on_a_narrowed_read_is_valid(self) -> None:
+        """Uma leitura estreitada por `narrowBy` não é fonte do conjunto dividido: o having roda depois da dobra."""
+        code, out = _run(self._write(having_on_a_narrowed_read(fixtures.bundle())))
+        self.assertEqual(code, 0, out)
+
+    def test_no_shape_of_a_having_makes_the_tool_crash(self) -> None:
+        """A varredura do binding, só sobre os caminhos do having: a forma errada reprova, nunca estoura."""
+        shapes = {"lista": ["x"], "texto": "x", "inteiro": 7, "mapa": {"k": "v"}, "nulo": None, "lista vazia": []}
+        crashes: list[str] = []
+        root = self._write(having_on_a_table_read(fixtures.bundle()))
+        previous = validate.ROOT
+        validate.ROOT = root
+        try:
+            contract = fixtures.bundle()[PLANO]["contract"]
+            example = root / PLANO / "binding.example.yaml"
+            paths = sorted(p for p in _value_paths(having_on_a_table_read(fixtures.bundle())[PLANO]["binding"])
+                           if ".having" in p)
+            self.assertEqual(6, len(paths), paths)
+            for path in paths:
+                for name, shape in shapes.items():
+                    data = having_on_a_table_read(fixtures.bundle())
+                    if not _set_at(data[PLANO]["binding"], path, copy.deepcopy(shape)):
+                        continue
+                    example.write_text(yaml.safe_dump(data[PLANO]["binding"], sort_keys=False,
+                                                      allow_unicode=True), encoding="utf-8")
+                    try:
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            validate.check_binding_example(root / PLANO, contract)
+                    except Exception as exc:  # noqa: BLE001 — apanhar QUALQUER estouro é o objetivo
+                        crashes.append(f"{path} = {name} -> {type(exc).__name__}: {exc}")
+        finally:
+            validate.ROOT = previous
+            validate.FAILURES.clear()
+            validate.WARNINGS.clear()
+        self.assertEqual([], crashes, "a ferramenta ESTOUROU em vez de reprovar:\n  " + "\n  ".join(crashes))
 
     def test_a_partitioned_split_binding_without_narrowing_is_valid(self) -> None:
         """Só a partição, sem estreitar nada: toda outra leitura é feita inteira, uma vez."""
@@ -7066,6 +7924,31 @@ class ValidatorSuite(unittest.TestCase):
         data[FECHADO]["binding"]["datasets"]["nifs"] = dict(pending)
         code, out = _run(self._write(data))
         self.assertEqual(code, 0, f"um conjunto que pode sair vazio também aceita a pendência:\n{out}")
+
+    def test_a_set_empty_only_when_declared_with_pending_rows_is_a_client_fill(self) -> None:
+        """`rows: []` com `pendingReason` num conjunto `emptyOnlyWhenDeclared`: a lacuna é do cliente.
+
+        Como no conjunto nonEmpty: o rascunho sai com a pendência, que impede aprovar, e a
+        geração não é bloqueada. Um binding que gera não precisa se declarar incompleto
+        por ela; um que não gera pode enumerá-la.
+        """
+        pending = {"rows": [], "pendingReason": "as ocorrências do semestre"}
+
+        data = ocorrencias(fixtures.bundle(), dict(pending))
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"a pendência do cliente não bloqueia um binding que gera:\n{out}")
+
+        data = ocorrencias(fixtures.bundle(), dict(pending), generatable=False,
+                           incompleteReason="a fonte das ocorrências ainda não existe",
+                           incompleteFields=["ocorrencias"])
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"um binding que não gera pode enumerar a pendência:\n{out}")
+
+    def test_a_set_empty_only_when_declared_with_its_rows_is_valid(self) -> None:
+        """As linhas escritas à mão num conjunto `emptyOnlyWhenDeclared` são o conjunto: valida."""
+        data = ocorrencias(fixtures.bundle(), {"rows": [{"codigo": "A1"}]})
+        code, out = _run(self._write(data))
+        self.assertEqual(code, 0, f"linhas escritas à mão deveriam validar:\n{out}")
 
     def test_a_municipality_table_edited_by_hand_is_refused(self) -> None:
         """A tabela de municípios é a que tools/tabelas_receita.py gera da tabela da
