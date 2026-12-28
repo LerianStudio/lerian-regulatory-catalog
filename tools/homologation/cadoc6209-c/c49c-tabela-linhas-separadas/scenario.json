@@ -1,0 +1,28 @@
+{
+  "description": "Sintético. A mesma tabela de c49b, mas o cliente deixa a linha da empresa b separada da linha da empresa a na mesma chave do TRANSOPA (canal 01, produto 09, acesso 04, duas linhas): a geração recusa com RPT-0138, e a mensagem do motor nomeia a chave (canal, produto, acessoAtm), o conjunto operacoesDeclaradas, a segunda linha como a repetida, e a regra do contrato que manda somar os números da mesma chave. Uma linha por chave: o arquivo tem um registro por canal, produto e acesso ATM (M p.14-15), e a linha da tabela soma toda empresa e toda origem. Só o TRANSOPA repete a chave aqui, e a recusa mostra só a primeira regra que falha; o OPEINTRA e o USUREMOT repetidos se provam em c32b e c33b, que dão as linhas direto. O que a forma com mapeamento acrescenta: a repetição vem da leitura da tabela, depois do carregamento real do mapeamento, e não de linhas escritas à mão no conjunto. O harness nunca aplica o filtro trimestre das leituras, e o cenário não o prova. Precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'canal, produto, acessoAtm' of set 'operacoesDeclaradas' (row 2) carries the combination row 1 carries",
+      "rule 'declarada-uma-linha-por-chave'",
+      "Escreva uma linha por canal, produto e acesso ATM; some os números da mesma chave."
+    ]
+  }
+}

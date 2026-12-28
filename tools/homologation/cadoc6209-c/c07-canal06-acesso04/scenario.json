@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Linha lida do canal 06 (ATM) com acesso 04: recusa. No canal 06, o acesso é 01, 02 ou 03 (M p.19).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'acessoAtm' of set 'operacoes'",
+      "operacao-acesso-do-atm"
+    ]
+  }
+}

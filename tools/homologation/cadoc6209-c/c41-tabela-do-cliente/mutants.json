@@ -1,0 +1,32 @@
+[
+  {
+    "name": "produto lido da coluna do acesso ao ATM",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "      produto: {from: query, column: produto}\n      acessoAtm: {from: query, column: acessoAtm}\n",
+    "new": "      produto: {from: query, column: acessoAtm}\n      acessoAtm: {from: query, column: acessoAtm}\n",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 9
+    }
+  },
+  {
+    "name": "quantidade de usuarios fixa em 1",
+    "document": "br/bcb/cadoc-6209",
+    "file": "binding-edits.json",
+    "old": "      pessoa: {from: query, column: pessoa}\n      quantidade: {from: query, column: quantidade}\n      origem:",
+    "new": "      pessoa: {from: query, column: pessoa}\n      quantidade: {from: constant, value: 1}\n      origem:",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "USUREMOT.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 14
+    }
+  }
+]

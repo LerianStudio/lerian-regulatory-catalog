@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Uma linha lida com canal fora da tabela (APP): recusa, com o campo, o conjunto, a linha e os códigos que o contrato aceita. Os códigos são 01 a 08 e 99 (M p.17).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'canal' of set 'operacoes' (row 1) carries a value of 3 characters",
+      "allows only \"01\", \"02\", \"03\", \"04\", \"05\", \"06\", \"07\", \"08\", \"99\""
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. O mapeamento de referência exatamente como o catálogo o publica, sem edição, sobre um trimestre pequeno (1T2027): uma transferência de 03 com duas transações e R$ 1.500,25 e um boleto intrabancário de 02 com três transações e R$ 300,00. Os oito arquivos saem com as lacunas que o mapeamento declara abertas, como o template as escreve: o ISPB em aberto faz o cabeçalho levar a raiz do CNPJ (M p.14, posições 017 a 024); o canal e o acesso ao ATM da linha do TRANSOPA ficam em branco (M p.14, posições 006 a 007 e 010 a 011); USUREMOT, ESTATCRT, ESTATATM, CONGLOME e CONTATOS saem só com o cabeçalho e quantidade zero, porque neste trimestre nenhum usuário, cartão, caixa, participante ou contato é lido (M p.6, p.8, p.9, p.11, p.23): o USUREMOT sai só com o cabeçalho porque não há usuário lido, e não por causa do canal, que é lacuna. Neste cenário não há consulta de uso (`uso_lido`), de contas ativas nem de titular. O mapeamento de referência publicado recusa (RPT-0285, em `contas_ativas`, tipo de conta não listado) qualquer trimestre em que uma conta de cliente seja lida, até a instituição listar os tipos; um trimestre real com transferência e boleto leria as contas pagadoras e seria recusado. O harness não mostra essa recusa, porque entrega as linhas já depois do cálculo da leitura. Por isso este cenário não é um trimestre real: prova só como o template escreve as lacunas abertas, e não prova que a referência sozinha gera. O cenário prova o rascunho com lacunas, que é o que a geração entrega; não prova que ele não se aprova, porque este harness não tem etapa de aprovação: essa recusa (RPT-0156, campo obrigatório sem valor) está em components/reporter/internal/manager/services/approve-regulatory-report.go:341 e é provada em components/reporter/internal/manager/services/regulatory-generation_test.go:510 (TestApproveRegulatoryGeneration_ApprovesEachDraftOnItsOwn, linha 552) e em comparison-gaps_test.go:80 do mesmo pacote. As linhas de consulta são as das transações, pernas e rotas, sem o filtro de trimestre, que o harness nunca aplica, e sem as consultas de uso, que uma leitura real devolveria. Os arquivos de gabarito dão 4 erro(s) no conferidor da Lerian, exatamente os das lacunas abertas: canal e acesso do TRANSOPA fora da tabela e CONTATOS sem os diretores. O cenário precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

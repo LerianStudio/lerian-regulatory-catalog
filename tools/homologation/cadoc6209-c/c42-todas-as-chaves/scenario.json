@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. O maior TRANSOPA possível: as 110 chaves de canal, produto e acesso (nove canais e dez produtos; o canal 06 com os acessos 01, 02 e 03, os outros com 04; M p.16-19). 95 chaves lidas e 55 declaradas: 40 somam numa linha, 55 só lidas e 15 só declaradas ganham linha própria, e o cabeçalho conta 110. O ESTATATM leva as 1.944 chaves de função, localização, compartilhamento e UF (M p.11-13). O produto 07 vai com valor zero (M p.18), que é a única regra: o manual só diz isso do 07 (tabela Produto) e o template recusa só o 07 com valor (a recusa \"No produto 07 (outras operações não financeiras), o valor é zero.\"). A linha do produto 05 também leva zero, mas por escolha do cenário, não por regra; as linhas lidas desses dois produtos seguem o mesmo zero. O arquivo é do 1T2027 e usa a tabela de canais com vigência a partir de 01/04/2027 (M p.17), com as 110 chaves: usar essa tabela no 1T2027 é leitura nossa, como no c36 com o canal 99.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

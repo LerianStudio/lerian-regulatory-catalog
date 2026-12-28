@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Linha declarada do canal 01 com acesso ATM 01: recusa, como na linha lida (M p.19).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'acessoAtm' of set 'operacoesDeclaradas'",
+      "declarada-acesso-04-fora-do-atm"
+    ]
+  }
+}

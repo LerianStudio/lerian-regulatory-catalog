@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Cotitular declarado numa chave sem linha lida (home PF): o teto é 0 (regra do catálogo; o manual conta os titulares que usaram o canal, M p.8, nota 2) e a geração recusa. Home banking é só de pessoa física (M p.8) e todo usuário dele vai em quantidade.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Em usuariosDeclarados, a chave home PF declara mais cotitulares (usuariosDeclarados.cotitulares) do que o CRM conta na mesma chave (usuarios.cotitulares, o teto"
+    ]
+  }
+}

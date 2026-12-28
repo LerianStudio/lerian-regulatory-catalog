@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. A linha I (e-mail institucional) com nome: recusa. Nome, cargo e telefone ficam em branco na linha I (M p.23, nota 2).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Na linha I de contatos, escreva só o e-mail: nome, cargo e telefone vão em branco."
+    ]
+  }
+}

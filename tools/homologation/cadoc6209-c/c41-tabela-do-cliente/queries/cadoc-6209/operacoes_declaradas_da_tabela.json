@@ -1,0 +1,18 @@
+[
+  {
+    "canal": "01",
+    "produto": "09",
+    "acessoAtm": "04",
+    "quantidade": 40,
+    "valor": "812.30",
+    "origem": "tabela do cliente do 1T2027"
+  },
+  {
+    "canal": "06",
+    "produto": "05",
+    "acessoAtm": "02",
+    "quantidade": 120,
+    "valor": "0.00",
+    "origem": "tabela do cliente do 1T2027: consultas de saldo, sem valor"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Um valor com mais de duas casas sai arredondado para o centavo, com aritmética decimal: 1,005 dá 1,01 e 2,675 dá 2,68 (um float daria 2,67). O campo tem duas casas decimais (M p.15); o arredondamento é do motor e vale para todo documento. O valor vem como texto nas linhas para ficar exatamente como a extração o entrega: um número JSON passa por float64 e o motor o escreve na forma mais curta (1.005 como número deu o mesmo 1,01), mas um valor com mais dígitos do que o float64 guarda mudaria sem aviso.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

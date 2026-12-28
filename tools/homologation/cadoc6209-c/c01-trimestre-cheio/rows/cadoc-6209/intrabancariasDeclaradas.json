@@ -1,0 +1,14 @@
+[
+  {
+    "operacao": "10",
+    "quantidade": 30,
+    "valor": "3000.10",
+    "origem": "rotativo do cartão, sistema de cartões"
+  },
+  {
+    "operacao": "02",
+    "quantidade": 8,
+    "valor": "80.00",
+    "origem": "boletos intrabancários, sistema de cobrança"
+  }
+]

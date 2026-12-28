@@ -1,0 +1,5 @@
+CONTATOS202704151234567800000004
+20271DMaria Exemplo                                     Diretor de SPB                                    11 0000-0000                                      diretoria@instituicao.example                     
+20271TJoão Exemplo de Albuquerque Cavalcanti Pereira NogAnalista de Sistemas Sênior, responsável pelo envi11 0000-0001 ramal 21                             joao@instituicao.example                          
+20271TAna Exemplo                                       Analista                                          11 0000-0002                                      ana@instituicao.example                           
+20271I                                                                                                                                                      spb@instituicao.example                           

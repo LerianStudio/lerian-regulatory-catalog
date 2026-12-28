@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Conta conjunta: o manual conta cada titular cadastrado que usou o canal (M p.8, nota 2). A base conta uma pessoa por conta usada; os cotitulares do CRM (usuarios.cotitulares) são só o teto e não entram no campo. A instituição declara em usuariosDeclarados.cotitulares os cotitulares que usaram o canal, até o teto: internet PF 3 + 0 + 1 = 4 e mobile PF 1 + 0 + 1 = 2.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

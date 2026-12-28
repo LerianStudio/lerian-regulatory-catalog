@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. E-mail de 51 caracteres: recusa, com o nome do campo. O campo tem 50 posições (M p.23); cortar um e-mail mandaria o arquivo a um endereço que não existe.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'email' of set 'contatos'",
+      "51 characters"
+    ]
+  }
+}

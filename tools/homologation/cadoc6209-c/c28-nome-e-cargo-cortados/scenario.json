@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Nome e cargo acima de 50 caracteres saem cortados em 50 caracteres, não em 49 nem em bytes: o nome passa de 50 e tem letra acentuada antes da posição 50, e cada letra do ISO-8859-1 é um byte; os campos têm 50 posições (M p.23). E-mail e telefone não se cortam (cenários c26 e c27).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

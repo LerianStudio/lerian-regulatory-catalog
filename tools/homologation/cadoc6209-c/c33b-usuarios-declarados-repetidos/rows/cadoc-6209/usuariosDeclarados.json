@@ -1,0 +1,14 @@
+[
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PF",
+    "quantidade": 40,
+    "origem": "clientes que só consultam"
+  },
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PF",
+    "quantidade": 3,
+    "origem": "alertas por SMS"
+  }
+]

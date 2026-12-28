@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Participantes com só a própria instituição, o ISPB do cabeçalho: recusa. A M p.6, nota 1, pede só o cabeçalho fora de conglomerado, e a nota 2 pede todas as instituições autorizadas do conglomerado; que uma instituição sozinha não seja conglomerado para este arquivo é leitura nossa. O declarante sozinho envia o CONGLOME só com o cabeçalho.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Só a própria instituição em participantes."
+    ]
+  }
+}

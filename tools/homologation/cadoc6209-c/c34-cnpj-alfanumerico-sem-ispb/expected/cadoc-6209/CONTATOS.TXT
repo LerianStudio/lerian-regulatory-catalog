@@ -1,0 +1,5 @@
+CONTATOS2027041512ABC34500000004
+20271DMaria Exemplo                                     Diretor de SPB                                    11 0000-0000                                      diretoria@instituicao.example                     
+20271TJoão Exemplo                                      Analista de Sistemas                              11 0000-0001 ramal 21                             joao@instituicao.example                          
+20271TAna Exemplo                                       Analista                                          11 0000-0002                                      ana@instituicao.example                           
+20271I                                                                                                                                                      spb@instituicao.example                           

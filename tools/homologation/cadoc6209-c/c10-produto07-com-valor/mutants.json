@@ -1,0 +1,14 @@
+[
+  {
+    "name": "produto 07",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "op.produto == \"07\"",
+    "new": "op.produto == \"XX\"",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "accepted": true
+    }
+  }
+]

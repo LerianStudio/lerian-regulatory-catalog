@@ -1,0 +1,32 @@
+[
+  {
+    "name": "usuarios declarados fora da soma do arquivo",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{% with s=q+d+dc %}",
+    "new": "{% with s=q+dc %}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "USUREMOT.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 14
+    }
+  },
+  {
+    "name": "quantidade da linha declarada só no TRANSOPA fixa em 1",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{{ transopa(opd, opd.quantidade, soma(opd._plain.valor, \"0\")) }}",
+    "new": "{{ transopa(opd, \"1\", soma(opd._plain.valor, \"0\")) }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 22
+    }
+  }
+]

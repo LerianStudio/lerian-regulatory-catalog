@@ -1,0 +1,47 @@
+[
+  {
+    "name": "cargo do diretor",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{{ \"Diretor de SPB\"|ljust:50 }}",
+    "new": "{{ \"Diretor SPB\"|ljust:50 }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "CONTATOS.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 65
+    }
+  },
+  {
+    "name": "trimestre calculado errado",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{{ mes/3 }}",
+    "new": "{{ mes }}",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "CONGLOME.TXT",
+      "line": 2,
+      "field": 1,
+      "column": 5
+    }
+  },
+  {
+    "name": "produto só declarado some",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{% for opd in institution.operacoesDeclaradas %}{% with c=opd.canal|stringformat:\"canal:%s\" p=opd.produto|stringformat:\"produto:%s\" a=opd.acessoAtm|stringformat:\"acessoAtm:%s\" %}{% if not operacoes|where:c|where:p|where:a %}{{ transopa(opd, opd.quantidade, soma(opd._plain.valor, \"0\")) }}{% endif %}{% endwith %}{% endfor %}",
+    "new": "",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "file": "TRANSOPA.TXT",
+      "line": 8,
+      "field": 1,
+      "column": 39
+    }
+  }
+]

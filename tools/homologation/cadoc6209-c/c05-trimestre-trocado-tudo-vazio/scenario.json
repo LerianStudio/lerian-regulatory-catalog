@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Geração do 2T2027 com conferidoEm 2027-03 e todos os conjuntos declarados vazios: o template recusa também. Os vazios também são dados escritos à mão do trimestre (M p.26, item 11).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-06",
+    "dataGeracao": "2027-07-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Os dados escritos à mão são de outro trimestre",
+      "conferidoEm"
+    ]
+  }
+}

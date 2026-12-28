@@ -1,0 +1,14 @@
+[
+  {
+    "operacao": "10",
+    "quantidade": 24,
+    "valor": "3860.00",
+    "origem": "rotativo, sistema de cartões"
+  },
+  {
+    "operacao": "10",
+    "quantidade": 2,
+    "valor": "100.00",
+    "origem": "resgates, sistema de investimentos"
+  }
+]

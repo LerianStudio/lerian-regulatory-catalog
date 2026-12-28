@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. A OPEINTRA 09 vale as cobranças menos as devoluções do trimestre (FAQ 6.5.6, M p.34). Quando as devoluções passam das cobranças, o valor fica negativo, e o campo não tem sinal (M p.20): recusa. A saída é declarar a 09 em intrabancariasDeclaradas, com valor zero e o excedente anotado em origem, e tirar do lido a 09 que o mapeamento lê: com a 09 negativa ainda no lido, a recusa continua.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'valor' of set 'intrabancarias'"
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Cartão de função S (saque) com bandeira 01: recusa. A bandeira 00 é a da função saque (M p.10).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'bandeira' of set 'cartoes'",
+      "cartoes-saque-bandeira-00"
+    ]
+  }
+}

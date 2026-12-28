@@ -1,0 +1,21 @@
+{
+  "description": "Sintético. Duas linhas de participante com o mesmo ISPB: recusa. Cada instituição do conglomerado aparece uma vez: é regra do contrato, que evita a chave repetida que o Banco Central critica (M p.26, item 7). A nota 2 da M p.6 só manda identificar todas as instituições participantes.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'ispb' of set 'participantes'",
+      "participantes-ispb-unico"
+    ]
+  }
+}

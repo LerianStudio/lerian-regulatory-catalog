@@ -1,0 +1,19 @@
+[
+  {
+    "canalRemoto": "internet",
+    "pessoa": "PF",
+    "quantidade": 1,
+    "cotitulares": 1
+  },
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PF",
+    "quantidade": 2,
+    "cotitulares": 1
+  },
+  {
+    "canalRemoto": "mobile",
+    "pessoa": "PJ",
+    "quantidade": 1
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. O canal existe e não teve uso no trimestre: a linha declarada com quantidade 0 escreve o registro, com zeros. Só a instituição que não oferece os canais manda o USUREMOT só com o cabeçalho (M p.8, nota 1).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

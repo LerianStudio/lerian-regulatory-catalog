@@ -1,0 +1,18 @@
+[
+  {
+    "canal": "01",
+    "produto": "05",
+    "acessoAtm": "04",
+    "quantidade": 5000,
+    "valor": "0.00",
+    "origem": "consultas de saldo no log do aplicativo"
+  },
+  {
+    "canal": "01",
+    "produto": "05",
+    "acessoAtm": "04",
+    "quantidade": 300,
+    "valor": "0.00",
+    "origem": "consultas de saldo no internet banking"
+  }
+]

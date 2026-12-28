@@ -1,0 +1,18 @@
+[
+  {
+    "canal": "01",
+    "produto": "09",
+    "acessoAtm": "04",
+    "quantidade": 40,
+    "valor": "812.30",
+    "origem": "tabela de retificação do 2T2026"
+  },
+  {
+    "canal": "03",
+    "produto": "03",
+    "acessoAtm": "04",
+    "quantidade": 2,
+    "valor": "150.00",
+    "origem": "tabela de retificação do 2T2026"
+  }
+]

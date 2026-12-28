@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Variante de tabela de c41, com uma linha à mão de cada tipo que a instituição declara fora do razão e a linha da empresa b somada, pelo cliente, na mesma chave de uma linha da empresa a. TRANSOPA: consultas de saldo (produto 05) e outras operações não financeiras (produto 07), ambas com valor zero, o saque do canal 06 nos três acessos ao caixa eletrônico (01, 02 e 03, uma linha por acesso) e o Pix do canal 01 (40 operações e R$ 812,30 da empresa a mais 25 e R$ 100,20 da empresa b, numa linha só: 65 e R$ 912,50). OPEINTRA: o crédito rotativo (operação 10, 7 e R$ 1.250,75) e os juros que o razão não grava (operação 09, 15 e R$ 37,50 da empresa a mais 4 e R$ 12,25 da empresa b: 19 e R$ 49,75). USUREMOT: home PF 12, office PJ 3 e internet PF com quem só consultou saldo (4 da empresa a mais 2 da empresa b: 6), sem a coluna cotitulares. O arquivo sai com cada chave uma vez, e o gabarito foi escrito campo a campo pelas posições do manual (M p.7-8, p.14-15 e p.20). O que a forma com mapeamento acrescenta ao c49 e ao c50, que dão as linhas declaradas direto aos conjuntos: o carregamento real do mapeamento, que planeja a variante como a gravação o faz (as três leituras da tabela, a consulta ligada ao conjunto declarado e os conjuntos lidos vazios com motivo). O harness nunca aplica o filtro trimestre das leituras (as linhas de queries/ são as que a leitura devolveria depois dele), e o cenário não prova o filtro, a tabela compartilhada no escopo da instituição nem a entrega do conjunto de arquivo; a soma das duas empresas é feita pelo cliente na tabela, e o motor só lê a linha pronta. Precisa do mapeamento de referência da mesma versão do catálogo.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "bindings": {
+    "br/bcb/cadoc-6209": {
+      "from": "binding.example.yaml",
+      "edits": "binding-edits.json"
+    }
+  },
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

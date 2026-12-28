@@ -1,0 +1,58 @@
+[
+  {
+    "funcao": "01",
+    "localizacao": "01",
+    "compartilhamento": "01",
+    "uf": "SP",
+    "quantidade": 120
+  },
+  {
+    "funcao": "02",
+    "localizacao": "02",
+    "compartilhamento": "01",
+    "uf": "RJ",
+    "quantidade": 45
+  },
+  {
+    "funcao": "03",
+    "localizacao": "04",
+    "compartilhamento": "02",
+    "uf": "MG",
+    "quantidade": 30
+  },
+  {
+    "funcao": "04",
+    "localizacao": "01",
+    "compartilhamento": "01",
+    "uf": "RS",
+    "quantidade": 2
+  },
+  {
+    "funcao": "05",
+    "localizacao": "02",
+    "compartilhamento": "03",
+    "uf": "BA",
+    "quantidade": 300
+  },
+  {
+    "funcao": "06",
+    "localizacao": "04",
+    "compartilhamento": "02",
+    "uf": "PE",
+    "quantidade": 7
+  },
+  {
+    "funcao": "07",
+    "localizacao": "01",
+    "compartilhamento": "03",
+    "uf": "DF",
+    "quantidade": 1
+  },
+  {
+    "funcao": "08",
+    "localizacao": "02",
+    "compartilhamento": "01",
+    "uf": "AM",
+    "quantidade": 18
+  }
+]

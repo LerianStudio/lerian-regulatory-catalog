@@ -1,0 +1,20 @@
+[
+  {
+    "canalRemoto": "home",
+    "pessoa": "PF",
+    "quantidade": 12,
+    "origem": "tabela do cliente: usuários de home banking"
+  },
+  {
+    "canalRemoto": "office",
+    "pessoa": "PJ",
+    "quantidade": 3,
+    "origem": "tabela do cliente: contas PJ de office banking"
+  },
+  {
+    "canalRemoto": "internet",
+    "pessoa": "PF",
+    "quantidade": 6,
+    "origem": "tabela do cliente, soma de duas empresas: empresa A: quem só consultou saldo; empresa B: quem só consultou saldo"
+  }
+]

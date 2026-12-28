@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Cotitulares declarados acima do teto do CRM na chave internet PF (2 declarados, teto 1): recusa com o texto da chave internet PF. O teto é regra do catálogo, não do manual: o manual conta os titulares que usaram o canal (M p.8, nota 2).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "Em usuariosDeclarados, a chave internet PF declara mais cotitulares (usuariosDeclarados.cotitulares) do que o CRM conta na mesma chave (usuarios.cotitulares, o teto; sem linha em usuarios, o teto é 0). O cotitular de conta que usuarios não contou vai em quantidade, com origem."
+    ]
+  }
+}

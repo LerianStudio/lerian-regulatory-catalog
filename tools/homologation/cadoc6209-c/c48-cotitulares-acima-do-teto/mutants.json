@@ -1,0 +1,14 @@
+[
+  {
+    "name": "tira a conferência do teto",
+    "document": "br/bcb/cadoc-6209",
+    "file": "template.tpl",
+    "old": "{% if dc > teto %}{{ tetoExcedido(canal, pessoa) }}{% endif %}",
+    "new": "",
+    "count": 1,
+    "expect": {
+      "document": "br/bcb/cadoc-6209",
+      "accepted": true
+    }
+  }
+]

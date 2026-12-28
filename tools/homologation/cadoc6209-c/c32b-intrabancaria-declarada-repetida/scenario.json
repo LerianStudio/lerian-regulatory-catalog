@@ -1,0 +1,20 @@
+{
+  "description": "Sintético. Duas linhas declaradas na mesma operação intrabancária: recusa. A regra de unicidade do contrato recusa a segunda linha e nomeia o campo da chave (operacao). O arquivo tem uma linha por operação (M p.26, item 7).",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "RPT-0138",
+      "Field 'operacao' of set 'intrabancariasDeclaradas' (row 2) carries the combination row 1 carries"
+    ]
+  }
+}

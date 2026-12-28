@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. Nome do diretor com espaço sem quebra (U+00A0) e e-mail de exatamente 50 caracteres: gera. O espaço sem quebra existe no ISO-8859-1 e o arquivo o leva como o byte 0xA0 (M p.5; p.25, item 2); o e-mail de 50 caracteres enche o campo de 50 posições (M p.23) sem corte.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

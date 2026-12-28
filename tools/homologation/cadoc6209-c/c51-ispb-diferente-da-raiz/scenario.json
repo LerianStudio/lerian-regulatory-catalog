@@ -1,0 +1,14 @@
+{
+  "description": "Sintético. O ISPB da instituição (87654321) difere da raiz do CNPJ (12345678): o cabeçalho dos oito arquivos leva o ISPB, não a raiz do CNPJ: o manual aceita o ISPB ou os 8 primeiros caracteres do CNPJ (M p.6), e o catálogo escolhe o ISPB. Num conglomerado, o cabeçalho leva o ISPB da líder (M p.25, item 4), e a líder é a participante com esse ISPB: ela sai na primeira linha do CONGLOME (M p.6), mesmo vindo no meio das linhas; uma participante com o ISPB igual à raiz do CNPJ não é a líder.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-04-15"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  }
+}

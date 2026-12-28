@@ -1,0 +1,19 @@
+{
+  "description": "Sintético. Geração em 31/03/2027 do 1T2027, o último dia do trimestre da data-base: recusa. O arquivo de um trimestre só se gera depois do fim dele; é leitura nossa, porque o manual diz só que a data do cabeçalho é o dia do envio do arquivo (VCRD5001, M p.27) e a M p.26, seção 4.1, manda mudar a data dos cabeçalhos na retificação.",
+  "documents": [
+    "br/bcb/cadoc-6209"
+  ],
+  "system": {
+    "dataBase": "2027-03",
+    "dataGeracao": "2027-03-31"
+  },
+  "institution": {
+    "name": "Instituição Exemplo",
+    "identifier": "12345678000190"
+  },
+  "refused": {
+    "br/bcb/cadoc-6209": [
+      "A data de geração deve vir depois do fim do trimestre da data-base"
+    ]
+  }
+}
